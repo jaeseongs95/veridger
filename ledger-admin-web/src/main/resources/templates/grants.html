@@ -25,7 +25,7 @@
     </div>
     <div class="kpi-card">
       <span class="kpi-label" th:text="#{grants.kpi.grants}">Active scopes</span>
-      <span class="kpi-value" th:text="${#lists.size(grants)}">0</span>
+      <span class="kpi-value" th:text="${activeScopeCount}">0</span>
     </div>
     <div class="kpi-card">
       <span class="kpi-label" th:text="#{grants.kpi.projects}">Projects</span>
@@ -57,12 +57,21 @@
         </select>
       </div>
       <div class="filter-field">
-        <label for="grant-scope-filter" th:text="#{grants.filter.scope}">Permission</label>
-        <select id="grant-scope-filter">
-          <option value="" th:text="#{common.any}">Any</option>
-          <option th:each="scope : ${scopes}" th:value="${scope.token()}"
-                  th:text="#{${'grants.scope.' + scope.token()}}">Issue</option>
-        </select>
+        <span id="grant-scope-label" class="filter-label" th:text="#{grants.filter.scope}">Permission</span>
+        <details id="grant-scope-filter" class="scope-filter"
+                 th:attr="data-any-label=#{common.any},data-count-pattern=#{grants.filter.selected}">
+          <summary class="scope-filter-trigger" aria-labelledby="grant-scope-label grant-scope-selection">
+            <span id="grant-scope-selection" th:text="#{common.any}">Any</span>
+          </summary>
+          <div class="scope-filter-options" role="group" aria-labelledby="grant-scope-label"
+               aria-describedby="grant-scope-hint">
+            <p id="grant-scope-hint" class="hint" th:text="#{grants.filter.anySelected}">Matches any selected permission.</p>
+            <label th:each="scope : ${scopes}" class="scope-filter-option">
+              <input type="checkbox" th:value="${scope.token()}">
+              <span th:text="#{${'grants.scope.' + scope.token()}}">Issue</span>
+            </label>
+          </div>
+        </details>
       </div>
       <div class="filter-actions">
         <button type="button" class="secondary btn-sm" data-session-filter-reset th:text="#{common.resetFilters}">Reset filters</button>
@@ -209,19 +218,36 @@
         <input type="hidden" name="author" id="edit-scopes-author" th:value="${syncForm != null} ? ${syncForm.author()}">
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
 
+        <div class="scope-group-picker" th:fragment="scopeGroupPicker">
+          <span class="scope-group-caption" th:text="#{grants.group.caption}">Select by item</span>
+          <label th:each="group : ${scopeGroups}" class="scope-group-option">
+            <input type="checkbox" th:attr="data-scope-group=${group}">
+            <span th:text="#{${'grants.group.' + group}}">Issues</span>
+          </label>
+        </div>
+
         <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}">
-          <label th:each="sc : ${scopes}"
+          <div th:each="sc : ${scopes}"
                  class="scope-chip"
                  th:classappend="${sc.token() == 'verify'} ? ' scope-chip-sensitive' : ''"
+                 th:with="token=${sc.token()},selected=${syncForm != null and syncForm.scopes() != null and syncForm.scopes().contains(token)}"
                  th:attr="data-scope-chip=${sc.token()}">
-            <input type="checkbox" name="scopes" th:value="${sc.token()}"
-                   th:checked="${syncForm != null and syncForm.scopes() != null and syncForm.scopes().contains(sc.token())}">
-            <span class="scope-chip-head">
-              <span class="scope-chip-title" th:text="#{${'grants.scope.' + sc.token()}}">Issue</span>
-              <span class="scope-chip-code" th:text="${sc.token()}">issue</span>
-            </span>
-            <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + sc.token()}}">Create &amp; update issues</span>
-          </label>
+            <label th:fragment="scopeChipControl(token, selected)" class="scope-chip-control">
+              <input type="checkbox" name="scopes" th:value="${token}" th:checked="${selected}">
+              <span class="scope-chip-head">
+                <span class="scope-chip-title" th:text="#{${'grants.scope.' + token}}">Issue</span>
+                <span class="scope-chip-code" th:text="${token}">issue</span>
+              </span>
+              <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + token}}">Create issues</span>
+            </label>
+            <details th:fragment="scopeChipHelp(token)" class="scope-chip-help"
+                     th:with="scopeLabel=#{${'grants.scope.' + token}}">
+              <summary th:attr="aria-label=#{grants.scope.helpLabel(${scopeLabel})}">
+                <span aria-hidden="true">?</span>
+              </summary>
+              <p th:text="#{${'grants.scope.help.' + token}}">Permission details</p>
+            </details>
+          </div>
         </div>
 
         <div class="preset-row">
@@ -344,17 +370,13 @@
             <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           </div>
+          <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
-            <label th:each="sc : ${scopes}" class="scope-chip"
-                   th:classappend="${sc.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
-              <input type="checkbox" name="scopes" th:value="${sc.token()}"
-                     th:checked="${authorGrantForm != null ? (authorGrantForm.scopes() != null and authorGrantForm.scopes().contains(sc.token())) : (sc.token() != 'verify')}">
-              <span class="scope-chip-head">
-                <span class="scope-chip-title" th:text="#{${'grants.scope.' + sc.token()}}">Issue</span>
-                <span class="scope-chip-code" th:text="${sc.token()}">issue</span>
-              </span>
-              <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + sc.token()}}">Create &amp; update issues</span>
-            </label>
+            <div th:each="sc : ${scopes}" class="scope-chip"
+                 th:classappend="${sc.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
+              <label th:replace="~{::scopeChipControl(${sc.token()}, ${authorGrantForm != null and authorGrantForm.scopes() != null and authorGrantForm.scopes().contains(sc.token())})}"></label>
+              <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
+            </div>
           </div>
         </fieldset>
 

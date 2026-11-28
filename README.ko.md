@@ -12,18 +12,39 @@
 
 Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다. 에이전트는 MCP로 이슈, 명세, 작업, 출시 기준, 산출물을 기록합니다. 운영자는 관리자 화면에서 프로젝트와 세션 권한을 관리하고 변경 이력을 확인합니다.
 
+## 관리자 화면
+
+가상 데이터로 구성한 데모 프로젝트입니다.
+
+### 프로젝트 개요
+
+버전별 이슈·명세·작업과 출시 준비 현황을 확인하고, 조치가 필요한 항목으로 바로 이동합니다.
+
+![버전별 진행률과 조치 목록을 보여주는 프로젝트 개요](docs/screenshots/project-overview.png)
+
+### 이슈 상세
+
+증상과 원인, 관찰 사례, 연결된 증거와 변경 이력을 한 화면에서 확인합니다.
+
+![관찰 사례, 증거와 변경 이력을 보여주는 이슈 상세](docs/screenshots/issue-detail.png)
+
+### 출시 기준
+
+마일스톤별 Go/No-Go 판단 근거를 살피고 독립 검증을 통해 충족된 기준을 확인합니다.
+
+![마일스톤 진행률과 검증 상태를 보여주는 출시 기준](docs/screenshots/release-criteria.png)
+
 ## 시작하기
 
 1. [최신 릴리스](https://github.com/jaeseongs95/veridger/releases/latest)를 내려받고 Java 25, PostgreSQL, JDBC 드라이버를 준비합니다. Windows에서는 WinSW도 필요합니다.
-2. 운영체제에 맞는 설치기를 실행합니다. [Linux 설치](docs/guide.ko.md#linux-서버) · [Windows 설치](docs/guide.ko.md#windows-개인-pc-또는-서버)
-3. 관리자 화면에서 프로젝트를 만들고 에이전트를 `/mcp`에 연결합니다. 클라이언트 훅을 설치한 뒤 해당 세션에 필요한 권한을 부여합니다. [클라이언트 설정](docs/guide.ko.md#클라이언트-훅)
+2. 운영체제에 맞는 설치기를 실행합니다. [Linux 설치](docs/installation.ko.md#linux-서버) · [Windows 설치](docs/installation.ko.md#windows-개인-pc-또는-서버)
+3. 관리자 화면에서 프로젝트를 만들고 에이전트를 `/mcp`에 연결합니다. 클라이언트 훅을 설치한 뒤 해당 세션에 필요한 권한을 부여합니다. [클라이언트 설정](docs/client-hooks.ko.md)
 
 ## 문서
 
-- [설치와 운영](docs/guide.ko.md#설치)
-- [MCP 도구와 예제](docs/guide.ko.md#mcp-도구)
-- [빌드와 테스트](docs/guide.ko.md#빌드와-시험)
-- [릴리스 노트](docs/release-notes/)
+- [사용자 가이드](docs/user-guide.ko.md) · [관리자 가이드](docs/administration.ko.md) · [에이전트 연동](docs/client-hooks.ko.md)
+- [실전 활용 가이드](docs/workflows.ko.md) · [MCP 레퍼런스](docs/mcp.ko.md) · [아키텍처](docs/architecture.ko.md)
+- [운영 및 장애 대응](docs/operations.ko.md) · [문서 목차](docs/guide.ko.md#목차) · [릴리스 노트](docs/release-notes/)
 
 ## 라이선스
 
