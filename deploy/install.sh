@@ -15,11 +15,11 @@
 #
 # One-stop convenience usage (auto-downloads & SHA-256 verifies release JARs when --jars is omitted, and prompts for
 # missing required values when running in an interactive terminal without --stdin):
-#   sudo sh install.sh [--version=latest|v7.0.0] [--repo=jaeseongs95/veridger]
+#   sudo sh install.sh [--version=latest|v8.0.0] [--repo=jaeseongs95/veridger]
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
 # A re-run is an upgrade: jars, driver jar, and unit files are replaced while secrets, tokens, and data are preserved.
-# An installation of an earlier major version is moved with the separate tool ledger-migrate-1x (see the README).
+# A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
 set -eu
 umask 022
 JVM_OPTS=-Duser.timezone=UTC
