@@ -170,6 +170,10 @@ public class UploadService {
     }
 
     public Begun begin(String actor, Begin command) {
+        return begin(actor, command, null);
+    }
+
+    public Begun begin(String actor, Begin command, String storageDirectory) {
         AuthorId owner = requireOwner(actor);
         List<ValidatedFile> checkedFiles = validateBegin(command);
         String operationKey = command.operationKey();
@@ -208,7 +212,8 @@ public class UploadService {
                     UploadState.STAGING,
                     expiresAt,
                     now,
-                    now));
+                    now,
+                    storageDirectory));
             begunFiles.add(new BegunFile(seq, uploadId));
         }
         return new Begun(attachmentId, List.copyOf(begunFiles), AttachmentProperties.CHUNK_BYTES, expiresAt);
@@ -432,7 +437,8 @@ public class UploadService {
         for (UploadStaging row : rows) {
             files.insert(new AttachmentFile(attachmentId, row.seq(), row.fileName(), row.mediaType(),
                     row.declaredSize(), row.declaredSha256()));
-            storages.insert(new AttachmentStorage(attachmentId, row.seq(), 0, row.storageKey(), row.keyId(), now));
+            storages.insert(new AttachmentStorage(attachmentId, row.seq(), 0, row.storageKey(), row.keyId(), now,
+                    row.storageDirectory()));
         }
         return finishedOf(attachmentId);
     }

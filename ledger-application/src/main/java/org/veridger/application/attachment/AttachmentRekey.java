@@ -59,17 +59,18 @@ public class AttachmentRekey {
         int skipped = 0;
         for (AttachmentStorage copy : maintenance.currentCopiesOfKey(fromKeyId)) {
             StorageKey freshKey = storageKeys.next();
-            store.rekey(copy.storageKey(), copy.keyId(), freshKey, activeKeyId);
+            AttachmentStore target = store.at(copy.storageDirectory());
+            target.rekey(copy.storageKey(), copy.keyId(), freshKey, activeKeyId);
             try {
                 if (maintenance.addRekeyedFile(copy.attachmentId(), copy.seq(), copy.storageKey(), freshKey,
                         activeKeyId, actor)) {
                     rewritten++;
                 } else {
-                    store.remove(freshKey);
+                    target.remove(freshKey);
                     skipped++;
                 }
             } catch (DuplicateKeyException lostRace) {
-                store.remove(freshKey);
+                target.remove(freshKey);
                 skipped++;
             }
         }

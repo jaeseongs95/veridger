@@ -6,7 +6,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
@@ -33,6 +35,7 @@ import org.springframework.validation.annotation.Validated;
  * @param uploadTtl             how long an upload lives after its last chunk
  * @param orphanGrace           how long a file without a row waits before the check moves it away
  * @param reaperInterval        how often the reaper runs
+ * @param allowedDirectories    absolute directories an administrator can select for new uploads
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.attachments")
@@ -41,12 +44,15 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
         @DefaultValue("64MB") DataSize maxFileBytes, @DefaultValue("512MB") DataSize stagingBudgetBytes,
         @DefaultValue("10GB") DataSize attachmentBudgetBytes, @DefaultValue("4") int maxOpenPerOwner,
         @DefaultValue("64MB") DataSize diskMarginBytes, @DefaultValue("10m") Duration uploadTtl, @DefaultValue("24h") Duration orphanGrace,
-        @DefaultValue("1m") Duration reaperInterval) {
+        @DefaultValue("1m") Duration reaperInterval, List<Path> allowedDirectories) {
 
     /** The largest chunk of {@code artifact-chunk} and the largest page of {@code artifact-read}: 256 KiB, a contract constant. */
     public static final int CHUNK_BYTES = 262_144;
 
+    @ConstructorBinding
     public AttachmentProperties {
+        allowedDirectories = allowedDirectories == null ? List.of()
+                : allowedDirectories.stream().filter(Path::isAbsolute).map(Path::normalize).distinct().toList();
         if (directory != null && keyDirectory != null) {
             directory = directory.toAbsolutePath().normalize();
             keyDirectory = keyDirectory.toAbsolutePath().normalize();
@@ -62,6 +68,13 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
         require(isPositive(uploadTtl), "upload-ttl");
         require(isPositive(orphanGrace), "orphan-grace");
         require(isPositive(reaperInterval), "reaper-interval");
+    }
+
+    public AttachmentProperties(Path directory, Path keyDirectory, String activeKeyId, DataSize maxFileBytes,
+            DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes, int maxOpenPerOwner, DataSize diskMarginBytes,
+            Duration uploadTtl, Duration orphanGrace, Duration reaperInterval) {
+        this(directory, keyDirectory, activeKeyId, maxFileBytes, stagingBudgetBytes, attachmentBudgetBytes,
+                maxOpenPerOwner, diskMarginBytes, uploadTtl, orphanGrace, reaperInterval, List.of());
     }
 
     private static boolean isPositive(Duration value) {

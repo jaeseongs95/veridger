@@ -52,57 +52,63 @@ public class AttachmentCheck {
     private final AttachmentStore store;
     private final AttachmentProperties properties;
     private final Clock clock;
+    private final AttachmentLocations locations;
 
     public AttachmentCheck(
             AttachmentMaintenanceService maintenance,
             AttachmentStore store,
             AttachmentProperties properties,
-            Clock clock) {
+            Clock clock, AttachmentLocations locations) {
         this.maintenance = maintenance;
         this.store = store;
         this.properties = properties;
         this.clock = clock;
+        this.locations = locations;
     }
 
     public Report run(boolean move) {
-        store.prepare();
         Instant now = clock.instant();
         int restored = 0;
-        for (StoredFile file : store.listQuarantined()) {
-            if (maintenance.keyUse(file.key()).state() == KeyState.IN_USE) {
-                if (move) {
-                    store.restore(file.key());
-                }
-                restored++;
-            }
-        }
         int orphansQuarantined = 0;
         int orphansWaiting = 0;
         int replacedQuarantined = 0;
-        for (StoredFile file : store.list()) {
-            KeyUse use = maintenance.keyUse(file.key());
-            switch (use.state()) {
-                case IN_USE -> {
-                }
-                case REPLACED -> {
-                    if (!now.isBefore(use.replacedAt().plus(properties.orphanGrace()))) {
-                        if (move) {
-                            store.quarantine(file.key());
-                        }
-                        replacedQuarantined++;
+        int quarantined = 0;
+        for (AttachmentStore target : locations.stores(store)) {
+            target.prepare();
+            for (StoredFile file : target.listQuarantined()) {
+                if (maintenance.keyUse(file.key()).state() == KeyState.IN_USE) {
+                    if (move) {
+                        target.restore(file.key());
                     }
+                    restored++;
                 }
-                case UNREFERENCED -> {
-                    if (!now.isBefore(file.lastModified().plus(properties.orphanGrace()))) {
-                        if (move) {
-                            store.quarantine(file.key());
+            }
+            for (StoredFile file : target.list()) {
+                KeyUse use = maintenance.keyUse(file.key());
+                switch (use.state()) {
+                    case IN_USE -> {
+                    }
+                    case REPLACED -> {
+                        if (!now.isBefore(use.replacedAt().plus(properties.orphanGrace()))) {
+                            if (move) {
+                                target.quarantine(file.key());
+                            }
+                            replacedQuarantined++;
                         }
-                        orphansQuarantined++;
-                    } else {
-                        orphansWaiting++;
+                    }
+                    case UNREFERENCED -> {
+                        if (!now.isBefore(file.lastModified().plus(properties.orphanGrace()))) {
+                            if (move) {
+                                target.quarantine(file.key());
+                            }
+                            orphansQuarantined++;
+                        } else {
+                            orphansWaiting++;
+                        }
                     }
                 }
             }
+            quarantined += target.listQuarantined().size();
         }
         Set<String> attachmentIds = new LinkedHashSet<>();
         Set<String> missing = new LinkedHashSet<>();
@@ -114,12 +120,17 @@ public class AttachmentCheck {
                 damaged.add(attachmentId);
                 continue;
             }
-            if (entry.current() == null || !store.exists(entry.current().storageKey())) {
+            if (entry.current() == null) {
+                missing.add(attachmentId);
+                continue;
+            }
+            AttachmentStore target = store.at(entry.current().storageDirectory());
+            if (!target.exists(entry.current().storageKey())) {
                 missing.add(attachmentId);
                 continue;
             }
             try {
-                Content verified = store.verify(entry.current().storageKey(), entry.current().keyId());
+                Content verified = target.verify(entry.current().storageKey(), entry.current().keyId());
                 if (verified.sizeBytes() != entry.file().sizeBytes()
                         || !Objects.equals(verified.sha256(), entry.file().contentSha256())) {
                     damaged.add(attachmentId);
@@ -135,7 +146,6 @@ public class AttachmentCheck {
         }
         damaged.removeAll(missing);
         List<String> unreferenced = maintenance.unreferencedAttachmentIds();
-        int quarantined = store.listQuarantined().size();
         return new Report(
                 attachmentIds.size(),
                 orphansQuarantined,
@@ -153,7 +163,10 @@ public class AttachmentCheck {
      * {@link #run(boolean) run} moves it back.
      */
     public int purgeQuarantine(OwnerIdentity actor) {
-        int deleted = store.purgeQuarantine(key -> maintenance.keyUse(key).state() != KeyState.IN_USE);
+        int deleted = 0;
+        for (AttachmentStore target : locations.stores(store)) {
+            deleted += target.purgeQuarantine(key -> maintenance.keyUse(key).state() != KeyState.IN_USE);
+        }
         if (deleted > 0) {
             maintenance.auditOrphansPurged(actor, deleted);
         }

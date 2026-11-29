@@ -27,7 +27,8 @@ public class AttachmentStorageRepository {
             rs.getInt("rev"),
             StorageKey.of(rs.getString("storage_key")),
             rs.getString("key_id"),
-            UtcTime.read(rs, "created_at"));
+            UtcTime.read(rs, "created_at"),
+            rs.getString("storage_directory"));
 
     private final JdbcClient jdbc;
 
@@ -36,19 +37,20 @@ public class AttachmentStorageRepository {
     }
 
     public void insert(AttachmentStorage storage) {
-        jdbc.sql("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?)")
+        jdbc.sql("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)")
                 .param(storage.attachmentId())
                 .param(storage.seq())
                 .param(storage.rev())
                 .param(storage.storageKey().hex())
                 .param(storage.keyId())
                 .param(UtcTime.toDb(storage.createdAt()))
+                .param(storage.storageDirectory())
                 .update();
     }
 
     public Optional<AttachmentStorage> current(String attachmentId, int seq) {
-        return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at FROM attachment_storage s "
+        return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory FROM attachment_storage s "
                 + "WHERE s.attachment_id = ? AND s.seq = ? AND " + CURRENT_FILTER)
                 .param(attachmentId).param(seq).query(MAPPER).optional();
     }
@@ -59,13 +61,13 @@ public class AttachmentStorageRepository {
     }
 
     public List<AttachmentStorage> currents() {
-        return jdbc.sql("SELECT s.attachment_id, s.seq, s.rev, s.storage_key, s.key_id, s.created_at "
+        return jdbc.sql("SELECT s.attachment_id, s.seq, s.rev, s.storage_key, s.key_id, s.created_at, s.storage_directory "
                 + "FROM attachment_storage s WHERE " + CURRENT_FILTER + " ORDER BY s.attachment_id, s.seq")
                 .query(MAPPER).list();
     }
 
     public List<AttachmentStorage> currentsOfKey(String keyId) {
-        return jdbc.sql("SELECT s.attachment_id, s.seq, s.rev, s.storage_key, s.key_id, s.created_at "
+        return jdbc.sql("SELECT s.attachment_id, s.seq, s.rev, s.storage_key, s.key_id, s.created_at, s.storage_directory "
                 + "FROM attachment_storage s WHERE " + CURRENT_FILTER + " AND s.key_id = ? "
                 + "ORDER BY s.attachment_id, s.seq")
                 .param(keyId).query(MAPPER).list();
@@ -82,13 +84,13 @@ public class AttachmentStorageRepository {
     }
 
     public Optional<AttachmentStorage> byStorageKey(StorageKey storageKey) {
-        return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at FROM attachment_storage "
+        return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory FROM attachment_storage "
                 + "WHERE storage_key = ?")
                 .param(storageKey.hex()).query(MAPPER).optional();
     }
 
     public Optional<AttachmentStorage> at(String attachmentId, int seq, int rev) {
-        return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at FROM attachment_storage "
+        return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory FROM attachment_storage "
                 + "WHERE attachment_id = ? AND seq = ? AND rev = ?")
                 .param(attachmentId).param(seq).param(rev).query(MAPPER).optional();
     }

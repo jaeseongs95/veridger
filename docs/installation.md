@@ -85,6 +85,12 @@ lists the one host name that it passes in the allowed hosts of the service (`--m
 `X-Forwarded-For` and `X-Forwarded-Proto` from the loopback address only. The servers read the driver registration file and the secret directory
 through `spring.config.import`, which the installers put into the service definition (see Installation); `ledger-cli` reads them by default.
 
+### Choosing an attachment directory
+
+Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
+
+Add the path to the `ledger.attachments.allowed-directories` list in `local.yaml` and restart both services. Select and save the path in the administrator's **Attachments** page. Uploads that begin after the change use the selected path. Earlier uploads and files remain in their original directories. Keep those directories mounted and backed up.
+
 ## Installation
 
 Two installers cover three targets: a personal PC and a Windows server run `deploy\install.cmd`, a Linux server runs

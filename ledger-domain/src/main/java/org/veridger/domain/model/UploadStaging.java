@@ -28,5 +28,14 @@ public record UploadStaging(
         UploadState state,
         Instant expiresAt,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        String storageDirectory) {
+
+    public UploadStaging(String id, String attachmentId, int seq, AuthorId owner, String operationKey, String fileName,
+            String mediaType, long declaredSize, Sha256 declaredSha256, long receivedBytes, long storedBytes,
+            long nextSequence, Sha256 lastChunkSha256, StorageKey storageKey, String keyId, UploadState state,
+            Instant expiresAt, Instant createdAt, Instant updatedAt) {
+        this(id, attachmentId, seq, owner, operationKey, fileName, mediaType, declaredSize, declaredSha256, receivedBytes,
+                storedBytes, nextSequence, lastChunkSha256, storageKey, keyId, state, expiresAt, createdAt, updatedAt, null);
+    }
 }
