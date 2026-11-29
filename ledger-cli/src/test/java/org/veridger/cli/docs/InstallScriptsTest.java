@@ -281,7 +281,32 @@ class InstallScriptsTest {
                     .as("no UTF-8 BOM in %s", rel).isFalse();
         }
         String codex = java.nio.file.Files.readString(homeDir.resolve(".codex/hooks.json"), StandardCharsets.UTF_8);
-        assertThat(codex).contains("echo keep", "ledger-client-hook.jar\\\" codex");
+        assertThat(codex).contains("echo keep");
+        // Execute the installed command, including its quoting, rather than bypassing it with & $java.
+        var codexDocument = new tools.jackson.databind.ObjectMapper().readTree(codex);
+        String installedCommand = codexDocument.at("/hooks/PreToolUse/1/hooks/0/command").stringValue();
+        java.nio.file.Path hookInput = tmp.resolve("hook-input.json");
+        java.nio.file.Path hookOutput = tmp.resolve("hook-output.txt");
+        java.nio.file.Files.writeString(hookInput,
+                "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"install-smoke\","
+                + "\"tool_name\":\"mcp__veridger__ledger_ledger_whoami\",\"tool_input\":{}}",
+                StandardCharsets.UTF_8);
+        Process installedHook = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", installedCommand)
+                .redirectInput(hookInput.toFile()).redirectErrorStream(true)
+                .redirectOutput(hookOutput.toFile()).start();
+        assertThat(installedHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        String hookResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
+        assertThat(installedHook.exitValue()).as(hookResult).isZero();
+        assertThat(hookResult).contains("\"_hostAttestation\":\"codex:install-smoke\"");
+        Process powershellHook = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
+                "-EncodedCommand", java.util.Base64.getEncoder().encodeToString(
+                        installedCommand.getBytes(StandardCharsets.UTF_16LE)))
+                .redirectInput(hookInput.toFile()).redirectErrorStream(true)
+                .redirectOutput(hookOutput.toFile()).start();
+        assertThat(powershellHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        String powershellResult = new String(java.nio.file.Files.readAllBytes(hookOutput), StandardCharsets.UTF_8);
+        assertThat(powershellHook.exitValue()).as(powershellResult).isZero();
+        assertThat(powershellResult).contains("\"_hostAttestation\":\"codex:install-smoke\"");
         String claude = java.nio.file.Files.readString(homeDir.resolve(".claude/settings.json"), StandardCharsets.UTF_8);
         assertThat(claude).contains("\"theme\":", "ledger-client-hook.jar\\\" claude");
         String agy = java.nio.file.Files.readString(homeDir.resolve(".gemini/config/hooks.json"), StandardCharsets.UTF_8);
@@ -300,6 +325,9 @@ class InstallScriptsTest {
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertThat(proc2.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out2).isTrue();
         assertThat(proc2.exitValue()).as(out2).isZero();
+        var reinstalled = new tools.jackson.databind.ObjectMapper().readTree(
+                java.nio.file.Files.readString(homeDir.resolve(".codex/hooks.json"), StandardCharsets.UTF_8));
+        assertThat(reinstalled.at("/hooks/PreToolUse").size()).isEqualTo(2);
     }
 
     @Test

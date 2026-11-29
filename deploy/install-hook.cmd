@@ -230,7 +230,13 @@ try {
       $keep = $true
       if ($_ -and $_.PSObject.Properties['hooks'] -and $_.hooks) {
         foreach ($h in @($_.hooks)) {
-          if ($h -and $h.PSObject.Properties['command'] -and ([string]$h.command) -like '*ledger-client-hook.jar*') { $keep = $false }
+          if ($h -and $h.PSObject.Properties['command']) {
+            $oldCommand = [string]$h.command
+            if ($oldCommand -match '^powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') {
+              try { $oldCommand = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) } catch { }
+            }
+            if ($oldCommand -like '*ledger-client-hook.jar*') { $keep = $false }
+          }
         }
       }
       $keep
@@ -242,7 +248,12 @@ try {
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
-  if ($hosts -contains 'codex') { Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" codex') }
+  if ($hosts -contains 'codex') {
+    # Codex uses the session shell on Windows. Encode an explicit invocation so both cmd and PowerShell preserve paths.
+    $codexScript = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' codex; exit `$LASTEXITCODE"
+    $codexCommand = 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codexScript))
+    Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' $codexCommand
+  }
   if ($hosts -contains 'claude') { Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" claude') }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
