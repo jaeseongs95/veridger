@@ -300,18 +300,17 @@ class AttachmentsUploadCommandsTest {
     }
 
     @Test
-    void anEmptyFileIsSentAsOneEmptyChunk(Cli cli) throws Exception {
+    @DisplayName("a file of 0 bytes is sent as no chunk at all: the server refuses an empty chunk and seals the file at finish")
+    void anEmptyFileIsSentAsNoChunk(Cli cli) throws Exception {
         Path empty = write("empty.bin", new byte[0]);
         FakeServer fake = new FakeServer();
         Upload upload = fake.stage(TICKET_A, "empty.bin", new byte[0]);
-        fake.override = request -> "POST".equals(request.method()) ? Reply.json(200,
-                "{\"sequence\":0,\"received\":0}") : null;
 
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             RecordingOutput sent = new RecordingOutput();
             assertThat(send(cli, sent, empty, upload.id, TICKET_A, server.url()).exitCode()).isZero();
             assertThat(mapper.readValue(sent.info(), UploadClient.Sent.class).received()).isZero();
-            assertThat(server.requests().stream().filter(request -> "POST".equals(request.method()))).hasSize(1);
+            assertThat(server.requests()).noneMatch(request -> "POST".equals(request.method()));
         }
     }
 
@@ -407,19 +406,109 @@ class AttachmentsUploadCommandsTest {
     }
 
     @Test
-    void theSingleFileSendNeedsAWellFormedTicketAndKnowsNoOauth(Cli cli) throws Exception {
+    @DisplayName("the ticket is never an argument: --upload-ticket is refused, the ticket comes from a file or from the standard input")
+    void theSingleFileSendTakesTheTicketFromAFileOrTheStandardInputOnly(Cli cli) throws Exception {
+        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
+        Path data = write("data.bin", content);
+        FakeServer fake = new FakeServer();
+        Upload upload = fake.stage(TICKET_A, "data.bin", content);
+        String id = UUID.randomUUID().toString();
+
+        // the argument form is gone: refused as an unknown option, before anything is read or sent
+        assertThat(run(cli, new RecordingOutput(), "attachments-send", data.toString(), "--upload-id=" + id,
+                "--upload-ticket=" + TICKET_A).code()).contains(ErrorCode.UNKNOWN_OPTION);
+
+        try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
+            RecordingOutput viaStdin = new RecordingOutput();
+            assertThat(cli.withStandardInput(TICKET_A + "\r\nnot the ticket\n").run(tmp.resolve("secrets"), null,
+                    viaStdin, "attachments-send", data.toString(), "--upload-id=" + upload.id,
+                    "--upload-ticket-file=-", "--url=" + server.url()).exitCode()).isZero();
+            assertThat(upload.received.toByteArray()).isEqualTo(content);
+            assertThat(viaStdin.info()).doesNotContain(TICKET_A);
+            assertThat(server.requests()).allSatisfy(request -> assertThat(request.headers())
+                    .containsEntry("x-veridger-upload", TICKET_A));
+        }
+    }
+
+    @Test
+    void aTicketFileThatIsMissingEmptyOrNotATicketIsRefusedWithoutShowingIt(Cli cli) throws Exception {
         Path data = write("data.bin", new byte[] {1});
         String id = UUID.randomUUID().toString();
+        String[] base = {"attachments-send", data.toString(), "--upload-id=" + id};
+
         assertThat(run(cli, new RecordingOutput(), "attachments-send", data.toString(), "--upload-id=" + id)
                 .code()).contains(ErrorCode.MISSING_ARGUMENT);
-        assertThat(run(cli, new RecordingOutput(), "attachments-send", data.toString(), "--upload-id=" + id,
-                "--upload-ticket=not a ticket").code()).contains(ErrorCode.INVALID_OPTION_VALUE);
-        assertThat(run(cli, new RecordingOutput(), "attachments-send", data.toString(), "--upload-id=" + id,
-                "--upload-ticket=" + TICKET_A, "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
         assertThat(run(cli, new RecordingOutput(), "attachments-send", "--upload-id=" + id,
-                "--upload-ticket=" + TICKET_A).code()).contains(ErrorCode.MISSING_ARGUMENT);
+                "--upload-ticket-file=" + ticketFile(TICKET_A)).code()).contains(ErrorCode.MISSING_ARGUMENT);
         assertThat(run(cli, new RecordingOutput(), "attachments-send", data.toString(), "other", "--upload-id=" + id,
-                "--upload-ticket=" + TICKET_A).code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
+                "--upload-ticket-file=" + ticketFile(TICKET_A)).code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
+        assertThat(run(cli, new RecordingOutput(), base[0], base[1], base[2],
+                "--upload-ticket-file=" + tmp.resolve("missing.txt")).code())
+                .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        assertThat(run(cli, new RecordingOutput(), base[0], base[1], base[2],
+                "--upload-ticket-file=" + tmp).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        for (String content : new String[] {"", "\n", "not a ticket\n", "a".repeat(2049) + ".b\n",
+                "a".repeat(5000)}) {
+            Path file = Files.writeString(tmp.resolve("ticket.txt"), content);
+            Outcome refused = run(cli, new RecordingOutput(), base[0], base[1], base[2],
+                    "--upload-ticket-file=" + file);
+            assertThat(refused.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+            assertThat(refused.refusal().orElseThrow().arguments()).noneMatch(argument -> argument.contains("a.b"));
+        }
+        assertThat(run(cli, new RecordingOutput(), base[0], base[1], base[2], "--upload-ticket-file=" + ticketFile(TICKET_A),
+                "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
+    }
+
+    @Test
+    @DisplayName("a chunk that the server answers with 409 ARTIFACT_BUSY is sent again, and a server that stays busy stops the transfer with the advice to run the same command")
+    void aBusyChunkIsRetriedAndAnEndlessBusyServerStopsTheTransfer(Cli cli) throws Exception {
+        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
+        Path data = write("data.bin", content);
+        FakeServer fake = new FakeServer();
+        Upload upload = fake.stage(TICKET_A, "data.bin", content);
+        AtomicInteger posts = new AtomicInteger();
+        fake.override = request -> "POST".equals(request.method()) && posts.incrementAndGet() <= 2
+                ? Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}") : null;
+
+        try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
+            // busy twice, then accepted: two waits (1 and 2 seconds), the file arrives
+            RecordingOutput sent = new RecordingOutput();
+            assertThat(send(cli, sent, data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
+            assertThat(posts.get()).isEqualTo(3);
+            assertThat(upload.received.toByteArray()).isEqualTo(content);
+        }
+        Upload stuck = fake.stage("stuck.ticket", "data.bin", content);
+        fake.override = request -> "POST".equals(request.method()) ? Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}")
+                : null;
+        try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
+            // still busy after the retries (1, 2 and 4 seconds): four tries, and the stop says that the same command resumes it
+            Outcome stopped = send(cli, new RecordingOutput(), data, stuck.id, "stuck.ticket", server.url());
+            assertThat(stopped.code()).contains(ErrorCode.ATTACHMENTS_UPLOAD_STOPPED);
+            assertThat(stopped.refusal().orElseThrow().arguments()).contains("ATTACHMENTS_TRANSFER_BUSY");
+            assertThat(server.requests().stream().filter(request -> "POST".equals(request.method()))).hasSize(4);
+        }
+        // a bundle has no resume report: the failure itself carries the advice
+        Path list = Files.writeString(tmp.resolve("busy.txt"), data.getFileName().toString());
+        FakeServer bundle = new FakeServer();
+        bundle.stage(TICKET_B, "data.bin", content);
+        bundle.override = request -> "POST".equals(request.method()) ? Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}")
+                : null;
+        try (TransferTestServer server = TransferTestServer.start(bundle::handle)) {
+            assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+                    "--staging=" + staging(bundle), "--url=" + server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_BUSY);
+        }
+    }
+
+    @Test
+    @DisplayName("a 2xx answer that is far larger than an answer of the server is refused instead of read in full")
+    void anAnswerThatIsTooLargeIsAFailedTransfer(Cli cli) throws Exception {
+        Path data = write("data.bin", new byte[] {1});
+        String huge = "{\"state\":\"" + "x".repeat(100_000) + "\"}";
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200, huge))) {
+            assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, server.url())
+                    .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        }
     }
 
     @Test
@@ -565,8 +654,13 @@ class AttachmentsUploadCommandsTest {
         return copy;
     }
 
-    private Outcome send(Cli cli, RecordingOutput output, Path file, String uploadId, String ticket, String url) {
+    private Path ticketFile(String ticket) throws Exception {
+        return Files.writeString(Files.createTempFile(tmp, "ticket-", ".txt"), ticket + "\r\nsecond line\n");
+    }
+
+    private Outcome send(Cli cli, RecordingOutput output, Path file, String uploadId, String ticket, String url)
+            throws Exception {
         return run(cli, output, "attachments-send", file.toString(), "--upload-id=" + uploadId,
-                "--upload-ticket=" + ticket, "--url=" + url);
+                "--upload-ticket-file=" + ticketFile(ticket), "--url=" + url);
     }
 }

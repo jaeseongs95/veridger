@@ -41,6 +41,8 @@ public class AttachmentsDownloadCommand implements Command {
     private static final String OUT = "out";
     private static final String URL = "url";
     private static final Duration TIMEOUT = Duration.ofSeconds(120);
+    /** How long the body of the answer may deliver nothing before the transfer is given up. */
+    private static final Duration IDLE = Duration.ofSeconds(30);
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final int BUFFER_BYTES = 65_536;
 
@@ -119,10 +121,11 @@ public class AttachmentsDownloadCommand implements Command {
                 .header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
                 InputStream body = TransferHttp.send(client, request, base).body();
+                IdleInput input = new IdleInput(body, IDLE);
                 var sink = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long total = 0L;
-            for (int read = read(body, buffer, base); read >= 0; read = read(body, buffer, base)) {
+            for (int read = read(input, buffer, base); read >= 0; read = read(input, buffer, base)) {
                 total += read;
                 if (total > plan.size()) {
                     throw invalid(target, "downloaded size or SHA-256 does not match");
@@ -132,9 +135,9 @@ public class AttachmentsDownloadCommand implements Command {
         }
     }
 
-    private static int read(InputStream body, byte[] buffer, URI base) {
+    private static int read(IdleInput input, byte[] buffer, URI base) {
         try {
-            return body.read(buffer);
+            return input.read(buffer);
         } catch (IOException interrupted) {
             throw TransferHttp.failed(base, interrupted.getClass().getSimpleName());
         }

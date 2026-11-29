@@ -16,6 +16,7 @@ import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Page;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.attachment.UploadService.BeginPlan;
 import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.ClosedFile;
@@ -97,11 +98,11 @@ public class AttachmentFlow {
     }
 
     /** Receives one decoded chunk of an upload that belongs to {@code owner}, the author of a verified upload ticket. */
-    public Received ticketChunk(AuthorId owner, String uploadId, long sequence, byte[] plain, String chunkSha256) {
+    public Received ticketChunk(AuthorId owner, TicketBinding binding, String uploadId, long sequence, byte[] plain, String chunkSha256) {
         return receive(sequence, plain, chunkSha256, new ChunkAuthority() {
             @Override
             public ChunkPlan plan(long next, int length, Sha256 sha) {
-                return service.planTicketChunk(owner, uploadId, next, length, sha);
+                return service.planTicketChunk(owner, binding, uploadId, next, length, sha);
             }
 
             @Override
@@ -112,8 +113,8 @@ public class AttachmentFlow {
     }
 
     /** Upload status for the author of a verified upload ticket: where the transfer of one file resumes. */
-    public Status ticketUploadStatus(AuthorId owner, String uploadId) {
-        return service.ticketUploadStatus(owner, uploadId);
+    public Status ticketUploadStatus(AuthorId owner, TicketBinding binding, String uploadId) {
+        return service.ticketUploadStatus(owner, binding, uploadId);
     }
 
     private interface ChunkAuthority {

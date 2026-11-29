@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -72,7 +73,7 @@ class AttachmentTransferControllersTest {
                 .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> controller.progress(ticket, OTHER_UPLOAD))
                 .isInstanceOf(ResponseStatusException.class);
-        verify(flow, never()).ticketChunk(any(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any(), anyString());
+        verify(flow, never()).ticketChunk(any(), any(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any(), anyString());
         verify(file, never()).getBytes();
     }
 
@@ -84,8 +85,8 @@ class AttachmentTransferControllersTest {
         MultipartFile file = mock(MultipartFile.class);
         byte[] bytes = {1, 2, 3, 4};
         when(file.getBytes()).thenReturn(bytes);
-        when(flow.ticketChunk(AuthorId.of(AUTHOR), UPLOAD, 2L, bytes, SHA)).thenReturn(new Received(2, 4));
-        when(flow.ticketUploadStatus(AuthorId.of(AUTHOR), UPLOAD)).thenReturn(new Status("upload", UPLOAD, ATTACHMENT,
+        when(flow.ticketChunk(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD, 2L, bytes, SHA)).thenReturn(new Received(2, 4));
+        when(flow.ticketUploadStatus(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD)).thenReturn(new Status("upload", UPLOAD, ATTACHMENT,
                 0, "STAGING", "a.bin", "application/octet-stream", 4L, SHA, clock.instant(), 4L, 3L, null));
 
         assertThat(controller.upload(ticket, UPLOAD, 2, SHA, file)).isEqualTo(new Received(2, 4));

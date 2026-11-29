@@ -19,6 +19,7 @@ import org.veridger.application.attachment.UploadCommands.BegunFile;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
@@ -305,7 +306,7 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public ChunkPlan planChunk(String actor, String uploadId, long sequence, int chunkBytes, Sha256 chunkSha256) {
-        return planFor(optionalOwner(actor), uploadId, sequence, chunkBytes, chunkSha256);
+        return planFor(optionalOwner(actor), null, uploadId, sequence, chunkBytes, chunkSha256);
     }
 
     /**
@@ -313,13 +314,14 @@ public class UploadService {
      * that author, who must still hold a live grant.
      */
     @Transactional(readOnly = true)
-    public ChunkPlan planTicketChunk(AuthorId owner, String uploadId, long sequence, int chunkBytes,
-            Sha256 chunkSha256) {
+    public ChunkPlan planTicketChunk(AuthorId owner, TicketBinding binding, String uploadId, long sequence,
+            int chunkBytes, Sha256 chunkSha256) {
         gate.requireAnyLiveGrant(owner);
-        return planFor(owner, uploadId, sequence, chunkBytes, chunkSha256);
+        return planFor(owner, binding, uploadId, sequence, chunkBytes, chunkSha256);
     }
 
-    private ChunkPlan planFor(AuthorId caller, String uploadId, long sequence, int chunkBytes, Sha256 chunkSha256) {
+    private ChunkPlan planFor(AuthorId caller, TicketBinding binding, String uploadId, long sequence, int chunkBytes,
+            Sha256 chunkSha256) {
         if (sequence < 0) {
             throw ValidationException.invalid("sequence", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
@@ -327,7 +329,7 @@ public class UploadService {
             throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
-        UploadStaging row = findOwnedUpload(caller, uploadId);
+        UploadStaging row = findOwnedUpload(caller, binding, uploadId);
         if (row.state() != UploadState.STAGING) {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT,
                     List.of("Upload is already completed"));
@@ -478,18 +480,18 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public Status uploadStatus(String actor, String uploadId) {
-        return uploadStatusFor(optionalOwner(actor), uploadId);
+        return uploadStatusFor(optionalOwner(actor), null, uploadId);
     }
 
     /** As {@link #uploadStatus}, for the author named by a signed upload ticket, who must still hold a live grant. */
     @Transactional(readOnly = true)
-    public Status ticketUploadStatus(AuthorId owner, String uploadId) {
+    public Status ticketUploadStatus(AuthorId owner, TicketBinding binding, String uploadId) {
         gate.requireAnyLiveGrant(owner);
-        return uploadStatusFor(owner, uploadId);
+        return uploadStatusFor(owner, binding, uploadId);
     }
 
-    private Status uploadStatusFor(AuthorId caller, String uploadId) {
-        UploadStaging row = findOwnedUpload(caller, uploadId);
+    private Status uploadStatusFor(AuthorId caller, TicketBinding binding, String uploadId) {
+        UploadStaging row = findOwnedUpload(caller, binding, uploadId);
         return new Status(
                 "upload",
                 row.id(),
@@ -624,6 +626,11 @@ public class UploadService {
     }
 
     private UploadStaging findOwnedUpload(AuthorId caller, String uploadId) {
+        return findOwnedUpload(caller, null, uploadId);
+    }
+
+    /** As above; a ticket binding, when given, has to be what the upload row declares, or the upload is not found. */
+    private UploadStaging findOwnedUpload(AuthorId caller, TicketBinding binding, String uploadId) {
         if (!isUuid(uploadId)) {
             throw notFound(uploadId);
         }
@@ -631,6 +638,10 @@ public class UploadService {
         if (caller == null) {
             gate.requireAnyLiveGrant(row.owner());
         } else if (!Objects.equals(row.owner(), caller)) {
+            throw notFound(uploadId);
+        }
+        if (binding != null && !(Objects.equals(row.attachmentId(), binding.attachmentId())
+                && row.declaredSize() == binding.size() && Objects.equals(row.declaredSha256().hex(), binding.sha256()))) {
             throw notFound(uploadId);
         }
         return row;

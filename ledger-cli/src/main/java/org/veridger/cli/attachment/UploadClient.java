@@ -46,6 +46,9 @@ public class UploadClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(UploadClient.class);
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
+    private static final List<Duration> BUSY_WAITS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4));
+    /** An answer of this server is a few hundred bytes; anything much larger is not one. */
+    private static final int MAX_ANSWER_BYTES = 65_536;
 
     /** Outcome of a send attempt: either complete or stopped with server resume coordinates. */
     public sealed interface Outcome {
@@ -113,7 +116,7 @@ public class UploadClient {
             }
             List<FileSent> sent = new ArrayList<>(pending.size());
             for (PendingFile item : pending) {
-                sendChunks(item.path(), item.result().size(), item.received(), item.sequence(), false,
+                sendChunks(item.path(), item.result().size(), item.received(), item.sequence(),
                         (sequence, received, data) -> sendChunk(client, base, item.ticket(), item.uploadId(),
                                 sequence, data, received));
                 requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
@@ -148,7 +151,7 @@ public class UploadClient {
     private Outcome sendAndVerify(HttpClient client, URI base, String ticket, Path file, String uploadId,
             String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
         try {
-            sendChunks(file, local.size(), offset, sequence, true,
+            sendChunks(file, local.size(), offset, sequence,
                     (seqNo, received, data) -> sendChunk(client, base, ticket, uploadId, seqNo, data, received));
             requireUnchanged(file, local);
             return new Sent(uploadId, attachmentId, seq, local.size());
@@ -173,10 +176,10 @@ public class UploadClient {
     }
 
     private static void sendChunks(Path file, long size, long startOffset, long firstSequence,
-            boolean sendEmptyChunk, ChunkSender sender) {
+            ChunkSender sender) {
         long offset = startOffset;
         long sequence = firstSequence;
-        boolean more = offset < size || (sendEmptyChunk && size == 0L && sequence == 0L);
+        boolean more = offset < size;
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
             while (more) {
                 int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, size - offset);
@@ -229,7 +232,46 @@ public class UploadClient {
         return read(base, TransferHttp.send(client, request, base).body(), UploadStatusPayload.class);
     }
 
+    /**
+     * Sends one chunk. A server that answers 409 {@code ARTIFACT_BUSY} (the same file is being appended to) is asked again after
+     * a short wait, three times (1, 2 and 4 seconds); if it is still busy the transfer stops with a failure that says that the
+     * same command resumes it.
+     */
     private void sendChunk(HttpClient client, URI base, String ticket, String uploadId, long sequence, byte[] data,
+            long expectedReceived) {
+        for (int retry = 0;; retry++) {
+            try {
+                sendChunkOnce(client, base, ticket, uploadId, sequence, data, expectedReceived);
+                return;
+            } catch (FailureException refused) {
+                if (!isBusy(refused)) {
+                    throw refused;
+                }
+                if (retry == BUSY_WAITS.size()) {
+                    throw new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_BUSY, base.toString(),
+                            Integer.toString(retry + 1));
+                }
+                pause(BUSY_WAITS.get(retry), base);
+            }
+        }
+    }
+
+    private static boolean isBusy(FailureException refused) {
+        List<String> arguments = refused.arguments();
+        return refused.code() == ErrorCode.ATTACHMENTS_TRANSFER_REFUSED && arguments.size() > 2
+                && "409".equals(arguments.get(1)) && "ARTIFACT_BUSY".equals(arguments.get(2));
+    }
+
+    private static void pause(Duration wait, URI base) {
+        try {
+            Thread.sleep(wait);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw TransferHttp.failed(base, "interrupted");
+        }
+    }
+
+    private void sendChunkOnce(HttpClient client, URI base, String ticket, String uploadId, long sequence, byte[] data,
             long expectedReceived) {
         String boundary = UUID.randomUUID().toString();
         ByteArrayOutputStream form = new ByteArrayOutputStream(data.length + 512);
@@ -259,7 +301,11 @@ public class UploadClient {
 
     private <T> T read(URI base, InputStream body, Class<T> type) {
         try (body) {
-            T value = json.readValue(body.readAllBytes(), type);
+            byte[] answer = body.readNBytes(MAX_ANSWER_BYTES + 1);
+            if (answer.length > MAX_ANSWER_BYTES) {
+                throw TransferHttp.failed(base, "AnswerTooLarge");
+            }
+            T value = json.readValue(answer, type);
             if (value == null) {
                 throw TransferHttp.failed(base, "EmptyAnswer");
             }

@@ -196,16 +196,16 @@ The history and detail views retain source references on older records.
   Call `artifact_finish` in the same MCP session, then use its `attachmentId` as `attachment_id` on the ledger write.
   The owner can adjust the normalized JSON file list limit under **Attachments → Upload limit**. The default is 256 KiB.
   Keep the staging JSON private until the transfer is complete: the upload tickets are its credential.
-  `attachments-send <file> --upload-id=<id> --upload-ticket=<ticket>` sends one file the same way.
+  `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file>` sends one file the same way; the ticket is read from the first line of the file, or from the standard input when the file is `-`, and never from an argument, which would stay in the process list, the shell history and the log of a tool call. A file of 0 bytes is sent as no chunk at all: `artifact_finish` seals it. A server that answers `ARTIFACT_BUSY` for a chunk is asked again three times (1, 2 and 4 seconds); if it is still busy the command stops and the same command resumes it.
 - **Server address.** `--url` is the address of the server, `scheme://host[:port]`; an MCP address such as `https://host/mcp` is reduced to
   its `scheme://host[:port]`, so the path is ignored. Without it the CLI goes to the local server (`http://127.0.0.1:` and the MCP port of the install).
   The address is never taken from a plan or a ticket, so a forged plan cannot send a ticket to another host. Redirects are not followed.
 - **Tickets, not sign-in.** The credential of a file transfer is a short-lived HMAC-signed ticket that the server gave to an authenticated MCP
   call and that only this server process can check: `artifact_begin` issues one upload ticket per file (bound to the author, the attachment, the
-  upload, and the declared size and SHA-256; valid while the upload session lives, plus one hour at most), `artifact_read` issues one download ticket (bound
+  upload, and the declared size and SHA-256; it expires one hour after the session expiry of the moment it was issued, about 70 minutes after `artifact_begin` with the default 10 minute upload TTL, and does not slide), `artifact_read` issues one download ticket (bound
   to the author, the attachment and the file; five minutes). The two kinds cannot be used for each other. Permission is judged twice: when the ticket is
   issued (an authenticated MCP call with the author's grant) and again on every transfer (the ticket's signature, expiry and target, and the author's live grant).
-  A missing, forged, expired, foreign or wrong-kind ticket is `403`, and the answer never contains the ticket. `/mcp` and every other path keep the bearer token.
+  A missing, forged, expired, foreign or wrong-kind ticket, or a header sent twice, is `403`, and the answer never contains the ticket. The upload session itself slides (every chunk extends it by the upload TTL, default 10 minutes; an idle session is `409 ARTIFACT_EXPIRED`), but the ticket does not: a transfer that runs past the ticket expiry stops with `403` although the session is alive. Call `artifact_begin` again with the same `operationKey` and files: it answers the same upload ids with new upload tickets, and the transfer resumes from the position the server holds. The server checks that the attachment, the size and the SHA-256 of the ticket are the ones the upload declares. `/mcp` and every other path keep the bearer token.
 - **Reverse proxy and access gateways.** `GET /attachments/download`, `GET /attachments/upload-chunk` and `POST /attachments/upload-chunk` must reach the
   server without a user sign-in of the proxy or gateway in front of it (its access policy must let these paths through), because the
   signed ticket in the header `X-Veridger-Download` or `X-Veridger-Upload` is their authentication. A chunk is a `multipart/form-data` request of at most about

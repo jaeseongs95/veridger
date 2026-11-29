@@ -13,6 +13,13 @@ public final class UploadCommands {
     private UploadCommands() {
     }
 
+    /**
+     * What a signed upload ticket binds a transfer to besides the author and the upload: the attachment and the declared size and
+     * SHA-256 of the file. The ticket is signed, so a mismatch with the upload row is not expected; it is checked anyway.
+     */
+    public record TicketBinding(String attachmentId, long size, String sha256) {
+    }
+
     /** One file declared in an {@code artifact-begin} request. */
     public record BeginFile(String fileName, String mediaType, long size, String sha256) {
     }

@@ -455,6 +455,11 @@ class PackagedProductSystemTest {
             download(attachmentId, seq, saved);
             assertThat(Files.readAllBytes(saved)).isEqualTo(bytes.get(seq));
         }
+        // a file of 0 bytes goes through attachments-send as no chunk at all and is sealed by artifact_finish
+        String emptyAttachment = archiveEvidence("claude", hostId, author, "empty.txt", "");
+        Path emptySaved = work.resolve("downloaded-empty.bin");
+        download(emptyAttachment, 0, emptySaved);
+        assertThat(Files.readAllBytes(emptySaved)).isEmpty();
     }
 
     private void download(String attachmentId, int seq, Path target) throws IOException {
@@ -728,8 +733,9 @@ class PackagedProductSystemTest {
                         "files", List.of(mapper.readTree(prepared.out())))));
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
         String uploadTicket = begun.path("files").get(0).path("uploadTicket").asString();
+        Path ticketFile = Files.writeString(work.resolve(filename + ".ticket"), uploadTicket + "\n", StandardCharsets.UTF_8);
         JavaProcess.Result sent = cli(false, null, "attachments-send", file.toString(), "--upload-id=" + uploadId,
-                "--upload-ticket=" + uploadTicket,
+                "--upload-ticket-file=" + ticketFile,
                 "--url=http://127.0.0.1:" + port + "/mcp");
         assertThat(sent.exit()).as(sent.streams()).isZero();
         String attachmentId = begun.path("attachmentId").asString();

@@ -59,6 +59,11 @@ public final class TransferTestServer implements AutoCloseable {
             return new Reply(302, new byte[0], Map.of("Location", location));
         }
 
+        /** An answer that declares more bytes than it sends, then goes silent for the time and closes the connection. */
+        public static Reply stalled(byte[] body, long millis) {
+            return new Reply(200, body, Map.of(DECLARED_LENGTH, Integer.toString(body.length + 10), STALL, Long.toString(millis)));
+        }
+
         /** An answer that declares more bytes than it sends and then closes the connection. */
         public static Reply truncated(byte[] body) {
             return new Reply(200, body, Map.of(DECLARED_LENGTH, Integer.toString(body.length + 10)));
@@ -66,6 +71,7 @@ public final class TransferTestServer implements AutoCloseable {
     }
 
     private static final String DECLARED_LENGTH = "X-Test-Declared-Length";
+    private static final String STALL = "X-Test-Stall-Millis";
 
     private final HttpServer server;
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
@@ -88,7 +94,7 @@ public final class TransferTestServer implements AutoCloseable {
             Reply reply = handler.apply(request);
             String declared = reply.headers().get(DECLARED_LENGTH);
             reply.headers().forEach((name, value) -> {
-                if (!DECLARED_LENGTH.equals(name)) {
+                if (!DECLARED_LENGTH.equals(name) && !STALL.equals(name)) {
                     exchange.getResponseHeaders().add(name, value);
                 }
             });
@@ -97,6 +103,10 @@ public final class TransferTestServer implements AutoCloseable {
             try {
                 if (reply.body().length > 0) {
                     exchange.getResponseBody().write(reply.body());
+                    exchange.getResponseBody().flush();
+                }
+                if (reply.headers().containsKey(STALL)) {
+                    sleep(Long.parseLong(reply.headers().get(STALL)));
                 }
                 exchange.close();
             } catch (IOException shortBody) {
@@ -106,6 +116,14 @@ public final class TransferTestServer implements AutoCloseable {
         });
         server.start();
         return self;
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** The address of the server, {@code http://127.0.0.1:<port>}. */

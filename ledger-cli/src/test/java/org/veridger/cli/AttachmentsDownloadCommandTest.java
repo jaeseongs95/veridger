@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -125,6 +126,18 @@ class AttachmentsDownloadCommandTest {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         try (TransferTestServer server = TransferTestServer.start(request -> Reply.truncated(ORIGINAL))) {
+            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        }
+        assertNothingLeftBehind(target);
+    }
+
+    @Test
+    @DisplayName("a body that stops flowing is given up after the idle time: a failed transfer, the part file is removed")
+    void aStalledBodyIsGivenUpAndLeavesNoFile(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.stalled(ORIGINAL, 45_000))) {
             assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }

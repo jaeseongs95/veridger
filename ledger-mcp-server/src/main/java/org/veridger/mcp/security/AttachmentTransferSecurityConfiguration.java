@@ -2,6 +2,8 @@
 
 package org.veridger.mcp.security;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Predicate;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
@@ -56,7 +58,9 @@ public class AttachmentTransferSecurityConfiguration {
 
     private static AuthorizationManager<RequestAuthorizationContext> ticket(String header,
             Predicate<String> valid) {
-        return (authentication, context) -> new AuthorizationDecision(
-                valid.test(context.getRequest().getHeader(header)));
+        return (authentication, context) -> {
+            List<String> values = Collections.list(context.getRequest().getHeaders(header));
+            return new AuthorizationDecision(values.size() == 1 && valid.test(values.getFirst()));
+        };
     }
 }

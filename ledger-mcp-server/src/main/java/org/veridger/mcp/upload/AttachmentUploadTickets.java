@@ -13,9 +13,14 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Proof that an author staged one file with {@code artifact_begin}. It is the only credential of
  * {@code POST /attachments/upload-chunk} and {@code GET /attachments/upload-chunk}, and it is bound to the author, the
- * attachment, the upload, and the declared size and SHA-256 of that one file. The upload session itself expires after
- * its last chunk; the ticket outlives the session by a fixed grace only, so that a transfer that keeps sending never
- * runs into the ticket first.
+ * attachment, the upload, and the declared size and SHA-256 of that one file.
+ *
+ * <p>Two expiries apply. The upload session slides: it expires when no chunk arrives for the upload TTL, and every chunk
+ * extends it, which the server checks on every chunk (409 {@code ARTIFACT_EXPIRED}). The ticket does not slide: its expiry is
+ * fixed when it is issued, at the session expiry of that moment plus one hour. A transfer that runs longer than that (about 70
+ * minutes after the {@code artifact_begin} that issued the ticket, even though the session is alive) stops with 403. Calling
+ * {@code artifact_begin} again with the same {@code operationKey} and files is the way on: it answers the same upload ids
+ * with new tickets that run from the current session expiry, and the transfer resumes from the position the server holds.
  */
 @Component
 @ConditionalOnAttachments

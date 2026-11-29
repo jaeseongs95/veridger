@@ -36,7 +36,7 @@
 | `attachments-rekey` | `attachments-rekey --from=<keyId>` | 키 `<keyId>`로 쓴 첨부 파일을 활성 키 `ledger.attachments.active-key-id`(다른 키여야 합니다)로 다시 씁니다. 옛 파일은 `ledger.attachments.orphan-grace`가 지난 뒤 `attachments-check`가 `orphans/`로 옮깁니다 |
 | `attachments-key-create` | `attachments-key-create` | 키 디렉터리에 새 256비트 키 파일을 만들고(서비스 계정만 읽을 수 있습니다. Windows에서는 설치한 사용자와, 읽기만 하는 LocalService) 키 ID를 출력합니다. 키 자체는 출력하지 않으며, 새 업로드를 그 키로 쓰려면 `ledger.attachments.active-key-id`를 그 값으로 설정합니다 |
 | `attachments-prepare` | `attachments-prepare <file> [--name=<name>]` | 일반 파일 하나를 스트리밍으로 한 번 읽어 `artifact_begin`에 쓸 JSON(`fileName`, `size`, `sha256`, `mediaType`)을 출력합니다. 서버나 데이터베이스에 연결하지 않습니다 |
-| `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket=<ticket> [--url=<url>]` | `artifact_begin`이 준 서명된 업로드 티켓으로 파일 하나를 `POST /attachments/upload-chunk`에 HTTP로 전송합니다(유일한 자격이 티켓이며 MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다) |
+| `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file> [--url=<url>]` | `artifact_begin`이 준 서명된 업로드 티켓으로 파일 하나를 `POST /attachments/upload-chunk`에 HTTP로 전송합니다(티켓은 파일의 첫 줄에서 읽고 파일이 `-`이면 표준 입력에서 읽으며 인자로는 받지 않습니다. 유일한 자격이 티켓이며 MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다) |
 | `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | 파일을 계획하거나, `artifact_begin` 데이터(`--staging`)의 업로드 티켓으로 HTTP 전송합니다. 서버 주소는 `--url`이며 기본값은 로컬 서버입니다 |
 | `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다 |
 | `mcp-check` | `mcp-check [--url=<url>] [--oauth] [--ledger.mcp.token=<token>]` | OAuth 또는 고정 토큰으로 연결해 도구를 확인합니다 |
