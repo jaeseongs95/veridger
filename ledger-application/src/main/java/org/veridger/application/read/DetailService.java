@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -70,7 +71,7 @@ public class DetailService {
     }
 
     public record CaseView(String source, String issue, Long caseId, String observation, String evidence,
-            String sourceQuote, Instant observedAt, String by, Instant at) {
+            String sourceQuote, Instant observedAt, String by, Instant at, String attachmentId) {
     }
 
     public record RelationView(String kind, String other, RelationEnd end) {
@@ -315,15 +316,25 @@ public class DetailService {
         List<CaseView> out = new ArrayList<>();
         List<IssueId> sources = new ArrayList<>(List.of(root.id()));
         sources.addAll(mergeChain.mergedInto(root.id()));
+        Map<IssueId, List<IssueCase>> observations = new LinkedHashMap<>();
+        List<String> caseKeys = new ArrayList<>();
         for (IssueId source : sources) {
-            for (IssueCase c : cases.findByIssueIdOrderById(source)) {
+            List<IssueCase> observed = cases.findByIssueIdOrderById(source);
+            observations.put(source, observed);
+            observed.forEach(c -> caseKeys.add(source.value() + "|" + c.id()));
+        }
+        Map<String, String> attachments = historyQueries.caseAttachments(caseKeys);
+        for (var sourceCases : observations.entrySet()) {
+            IssueId source = sourceCases.getKey();
+            for (IssueCase c : sourceCases.getValue()) {
                 out.add(new CaseView("case", source.value(), c.id(), c.observation(), c.evidence(), c.sourceQuote(),
-                        c.observedAt(), c.recordedBy().value(), c.recordedAt()));
+                        c.observedAt(), c.recordedBy().value(), c.recordedAt(),
+                        attachments.get(source.value() + "|" + c.id())));
             }
             if (!Objects.equals(source, root.id())) {
                 Issue merged = issues.findById(source).orElseThrow();
                 out.add(new CaseView("merged_symptom", source.value(), null, Texts.orEmpty(merged.symptom()), null,
-                        null, null, null, merged.createdAt()));
+                        null, null, null, merged.createdAt(), null));
             }
         }
         out.sort(Comparator.comparing((CaseView c) -> c.observedAt() != null ? c.observedAt() : c.at())

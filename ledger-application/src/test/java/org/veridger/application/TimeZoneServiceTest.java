@@ -58,9 +58,9 @@ class TimeZoneServiceTest {
                 Scenario s = new Scenario(seoul);
                 SaveResult i = s.newIssue("i");
                 s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                        new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
+                        s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                                 Scenario.REASON, "repo/e2e", "Deliverable summary", "chk", "passed",
-                                "2026-11-05T19:00:00+09:00", null));
+                                "2026-11-05T19:00:00+09:00", null)));
                 assertThat(s.issue(i.id()).createdAt()).isEqualTo(NOON);
                 assertThat(s.bean(DeliverableRepository.class)
                         .findByTargetEntityAndTargetIdAndKindAndDeliverableRefAndLocationKey(DeliverableTarget.ISSUE,
@@ -128,9 +128,9 @@ class TimeZoneServiceTest {
                 new TimedField("checked_at", (s, text) -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                            new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
+                            s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
                                     Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "chk",
-                                    "passed", text, null));
+                                    "passed", text, null)));
                     return s.bean(DeliverableRepository.class)
                             .findByTargetEntityAndTargetIdAndKindAndDeliverableRefAndLocationKey(
                                     DeliverableTarget.ISSUE, i.id(), CodeValue.of("code_change"), Scenario.ref('a'),

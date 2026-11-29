@@ -61,14 +61,14 @@ class SecurityRemediationTest {
         SaveResult source = s.newIssue("merged source issue");
         save.save(sourceEditor, s.edit("issue", source.id(), 1L,
                 Map.of("title", "merged source issue edited", "owner_actor_id", sourceEditor)));
-        deliverables.recordDeliverable(sourceDeliverer, new RecordDeliverableCommand(Scenario.uuid(), "issue",
+        deliverables.recordDeliverable(sourceDeliverer, s.withEvidence(sourceDeliverer, new RecordDeliverableCommand(Scenario.uuid(), "issue",
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", null, null, null,
-                false));
-        deliverables.recordDeliverable(sourceAmender, new RecordDeliverableCommand(Scenario.uuid(), "issue",
+                false)));
+        deliverables.recordDeliverable(sourceAmender, s.withEvidence(sourceAmender, new RecordDeliverableCommand(Scenario.uuid(), "issue",
                 source.id(), "code_change", Scenario.ref('s'), Scenario.REASON, null, "source fix", "ci-check-1",
-                "passed", null, false));
-        transition.transition(sourceResolver, new TransitionCommand(Scenario.uuid(), "issue", source.id(),
-                s.issue(source.id()).version(), "RESOLVED", Scenario.REASON, null, null, null));
+                "passed", null, false)));
+        transition.transition(sourceResolver, s.withEvidence(sourceResolver, new TransitionCommand(Scenario.uuid(), "issue", source.id(),
+                s.issue(source.id()).version(), "RESOLVED", Scenario.REASON, null, null, null)));
         transition.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", source.id(),
                 s.issue(source.id()).version(), "MERGED", Scenario.REASON, null, null, root.id()));
 
@@ -77,12 +77,12 @@ class SecurityRemediationTest {
         // sourceEditor, sourceDeliverer, sourceAmender, and sourceResolver must all be blocked by SAME_SESSION
         for (String contributor : List.of(sourceEditor, sourceDeliverer, sourceAmender, sourceResolver)) {
             Expect.failure(() -> review.review(contributor,
-                    s.move("issue", root.id(), rootVersion, "VERIFIED", Scenario.EVIDENCE)),
+                    s.withEvidence(contributor, s.move("issue", root.id(), rootVersion, "VERIFIED", Scenario.EVIDENCE))),
                     TransitionCode.SAME_SESSION);
         }
 
         // An independent reviewer with verify scope succeeds
-        review.review(independentReviewer, s.move("issue", root.id(), rootVersion, "VERIFIED", Scenario.EVIDENCE));
+        review.review(independentReviewer, s.withEvidence(independentReviewer, s.move("issue", root.id(), rootVersion, "VERIFIED", Scenario.EVIDENCE)));
         assertThat(s.issue(root.id()).status().name()).isEqualTo("VERIFIED");
     }
 

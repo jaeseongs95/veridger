@@ -85,7 +85,7 @@ class PrinciplesTest {
     void prn01_detailIgnoresImportedTransitionsOfUnknownStates(Scenario s) {
         SaveResult task = s.newTask("t");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                s.move("task", task.id(), 1, "COMPLETED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.AUTHOR, s.move("task", task.id(), 1, "COMPLETED", Scenario.EVIDENCE)));
         importedTransition(s, task.id(), null, "COMPLETED");
         importedTransition(s, task.id(), "WEIRD", "COMPLETED");
         importedTransition(s, task.id(), "PLANNED", "WEIRD2");
@@ -103,14 +103,14 @@ class PrinciplesTest {
     void prn02_transitionIgnoresImportedTransitionsOfUnknownStates(Scenario s) {
         SaveResult task = s.newTask("t");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                s.move("task", task.id(), 1, "COMPLETED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.AUTHOR, s.move("task", task.id(), 1, "COMPLETED", Scenario.EVIDENCE)));
         importedTransition(s, task.id(), null, "COMPLETED");
         importedTransition(s, task.id(), "WEIRD", "WEIRD2");
 
         Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
-                s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE)), TransitionCode.SAME_SESSION);
+                s.withEvidence(Scenario.AUTHOR, s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
         var verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.REVIEWER, s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
         assertThat(verified.to()).isEqualTo("VERIFIED");
     }
 

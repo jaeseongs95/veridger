@@ -25,7 +25,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_link` | author | link issues, specs, tasks and criteria (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, or issue `RELATION_KIND` codes), or remove a link |
 | `ledger_correct` | author | mark a history row as wrong |
 | `ledger_batch` | author | up to 200 author operations in one transaction, including project version changes; one `operationKey` for the batch |
-| `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with `evidence_uri` |
+| `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 
 Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The authenticated `attachments-send` CLI uses the per-file `uploadId` to send and resume chunks directly.
@@ -101,7 +101,7 @@ definitions without a restart. A change made by another process (the admin web, 
 
 ```json
 {"issue_id": "WEB-I-0007", "observation": "checkout returns 500 for a gift card",
- "evidence": "request 7f3a, api/checkout.ts:88", "source_quote": "I can't pay with my gift card",
+ "source_quote": "I can't pay with my gift card",
  "observed_at": "2026-11-05T10:00:00Z", "reason": "second report of the same failure"}
 ```
 
@@ -146,7 +146,7 @@ Project permission is checked against the current state, target state, and write
 | `ledger_transition` receives `VERIFIED`, `MET`, or `NOT_MET` as its target | `VALIDATION_FAILED` |
 | An author operation attempts to leave a verification state | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | A participant attempts to approve or return their own work | `SAME_SESSION` |
-| `ledger_review` omits its required `evidence_uri` argument | `VALIDATION_FAILED` |
+| A new deliverable or a file evidence reference lacks a finalized `attachment_id` | `VALIDATION_FAILED` (`attachment_id`) |
 | A transition reaches a rule that requires evidence without supplying it | `EVIDENCE_REQUIRED` |
 
 The session that opened an issue can review a fix made by someone else. An owner or a session that edited or resolved the issue, recorded a case, or recorded or amended its deliverables cannot act as its independent reviewer.
@@ -169,10 +169,14 @@ The session that opened an issue can review a fix made by someone else. An owner
 
 ## Attachments
 
-A review report (or any other evidence) is kept as an attachment, never as text in the database and never as a local file that
-can be edited without a trace. The history row of a record points to it with the optional `attachment_id` of `ledger_transition`,
-`ledger_review`, `ledger_review_correct`, `ledger_correct`, `ledger_record_deliverable`, `ledger_record_case` and the same operations of
-`ledger_batch`. The record is written only when the attachment exists and was uploaded by the author who writes the record.
+New deliverables, independent reviews and returns for rework, and evidence-required transitions use a server-finalized
+`attachment_id`. Transition fields `evidence_uri` and `evidence_sha256` and the case field `evidence` describe the attached evidence.
+A case observation or correction may consist of text alone. Author operations in `ledger_batch` follow the same rules.
+The session that writes the record must have finalized the attachment it links.
+
+Find `attachment_id` in deliverable or case details or in `ledger_history`. Use `artifact_status` for the file list and sequence
+numbers, then `artifact_read` for file contents. The uploader and sessions with a live grant on a linked project can read the files.
+The history and detail views retain source references on older records.
 
 - **Upload.** Uploads are made through the five MCP tools above: `artifact_begin` (with a required `operationKey` and an
   ordered `files` list of 1..64 files), `artifact_chunk` for each chunk of at most 262144 bytes, `artifact_finish` (with

@@ -4,7 +4,7 @@ package org.veridger.application.write;
 
 /**
  * Records a deliverable produced for an issue, specification, or task, or amends check evidence on an existing
- * deliverable. {@code attachmentId} is an optional attachment bundle owned by the recording author.
+ * deliverable. New deliverables require a finalized attachment bundle owned by the recording author.
  */
 public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
         String deliverableRef, String reason, String location, String summary, String checkRef, String checkResult,

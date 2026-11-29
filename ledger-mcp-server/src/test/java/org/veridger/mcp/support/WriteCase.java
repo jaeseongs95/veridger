@@ -17,8 +17,12 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
         return tool;
     }
 
-    public Object call(Seed seed) {
-        return arguments.apply(seed, actor);
+    public Args call(McpSession session, Seed seed) {
+        Args args = Args.from(session.mapper(), arguments.apply(seed, actor));
+        if ("ledger_transition".equals(tool) || "ledger_record_deliverable".equals(tool)) {
+            return args.with("attachment_id", seed.authorAttachment());
+        }
+        return "ledger_review".equals(tool) ? args.with("attachment_id", seed.reviewerAttachment()) : args;
     }
 
     public Object callWithout(Seed seed) {

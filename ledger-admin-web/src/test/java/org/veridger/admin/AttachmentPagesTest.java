@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +27,8 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.PrivateFiles;
+import org.veridger.application.write.RecordDeliverableCommand;
+import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,6 +90,9 @@ class AttachmentPagesTest {
     @Autowired
     private AttachmentStorageRepository storages;
 
+    @Autowired
+    private RecordDeliverableService deliverables;
+
     @BeforeEach
     void folders() {
         store.prepare();
@@ -108,6 +114,29 @@ class AttachmentPagesTest {
     }
 
     @Test
+    void deliverableCardDownloadsEveryArchivedFile() throws Exception {
+        String issue = seeds.issue(seeds.project(), "Evidence on the issue detail");
+        byte[] summary = "Verification summary".getBytes(StandardCharsets.UTF_8);
+        byte[] report = {1, 3, 5, 7};
+        String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
+                new BundleFile("report.bin", "application/octet-stream", report)));
+        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "document", "details-evidence", Seeds.REASON, null, "Archived bundle",
+                null, null, null, false, attachment));
+
+        Browser browser = Browser.signedIn(mvc);
+        String page = browser.perform(browser.get("/issues/" + issue)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+        String download = "/attachments/" + attachment + "/download?seq=";
+        assertThat(page).contains("summary.txt", "report.bin", download + "0", download + "1");
+        assertNoPlaces(page, attachment);
+        assertThat(browser.perform(browser.get(download + "0")).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsByteArray()).isEqualTo(summary);
+        assertThat(browser.perform(browser.get(download + "1")).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsByteArray()).isEqualTo(report);
+    }
+
+    @Test
     @DisplayName("ata023_textAttachmentIsEscapedAndReadOnly: a text body with <script> appears only as escaped text in a pre element, with its name, type, size, SHA-256, uploader and time")
     void ata023_textAttachmentIsEscapedAndReadOnly() throws Exception {
         Seeded project = seeds.project();
@@ -126,6 +155,10 @@ class AttachmentPagesTest {
                 org.veridger.domain.value.Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex(), Seeds.AUTHOR);
         // read only: nothing in the page edits the content
         assertThat(page).doesNotContain("<textarea").doesNotContain("contenteditable");
+        String download = "/attachments/" + attachment + "/download";
+        assertThat(page).contains("href=\"" + download + "\"");
+        assertThat(browser.perform(browser.get(download)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsByteArray()).isEqualTo(body.getBytes(StandardCharsets.UTF_8));
         assertNoPlaces(page, attachment);
     }
 

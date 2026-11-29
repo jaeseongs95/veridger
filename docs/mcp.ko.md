@@ -22,7 +22,7 @@
 | `ledger_link` | author | 이슈, 명세, 작업, 기준을 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
 | `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다 |
 | `ledger_batch` | author | 프로젝트 버전 변경을 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 줍니다 |
-| `ledger_review` | reviewer | `evidence_uri`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다 |
+| `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다 |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 
 첨부 도구. 업로드 시작, 번들 확정, 확정 번들 상태 조회와 본문 읽기에는 활성 권한이 있는 세션이 필요합니다. 인증된 `attachments-send` CLI는 파일별 `uploadId`로 청크를 직접 보내고 이어서 전송합니다.
@@ -96,7 +96,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ```json
 {"issue_id": "WEB-I-0007", "observation": "checkout returns 500 for a gift card",
- "evidence": "request 7f3a, api/checkout.ts:88", "source_quote": "I can't pay with my gift card",
+ "source_quote": "I can't pay with my gift card",
  "observed_at": "2026-11-05T10:00:00Z", "reason": "second report of the same failure"}
 ```
 
@@ -141,7 +141,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `ledger_transition`에 `VERIFIED`, `MET`, `NOT_MET`를 목표 상태로 지정 | `VALIDATION_FAILED` |
 | 작성자 연산으로 기존 검증 상태를 되돌림 | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | 작업에 참여한 세션이 해당 보고를 승인 또는 반려 | `SAME_SESSION` |
-| `ledger_review`의 필수 인자 `evidence_uri`를 생략 | `VALIDATION_FAILED` |
+| 새 산출물 또는 파일 근거 참조에 확정 `attachment_id`가 없음 | `VALIDATION_FAILED` (`attachment_id`) |
 | 근거가 필요한 상태 전이에서 상태 규칙에 전달된 근거가 비어 있음 | `EVIDENCE_REQUIRED` |
 
 이슈를 등록만 한 세션도 다른 세션이 해결한 이슈를 검증할 수 있습니다. 담당자, 이슈를 편집하거나 해결한 세션, 사례나 산출물을 기록하거나 산출물을 수정한 세션은 해당 이슈의 독립 검토를 맡을 수 없습니다.
@@ -164,12 +164,14 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ## 첨부
 
-검수 보고서(또는 그 밖의 근거)는 첨부로 보관합니다. 데이터베이스에 본문 텍스트로 두지 않고, 흔적 없이 고칠 수 있는 로컬 파일로도 두지 않습니다. 기록의 이력 행은 `ledger_transition`, `ledger_review`, `ledger_review_correct`, `ledger_correct`, `ledger_record_deliverable`, `ledger_record_case`와 `ledger_batch`의 같은 연산이 받는 선택 인자 `attachment_id`로 첨부를 가리킵니다. 기록은 첨부가 있고 기록을 쓰는 작성자가 올린 것일 때만 쓰입니다.
+새 산출물, 독립 검수와 반려, 근거가 필요한 상태 변경은 서버에서 확정한 `attachment_id`로 기록합니다. 상태 변경의 `evidence_uri`·`evidence_sha256`과 사례 기록의 `evidence`는 해당 첨부의 참고 정보입니다. 파일 없이 사례의 관찰 내용이나 정정 이유만 기록할 수 있습니다. `ledger_batch`의 작성자 연산에도 같은 규칙이 적용됩니다. 기록 작성자가 업로드를 완료한 첨부만 연결할 수 있습니다.
+
+산출물과 관측 사례의 상세 또는 `ledger_history`에서 `attachment_id`를 확인합니다. `artifact_status`로 파일 목록과 순번을 확인한 뒤 `artifact_read`로 읽습니다. 활성 권한을 가진 업로더와 연결된 프로젝트의 활성 권한을 가진 세션이 파일을 조회할 수 있습니다. 기존 로컬 참조는 이력과 상세에서 확인할 수 있습니다.
 
 - **업로드.** 업로드는 위의 MCP 도구 다섯 개로 합니다. `artifact_begin`(필수 `operationKey`, 순서가 있는 1..64개 파일 목록 `files`), 청크마다 `artifact_chunk`(최대 262144바이트), `artifact_finish`(`attachmentId`), 확인·조회용 `artifact_status`와 `artifact_read`(선택 `seq`, 기본값 `0`)입니다. PC의 로컬 파일을 모델 문맥을 거치지 않고 업로드하려면 `ledger-cli attachments-prepare <file> [--name=<name>]`으로 한 번에 크기와 SHA-256을 측정하고, `ledger-cli attachments-send <file> --upload-id=<id>`로 `/mcp`에 직접 청크를 전송합니다(세션 증명 없이 `uploadId` 권한으로 전송합니다).
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
 - **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-cli attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-cli attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
 - **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).
-- **점검.** `ledger-cli attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 같은 결과를 읽기 전용으로 보여 주고, 기록 화면에 텍스트 첨부는 이스케이프해서 보여 주며 그 밖의 형식은 응용을 거치는 내려받기로 제공합니다.
+- **점검.** `ledger-cli attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 같은 결과를 읽기 전용으로 보여 주고, 이력 화면은 텍스트 첨부를 이스케이프해서 미리 보여 주고 모든 형식을 내려받을 수 있게 합니다.
 - **백업.** 첨부 폴더, 키 폴더, 데이터베이스를 함께 백업하고 복원합니다. 복원 뒤 `ledger-cli attachments-check`를 실행하면 없거나 손상된 첨부가 없어야 합니다. 격리된 파일의 행이 다시 생기면 점검이 그 파일을 제자리로 돌려놓습니다.
 - **설치.** 설치 프로그램이 첨부 폴더(서비스 계정 소유, 다른 계정에는 닫힘), 비밀 디렉터리 옆의 키 폴더(`attachment-keys`), 설정을 만듭니다. 1.x의 근거는 기록된 URI와 해시 그대로 남으며 이전은 아무것도 가져오지 않습니다.

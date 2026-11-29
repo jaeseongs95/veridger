@@ -44,12 +44,12 @@ import tools.jackson.databind.json.JsonMapper;
 class TransitionTest {
 
     private TransitionResult author(Scenario s, String entity, String id, long version, String to, String evidence) {
-        return s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move(entity, id, version, to, evidence));
+        return s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move(entity, id, version, to, evidence)));
     }
 
     private TransitionResult review(Scenario s, String actor, String entity, String id, long version, String to,
             String evidence) {
-        return s.bean(ReviewService.class).review(actor, s.move(entity, id, version, to, evidence));
+        return s.bean(ReviewService.class).review(actor, s.withEvidence(actor, s.move(entity, id, version, to, evidence)));
     }
 
     @Test
@@ -131,8 +131,8 @@ class TransitionTest {
     void trn08_verify(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         String operationKey = Scenario.uuid();
-        TransitionResult result = s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(
-                operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null));
+        TransitionResult result = s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
+                operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null)));
         assertThat(result.from()).isEqualTo("RESOLVED");
         assertThat(result.to()).isEqualTo("VERIFIED");
         assertThat(result.version()).isEqualTo(3);
@@ -277,19 +277,19 @@ class TransitionTest {
         String from = issue ? "RESOLVED" : "COMPLETED";
         var command = s.move(entity, reported.id(), 2, target, Scenario.EVIDENCE);
         var reviewService = s.bean(ReviewService.class);
-        Expect.failure(() -> s.bean(TransitionService.class).transition(reviewer, command),
+        Expect.failure(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer, command)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.failure(() -> review(s, reviewer, entity, reported.id(), 2, target, null),
                 TransitionCode.EVIDENCE_REQUIRED);
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
-        Expect.failure(() -> reviewService.review(Scenario.AUTHOR, command), TransitionCode.SAME_SESSION);
+        Expect.failure(() -> reviewService.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, command)), TransitionCode.SAME_SESSION);
 
-        TransitionResult returned = reviewService.review(reviewer, command);
+        TransitionResult returned = reviewService.review(reviewer, s.withEvidence(reviewer, command));
         assertThat(returned.from()).isEqualTo(from);
         assertThat(returned.to()).isEqualTo(target);
         assertThat(returned.version()).isEqualTo(3);
         assertThat(s.historyRow(returned.historyId()).involvesVerification()).isTrue();
-        assertThat(reviewService.review(reviewer, command)).isEqualTo(returned);
+        assertThat(reviewService.review(reviewer, s.withEvidence(reviewer, command))).isEqualTo(returned);
         var correction = new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON);
         Expect.failure(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
@@ -302,8 +302,8 @@ class TransitionTest {
         author(s, "task", task.id(), 1, "COMPLETED", Scenario.EVIDENCE);
         var command = s.move("task", task.id(), 2, "ACTIVE", null);
         String editOnly = s.actorWith("task_update");
-        Expect.failure(() -> s.bean(ReviewService.class).review(editOnly, command), TrustCode.SESSION_NOT_GRANTED);
-        var result = s.bean(TransitionService.class).transition(editOnly, command);
+        Expect.failure(() -> s.bean(ReviewService.class).review(editOnly, s.withEvidence(editOnly, command)), TrustCode.SESSION_NOT_GRANTED);
+        var result = s.bean(TransitionService.class).transition(editOnly, s.withEvidence(editOnly, command));
         assertThat(result.to()).isEqualTo("ACTIVE");
         assertThat(s.historyRow(result.historyId()).involvesVerification()).isFalse();
         String verifyOnly = s.actorWith("verify");
@@ -324,10 +324,10 @@ class TransitionTest {
         var merge = new TransitionCommand(Scenario.uuid(), "issue", source.id(), 3L, "MERGED", Scenario.REASON,
                 Scenario.EVIDENCE, null, destination.id());
         var reviews = s.bean(ReviewService.class);
-        var failure = Expect.failure(() -> reviews.review(reviewer, merge), TrustCode.SESSION_NOT_GRANTED);
+        var failure = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, merge)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(failure.args()).containsExactly(reviewer, "issue_update", s.projectId());
         s.grant(reviewer, s.projectId(), "issue_update");
-        assertThat(reviews.review(reviewer, merge).to()).isEqualTo("MERGED");
+        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, merge)).to()).isEqualTo("MERGED");
     }
 
     @ParameterizedTest
@@ -340,10 +340,10 @@ class TransitionTest {
         review(s, reviewer, entity, record.id(), 2, "VERIFIED", Scenario.EVIDENCE);
         var cancel = s.move(entity, record.id(), 3, "CANCELLED", Scenario.EVIDENCE);
         var reviews = s.bean(ReviewService.class);
-        var refused = Expect.failure(() -> reviews.review(reviewer, cancel), TrustCode.SESSION_NOT_GRANTED);
+        var refused = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, cancel)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(refused.args()).containsExactly(reviewer, entity + "_update", s.projectId());
         s.grant(reviewer, s.projectId(), entity + "_update");
-        assertThat(reviews.review(reviewer, cancel).to()).isEqualTo("CANCELLED");
+        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, cancel)).to()).isEqualTo("CANCELLED");
     }
 
     @EnumSource(value = IssueStatus.class, names = {"NOT_AN_ISSUE", "DISPUTED"})
@@ -353,10 +353,10 @@ class TransitionTest {
         String reviewer = s.actorWith("verify");
         var disposition = s.move("issue", issue.id(), 3, to.name(), Scenario.EVIDENCE);
         var reviews = s.bean(ReviewService.class);
-        var refused = Expect.failure(() -> reviews.review(reviewer, disposition), TrustCode.SESSION_NOT_GRANTED);
+        var refused = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, disposition)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(refused.args()).containsExactly(reviewer, "issue_update", s.projectId());
         s.grant(reviewer, s.projectId(), "issue_update");
-        assertThat(reviews.review(reviewer, disposition).to()).isEqualTo(to.name());
+        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, disposition)).to()).isEqualTo(to.name());
     }
 
     @Test
@@ -410,8 +410,8 @@ class TransitionTest {
     @DisplayName("SVC-TRN-18: a malformed evidence_sha256")
     void trn18_sha(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(
-                Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null)),
+        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
+                Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null))),
                 ValidationCode.VALIDATION_FAILED);
     }
 }

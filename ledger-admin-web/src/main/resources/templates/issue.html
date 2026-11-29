@@ -53,6 +53,9 @@
               <time th:replace="~{fragments :: time(${c.observedAt()})}">t</time>
               <th:block th:replace="~{fragments :: evidence(${c.evidence()})}"></th:block>
             </div>
+            <th:block th:if="${c.attachmentId() != null or c.evidence() != null}">
+              <th:block th:replace="~{fragments :: attachedFiles(${c.attachmentId()})}"></th:block>
+            </th:block>
           </li>
         </ul>
       </section>

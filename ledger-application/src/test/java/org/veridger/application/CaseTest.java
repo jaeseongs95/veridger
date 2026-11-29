@@ -51,7 +51,7 @@ class CaseTest {
     }
 
     private RecordCaseResult record(Scenario s, String actor, RecordCaseCommand command) {
-        return s.bean(RecordCaseService.class).recordCase(actor, command);
+        return s.bean(RecordCaseService.class).recordCase(actor, s.withEvidence(actor, command));
     }
 
     private List<IssueCase> cases(Scenario s, String issue) {

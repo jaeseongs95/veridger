@@ -51,4 +51,10 @@ public class AttachmentLinks {
             throw new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of(attachmentId));
         }
     }
+
+    public static void requireId(String attachmentId) {
+        if (attachmentId == null) {
+            throw ValidationException.invalid("attachment_id", ValidationReason.REQUIRED);
+        }
+    }
 }

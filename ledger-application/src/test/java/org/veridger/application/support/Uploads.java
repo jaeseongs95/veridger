@@ -25,6 +25,8 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
+import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.model.UploadStaging;
@@ -182,6 +184,8 @@ public final class Uploads {
                 ctx.bean(AttachmentRepository.class),
                 ctx.bean(AttachmentFileRepository.class),
                 ctx.bean(AttachmentStorageRepository.class),
+                ctx.bean(HistoryQueryRepository.class),
+                ctx.bean(LedgerJson.class),
                 switched,
                 ctx.bean(StorageKeys.class),
                 ctx.bean(Clock.class));

@@ -16,8 +16,9 @@
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
   `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec`, `task` or criterion). `VERIFIED`,
   `MET` and `NOT_MET` are set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
-  `verify` and an `evidence_uri`. An issue is verified only with at least one recorded deliverable and only by a session that did not
-  register the issue, did not record a case of it and did not record or amend a deliverable of it (merged issues count as its own); a
+  `verify`. Every new deliverable and review decision requires the `attachment_id` of a server-archived file bundle. Upload the files and
+  seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
+  only registered the issue can review another session's resolution. A session that contributed to the resolution or its evidence cannot. A
   specification or task is verified only by a session that did not create it, does not own it, never recorded a deliverable on it and
   never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it
   (otherwise `SAME_SESSION`). Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata

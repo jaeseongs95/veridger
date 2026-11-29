@@ -19,9 +19,14 @@ import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.application.history.Change;
+import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.Snapshot;
+import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
@@ -38,6 +43,7 @@ import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
@@ -104,6 +110,8 @@ public class UploadService {
     private final AttachmentRepository attachments;
     private final AttachmentFileRepository files;
     private final AttachmentStorageRepository storages;
+    private final HistoryQueryRepository history;
+    private final LedgerJson json;
     private final AttachmentProperties properties;
     private final StorageKeys storageKeys;
     private final Clock clock;
@@ -114,6 +122,8 @@ public class UploadService {
             AttachmentRepository attachments,
             AttachmentFileRepository files,
             AttachmentStorageRepository storages,
+            HistoryQueryRepository history,
+            LedgerJson json,
             AttachmentProperties properties,
             StorageKeys storageKeys,
             Clock clock) {
@@ -122,6 +132,8 @@ public class UploadService {
         this.attachments = attachments;
         this.files = files;
         this.storages = storages;
+        this.history = history;
+        this.json = json;
         this.properties = properties;
         this.storageKeys = storageKeys;
         this.clock = clock;
@@ -447,16 +459,15 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public Status attachmentStatus(String actor, String attachmentId) {
-        requireOwner(actor);
-        return readAttachmentStatus(attachmentId);
+        return status(requireReader(actor, attachmentId));
     }
 
     @Transactional(readOnly = true)
     public Status readAttachmentStatus(String attachmentId) {
-        if (!isUuid(attachmentId)) {
-            throw notFound(attachmentId);
-        }
-        Attachment attachment = attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
+        return status(findAttachment(attachmentId));
+    }
+
+    private Status status(Attachment attachment) {
         return new Status(
                 "attachment",
                 null,
@@ -475,16 +486,70 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public FileView fileView(String actor, String attachmentId, int seq) {
-        requireOwner(actor);
-        return readFileView(attachmentId, seq);
+        return fileView(requireReader(actor, attachmentId), seq);
+    }
+
+    private Attachment requireReader(String actor, String attachmentId) {
+        AuthorId reader = requireOwner(actor);
+        Attachment attachment = findAttachment(attachmentId);
+        if (!Objects.equals(reader, attachment.createdBy())
+                && !linkedInProjects(attachmentId, gate.liveProjects(reader))) {
+            throw notFound(attachmentId);
+        }
+        return attachment;
+    }
+
+    private boolean linkedInProjects(String attachmentId, List<String> projects) {
+        if (projects.isEmpty()) {
+            return false;
+        }
+        if (history.attachmentInProjects(attachmentId, projects)) {
+            return true;
+        }
+        for (var origin : history.deliverableAttachmentOrigins(attachmentId)) {
+            if (origin.beforeData() != null) {
+                var snapshot = json.read(origin.beforeData(), Snapshot.DeliverableRow.class);
+                if (targetInProjects(snapshot.targetEntity(), snapshot.targetId(), projects)) {
+                    return true;
+                }
+            } else {
+                Map<String, Change> changes = json.read(origin.changes(), ChangeSet.class).entries();
+                Change entity = changes.get("target_entity");
+                Change id = changes.get("target_id");
+                if (entity != null && id != null && targetInProjects(entity.after(), id.after(), projects)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean targetInProjects(String kind, String id, List<String> projects) {
+        for (DeliverableTarget target : DeliverableTarget.values()) {
+            if (id != null && (Objects.equals(target.token(), kind) || Objects.equals(target.name(), kind))) {
+                return history.deliverableTargetInProjects(target, id, projects);
+            }
+        }
+        return false;
+    }
+
+    private Attachment findAttachment(String attachmentId) {
+        if (!isUuid(attachmentId)) {
+            throw notFound(attachmentId);
+        }
+        return attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
     }
 
     @Transactional(readOnly = true)
     public FileView readFileView(String attachmentId, int seq) {
-        if (!isUuid(attachmentId) || seq < 0) {
+        return fileView(findAttachment(attachmentId), seq);
+    }
+
+    private FileView fileView(Attachment attachment, int seq) {
+        String attachmentId = attachment.id();
+        if (seq < 0) {
             throw notFound(attachmentId);
         }
-        Attachment attachment = attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
         AttachmentFile file = files.at(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));
         AttachmentStorage current = storages.current(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));
         return new FileView(attachment, file, current);

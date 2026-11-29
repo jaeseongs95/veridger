@@ -2,7 +2,10 @@
 
 package org.veridger.mcp.support;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
+import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -10,6 +13,20 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 public final class Ledger {
 
     private Ledger() {
+    }
+
+    public static String uploadEvidence(McpSession session, String author) {
+        byte[] bytes = "Integration test evidence".getBytes(StandardCharsets.UTF_8);
+        var upload = session.ok("artifact_begin", AttachmentCalls.Begin.of(UUID.randomUUID().toString(),
+                "evidence.txt", "text/plain", bytes, author), AttachmentOutputs.Begun.class);
+        session.ok("artifact_chunk", AttachmentCalls.Chunk.of(upload.files().getFirst().uploadId(), 0, bytes, author),
+                AttachmentOutputs.Received.class);
+        return session.ok("artifact_finish", new AttachmentCalls.Finish(upload.attachmentId(), author),
+                AttachmentOutputs.Finished.class).attachmentId();
+    }
+
+    public static Args withAttachment(McpSession session, Object request, String attachmentId) {
+        return Args.from(session.mapper(), request).with("attachment_id", attachmentId);
     }
 
     /** Every history row of the project (the tests keep a project small enough for one page). */

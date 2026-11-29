@@ -33,9 +33,9 @@ public record WriteCall(String name, BiConsumer<Scenario, String> invoke) {
                 new WriteCall("save", (s, actor) -> s.bean(SaveService.class).save(actor,
                         s.create("issue", null, s.issueFields("t")))),
                 new WriteCall("transition", (s, actor) -> s.bean(TransitionService.class).transition(actor,
-                        s.move("issue", s.issueId(1), 1, "DISPUTED", Scenario.EVIDENCE))),
+                        s.withEvidence(actor, s.move("issue", s.issueId(1), 1, "DISPUTED", Scenario.EVIDENCE)))),
                 new WriteCall("record_deliverable", (s, actor) -> s.bean(RecordDeliverableService.class)
-                        .recordDeliverable(actor, s.deliverableCommand(s.issueId(1), Scenario.ref('a')))),
+                        .recordDeliverable(actor, s.withEvidence(actor, s.deliverableCommand(s.issueId(1), Scenario.ref('a'))))),
                 new WriteCall("record_case", (s, actor) -> s.bean(RecordCaseService.class).recordCase(actor,
                         new RecordCaseCommand(Scenario.uuid(), s.issueId(1), "seen", Scenario.REASON, null, null,
                                 null))),
@@ -48,8 +48,8 @@ public record WriteCall(String name, BiConsumer<Scenario, String> invoke) {
                         List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("t")), Scenario.REASON, null,
                                 null)))),
                 new WriteCall("review", (s, actor) -> s.bean(ReviewService.class).review(actor,
-                        new TransitionCommand(Scenario.uuid(), "issue", s.issueId(1), 1L, "DISPUTED", Scenario.REASON,
-                                Scenario.EVIDENCE, null, null))),
+                        s.withEvidence(actor, new TransitionCommand(Scenario.uuid(), "issue", s.issueId(1), 1L, "DISPUTED", Scenario.REASON,
+                                Scenario.EVIDENCE, null, null)))),
                 new WriteCall("review_correct", (s, actor) -> s.bean(ReviewService.class).reviewCorrect(actor,
                         new CorrectCommand(Scenario.uuid(), 1L, Scenario.REASON))),
                 new WriteCall("whoami", (s, actor) -> s.bean(WhoamiService.class).whoami(actor, Channel.AUTHOR)));

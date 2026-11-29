@@ -45,13 +45,13 @@ class DeliverableStaleReadTest {
         String id = "spec".equals(entity) ? s.newSpec("s").id() : s.newTask("t").id();
         String ref = Scenario.ref('r');
         var service = s.bean(RecordDeliverableService.class);
-        service.recordDeliverable(Scenario.AUTHOR, amend(entity, id, ref, null, null));
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, amend(entity, id, ref, null, null)));
 
         HeldTransaction<Object> first = HeldTransaction.start(s.ctx(),
-                () -> service.recordDeliverable(Scenario.AUTHOR, amend(entity, id, ref, "ci/1", "failed")));
+                () -> service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, amend(entity, id, ref, "ci/1", "failed"))));
         int holder = first.awaitHeld();
         Future<?> second = Parallel.start(
-                () -> service.recordDeliverable(Scenario.AUTHOR, amend(entity, id, ref, "ci/2", "passed")));
+                () -> service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, amend(entity, id, ref, "ci/2", "passed"))));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
         first.release();
         second.get(60, TimeUnit.SECONDS);

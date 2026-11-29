@@ -55,7 +55,7 @@ class DeliverableTest {
     }
 
     private RecordDeliverableResult record(Scenario s, String actor, RecordDeliverableCommand command) {
-        return s.bean(RecordDeliverableService.class).recordDeliverable(actor, command);
+        return s.bean(RecordDeliverableService.class).recordDeliverable(actor, s.withEvidence(actor, command));
     }
 
     @Test
@@ -159,7 +159,7 @@ class DeliverableTest {
 
         // D-0029: amender cannot self-verify
         Expect.failure(() -> s.bean(ReviewService.class).review(amender,
-                s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE)), TransitionCode.SAME_SESSION);
+                s.withEvidence(amender, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
     }
 
     @Test
@@ -199,8 +199,8 @@ class DeliverableTest {
         String res = checkCase.result();
         record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), res == null ? null : "chk-1", res, null,
                 null));
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
-                Scenario.EVIDENCE));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
+                Scenario.EVIDENCE)));
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
         CheckResult stored = s.bean(DeliverableRepository.class)
                 .findByTargetEntityAndTargetIdAndKindAndDeliverableRefAndLocationKey(DeliverableTarget.ISSUE, i.id(),

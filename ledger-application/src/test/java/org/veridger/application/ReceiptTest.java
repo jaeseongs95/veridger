@@ -208,8 +208,8 @@ class ReceiptTest {
     void rcp03_anotherOperation(Scenario s) {
         String id = Scenario.uuid();
         SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(id,
-                "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null)),
+        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
+                "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))),
                 ConflictCode.OPERATION_CONFLICT);
     }
 
@@ -233,8 +233,8 @@ class ReceiptTest {
         SaveResult i = s.newIssue("i");
         TransitionCommand dispute = new TransitionCommand(id, "issue", i.id(), 1L, "DISPUTED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null);
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, dispute);
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, dispute),
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute));
+        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute)),
                 ConflictCode.OPERATION_CONFLICT);
     }
 
@@ -288,12 +288,12 @@ class ReceiptTest {
     void rcp06_notFound(Scenario s) {
         SaveResult i = s.newIssue("i");
         String id = Scenario.uuid();
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(id,
-                "issue", s.issueId(77), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null)),
+        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
+                "issue", s.issueId(77), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))),
                 LookupCode.NOT_FOUND);
         assertThat(receipts(s, id)).isZero();
-        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(id, "issue",
-                i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null)).to()).isEqualTo("DISPUTED");
+        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id, "issue",
+                i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))).to()).isEqualTo("DISPUTED");
     }
 
     @Test
@@ -314,10 +314,10 @@ class ReceiptTest {
         SaveResult i = s.newIssue("i");
         TransitionCommand dispute = new TransitionCommand(Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED",
                 Scenario.REASON, Scenario.EVIDENCE, null, null);
-        TransitionResult first = s.bean(TransitionService.class).transition(Scenario.AUTHOR, dispute);
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", i.id(),
-                2L, "OPEN", Scenario.REASON, Scenario.EVIDENCE, null, null));
-        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, dispute)).isEqualTo(first);
+        TransitionResult first = s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute));
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", i.id(),
+                2L, "OPEN", Scenario.REASON, Scenario.EVIDENCE, null, null)));
+        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute))).isEqualTo(first);
     }
 
     @Test
@@ -327,9 +327,9 @@ class ReceiptTest {
         SaveResult target = s.newIssue("target");
         RecordCaseCommand observed = new RecordCaseCommand(Scenario.uuid(), source.id(), "seen", Scenario.REASON,
                 null, null, null);
-        var first = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, observed);
+        var first = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, observed));
         MergeFixture.merge(s, source.id(), 1, target.id());
-        assertThat(s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, observed)).isEqualTo(first);
+        assertThat(s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, observed))).isEqualTo(first);
     }
 
     @Test
@@ -337,10 +337,10 @@ class ReceiptTest {
     void rcp07_deliverable(Scenario s) {
         SaveResult i = s.newIssue("i");
         RecordDeliverableCommand deliverable = s.deliverableCommand("issue", i.id(), Scenario.ref('a'));
-        var first = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, deliverable);
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
-                Scenario.EVIDENCE));
-        assertThat(s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, deliverable))
+        var first = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
+                Scenario.EVIDENCE)));
+        assertThat(s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable)))
                 .isEqualTo(first);
     }
 
@@ -448,14 +448,14 @@ class ReceiptTest {
                 new KeyedWrite("transition", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            new TransitionCommand(key, "issue", i.id(), 1L, "DISPUTED", reason, Scenario.EVIDENCE,
-                                    null, null));
+                            s.withEvidence(Scenario.AUTHOR, new TransitionCommand(key, "issue", i.id(), 1L, "DISPUTED", reason, Scenario.EVIDENCE,
+                                    null, null)));
                 }),
                 new KeyedWrite("record_deliverable", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                            new RecordDeliverableCommand(key, "issue", i.id(), "code_change", Scenario.ref('a'), reason,
-                                    "repo/e2e", "Deliverable summary", null, null, null, null));
+                            s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(key, "issue", i.id(), "code_change", Scenario.ref('a'), reason,
+                                    "repo/e2e", "Deliverable summary", null, null, null, null)));
                 }),
                 new KeyedWrite("record_case", s -> {
                     SaveResult i = s.newIssue("i");
@@ -476,8 +476,8 @@ class ReceiptTest {
                 new KeyedWrite("review", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
-                            new TransitionCommand(key, "issue", i.id(), 1L, "DISPUTED", reason, Scenario.EVIDENCE,
-                                    null, null));
+                            s.withEvidence(Scenario.AUTHOR, new TransitionCommand(key, "issue", i.id(), 1L, "DISPUTED", reason, Scenario.EVIDENCE,
+                                    null, null)));
                 }),
                 new KeyedWrite("review_correct", s -> {
                     SaveResult i = s.verifiedIssue("i");

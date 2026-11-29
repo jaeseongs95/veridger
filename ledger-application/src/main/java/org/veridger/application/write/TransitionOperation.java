@@ -188,7 +188,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
         }
         EntityId.of(c.id());
-        Evidence evidence = Evidence.of(c.evidenceUri(), c.evidenceSha256());
+        Evidence evidence = Evidence.of(c.evidenceUri(), c.evidenceSha256(), c.attachmentId());
         IssueId mergedInto = c.mergedInto() == null || c.mergedInto().isBlank() ? null
                 : IssueId.of(c.mergedInto());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
@@ -308,6 +308,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 reviewReturn || (verifyReady && to == IssueStatus.VERIFIED) ? issueContributors(row) : List.of());
         requireIndependentReturn(reviewReturn, to, evidence, delivHistory.involves(ctx.author().sessionKey()));
         row.status().requireTransitionTo(to, evidence, delivHistory, ctx.author().sessionKey(), id, target);
+        requireEvidenceAttachment(evidence, row.status(), to, reviewReturn);
         Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
         if (!locked) {
             ctx.authorize(gate, authTargets);
@@ -414,6 +415,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.status(), to);
         requireIndependentReturn(reviewReturn, to, evidence, contributors.contains(actor) || reports.completedBy(actor));
         row.status().requireTransitionTo(to, evidence, actor, contributors, reports);
+        requireEvidenceAttachment(evidence, row.status(), to, reviewReturn);
         Spec saved = rows.saveSpec(row.transitioned(to, now));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.SPEC, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.status().name(), to.name())
@@ -445,6 +447,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
         requireIndependentReturn(reviewReturn, to, evidence, registrants.contains(actor) || reports.reportedBy(actor));
         row.state().requireTransitionTo(to, evidence, actor, registrants, reports);
+        requireEvidenceAttachment(evidence, row.state(), to, reviewReturn);
         Task saved = rows.saveTask(row.transitioned(to, now));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
@@ -474,12 +477,20 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
         requireIndependentReturn(reviewReturn, to, evidence, contributors.contains(actor) || reports.completedBy(actor));
         row.state().requireTransitionTo(to, evidence, actor, contributors, reports);
+        requireEvidenceAttachment(evidence, row.state(), to, reviewReturn);
         Criterion saved = rows.saveCriterion(row.transitioned(to));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.CRITERION, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
                 .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row)).withAttachment(attachment));
         return result(ctx, HistoryEntity.CRITERION, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn);
+    }
+
+    private static void requireEvidenceAttachment(Evidence evidence, LifecycleState from, LifecycleState to,
+            boolean reviewReturn) {
+        if (reviewReturn || from.verification() || to.verification() || evidence.uri() != null || evidence.sha256() != null) {
+            AttachmentLinks.requireId(evidence.attachmentId());
+        }
     }
 
     private static TransitionResult result(WriteContext ctx, HistoryEntity entity, String id, String from,
