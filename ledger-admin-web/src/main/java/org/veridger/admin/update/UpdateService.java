@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
@@ -62,6 +64,7 @@ public final class UpdateService {
     }
 
     private final LedgerAdminProperties.Update config;
+    private final String currentVersion;
     private final ReleaseClient releases;
     private final ChecksumVerifier verifier;
     private final UpdateQueue queue;
@@ -71,7 +74,19 @@ public final class UpdateService {
 
     public UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
             UpdateQueue queue, Clock clock) {
+        this(properties, releases, verifier, queue, clock, properties.update().currentVersion());
+    }
+
+    @Autowired
+    public UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
+            UpdateQueue queue, Clock clock, BuildProperties build) {
+        this(properties, releases, verifier, queue, clock, build.getVersion());
+    }
+
+    private UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
+            UpdateQueue queue, Clock clock, String currentVersion) {
         this.config = properties.update();
+        this.currentVersion = currentVersion;
         this.releases = releases;
         this.verifier = verifier;
         this.queue = queue;
@@ -87,22 +102,22 @@ public final class UpdateService {
     public UpdateView inspect() {
         UpdateStatus status = queue.readStatus();
         if (!config.enabled()) {
-            return new UpdateView(config.currentVersion(), config.currentSchemaVersion(), config.repository(),
+            return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
                     Availability.DISABLED, "", "", config.currentSchemaVersion(), false, status);
         }
-        SemVer current = SemVer.parse(config.currentVersion()).orElse(new SemVer(0, 0, 0));
+        SemVer current = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
         ReleaseInfo latest;
         try {
             latest = latestCached();
         } catch (IOException e) {
             LOG.warn("could not check latest Veridger release for {}", config.repository(), e);
-            return new UpdateView(config.currentVersion(), config.currentSchemaVersion(), config.repository(),
+            return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
                     Availability.CHECK_FAILED, "", "", config.currentSchemaVersion(), false, status);
         }
         Availability availability = classify(current, latest);
         boolean canApply = availability == Availability.UPDATE_AVAILABLE
                 && status.state() != UpdateStatus.State.PENDING && status.state() != UpdateStatus.State.RECOVERY_REQUIRED;
-        return new UpdateView(config.currentVersion(), config.currentSchemaVersion(), config.repository(),
+        return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
                 availability, latest.version().text(), latest.htmlUrl(), latest.requiredSchemaVersion(),
                 canApply, status);
     }
@@ -142,7 +157,7 @@ public final class UpdateService {
         if (status.state() == UpdateStatus.State.RECOVERY_REQUIRED) {
             return new ApplyResult(false, "updates.queue.RECOVERY_REQUIRED", status.targetVersion());
         }
-        SemVer current = SemVer.parse(config.currentVersion()).orElse(new SemVer(0, 0, 0));
+        SemVer current = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
         ReleaseInfo latest;
         try {
             latest = releases.fetchLatest();

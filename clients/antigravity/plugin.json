@@ -1,6 +1,6 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "veridger-host-attestation",
-  "version": "10.0.2",
+  "version": "10.0.3",
   "description": "Fill ledger host attestation from Antigravity conversation metadata."
 }

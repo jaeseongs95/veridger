@@ -171,15 +171,21 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 - **로컬 파일 업로드.** UTF-8 목록 파일에 한 줄당 경로 하나를 적습니다. 상대 경로는 목록 파일이 있는 폴더 기준입니다.
   `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`를 실행하고 출력 JSON을
   권한이 있는 세션에서 `artifact_begin`에 전달합니다. 응답의 `data` 객체를 `staging.json`에 비공개로 저장합니다.
-  `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<mcp-url>]`을 실행합니다.
-  CLI는 설정된 MCP 인증 토큰과 파일별 업로드 ID로 원본을 Spring Boot multipart에 청크 단위로 직접 전송합니다.
+  `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<mcp-url>] [--oauth]`를 실행합니다.
+  OAuth 포털에서는 `--url=<mcp-url> --oauth`를 지정합니다. CLI는 OAuth 인증 또는 설정된 MCP 인증 토큰과
+  파일별 업로드 ID로 원본을 MCP 청크 호출을 통해 직접 전송합니다. 파일 본문은 에이전트 컨텍스트를 거치지 않습니다.
   다시 실행하면 서버가 받은 위치부터 이어 보내며, 첨부 ID와 각 파일의 SHA-256을 출력합니다.
   같은 MCP 세션에서 `artifact_finish`를 호출하고 그 결과의 `attachmentId`를 장부 기록의 `attachment_id`로 사용합니다.
   관리자 페이지 **첨부 → 업로드 한도**에서 정규화한 JSON 파일 목록의 크기 한도를 변경할 수 있습니다. 기본값은 256 KiB입니다.
   전송에 쓰는 `staging.json`은 비공개로 보관합니다. CLI는 모든 청크를 MCP 주소로 보내므로 프록시에 별도 첨부 업로드 경로가 필요하지 않습니다.
+- **OAuth 인증 재사용.** 업로드·다운로드·`mcp-check`의 `--oauth`는 현재 사용자 홈의 `.veridger/oauth/`에 인증 정보를 비공개로 보관하고 공유합니다.
+  같은 MCP 주소의 유효한 인증은 다음 실행에서도 재사용하고 만료되면 갱신 토큰으로 갱신합니다. 최초 로그인, 인증 폐기,
+  갱신할 수 없는 인증에는 브라우저 승인이 필요합니다. 인증 파일을 장부 첨부나 작업 저장소에 넣지 마세요.
+  OAuth 재사용과 별개로 다운로드 티켓 및 세션의 활성 권한은 계속 검사합니다.
 - **MCP 도구로 전송.** 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다.
 - **원본 다운로드.** `artifact_read`에 `attachmentId`와 `seq`(기본값 `0`)를 넣습니다. 응답의 `data` 객체를 `download.json`에 비공개로 저장합니다.
   `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`를 실행합니다.
+  OAuth 포털에서는 다운로드에도 `--url=<mcp-url> --oauth`를 지정합니다.
   CLI는 크기와 SHA-256을 검증하고 원본을 저장한 절대 경로를 반환합니다. 그 파일에서 필요한 부분을 읽습니다.
   티켓의 유효 기간은 5분입니다. 서버는 전송 전에 세션의 활성 권한을 다시 확인합니다. 만료되거나 서버가 재시작되면 새 티켓을 요청하세요.
   CLI는 MCP 주소의 `artifact_download_chunk`로 페이지를 읽으므로 별도 다운로드 경로를 프록시할 필요가 없습니다.

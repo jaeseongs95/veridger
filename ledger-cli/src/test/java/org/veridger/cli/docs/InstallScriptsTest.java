@@ -304,7 +304,7 @@ class InstallScriptsTest {
                 .redirectInput(hookInput.toFile()).redirectErrorStream(true)
                 .redirectOutput(hookOutput.toFile()).start();
         assertThat(powershellHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-        String powershellResult = new String(java.nio.file.Files.readAllBytes(hookOutput), StandardCharsets.UTF_8);
+        String powershellResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(powershellHook.exitValue()).as(powershellResult).isZero();
         assertThat(powershellResult).contains("\"_hostAttestation\":\"codex:install-smoke\"");
         String claude = java.nio.file.Files.readString(homeDir.resolve(".claude/settings.json"), StandardCharsets.UTF_8);

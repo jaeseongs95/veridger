@@ -4,6 +4,7 @@ package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import java.util.Base64;
 import java.util.List;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
@@ -114,6 +115,6 @@ public class AttachmentTools implements ToolAdapter {
         int pageBytes = maxBytes == null ? 262_144 : maxBytes;
         var page = flow.read(claims.author(), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
         return new AttachmentOutputs.DownloadChunk(page.attachmentId(), page.seq(), page.offsetBytes(), page.totalBytes(),
-                page.size(), page.data(), page.mediaType(), page.fileName());
+                page.size(), Base64.getEncoder().encodeToString(page.data()), page.mediaType(), page.fileName());
     }
 }

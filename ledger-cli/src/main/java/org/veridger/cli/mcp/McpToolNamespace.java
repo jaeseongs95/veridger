@@ -4,6 +4,7 @@ package org.veridger.cli.mcp;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -18,7 +19,7 @@ public record McpToolNamespace(String prefix, List<String> listed) {
         candidates.add("");
         for (String exposed : listed) {
             for (String canonical : required) {
-                if (exposed.equals(canonical)) {
+                if (Objects.equals(exposed, canonical)) {
                     candidates.add("");
                 } else if (exposed.endsWith("_" + canonical)) {
                     candidates.add(exposed.substring(0, exposed.length() - canonical.length()));

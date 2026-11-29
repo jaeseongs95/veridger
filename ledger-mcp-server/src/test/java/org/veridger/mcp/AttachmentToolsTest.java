@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -90,6 +91,23 @@ class AttachmentToolsTest {
 
     private static AttachmentOutputs.Download plan(McpSession session, String author, String attachmentId) {
         return session.ok("artifact_read", Read.of(attachmentId, author), AttachmentOutputs.Download.class);
+    }
+
+    @Test
+    void ticketDownloadReturnsBase64MatchingItsDeclaredSchemaWithoutHostStamp(McpSession session, Scenario scenario) {
+        String author = scenario.actorWith("chunk-download", "issue");
+        byte[] original = new byte[] {0, 1, 2, 3, -1, -128, 42};
+        String attachment = upload(session, author, "application/octet-stream", original);
+        var ticket = plan(session, author, attachment);
+        var result = session.callUnsigned("artifact_download_chunk",
+                Map.of("downloadTicket", ticket.downloadTicket(), "offsetBytes", 0, "maxBytes", 262_144));
+        assertThat(result.isError()).isFalse();
+        var wire = session.mapper().valueToTree(result.structuredContent()).path("data");
+        assertThat(wire.path("data").isString()).isTrue();
+        assertThat(Base64.getDecoder().decode(wire.path("data").asString())).isEqualTo(original);
+        assertThat(wire.path("size").asInt()).isEqualTo(original.length);
+        assertThat(wire.path("offsetBytes").asLong()).isZero();
+        assertThat(wire.path("totalBytes").asLong()).isEqualTo(original.length);
     }
 
     private static Set<Path> filesOf(Path directory) {

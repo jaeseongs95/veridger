@@ -95,6 +95,13 @@ class AttachmentCatalogTest {
     }
 
     @Test
+    void downloadDataSchemaMatchesTheBase64WireValue(McpSession session) {
+        Object dataType = SchemaView.of(session.mapper(), session.tool("artifact_download_chunk").outputSchema())
+                .at("data.data").orElseThrow().type();
+        assertThat(dataType).isIn("string", List.of("string", "null"), List.of("null", "string"));
+    }
+
+    @Test
     @DisplayName("ATA-020: the numbers of the contract are integers and the data of a chunk is a string")
     void theTypesAreThoseOfTheDesign(McpSession session) {
         SchemaView beginSchema = SchemaView.of(session.mapper(), session.tool("artifact_begin").inputSchema());
