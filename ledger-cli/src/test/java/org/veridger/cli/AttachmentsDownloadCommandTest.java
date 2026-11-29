@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.TransferTestServer;
+import org.veridger.cli.support.TransferTestServer.Reply;
+import org.veridger.domain.value.Sha256;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * {@code attachments-download} transfers the original over HTTP with the signed ticket of the plan and nothing else: no MCP
+ * connection, no bearer token, no browser sign-in. The size and the SHA-256 of the plan are checked before the file appears.
+ */
+@ExtendWith({ CliExtension.class, EnglishMessages.class })
+class AttachmentsDownloadCommandTest {
+
+    private static final String TICKET = "example-ticket.fixture-signature";
+    private static final byte[] ORIGINAL = "private bytes for the agent's file".getBytes(StandardCharsets.UTF_8);
+
+    @TempDir
+    Path directory;
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @ParameterizedTest(name = "url path={0}")
+    @ValueSource(strings = {"", "/", "/mcp"})
+    void savesTheVerifiedOriginalWithTheTicketAlone(String suffix, Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, ORIGINAL))) {
+            RecordingOutput saved = new RecordingOutput();
+            assertThat(run(cli, saved, plan, target, server.url() + suffix).exitCode()).isZero();
+
+            assertThat(Files.readAllBytes(target)).isEqualTo(ORIGINAL);
+            assertThat(mapper.readTree(saved.info()).path("path").asString()).isEqualTo(target.toString());
+            assertThat(saved.info()).doesNotContain("private bytes", TICKET);
+            assertThat(server.requests()).hasSize(1).allSatisfy(request -> {
+                assertThat(request.method()).isEqualTo("GET");
+                assertThat(request.path()).isEqualTo("/attachments/download");
+                assertThat(request.headers()).containsEntry("x-veridger-download", TICKET)
+                        .doesNotContainKey("authorization").doesNotContainKey("cookie");
+            });
+            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(server.requests()).hasSize(1);
+            assertThat(Files.readAllBytes(target)).isEqualTo(ORIGINAL);
+        }
+    }
+
+    private enum Failure {
+        CORRUPT, SHORT, LONG
+    }
+
+    @ParameterizedTest
+    @EnumSource(Failure.class)
+    void aDownloadWithTheWrongBytesLeavesNoFileAndPrintsNothingOfThePayload(Failure failure, Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        byte[] bytes = switch (failure) {
+            case CORRUPT -> new byte[ORIGINAL.length];
+            case SHORT -> new byte[] {1};
+            case LONG -> new byte[ORIGINAL.length + 1];
+        };
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, bytes))) {
+            RecordingOutput failed = new RecordingOutput();
+            assertThat(run(cli, failed, plan, target, server.url()).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(failed.info()).doesNotContain("private bytes", TICKET);
+            assertNothingLeftBehind(target);
+        }
+    }
+
+    @Test
+    void aRefusedDownloadNamesTheStatusAndNeverFollowsARedirect(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        try (TransferTestServer forbidden = TransferTestServer.start(request -> Reply.of(403, new byte[0]))) {
+            assertThat(run(cli, new RecordingOutput(), plan, target, forbidden.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
+        }
+        try (TransferTestServer gateway = TransferTestServer.start(request -> "/login".equals(request.path())
+                ? Reply.of(200, ORIGINAL) : Reply.redirect("/login"))) {
+            var outcome = run(cli, new RecordingOutput(), plan, target, gateway.url());
+            assertThat(outcome.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
+            assertThat(outcome.refusal().orElseThrow().arguments()).contains("302");
+            assertThat(gateway.requests()).hasSize(1);
+        }
+        assertNothingLeftBehind(target);
+    }
+
+    @Test
+    void aServerFailureOrAnUnreachableServerIsAFailedTransfer(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        String closed;
+        try (TransferTestServer broken = TransferTestServer.start(request -> Reply.of(500, new byte[0]))) {
+            assertThat(run(cli, new RecordingOutput(), plan, target, broken.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        }
+        try (TransferTestServer gone = TransferTestServer.start(request -> Reply.of(200, ORIGINAL))) {
+            closed = gone.url();
+        }
+        assertThat(run(cli, new RecordingOutput(), plan, target, closed).code())
+                .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        assertNothingLeftBehind(target);
+    }
+
+    @Test
+    void aConnectionThatEndsBeforeTheDeclaredLengthIsAFailedTransferThatLeavesNoFile(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.truncated(ORIGINAL))) {
+            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        }
+        assertNothingLeftBehind(target);
+    }
+
+    @Test
+    @DisplayName("a body that stops flowing is given up after the idle time: a failed transfer, the part file is removed")
+    void aStalledBodyIsGivenUpAndLeavesNoFile(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.stalled(ORIGINAL, 45_000))) {
+            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+        }
+        assertNothingLeftBehind(target);
+    }
+
+    @Test
+    void anOauthOptionAndAnUnusableUrlAreRefused(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
+                "--plan=" + plan, "--out=" + target, "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
+        for (String url : new String[] {"ftp://example.test", "http://user:secret@example.test", "http://example.test?a=b",
+                "http://example.test#fragment", "example.test", "not a url", "http:///missing-host"}) {
+            assertThat(run(cli, new RecordingOutput(), plan, target, url).code())
+                    .contains(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        assertThat(target).doesNotExist();
+    }
+
+    @Test
+    void withoutAnUrlTheLocalServerIsTried(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        var outcome = cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
+                "--plan=" + plan, "--out=" + target);
+        assertThat(outcome.code()).isNotEmpty();
+        assertThat(outcome.refusal().orElseThrow().arguments())
+                .anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
+        assertThat(target).doesNotExist();
+    }
+
+    @Test
+    void rejectsMalformedPlansAndUnexpectedOperands(Cli cli) throws Exception {
+        Path target = directory.resolve("original.txt");
+        Path plan = directory.resolve("download.json");
+        assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(),
+                "attachments-download", "unexpected", "--plan=" + plan, "--out=" + target).code())
+                .contains(ErrorCode.TOO_MANY_ARGUMENTS);
+        assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        String sha = Sha256.ofBytes(ORIGINAL).hex();
+        String[] invalid = {
+                "null", "{", "{}", "{\"size\":-1}",
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length)),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", "invalid")),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha)),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha, "downloadTicket", "a")),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha,
+                        "downloadTicket", "a".repeat(2049)))
+        };
+        for (String body : invalid) {
+            Files.writeString(plan, "﻿" + body);
+            assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        }
+        assertThat(target).doesNotExist();
+    }
+
+    private void assertNothingLeftBehind(Path target) throws Exception {
+        assertThat(target).doesNotExist();
+        try (var files = Files.list(directory)) {
+            assertThat(files.toList()).noneMatch(path -> path.getFileName().toString().endsWith(".part"));
+        }
+    }
+
+    private CliExtension.Outcome withoutServer(Cli cli, Path plan, Path target) {
+        return cli.run(directory.resolve("secrets"), null, new RecordingOutput(),
+                "attachments-download", "--plan=" + plan, "--out=" + target);
+    }
+
+    private Path plan() throws Exception {
+        Path plan = directory.resolve("download.json");
+        return Files.writeString(plan, mapper.writeValueAsString(Map.of("fileName", "../unexpected.txt",
+                "downloadTicket", TICKET, "size", ORIGINAL.length, "sha256", Sha256.ofBytes(ORIGINAL).hex())));
+    }
+
+    private CliExtension.Outcome run(Cli cli, RecordingOutput output, Path plan, Path target, String url) {
+        return cli.run(directory.resolve("secrets"), null, output, "attachments-download", "--plan=" + plan,
+                "--out=" + target, "--url=" + url);
+    }
+}

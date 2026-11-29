@@ -421,8 +421,10 @@ class PackagedProductSystemTest {
 
         String attachmentId = begun.path("attachmentId").asString();
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        String uploadTicket = begun.path("files").get(0).path("uploadTicket").asString();
+        assertThat(uploadTicket).isNotBlank();
         byte[] first = Arrays.copyOf(bytes.getFirst(), 2);
-        assertMultipartGuards(uploadId, first);
+        assertMultipartGuards(uploadId, uploadTicket, first);
         call(client, "artifact_chunk", Map.of("uploadId", uploadId, "sequence", 0,
                 "data", Base64.getEncoder().encodeToString(first), "chunkSha256", sha(first)));
 
@@ -432,7 +434,7 @@ class PackagedProductSystemTest {
                 "--url=http://127.0.0.1:" + port + "/mcp"};
         JavaProcess.Result uploaded = cli(false, null, send);
         assertThat(uploaded.exit()).as(uploaded.streams()).isZero();
-        assertThat(uploaded.out()).doesNotContain(uploadId);
+        assertThat(uploaded.out()).doesNotContain(uploadId, uploadTicket);
         JsonNode receipt = mapper.readTree(uploaded.out());
         assertThat(receipt.path("attachmentId").asString()).isEqualTo(attachmentId);
         assertThat(receipt.path("files").size()).isEqualTo(95);
@@ -453,6 +455,11 @@ class PackagedProductSystemTest {
             download(attachmentId, seq, saved);
             assertThat(Files.readAllBytes(saved)).isEqualTo(bytes.get(seq));
         }
+        // a file of 0 bytes goes through attachments-send as no chunk at all and is sealed by artifact_finish
+        String emptyAttachment = archiveEvidence("claude", hostId, author, "empty.txt", "");
+        Path emptySaved = work.resolve("downloaded-empty.bin");
+        download(emptyAttachment, 0, emptySaved);
+        assertThat(Files.readAllBytes(emptySaved)).isEmpty();
     }
 
     private void download(String attachmentId, int seq, Path target) throws IOException {
@@ -473,7 +480,7 @@ class PackagedProductSystemTest {
         }
     }
 
-    private void assertMultipartGuards(String uploadId, byte[] part) throws Exception {
+    private void assertMultipartGuards(String uploadId, String uploadTicket, byte[] part) throws Exception {
         String boundary = "test-" + UUID.randomUUID();
         String invalidSha = sha(new byte[0]);
         String requestData = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"uploadId\"\r\n\r\n"
@@ -490,8 +497,11 @@ class PackagedProductSystemTest {
                         HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
         try (HttpClient http = HttpClient.newHttpClient()) {
             HttpResponse<String> unauthenticated = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(unauthenticated.statusCode()).isEqualTo(401);
-            HttpResponse<String> wrongHash = http.send(request.header("Authorization", "Bearer " + token).build(),
+            assertThat(unauthenticated.statusCode()).isEqualTo(403);
+            HttpResponse<String> bearerOnly = http.send(request.header("Authorization", "Bearer " + token).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(bearerOnly.statusCode()).isEqualTo(403);
+            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(wrongHash.statusCode()).isEqualTo(409);
             assertThat(mapper.readTree(wrongHash.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
@@ -722,7 +732,10 @@ class PackagedProductSystemTest {
                 "artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                         "files", List.of(mapper.readTree(prepared.out())))));
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        String uploadTicket = begun.path("files").get(0).path("uploadTicket").asString();
+        Path ticketFile = Files.writeString(work.resolve(filename + ".ticket"), uploadTicket + "\n", StandardCharsets.UTF_8);
         JavaProcess.Result sent = cli(false, null, "attachments-send", file.toString(), "--upload-id=" + uploadId,
+                "--upload-ticket-file=" + ticketFile,
                 "--url=http://127.0.0.1:" + port + "/mcp");
         assertThat(sent.exit()).as(sent.streams()).isZero();
         String attachmentId = begun.path("attachmentId").asString();

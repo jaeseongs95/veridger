@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Function;
 import org.veridger.application.attachment.UploadCommands;
 
 /** Wire output records returned by {@link AttachmentTools}. */
@@ -16,7 +17,12 @@ public final class AttachmentOutputs {
 
     /** One staged file upload created by {@code artifact_begin}. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record BegunFile(@JsonProperty("seq") int seq, @JsonProperty("uploadId") String uploadId) {
+    public record BegunFile(@JsonProperty("seq") int seq, @JsonProperty("uploadId") String uploadId,
+            @JsonProperty("uploadTicket") String uploadTicket) {
+        @Override
+        public String toString() {
+            return "BegunFile[seq=" + seq + ", uploadId=" + uploadId + "]";
+        }
     }
 
     /** What {@code artifact_begin} answers for a bundle upload. */
@@ -101,10 +107,10 @@ public final class AttachmentOutputs {
             @JsonProperty("fileName") String fileName) {
     }
 
-    public static Begun of(UploadCommands.Begun begun) {
+    public static Begun of(UploadCommands.Begun begun, Function<UploadCommands.BegunFile, String> uploadTickets) {
         return new Begun(
                 begun.attachmentId(),
-                begun.files().stream().map(f -> new BegunFile(f.seq(), f.uploadId())).toList(),
+                begun.files().stream().map(f -> new BegunFile(f.seq(), f.uploadId(), uploadTickets.apply(f))).toList(),
                 begun.maxChunkBytes(),
                 begun.expiresAt());
     }

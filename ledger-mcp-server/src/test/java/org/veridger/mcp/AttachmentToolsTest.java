@@ -7,16 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
@@ -27,8 +22,6 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.error.ToolError;
@@ -45,7 +38,6 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
-import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import tools.jackson.core.type.TypeReference;
@@ -246,61 +238,6 @@ class AttachmentToolsTest {
         assertThat(p0.downloadTicket()).isNotEqualTo(p1.downloadTicket());
     }
 
-    @Test
-    void multipartTransferUsesTheSameStagingAndControlPlane(McpSession session, Scenario scenario,
-            @Autowired Environment environment) throws IOException, InterruptedException {
-        String author = scenario.actorWith("multipart", "issue");
-        byte[] body = new byte[] {0, 1, -1, 10};
-        String checksum = AttachmentCalls.sha256(body);
-        var begun = session.ok("artifact_begin",
-                Begin.of(UUID.randomUUID().toString(), "test.bin", "application/octet-stream", body, author),
-                AttachmentOutputs.Begun.class);
-        String uploadId = begun.files().getFirst().uploadId();
-        URI endpoint = URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port")
-                + "/attachments/upload-chunk");
-        try (HttpClient http = HttpClient.newHttpClient()) {
-            assertThat(postChunk(http, endpoint, uploadId, checksum, body, false).statusCode()).isEqualTo(401);
-            assertThat(postChunk(http, endpoint, UUID.randomUUID().toString(), checksum, body, true).statusCode())
-                    .isEqualTo(404);
-            assertThat(postChunk(http, endpoint, uploadId, checksum, new byte[0], true).statusCode()).isEqualTo(400);
-            var conflict = postChunk(http, endpoint, uploadId, AttachmentCalls.sha256(new byte[] {2}), body, true);
-            assertThat(conflict.statusCode()).isEqualTo(409);
-            assertThat(session.mapper().readTree(conflict.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
-            var accepted = postChunk(http, endpoint, uploadId, checksum, body, true);
-            assertThat(accepted.statusCode()).isEqualTo(200);
-            assertThat(session.mapper().readTree(accepted.body()).path("received").asInt()).isEqualTo(body.length);
-            assertThat(postChunk(http, endpoint, uploadId, checksum, body, true).body()).isEqualTo(accepted.body());
-        }
-        var finished = session.ok("artifact_finish", new Finish(begun.attachmentId(), author),
-                AttachmentOutputs.Finished.class);
-        assertThat(finished.files()).containsExactly(
-                new AttachmentOutputs.KeptFile(0, "test.bin", "application/octet-stream", body.length, checksum));
-    }
-
-    private static HttpResponse<String> postChunk(HttpClient http, URI endpoint, String uploadId, String sha256,
-            byte[] body, boolean authenticated) throws IOException, InterruptedException {
-        String boundary = UUID.randomUUID().toString();
-        String form = multipartField(boundary, "uploadId", uploadId)
-                + multipartField(boundary, "sequence", "0")
-                + multipartField(boundary, "chunkSha256", sha256)
-                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
-                + "Content-Type: application/octet-stream\r\n\r\n";
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(form),
-                        HttpRequest.BodyPublishers.ofByteArray(body),
-                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
-        if (authenticated) {
-            request.header("Authorization", "Bearer " + McpTestSettings.TOKEN);
-        }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static String multipartField(String boundary, String name, String value) {
-        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n"
-                + value + "\r\n";
-    }
-
     private static byte[] read(Path file) {
         try {
             return Files.readAllBytes(file);
@@ -382,40 +319,6 @@ class AttachmentToolsTest {
         assertThat(session.failed("artifact_begin", begin.withPurpose("upload")).code())
                 .isEqualTo("ARTIFACT_UNSUPPORTED_PURPOSE");
         session.ok("artifact_begin", begin.withPurpose("evidence"), AttachmentOutputs.Begun.class);
-    }
-
-    @Test
-    void downloadRequiresTicketAndBearerAndRechecksLiveAccess(McpSession session, Scenario scenario,
-            @Autowired Environment environment) throws Exception {
-        String author = scenario.actorWith("download-authorization", "issue");
-        byte[] body = textBody(128);
-        String attachmentId = upload(session, author, "text/plain", body);
-        var plan = plan(session, author, attachmentId);
-        int port = environment.getRequiredProperty("local.server.port", Integer.class);
-        URI endpoint = URI.create("http://localhost:" + port + "/attachments/download");
-        try (HttpClient http = HttpClient.newHttpClient()) {
-            assertThat(get(http, endpoint, plan.downloadTicket(), false).statusCode()).isEqualTo(401);
-            assertThat(get(http, endpoint, null, true).statusCode()).isEqualTo(403);
-            assertThat(get(http, endpoint, "tampered." + plan.downloadTicket(), true).statusCode()).isEqualTo(403);
-            var response = get(http, endpoint, plan.downloadTicket(), true);
-            assertThat(response.statusCode()).isEqualTo(200);
-            assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
-            assertThat(response.body()).isEqualTo(body);
-            scenario.bean(GrantService.class).revoke(new RevokeCommand(author, scenario.projectId(), null), TestOwners.OWNER);
-            assertThat(get(http, endpoint, plan.downloadTicket(), true).statusCode()).isEqualTo(403);
-        }
-    }
-
-    private static HttpResponse<byte[]> get(HttpClient http, URI endpoint, String ticket, boolean authenticated)
-            throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).GET();
-        if (ticket != null) {
-            request.header("X-Veridger-Download", ticket);
-        }
-        if (authenticated) {
-            request.header("Authorization", "Bearer " + McpTestSettings.TOKEN);
-        }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
     @Test

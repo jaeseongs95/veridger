@@ -3,20 +3,16 @@
 package org.veridger.cli.attachment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
-import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
-import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.Content;
-import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -26,16 +22,18 @@ import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
-import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
-import org.veridger.cli.mcp.McpCheckCommand;
-import org.veridger.cli.mcp.McpToolNamespace;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Transfers a verified attachment to a caller-chosen file without putting its body on stdout. */
+/**
+ * Transfers a verified attachment to a caller-chosen file without putting its body on stdout. The signed ticket of the
+ * plan ({@code artifact_read}) is the only credential: the file comes from {@code GET /attachments/download} of the server
+ * with that ticket in a header, with no MCP connection, no bearer token and no browser sign-in. The size and the SHA-256 of
+ * the plan are checked before the file appears at its path.
+ */
 @Component
 public class AttachmentsDownloadCommand implements Command {
 
@@ -43,15 +41,17 @@ public class AttachmentsDownloadCommand implements Command {
     private static final String OUT = "out";
     private static final String URL = "url";
     private static final Duration TIMEOUT = Duration.ofSeconds(120);
+    /** How long the body of the answer may deliver nothing before the transfer is given up. */
+    private static final Duration IDLE = Duration.ofSeconds(30);
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
-    private static final Pattern TICKET = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
+    private static final int BUFFER_BYTES = 65_536;
 
-    private final McpCheckCommand mcp;
+    private final TransferEndpoint endpoint;
     private final JsonMapper json;
     private final CliOutput output;
 
-    AttachmentsDownloadCommand(McpCheckCommand mcp, JsonMapper json, CliOutput output) {
-        this.mcp = mcp;
+    AttachmentsDownloadCommand(TransferEndpoint endpoint, JsonMapper json, CliOutput output) {
+        this.endpoint = endpoint;
         this.json = json;
         this.output = output;
     }
@@ -63,7 +63,7 @@ public class AttachmentsDownloadCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(PLAN, OUT, URL, McpCheckCommand.OAUTH);
+        return Set.of(PLAN, OUT, URL);
     }
 
     @Override
@@ -77,9 +77,8 @@ public class AttachmentsDownloadCommand implements Command {
             throw invalid(target, "output already exists or is not a file path");
         }
         DownloadPlan plan = readPlan(planPath);
-        URI endpoint = mcp.resolveEndpoint(CliOptions.valueOrNull(arguments, URL));
-        String bearer = mcp.accessToken(endpoint, CliOptions.flag(arguments, McpCheckCommand.OAUTH));
-        save(plan, target, endpoint, bearer);
+        URI base = endpoint.resolve(CliOptions.valueOrNull(arguments, URL));
+        save(plan, target, base);
         output.info(json.writeValueAsString(new Saved(target.toString(), plan.size(), plan.sha256())));
     }
 
@@ -92,18 +91,17 @@ public class AttachmentsDownloadCommand implements Command {
             throw invalid(path, "expected the artifact_read data object");
         }
         if (plan == null || plan.size() == null || plan.size() < 0 || plan.sha256() == null
-                || !SHA256.matcher(plan.sha256()).matches() || plan.downloadTicket() == null
-                || plan.downloadTicket().length() > 2048 || !TICKET.matcher(plan.downloadTicket()).matches()) {
+                || !SHA256.matcher(plan.sha256()).matches() || !TransferHttp.validTicket(plan.downloadTicket())) {
             throw invalid(path, "expected a valid artifact_read plan");
         }
         return plan;
     }
 
-    private void save(DownloadPlan plan, Path target, URI endpoint, String bearer) {
+    private void save(DownloadPlan plan, Path target, URI base) {
         try {
             Path temporary = Files.createTempFile(target.getParent(), ".veridger-download-", ".part");
             try {
-                receive(plan, endpoint, bearer, temporary);
+                receive(plan, base, target, temporary);
                 var actual = PreparedFile.measure(temporary);
                 if (plan.size() != actual.size() || !Objects.equals(plan.sha256(), actual.sha256())) {
                     throw invalid(target, "downloaded size or SHA-256 does not match");
@@ -117,64 +115,32 @@ public class AttachmentsDownloadCommand implements Command {
         }
     }
 
-    private void receive(DownloadPlan plan, URI endpoint, String bearer, Path temporary) throws IOException {
-        String shown = mcp.shown(endpoint);
-        try (McpSyncClient client = mcp.openClient(endpoint, bearer, TIMEOUT);
+    /** Streams the answer into {@code temporary}, never more bytes than the plan declares. */
+    private void receive(DownloadPlan plan, URI base, Path target, Path temporary) throws IOException {
+        HttpRequest request = HttpRequest.newBuilder(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH)).timeout(TIMEOUT)
+                .header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
+        try (HttpClient client = TransferHttp.client();
+                InputStream body = TransferHttp.send(client, request, base).body();
+                IdleInput input = new IdleInput(body, IDLE);
                 var sink = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
-            McpToolNamespace tools = mcp.requireTools(client, shown, List.of("artifact_download_chunk"));
-            long offset = 0L;
-            while (offset < plan.size()) {
-                DownloadChunk page = readChunk(client, shown, tools.tool("artifact_download_chunk"),
-                        new DownloadChunkRequest(plan.downloadTicket(), offset, 262_144));
-                byte[] data;
-                try {
-                    data = Base64.getDecoder().decode(page.data());
-                } catch (IllegalArgumentException invalid) {
-                    throw new FailureException(ErrorCode.MCP_FAILED, shown, "InvalidBase64");
+            byte[] buffer = new byte[BUFFER_BYTES];
+            long total = 0L;
+            for (int read = read(input, buffer, base); read >= 0; read = read(input, buffer, base)) {
+                total += read;
+                if (total > plan.size()) {
+                    throw invalid(target, "downloaded size or SHA-256 does not match");
                 }
-                if (page.offsetBytes() == null || page.offsetBytes() != offset || page.totalBytes() == null
-                        || !Objects.equals(page.totalBytes(), plan.size()) || page.size() == null
-                        || page.size() != data.length || data.length < 1) {
-                    throw new FailureException(ErrorCode.MCP_FAILED, shown, "InvalidDownloadPage");
-                }
-                sink.write(data);
-                offset += data.length;
+                sink.write(buffer, 0, read);
             }
         }
     }
 
-    private DownloadChunk readChunk(McpSyncClient client, String shown, String tool, DownloadChunkRequest request) {
-        CallToolResult result = mcp.callTool(client, shown,
-                () -> client.callTool(CallToolRequest.builder(tool)
-                        .arguments(new JacksonMcpJsonMapper(json), json.writeValueAsString(request)).build()));
-        if (result == null || Boolean.TRUE.equals(result.isError())) {
-            throw new FailureException(ErrorCode.ATTACHMENTS_TOOL_REFUSED, "DOWNLOAD_REFUSED",
-                    "artifact_download_chunk failed");
-        }
-        String raw = result.structuredContent() == null ? firstText(result, shown)
-                : json.writeValueAsString(result.structuredContent());
+    private static int read(IdleInput input, byte[] buffer, URI base) {
         try {
-            DownloadEnvelope envelope = json.readValue(raw, DownloadEnvelope.class);
-            if (Boolean.FALSE.equals(envelope.ok()) || envelope.error() != null || envelope.data() == null) {
-                throw new FailureException(ErrorCode.ATTACHMENTS_TOOL_REFUSED,
-                        envelope.error() == null ? "DOWNLOAD_REFUSED" : envelope.error().code(),
-                        "artifact_download_chunk failed");
-            }
-            return envelope.data();
-        } catch (JacksonException malformed) {
-            throw new FailureException(ErrorCode.MCP_FAILED, malformed, shown, "JacksonException");
+            return input.read(buffer);
+        } catch (IOException interrupted) {
+            throw TransferHttp.failed(base, interrupted.getClass().getSimpleName());
         }
-    }
-
-    private static String firstText(CallToolResult result, String shown) {
-        if (result.content() != null) {
-            for (Content content : result.content()) {
-                if (content instanceof TextContent text) {
-                    return text.text();
-                }
-            }
-        }
-        throw new FailureException(ErrorCode.MCP_FAILED, shown, "EmptyContent");
     }
 
     private static UsageException invalid(Path path, String reason) {
@@ -183,21 +149,6 @@ public class AttachmentsDownloadCommand implements Command {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record DownloadPlan(String downloadTicket, Long size, String sha256) {
-    }
-
-    private record DownloadChunkRequest(String downloadTicket, long offsetBytes, int maxBytes) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record DownloadChunk(Long offsetBytes, Long totalBytes, Integer size, String data) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record DownloadError(String code) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record DownloadEnvelope(Boolean ok, DownloadChunk data, DownloadError error) {
     }
 
     private record Saved(String path, long size, String sha256) {
