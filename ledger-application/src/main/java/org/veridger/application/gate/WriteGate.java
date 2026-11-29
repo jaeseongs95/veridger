@@ -15,10 +15,12 @@ import java.util.function.Predicate;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
 /**
@@ -140,6 +142,11 @@ public class WriteGate {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveGrant(author);
         return new GateSession(author, channel);
+    }
+
+    public List<String> liveProjects(AuthorId author) {
+        return grants.findLive(author, clock.instant()).stream().map(SessionGrant::projectId)
+                .map(ProjectId::value).distinct().toList();
     }
 
     /** Verifies that {@code author} still holds at least one live grant (used by unsigned capability upload paths). */

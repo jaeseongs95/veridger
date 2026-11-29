@@ -89,22 +89,23 @@ class NormTest {
                 }, "SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ? AND goal_label IS NULL"),
                 new Blank("case evidence and source_quote", s -> {
                     SaveResult i = s.newIssue("i");
-                    s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
-                            i.id(), "seen", Scenario.REASON, " ", "", null));
+                    s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+                            i.id(), "seen", Scenario.REASON, " ", "", null)));
                     return i.id();
                 }, "SELECT COUNT(*) FROM issue_case WHERE issue_id = ? AND evidence IS NULL AND source_quote IS NULL"),
                 new Blank("deliverable location and check_ref", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                            new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
-                                    Scenario.ref('a'), Scenario.REASON, "  ", "Deliverable summary", "", "", "", null));
+                            s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
+                                    Scenario.ref('a'), Scenario.REASON, "  ", "Deliverable summary", "", "", "", null)));
                     return i.id();
                 }, "SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ? "
                         + "AND location IS NULL AND check_ref IS NULL AND check_result IS NULL"),
                 new Blank("transition evidence_sha256 and merged_into", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
-                            "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, " ", " "));
+                            "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, " ", " ",
+                            s.archivedAttachment(Scenario.AUTHOR)));
                     return i.id();
                 }, "SELECT COUNT(*) FROM history WHERE entity = 'ISSUE' AND entity_id = ? AND op = 'TRANSITION' "
                         + "AND evidence_sha256 IS NULL"),
@@ -129,9 +130,9 @@ class NormTest {
     void norm01_resultNeedsAReference(Scenario s) {
         SaveResult i = s.newIssue("i");
         ValidationException e = (ValidationException) Expect.failure(() -> s.bean(RecordDeliverableService.class)
-                .recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+                .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
                         "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "   ",
-                        "passed", null, null)), ValidationCode.VALIDATION_FAILED);
+                        "passed", null, null))), ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().get(0).path()).isEqualTo("check_ref");
     }
 
@@ -168,14 +169,14 @@ class NormTest {
                         new RecordCaseCommand(Scenario.uuid(), s.newIssue("i").id(), "   ", Scenario.REASON, null, null,
                                 null)), ValidationCode.VALIDATION_FAILED, "observation"),
                 new Required("deliverable ref", s -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                        Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
+                        Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
                                 "code_change", "   ", Scenario.REASON, null, "Deliverable summary", null, null, null,
-                                null)),
+                                null))),
                         ValidationCode.VALIDATION_FAILED, "deliverable_ref"),
                 new Required("deliverable summary", s -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                        Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
+                        Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", s.newIssue("i").id(),
                                 "code_change", Scenario.ref('a'), Scenario.REASON, null, "   ", null, null, null,
-                                null)),
+                                null))),
                         ValidationCode.VALIDATION_FAILED, "deliverable_summary"),
                 new Required("reason", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("i")),
@@ -196,8 +197,8 @@ class NormTest {
     @DisplayName("SVC-NORM-03: a blank evidence_uri equals none")
     void norm03_blankEvidence(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(
-                Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null)),
+        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
+                Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null))),
                 TransitionCode.EVIDENCE_REQUIRED);
     }
 

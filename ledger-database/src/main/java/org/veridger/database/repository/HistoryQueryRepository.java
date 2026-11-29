@@ -9,6 +9,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.ActorId;
@@ -111,6 +112,85 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
             + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + "))";
+
+    /** Checks project access for attachments linked through non-deliverable history. */
+    public boolean attachmentInProjects(String attachmentId, List<String> projectIds) {
+        if (projectIds.isEmpty()) {
+            return false;
+        }
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM history h
+                WHERE h.attachment_id = :attachmentId
+                  AND EXISTS (
+                  SELECT 1 FROM project granted WHERE granted.id IN (:projects)
+                    AND granted.id = CASE h.entity
+                    WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
+                    WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
+                    WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
+                    WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
+                    WHEN 'SPEC_TASK' THEN (
+                      SELECT p.project_id FROM spec p
+                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                        AND NOT EXISTS (
+                          SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                            AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                        )
+                    )
+                    WHEN 'CRITERION_LINK' THEN (
+                      SELECT p.project_id FROM milestone_criterion p
+                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                        AND NOT EXISTS (
+                          SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                            AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                        )
+                    )
+                    ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
+                      SELECT p.project_id FROM issue p
+                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                    ) END
+                  END)
+                """)
+                .param("attachmentId", attachmentId).param("projects", projectIds).query(Long.class).single() > 0;
+    }
+
+    public record DeliverableAttachmentOrigin(String changes, String beforeData) {}
+
+    /** Resolve deliverable history by its stored record data, since free-form IDs can resemble composite keys. */
+    public List<DeliverableAttachmentOrigin> deliverableAttachmentOrigins(String attachmentId) {
+        return jdbc.sql("""
+                SELECT original.changes, original.before_data
+                FROM history h
+                JOIN history original ON original.id = COALESCE(h.corrects_id, h.id)
+                WHERE h.attachment_id = :attachmentId AND h.entity = 'DELIVERABLE'
+                    AND original.op IN ('CREATE', 'EDIT')
+                """)
+                .param("attachmentId", attachmentId)
+                .query((rs, row) -> new DeliverableAttachmentOrigin(rs.getString(1), rs.getString(2))).list();
+    }
+
+    public boolean deliverableTargetInProjects(DeliverableTarget target, String id, List<String> projectIds) {
+        JdbcClient.StatementSpec statement = switch (target) {
+            case ISSUE -> jdbc.sql("SELECT COUNT(*) FROM issue WHERE id = :id AND project_id IN (:projects)");
+            case SPEC -> jdbc.sql("SELECT COUNT(*) FROM spec WHERE id = :id AND project_id IN (:projects)");
+            case TASK -> jdbc.sql("SELECT COUNT(*) FROM task WHERE id = :id AND project_id IN (:projects)");
+        };
+        return statement.param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
+    }
+
+    public Map<String, String> caseAttachments(List<String> caseKeys) {
+        if (caseKeys.isEmpty()) {
+            return Map.of();
+        }
+        return jdbc.sql("SELECT entity_id, attachment_id FROM history WHERE entity = 'ISSUE_CASE' "
+                + "AND op = 'CREATE' AND attachment_id IS NOT NULL AND entity_id IN (:caseKeys)")
+                .param("caseKeys", caseKeys).query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
+                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
 
     // Direct rows match the linked id. Composite rows belong to the longest matching id,
     // including when that owner is in a different project or has no version link.

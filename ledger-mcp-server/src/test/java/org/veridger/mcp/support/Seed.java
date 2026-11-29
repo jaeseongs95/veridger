@@ -9,7 +9,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  * task, an UNKNOWN criterion, a RESOLVED issue (version 2), and a VERIFIED issue (with its verification history row).
  */
 public record Seed(String project, String issue, long issueHistoryId, String spec, String task, String criterion,
-        String resolved, String verified, long verificationRow) {
+        String resolved, String verified, long verificationRow, String authorAttachment, String reviewerAttachment) {
 
     public static final String DELIVERABLE_REF = "rev-seed-0001";
 
@@ -28,21 +28,26 @@ public record Seed(String project, String issue, long issueHistoryId, String spe
         WriteOutputs.Saved criterion = session.ok("ledger_criterion_save",
                 Calls.CriterionSave.create(project, criterionId, "M1", "C01", Scenario.AUTHOR),
                 WriteOutputs.Saved.class);
-        String resolved = resolvedIssue(session, project, "resolved issue", DELIVERABLE_REF);
-        String verified = resolvedIssue(session, project, "verified issue", "rev-seed-0002");
+        String authorAttachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        String reviewerAttachment = Ledger.uploadEvidence(session, Scenario.REVIEWER);
+        String resolved = resolvedIssue(session, project, "resolved issue", DELIVERABLE_REF, authorAttachment);
+        String verified = resolvedIssue(session, project, "verified issue", "rev-seed-0002", authorAttachment);
         WriteOutputs.Transitioned verification = session.ok("ledger_review",
-                Calls.Review.of("issue", verified, 2, "VERIFIED", Scenario.REVIEWER),
+                Args.from(session.mapper(), Calls.Review.of("issue", verified, 2, "VERIFIED", Scenario.REVIEWER))
+                        .with("attachment_id", reviewerAttachment),
                 WriteOutputs.Transitioned.class);
         return new Seed(project, issue.id(), issue.historyId(), spec.id(), task.id(), criterion.id(), resolved,
-                verified, verification.historyId());
+                verified, verification.historyId(), authorAttachment, reviewerAttachment);
     }
 
-    private static String resolvedIssue(McpSession session, String project, String title, String deliverableRef) {
+    private static String resolvedIssue(McpSession session, String project, String title, String deliverableRef,
+            String attachment) {
         WriteOutputs.Saved created = session.ok("ledger_issue_save",
                 Calls.IssueSave.create(project, title, Scenario.AUTHOR),
                 WriteOutputs.Saved.class);
         session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofIssue(created.id(), deliverableRef, Scenario.AUTHOR),
+                Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(created.id(), deliverableRef, Scenario.AUTHOR))
+                        .with("attachment_id", attachment),
                 WriteOutputs.DeliverableRecorded.class);
         return created.id();
     }

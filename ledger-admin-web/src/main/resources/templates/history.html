@@ -150,7 +150,7 @@
                       <pre class="attachment-text" th:text="${f.text()}">text</pre>
                       <p class="hint" th:if="${f.truncated()}" th:text="#{history.attachment.truncated}">Cut</p>
                     </th:block>
-                    <p th:if="${f.isDownload()}">
+                    <p th:if="${f.isDownload() or f.isText()}">
                       <a class="button secondary btn-sm" th:if="${a.files().size() == 1}" th:href="@{/attachments/{id}/download(id=${a.id()})}" th:text="#{history.attachment.download}">Download</a>
                       <a class="button secondary btn-sm" th:if="${a.files().size() > 1}" th:href="@{/attachments/{id}/download(id=${a.id()}, seq=${f.seq()})}" th:text="#{history.attachment.download}">Download</a>
                     </p>

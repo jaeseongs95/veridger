@@ -12,7 +12,7 @@
   작성자 상태 전이와 항목 연결에는 해당 항목의 수정 권한이 필요하며 독립 검수에는 `verify`가 필요합니다. 프로젝트 간 이동·연결·병합은 두 프로젝트의 권한을 확인합니다.
   기존에 묶어서 부여한 권한은 유지되며 관리자 화면에서 개별 권한을 해제할 수 있습니다.
 - **완료 보고와 독립 검수는 모든 개체에서 분리되어 있습니다.** 작성자는 `issue`, `spec`, `task`에 산출물(`ledger_record_deliverable`)을 기록하고 완료를 보고합니다(`issue`는 `RESOLVED`, `spec`·`task`·기준은 `COMPLETED`).
-  `VERIFIED`, `MET`, `NOT_MET`은 검토자 도구 `ledger_review`와 `ledger_review_correct`로만 설정할 수 있으며 `verify` 범위와 `evidence_uri`가 필요합니다.
+  `VERIFIED`, `MET`, `NOT_MET` 판정은 검토자 도구 `ledger_review`로 기록하며 `verify` 권한과 확정 첨부 `attachment_id`가 필요합니다. 잘못된 판정 이력의 정정은 `ledger_review_correct`를 사용합니다.
   이슈는 기록된 산출물이 하나 이상 있어야 하고, 그 이슈를 등록하지 않았고 사례를 기록하지 않았고 산출물을 기록하거나 수정하지 않은 세션만 검수할 수 있습니다(병합된 이슈도 그 이슈의 것으로 칩니다).
   명세나 작업은 그것을 만들지 않았고 소유하지 않으며 산출물 기록이나 완료 보고를 한 적이 없는 세션만 검수할 수 있고, 마일스톤 기준은 그것을 등록하거나 완료하지 않은 세션만 `MET`이나 `NOT_MET`으로 정할 수 있습니다(그렇지 않으면 `SAME_SESSION`).
   검수 결과와 재작업 요청은 `created_by`가 아니라 `owner_actor_id`로 이어집니다. 점검 메타데이터(`check_ref`, `check_result`)는 벤더 독립 선택 항목입니다. `VERIFIED` 개체에는 `ledger_record_deliverable`도 수정도 허용되지 않으며(`VERIFIED_ENTITY`), 검토자가 먼저 `ledger_review`로 다시 열어야 합니다.

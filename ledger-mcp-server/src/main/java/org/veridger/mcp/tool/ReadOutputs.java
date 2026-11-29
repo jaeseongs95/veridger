@@ -85,7 +85,7 @@ public final class ReadOutputs {
             @JsonProperty("case_id") Long caseId, @JsonProperty("observation") String observation,
             @JsonProperty("evidence") String evidence, @JsonProperty("source_quote") String sourceQuote,
             @JsonProperty("observed_at") Instant observedAt, @JsonProperty("by") String by,
-            @JsonProperty("at") Instant at) {
+            @JsonProperty("at") Instant at, @JsonProperty("attachment_id") String attachmentId) {
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -291,7 +291,7 @@ public final class ReadOutputs {
                 d.tasks().stream().map(t -> new TaskRef(t.task(), t.state(), t.owner())).toList(),
                 d.specs(), d.criteria(),
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
-                        c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at())).toList(),
+                        c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at(), c.attachmentId())).toList(),
                 d.relations().stream().map(r -> new Relation(r.kind(), r.other(), r.end().token())).toList(),
                 changes(d.recentChanges()), d.projectVersions());
     }

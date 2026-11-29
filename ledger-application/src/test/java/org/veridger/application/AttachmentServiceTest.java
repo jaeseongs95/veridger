@@ -140,7 +140,7 @@ class AttachmentServiceTest {
     }
 
     @Test
-    @DisplayName("ATA-001: any author with a live grant may read an attachment; an upload of another author is not found")
+    @DisplayName("ATA-001: an unlinked attachment and pending upload are visible only to the uploading session")
     void ata001_readersAndOwners(Scenario s) {
         String owner = s.actorWith("issue");
         String other = s.actorWith("task");
@@ -148,7 +148,9 @@ class AttachmentServiceTest {
         byte[] body = Uploads.body(500, 12);
         Finished finished = Uploads.upload(flow, owner, body, 200);
 
-        assertThat(Uploads.readAll(flow, other, finished.attachmentId(), 100)).as("another author reads it").isEqualTo(body);
+        assertThat(Uploads.readAll(flow, owner, finished.attachmentId(), 100)).isEqualTo(body);
+        Expect.failure(() -> Uploads.readAll(flow, other, finished.attachmentId(), 100),
+                LookupCode.ARTIFACT_NOT_FOUND);
         Begun second = flow.begin(owner, Uploads.begin(Uploads.body(100, 13)));
         String secondUploadId = second.files().getFirst().uploadId();
         Expect.failure(() -> Uploads.send(flow, other, secondUploadId, 0, Uploads.body(100, 13)),

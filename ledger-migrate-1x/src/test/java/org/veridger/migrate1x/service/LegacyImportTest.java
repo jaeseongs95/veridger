@@ -57,6 +57,7 @@ import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.time.UtcTime;
@@ -81,6 +82,7 @@ import org.veridger.migrate1x.fixture.LegacyLedger;
 import org.veridger.migrate1x.fixture.MisbehavingTarget;
 import org.veridger.migrate1x.support.ImportRunners;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.ArchivedAttachment;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -921,13 +923,15 @@ class LegacyImportTest {
 
             RecordDeliverableResult fixed = ctx.bean(RecordDeliverableService.class).recordDeliverable(SEED,
                     new RecordDeliverableCommand(Scenario.uuid(), "issue", "OLD-D-0001", "code_change", "d".repeat(40),
-                            Scenario.REASON, "repo/old", "fix after import", null, null, null, true));
+                            Scenario.REASON, "repo/old", "fix after import", null, null, null, true,
+                            ArchivedAttachment.seed(ctx.bean(AttachmentRepository.class), SEED)));
             assertThat(fixed.deliverableId()).isEqualTo(10);
             assertThat(fixed.version()).isEqualTo(3);
             assertThat(fixed.targetState()).isEqualTo("RESOLVED");
 
             TransitionResult verified = ctx.bean(ReviewService.class).review(reviewer, new TransitionCommand(Scenario.uuid(), "issue",
-                    "OLD-D-0001", fixed.version(), "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null));
+                    "OLD-D-0001", fixed.version(), "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                    ArchivedAttachment.seed(ctx.bean(AttachmentRepository.class), reviewer)));
             assertThat(verified.version()).isEqualTo(4);
             assertThat(verified.historyId()).isGreaterThan(fixed.historyId());
 

@@ -50,9 +50,9 @@ class DeliverableKeyLengthTest {
         String ref = "x".repeat(TextRule.DELIVERABLE_REF.max());
         var service = s.bean(RecordDeliverableService.class);
         RecordDeliverableResult recorded = service.recordDeliverable(Scenario.AUTHOR,
-                command(entity, id, ref, null, null));
+                s.withEvidence(Scenario.AUTHOR, command(entity, id, ref, null, null)));
         RecordDeliverableResult amended = service.recordDeliverable(Scenario.AUTHOR,
-                command(entity, id, ref, "ci/1", "passed"));
+                s.withEvidence(Scenario.AUTHOR, command(entity, id, ref, "ci/1", "passed")));
 
         String key = HistoryKey.deliverableEntityId(entity, id, "code_change", ref);
         assertThat(key.codePointCount(0, key.length())).isEqualTo(HistoryEntry.MAX_ENTITY_ID_LENGTH);

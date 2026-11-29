@@ -106,7 +106,7 @@ class AttachmentRecordTest {
                 reviewer("ledger_review_correct", s -> {
                     SaveResult i = s.resolvedIssue("i");
                     TransitionResult verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                            s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
                     return new Prepared(i.id(), (att, rid) -> s.bean(ReviewService.class).reviewCorrect(
                             Scenario.REVIEWER, new CorrectCommand(rid, verified.historyId(), Scenario.REASON, att)));
                 }),
@@ -246,14 +246,14 @@ class AttachmentRecordTest {
     @Test
     @DisplayName("ATA-012: a record without attachment_id has none")
     void ata012_withoutAttachmentIsNull(Scenario s) {
-        SaveResult i = s.newIssue("i");
+        SaveResult task = s.newTask("task");
 
         TransitionResult moved = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                s.move("issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE));
+                s.move("task", task.id(), 1, "ACTIVE", null));
 
         assertThat(s.historyRow(moved.historyId()).attachmentId()).isNull();
         assertThat(read(s, moved.historyId()).attachmentId()).isNull();
-        assertThat(read(s, i.historyId()).attachmentId()).isNull();
+        assertThat(read(s, task.historyId()).attachmentId()).isNull();
     }
 
     @Test

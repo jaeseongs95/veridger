@@ -18,6 +18,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
@@ -65,6 +66,9 @@ class StandardBearerAuthTest {
         assertThat(who.authorFormatOk()).isTrue();
         assertThat(who.grants()).hasSize(5);
 
+        String authorAttachment = Ledger.uploadEvidence(session, author);
+        String reviewerAttachment = Ledger.uploadEvidence(session, reviewer);
+
         // Issue creation + deliverable + SAME_SESSION self-verify refusal
         WriteOutputs.Saved savedIssue = session.ok("ledger_issue_save",
                 Calls.IssueSave.create(scenario.projectId(), "continuity mismatch in reel 2", author),
@@ -72,7 +76,7 @@ class StandardBearerAuthTest {
         assertThat(savedIssue.author()).isEqualTo(author);
 
         WriteOutputs.DeliverableRecorded issueDeliverable = session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofIssue(savedIssue.id(), "reel2-cut-v4", author),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofIssue(savedIssue.id(), "reel2-cut-v4", author), authorAttachment),
                 WriteOutputs.DeliverableRecorded.class);
         assertThat(issueDeliverable.targetState()).isEqualTo("RESOLVED");
 
@@ -85,7 +89,7 @@ class StandardBearerAuthTest {
                 Calls.SpecSave.create(scenario.projectId(), "chapter 4 editorial spec", author),
                 WriteOutputs.Saved.class);
         WriteOutputs.DeliverableRecorded specDeliverable = session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofSpec(savedSpec.id(), "ch4-draft-final", author),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(savedSpec.id(), "ch4-draft-final", author), authorAttachment),
                 WriteOutputs.DeliverableRecorded.class);
         assertThat(specDeliverable.targetState()).isEqualTo("COMPLETED");
 
@@ -130,17 +134,17 @@ class StandardBearerAuthTest {
         assertThat(finished.files()).hasSize(1);
 
         AttachmentOutputs.Page page = session.ok("artifact_read",
-                Map.of("_hostAttestation", reviewer, "attachmentId", begun.attachmentId(),
+                Map.of("_hostAttestation", author, "attachmentId", begun.attachmentId(),
                         "seq", 0, "offsetBytes", 0L, "maxBytes", 1024L),
                 AttachmentOutputs.Page.class);
         assertThat(page.text()).isEqualTo("independent review transcript");
 
         // Reviewer independently verifies both issue and spec
         WriteOutputs.Transitioned verifiedIssue = session.ok("ledger_review",
-                Calls.Review.of("issue", savedIssue.id(), 2, "VERIFIED", reviewer),
+                Ledger.withAttachment(session, Calls.Review.of("issue", savedIssue.id(), 2, "VERIFIED", reviewer), reviewerAttachment),
                 WriteOutputs.Transitioned.class);
         WriteOutputs.Transitioned verifiedSpec = session.ok("ledger_review",
-                Calls.Review.of("spec", savedSpec.id(), 2, "VERIFIED", reviewer),
+                Ledger.withAttachment(session, Calls.Review.of("spec", savedSpec.id(), 2, "VERIFIED", reviewer), reviewerAttachment),
                 WriteOutputs.Transitioned.class);
         assertThat(verifiedIssue.to()).isEqualTo("VERIFIED");
         assertThat(verifiedIssue.author()).isEqualTo(reviewer);

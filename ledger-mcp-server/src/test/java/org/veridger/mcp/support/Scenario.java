@@ -54,6 +54,10 @@ public final class Scenario {
         return context.getBean(type);
     }
 
+    public Scenario anotherProject() {
+        return new Scenario(context);
+    }
+
     public String projectId() {
         return projectId;
     }

@@ -51,9 +51,12 @@ sonar {
         }
         property("sonar.verbose", "false")
         property("sonar.log.level", "INFO")
+        // Refresh line attribution from the checkout even when SonarQube can reuse an earlier analysis.
+        property("sonar.scm.forceReloadAll", "true")
         val badgePublisherTest = ".github/scripts/test_sonar_badges.py"
         property("sonar.tests", badgePublisherTest)
         property("sonar.exclusions", badgePublisherTest)
+        property("sonar.python.version", providers.fileContents(layout.projectDirectory.file(".python-version")).asText.get().trim())
         property("sonar.python.coverage.reportPaths", layout.buildDirectory.file("reports/coverage/sonar-badges.xml").get().asFile.absolutePath)
         providers.gradleProperty("sonar.token-file").orNull?.let { path ->
             val tokenFile = file(path)

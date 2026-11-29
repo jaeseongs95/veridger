@@ -95,6 +95,9 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
                     List.of(issueId.value(), issue.mergedInto() == null ? "?" : issue.mergedInto().value()));
         }
         ctx.authorize(gate, List.of(new Target(rows.issue(issueId).projectId(), Scope.ISSUE_UPDATE)));
+        if (evidence != null) {
+            AttachmentLinks.requireId(attachment);
+        }
         ChangeSet changes = ChangeSet.empty().with("observation", null, observation).with("evidence", null, evidence)
                 .with("source_quote", null, quote).with("observed_at", null, ChangeSet.text(observedAt));
         if (ctx.isBatched()) {

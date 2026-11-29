@@ -5,6 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -13,12 +14,15 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.model.Attachment;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
+import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
@@ -26,12 +30,14 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.mcp.tool.WriteOutputs;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * ATA-012 & ATA-020: optional {@code attachment_id} on the six record tools and four batch operations.
+ * ATA-012 & ATA-020: archived evidence on the six record tools and four batch operations.
  */
 @McpServerTest
 class AttachmentRecordWireTest {
@@ -57,7 +63,8 @@ class AttachmentRecordWireTest {
     }
 
     private static Args single(McpSession session, Object call, String attachmentId, String operationKey) {
-        return withAttachment(Args.from(session.mapper(), call), attachmentId).with("operationKey", operationKey);
+        Args args = call instanceof Args prepared ? prepared : Args.from(session.mapper(), call);
+        return withAttachment(args, attachmentId).with("operationKey", operationKey);
     }
 
     private static Args batch(McpSession session, Args operation, String attachmentId, String operationKey) {
@@ -84,7 +91,8 @@ class AttachmentRecordWireTest {
                 new Case("ledger_record_deliverable", "ledger_record_deliverable", author, reviewer, "deliverable",
                         "CREATE",
                         (session, seed, att, key) -> single(session,
-                                Calls.RecordDeliverable.ofIssue(seed.issue(), "rev-att-1", author), att, key)),
+                                Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(seed.issue(), "rev-att-1",
+                                        author)).with("location", "D:/reports/verification"), att, key)),
                 new Case("ledger_record_case", "ledger_record_case", author, reviewer, "issue_case", "CREATE",
                         (session, seed, att, key) -> single(session, Calls.RecordCase.of(seed.issue(), "seen", author),
                                 att, key)),
@@ -94,7 +102,8 @@ class AttachmentRecordWireTest {
                                 .with("evidence_uri", Scenario.EVIDENCE), att, key)),
                 new Case("ledger_batch: record_deliverable", "ledger_batch", author, reviewer, "deliverable", "CREATE",
                         (session, seed, att, key) -> batch(session, Args.from(session.mapper(),
-                                Calls.Op.recordDeliverable(seed.issue(), "rev-att-2")), att, key)),
+                                Calls.Op.recordDeliverable(seed.issue(), "rev-att-2"))
+                                .with("location", "repo@f3171aa; D:/reports/verification"), att, key)),
                 new Case("ledger_batch: record_case", "ledger_batch", author, reviewer, "issue_case", "CREATE",
                         (session, seed, att, key) -> batch(session, Args.from(session.mapper(),
                                 Calls.Op.recordCase(seed.issue(), "seen")), att, key)),
@@ -128,7 +137,7 @@ class AttachmentRecordWireTest {
     void roundTrip(Case c, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String attachment = attachmentOf(scenario, c.actor());
-        int before = Ledger.history(session, seed.project()).size();
+        List<ReadOutputs.History> before = Ledger.history(session, seed.project());
 
         succeeded(session, c, c.build().args(session, seed, attachment, UUID.randomUUID().toString()));
 
@@ -137,8 +146,132 @@ class AttachmentRecordWireTest {
         assertThat(rows.getFirst().entity()).isEqualTo(c.entity());
         assertThat(rows.getFirst().op()).isEqualTo(c.op());
         List<ReadOutputs.History> all = Ledger.history(session, seed.project());
-        assertThat(all.size()).isGreaterThan(before);
-        assertThat(all.stream().filter(row -> row.attachmentId() != null)).hasSize(1);
+        assertThat(all.size()).isGreaterThan(before.size());
+        assertThat(all.stream().filter(row -> row.attachmentId() != null && !before.contains(row))).hasSize(1);
+    }
+
+    static Stream<Case> deliverableCalls() {
+        return cases().filter(c -> "deliverable".equals(c.entity()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("deliverableCalls")
+    void acceptsOnlyUploadedDeliverables(Case c, McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        String key = UUID.randomUUID().toString();
+        var before = Ledger.history(session, seed.project());
+
+        var error = session.failed(c.tool(), c.build().args(session, seed, null, key));
+        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(error.issues()).extracting(ToolError.Issue::path).anyMatch(path -> path.endsWith("attachment_id"));
+        assertThat(Ledger.history(session, seed.project())).isEqualTo(before);
+        assertThat(Ledger.receipts(scenario, key)).isZero();
+
+        byte[] bytes = "Test output".getBytes(StandardCharsets.UTF_8);
+        var upload = session.ok("artifact_begin", AttachmentCalls.Begin.of(UUID.randomUUID().toString(),
+                "checks.txt", "text/plain", bytes, Scenario.AUTHOR), AttachmentOutputs.Begun.class);
+        var request = c.build().args(session, seed, upload.attachmentId(), key);
+        assertThat(session.failed(c.tool(), request).code()).isEqualTo(NOT_FOUND);
+        assertThat(Ledger.history(session, seed.project())).isEqualTo(before);
+        assertThat(Ledger.receipts(scenario, key)).isZero();
+
+        session.ok("artifact_chunk", AttachmentCalls.Chunk.of(upload.files().getFirst().uploadId(), 0, bytes,
+                Scenario.AUTHOR), AttachmentOutputs.Received.class);
+        session.ok("artifact_finish", new AttachmentCalls.Finish(upload.attachmentId(), Scenario.AUTHOR),
+                AttachmentOutputs.Finished.class);
+        succeeded(session, c, request);
+        assertThat(carrying(session, seed, upload.attachmentId())).hasSize(1);
+    }
+
+    @Test
+    void failedBatchDoesNotKeepAnEarlierOperation(McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        String key = UUID.randomUUID().toString();
+        var before = Ledger.history(session, seed.project());
+        var batch = Calls.Batch.of(Scenario.AUTHOR, Calls.Op.recordCase(seed.issue(), "Earlier observation"),
+                Calls.Op.recordDeliverable(seed.issue(), "missing-attachment"));
+
+        var error = session.failed("ledger_batch", Args.from(session.mapper(), batch).with("operationKey", key));
+        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(Ledger.history(session, seed.project())).isEqualTo(before);
+        assertThat(Ledger.receipts(scenario, key)).isZero();
+    }
+
+    @Test
+    void reviewAcceptsArchivedEvidenceWithoutALocation(McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        var review = Args.from(session.mapper(), Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED",
+                Scenario.REVIEWER));
+        var before = Ledger.history(session, seed.project());
+        var denied = session.failed("ledger_review", review.with("evidence_uri", "D:/reports/verification.txt"));
+        assertThat(denied.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(Ledger.history(session, seed.project())).isEqualTo(before);
+
+        String uploaded = Ledger.uploadEvidence(session, Scenario.REVIEWER);
+        session.ok("ledger_review", review.without("evidence_uri").with("attachment_id", uploaded),
+                WriteOutputs.Transitioned.class);
+        assertThat(carrying(session, seed, uploaded)).hasSize(1);
+    }
+
+    @Test
+    void caseEvidenceIsReadableFromTheIssueByAProjectPeer(McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        String reader = scenario.actorWith("evidence-reader", "verify");
+        String outsider = scenario.anotherProject().actorWith("other-project-reader", "verify");
+        String attachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        var call = Args.from(session.mapper(), Calls.RecordCase.of(seed.issue(), "observed", Scenario.AUTHOR))
+                .with("evidence", "D:/reports/trace.txt");
+        assertThat(session.failed("ledger_record_case", call).code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, 0, 64, reader)).code())
+                .isEqualTo(NOT_FOUND);
+
+        session.ok("ledger_record_case", call.with("attachment_id", attachment), WriteOutputs.CaseRecorded.class);
+        var issue = session.ok("ledger_issue", Args.of().with("id", seed.issue()), ReadOutputs.Issue.class);
+        assertThat(issue.cases()).singleElement().extracting(ReadOutputs.Case::attachmentId).isEqualTo(attachment);
+        var contents = session.ok("artifact_read", AttachmentCalls.Read.of(attachment, 0, 64, reader),
+                AttachmentOutputs.Page.class);
+        assertThat(contents.text()).isEqualTo("Integration test evidence");
+        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, 0, 64, outsider)).code())
+                .isEqualTo(NOT_FOUND);
+        assertThat(session.failed("artifact_status", AttachmentCalls.Status.ofAttachment(attachment, outsider)).code())
+                .isEqualTo(NOT_FOUND);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(DeliverableTarget.class)
+    @DisplayName("Deliverable files and later check evidence follow the exact target project")
+    void deliverableEvidenceUsesTheStoredTarget(DeliverableTarget kind, McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        Scenario other = scenario.anotherProject();
+        String reader = scenario.actorWith("deliverable-reader", "verify");
+        String outsider = other.actorWith("outside-reader", "verify");
+        String targetId = switch (kind) {
+            case ISSUE -> seed.issue();
+            case SPEC -> seed.spec();
+            case TASK -> seed.task();
+        };
+        session.ok("ledger_task_save", Calls.TaskSave.create(other.projectId(), "unrelated task", Scenario.AUTHOR)
+                .withId(kind.token() + ":" + targetId), WriteOutputs.Saved.class);
+
+        String archived = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        Args deliverable = Ledger.withAttachment(session,
+                Calls.RecordDeliverable.ofIssue(targetId, "archived", Scenario.AUTHOR), archived)
+                .with("target_entity", kind.token())
+                .with("mark_done", false);
+        session.ok("ledger_record_deliverable", deliverable, WriteOutputs.DeliverableRecorded.class);
+        String report = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        session.ok("ledger_record_deliverable", deliverable.with("operationKey", Calls.freshKey())
+                .with("check_ref", "CI report").with("check_result", "passed").with("attachment_id", report),
+                WriteOutputs.DeliverableRecorded.class);
+
+        for (String id : List.of(archived, report)) {
+            assertThat(session.ok("artifact_read", AttachmentCalls.Read.of(id, 0, 64, reader),
+                    AttachmentOutputs.Page.class).text()).isEqualTo("Integration test evidence");
+            assertThat(session.ok("artifact_status", AttachmentCalls.Status.ofAttachment(id, reader),
+                    AttachmentOutputs.Status.class).attachmentId()).isEqualTo(id);
+            assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(id, 0, 64, outsider)).code())
+                    .isEqualTo(NOT_FOUND);
+        }
     }
 
     @Test
@@ -232,7 +365,7 @@ class AttachmentRecordWireTest {
             "ledger_review_correct", "ledger_correct", "ledger_record_deliverable", "ledger_record_case");
 
     @Test
-    @DisplayName("ATA-020: the six record tools declare an optional string attachment_id with a description; ledger_review keeps evidence_uri required; save and link tools have none")
+    @DisplayName("The six record tools accept attachment_id; review source metadata is optional and save/link have no attachment")
     void theSchemaDeclaresAttachmentId(McpSession session) {
         for (String tool : TOOLS_WITH_ID) {
             SchemaView schema = SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
@@ -243,7 +376,7 @@ class AttachmentRecordWireTest {
             assertThat(property.description()).contains("attachment").doesNotStartWith("param.");
         }
         SchemaView review = SchemaView.of(session.mapper(), session.tool("ledger_review").inputSchema());
-        assertThat(review.required()).contains("evidence_uri");
+        assertThat(review.required()).doesNotContain("evidence_uri");
         for (String tool : List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
                 "ledger_link")) {
             assertThat(SchemaView.of(session.mapper(), session.tool(tool).inputSchema()).properties())

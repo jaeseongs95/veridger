@@ -2,8 +2,8 @@
 
 package org.veridger.domain.value;
 
-/** Evidence that comes with a transition: a uri (a blank one equals none) and an optional digest of the content. */
-public record Evidence(String uri, Sha256 sha256) {
+/** Evidence for a transition, including a finalized attachment when one is supplied. */
+public record Evidence(String uri, Sha256 sha256, String attachmentId) {
 
     public static final Evidence NONE = new Evidence(null, null);
 
@@ -11,11 +11,19 @@ public record Evidence(String uri, Sha256 sha256) {
         uri = TextRule.EVIDENCE_URI.optional(uri);
     }
 
+    public Evidence(String uri, Sha256 sha256) {
+        this(uri, sha256, null);
+    }
+
     public static Evidence of(String uri, String sha256) {
-        return new Evidence(uri, sha256 == null || sha256.isBlank() ? null : Sha256.of(sha256));
+        return of(uri, sha256, null);
+    }
+
+    public static Evidence of(String uri, String sha256, String attachmentId) {
+        return new Evidence(uri, sha256 == null || sha256.isBlank() ? null : Sha256.of(sha256), attachmentId);
     }
 
     public boolean provided() {
-        return uri != null;
+        return uri != null || attachmentId != null;
     }
 }

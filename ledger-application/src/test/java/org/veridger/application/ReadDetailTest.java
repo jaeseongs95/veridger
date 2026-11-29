@@ -147,8 +147,8 @@ class ReadDetailTest {
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", other.id(), i.id(),
                 Scenario.REASON, null));
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
-                Scenario.REASON, "log", "quote", "2026-11-05T09:00:00Z"));
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
+                Scenario.REASON, "log", "quote", "2026-11-05T09:00:00Z")));
         s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));
         IssueDetail detail = s.bean(DetailService.class).issue(i.id());
         assertThat(detail.projectId()).isEqualTo(s.projectId());
@@ -188,7 +188,7 @@ class ReadDetailTest {
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec", c.id(),
                 parent.id(), Scenario.REASON, null));
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.deliverableCommand("spec", parent.id(), Scenario.ref('s')));
+                s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", parent.id(), Scenario.ref('s'))));
         SpecDetail detail = s.bean(DetailService.class).spec(parent.id());
         assertThat(detail.status()).isEqualTo("COMPLETED");
         assertThat(detail.completedBy()).isEqualTo(Scenario.AUTHOR);
@@ -252,8 +252,8 @@ class ReadDetailTest {
     @DisplayName("SVC-CAS-14: a case keeps evidence, quote and the observed instant, and names its recorder")
     void cas14_caseFields(Scenario s) {
         SaveResult i = s.newIssue("i");
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
-                Scenario.REASON, "log line", "said so", "2026-11-05T18:00:00+09:00"));
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
+                Scenario.REASON, "log line", "said so", "2026-11-05T18:00:00+09:00")));
         CaseView c = s.bean(DetailService.class).issue(i.id()).cases().getFirst();
         assertThat(c.evidence()).isEqualTo("log line");
         assertThat(c.sourceQuote()).isEqualTo("said so");
@@ -287,10 +287,10 @@ class ReadDetailTest {
         assertThat(resolved.ownerActorId()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedBy()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedAt()).isNotNull();
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
-                Scenario.EVIDENCE)), TransitionCode.SAME_SESSION);
+        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
+                Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
         String verifier = s.actorWith("verify");
-        s.bean(ReviewService.class).review(verifier, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE));
+        s.bean(ReviewService.class).review(verifier, s.withEvidence(verifier, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
         IssueDetail verified = s.bean(DetailService.class).issue(i.id());
         assertThat(verified.lastChange().author()).isEqualTo(verifier);
         assertThat(verified.createdBy()).isEqualTo(Scenario.AUTHOR);
@@ -319,12 +319,12 @@ class ReadDetailTest {
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", c.id(), t.id(),
                 Scenario.REASON, null));
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", t.id(), 1, "COMPLETED",
-                Scenario.EVIDENCE));
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("task", t.id(), 2, "VERIFIED",
-                Scenario.EVIDENCE));
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("task", t.id(), 3, "COMPLETED",
-                Scenario.EVIDENCE));
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("task", t.id(), 1, "COMPLETED",
+                Scenario.EVIDENCE)));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("task", t.id(), 2, "VERIFIED",
+                Scenario.EVIDENCE)));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("task", t.id(), 3, "COMPLETED",
+                Scenario.EVIDENCE)));
         DetailService.TaskDetail detail = s.bean(DetailService.class).task(t.id());
         assertThat(detail.title()).isEqualTo("t");
         assertThat(detail.purpose()).isEqualTo("purpose of t");

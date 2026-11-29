@@ -403,9 +403,11 @@ class AdminUiRedesignTest {
                         Patch.set("All admin pages pass Browser CLI inspection")),
                 Seeds.REASON));
         transitions.transition(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), "criterion",
-                oddCriterionId, 1L, "COMPLETED", Seeds.REASON, "https://ci.example/1", null, null));
+                oddCriterionId, 1L, "COMPLETED", Seeds.REASON, "https://ci.example/1", null, null,
+                seeds.archivedAttachment()));
         reviews.review(REVIEWER, new TransitionCommand(UUID.randomUUID().toString(), "criterion",
-                oddCriterionId, 2L, "MET", Seeds.REASON, "https://ci.example/review", null, null));
+                oddCriterionId, 2L, "MET", Seeds.REASON, "https://ci.example/review", null, null,
+                seeds.archivedAttachment(REVIEWER)));
         String plannedCriterionId = project.code() + "-C-PLANNED";
         saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion", plannedCriterionId, 0L,
                 new FieldsInput(Patch.set(project.project()), null, null, null, null, null, null, null, null, null,
@@ -462,7 +464,7 @@ class AdminUiRedesignTest {
                 UUID.randomUUID().toString(), "issue", issueId, "code_change", longSha, Seeds.REASON,
                 "jaeseongs95/veridger@feature/v4.3.0-admin-ui-ux",
                 "Signed integration commit with full review summary text that must not wrap into vertical columns.",
-                "https://ci.example/runs/42", "passed", "2026-11-26T00:00:00Z", false));
+                "https://ci.example/runs/42", "passed", "2026-11-26T00:00:00Z", false, seeds.archivedAttachment()));
         Browser browser = Browser.signedIn(mvc);
 
         String issueHtml = browser.perform(browser.get("/issues/" + issueId))

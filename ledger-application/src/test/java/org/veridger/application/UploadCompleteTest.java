@@ -28,6 +28,8 @@ import org.veridger.application.support.Uploads;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
+import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.LedgerException;
@@ -79,7 +81,8 @@ class UploadCompleteTest {
         }
         UploadService completing = new UploadService(ctx.bean(WriteGate.class), reaperBeforeTheSecondRow(ctx),
                 ctx.bean(AttachmentRepository.class), ctx.bean(AttachmentFileRepository.class),
-                ctx.bean(AttachmentStorageRepository.class), ctx.bean(AttachmentProperties.class), ctx.bean(StorageKeys.class),
+                ctx.bean(AttachmentStorageRepository.class), ctx.bean(HistoryQueryRepository.class), ctx.bean(LedgerJson.class),
+                ctx.bean(AttachmentProperties.class), ctx.bean(StorageKeys.class),
                 ctx.bean(Clock.class));
 
         assertThatThrownBy(() -> ctx.tx(() -> completing.completeUpload(actor, attachmentId, List.copyOf(closed))))
