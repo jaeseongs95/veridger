@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,8 +43,9 @@ class SearchCursorRestartTest {
     @DisplayName("R9-D0078: a search cursor made by another start of the JVM is read for the same filters")
     void aCursorOfAnotherJvmIsReadForTheSameFilters(@TempDir Path dir) throws Exception {
         Path arguments = dir.resolve("jvm.args");
+        // The launcher reads argument files using the native encoding, including Windows checkout paths.
         Files.writeString(arguments, "-cp\n\"" + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"\n"
-                + SearchCursorRestartTest.class.getName() + "\n", StandardCharsets.UTF_8);
+                + SearchCursorRestartTest.class.getName() + "\n", Charset.forName(System.getProperty("native.encoding")));
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Process process = new ProcessBuilder(java.toString(), "@" + arguments).redirectErrorStream(true)
                 .redirectOutput(dir.resolve("out.txt").toFile()).start();

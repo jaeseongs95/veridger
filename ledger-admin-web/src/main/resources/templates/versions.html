@@ -21,7 +21,7 @@
                     th:selected="${p.id() == choice.selected()}">Project</option>
           </select>
         </div>
-        <div class="filter-actions"><button type="submit" th:text="#{common.apply}">Apply</button></div>
+        <div class="filter-actions"><button type="submit" th:text="#{common.search}">Search</button></div>
       </div>
     </form>
     <p th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the version.</p>

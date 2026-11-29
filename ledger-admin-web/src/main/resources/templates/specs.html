@@ -59,7 +59,7 @@
       <div class="filter-controls">
         <th:block th:replace="~{fragments :: dateFilters(false)}"></th:block>
         <div class="filter-actions">
-          <button type="submit" th:text="#{common.apply}">Apply</button>
+          <button type="submit" th:text="#{common.search}">Search</button>
           <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
         </div>
       </div>
@@ -91,7 +91,7 @@
               <span th:if="${s.priority() != null}" th:class="'badge badge-' + ${s.priority()}" th:text="${s.priority()}">P1</span>
               <span th:if="${s.priority() == null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td class="cell-owner" th:text="${s.ownerActorId() != null} ? ${s.ownerActorId()} : #{common.noneValue}">owner</td>
+            <td class="cell-owner" th:text="${s.ownerActorId() != null} ? ${@sessionNames.label(s.ownerActorId())} : #{common.noneValue}">owner</td>
             <td th:replace="~{fragments :: dateCell(${s.createdAt()})}">t</td>
             <td th:replace="~{fragments :: dateCell(${s.updatedAt()})}">t</td>
           </tr>

@@ -62,7 +62,7 @@
       <div class="filter-controls">
         <th:block th:replace="~{fragments :: dateFilters(false)}"></th:block>
         <div class="filter-actions">
-          <button type="submit" th:text="#{common.apply}">Apply</button>
+          <button type="submit" th:text="#{common.search}">Search</button>
           <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
         </div>
       </div>

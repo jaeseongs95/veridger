@@ -89,6 +89,10 @@ public class Seeds {
     }
 
     public String issue(Seeded seeded, String title) {
+        return issue(seeded, AUTHOR, title);
+    }
+
+    public String issue(Seeded seeded, String author, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
@@ -96,7 +100,7 @@ public class Seeds {
         fields.put("severity", "P2");
         fields.put("symptom", "symptom of " + title);
         fields.put("root_cause", "cause of " + title);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "issue", null, 0L,
+        return saves.save(author, new SaveCommand(UUID.randomUUID().toString(), "issue", null, 0L,
                 fieldsOf(fields), REASON)).id();
     }
 

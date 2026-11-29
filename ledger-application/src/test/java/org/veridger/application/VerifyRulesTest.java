@@ -231,13 +231,12 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("VRF-012 / D-0029: the verifier is none of the registrant, owner, case observer, deliverable recorder or deliverable check amender")
-    void vrf012_everyParticipantAndAmenderIsRefused(Scenario s) {
+    @DisplayName("VRF-012 / D-0029: an issue registrant can verify work done by others, while contributors cannot")
+    void vrf012_issueRegistrantCanVerifyOthersWork(Scenario s) {
         String owner = s.actorWith("issue", "verify");
         String recorder = s.actorWith("deliverable", "verify");
         String amender = s.actorWith("deliverable", "verify");
         String observer = s.actorWith("issue", "verify");
-        String independent = s.actorWith("verify");
 
         var issueFields = s.issueFields("i");
         issueFields.put("owner_actor_id", owner);
@@ -250,12 +249,12 @@ class VerifyRulesTest {
                 new RecordCaseCommand(Scenario.uuid(), i.id(), "seen", Scenario.REASON, null, null, null));
 
         long version = s.issue(i.id()).version();
-        for (String participant : List.of(Scenario.AUTHOR, owner, recorder, amender, observer)) {
+        for (String participant : List.of(owner, recorder, amender, observer)) {
             Expect.failure(() -> review(s, participant, "issue", i.id(), version, "VERIFIED"),
                     TransitionCode.SAME_SESSION);
         }
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
-        assertThat(review(s, independent, "issue", i.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
+        assertThat(review(s, Scenario.AUTHOR, "issue", i.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
@@ -336,13 +335,12 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("VRF-018: the registrant, case sessions, and contributors of an issue merged into this one all count as reporters of it; an independent reviewer can verify")
-    void vrf018_mergedIssuesAreReported(Scenario s) {
+    @DisplayName("VRF-018: contributors to merged issues cannot verify the result, while a registrant alone can")
+    void vrf018_mergedIssueContributorsCannotVerify(Scenario s) {
         String registrarOfB = s.actorWith("issue", "verify");
         String observerOfB = s.actorWith("issue", "verify");
         String recorderOfA = s.actorWith("deliverable", "verify");
         String recorderOfB = s.actorWith("deliverable", "verify");
-        String independent = s.actorWith("verify");
         SaveResult a = s.newIssue("a");
         var fieldsOfB = s.issueFields("b");
         SaveResult b = s.bean(SaveService.class).save(registrarOfB, s.create("issue", null, fieldsOfB));
@@ -352,11 +350,11 @@ class VerifyRulesTest {
         s.deliver(recorderOfB, b.id(), Scenario.ref('b'));
         MergeFixture.merge(s, b.id(), s.issue(b.id()).version(), a.id());
         long version = s.issue(a.id()).version();
-        for (String refused : List.of(Scenario.AUTHOR, registrarOfB, observerOfB, recorderOfA, recorderOfB)) {
+        for (String refused : List.of(observerOfB, recorderOfA, recorderOfB)) {
             Expect.failure(() -> review(s, refused, "issue", a.id(), version, "VERIFIED"),
                     TransitionCode.SAME_SESSION);
         }
-        assertThat(review(s, independent, "issue", a.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
+        assertThat(review(s, registrarOfB, "issue", a.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
     @Test

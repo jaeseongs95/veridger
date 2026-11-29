@@ -25,7 +25,7 @@
         </select>
       </div>
       <div class="filter-actions">
-        <button type="submit" th:text="#{common.apply}">Apply</button>
+        <button type="submit" th:text="#{common.search}">Search</button>
         <a th:if="${overview.project() != null}" th:href="@{/}" class="button secondary"
            th:text="#{common.resetFilters}">Reset filters</a>
       </div>
@@ -235,7 +235,7 @@
               <td class="cell-nowrap"><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>
               <td class="cell-id"><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
               <td class="cell-title"><th:block th:replace="~{fragments :: textPreview(${item.title()}, 96)}"></th:block></td>
-              <td class="cell-owner" th:text="${item.owner() != null} ? ${item.owner()} : #{common.noneValue}">owner</td>
+              <td class="cell-owner" th:text="${item.owner() != null} ? ${@sessionNames.label(item.owner())} : #{common.noneValue}">owner</td>
               <td class="cell-time">
                 <th:block th:if="${item.updatedAt() != null}"><time th:replace="~{fragments :: time(${item.updatedAt()})}">t</time></th:block>
                 <span th:if="${item.updatedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
