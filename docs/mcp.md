@@ -149,6 +149,8 @@ Project permission is checked against the current state, target state, and write
 | `ledger_review` omits its required `evidence_uri` argument | `VALIDATION_FAILED` |
 | A transition reaches a rule that requires evidence without supplying it | `EVIDENCE_REQUIRED` |
 
+The session that opened an issue can review a fix made by someone else. An owner or a session that edited or resolved the issue, recorded a case, or recorded or amended its deliverables cannot act as its independent reviewer.
+
 ## Input, output, and errors
 
 - Use the connected server's `tools/list` schemas for the exact parameter names, JSON types, and required fields. The tool tables above describe each operation and its scope.

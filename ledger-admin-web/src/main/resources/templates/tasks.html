@@ -55,7 +55,7 @@
       <div class="filter-controls">
         <th:block th:replace="~{fragments :: dateFilters(false)}"></th:block>
         <div class="filter-actions">
-          <button type="submit" th:text="#{common.apply}">Apply</button>
+          <button type="submit" th:text="#{common.search}">Search</button>
           <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
         </div>
       </div>
@@ -82,7 +82,7 @@
             <td class="cell-title" th:text="${t.title()}">Title</td>
             <td th:replace="~{fragments :: versionCell(${itemVersions[t.id()]}, '/tasks', ${choice.selected()})}"></td>
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${t.state()}" th:text="${@labels.taskState(t.state())}">Active</span></td>
-            <td class="cell-owner" th:text="${t.ownerActorId() != null} ? ${t.ownerActorId()} : #{common.noneValue}">owner</td>
+            <td class="cell-owner" th:text="${t.ownerActorId() != null} ? ${@sessionNames.label(t.ownerActorId())} : #{common.noneValue}">owner</td>
             <td th:replace="~{fragments :: dateCell(${t.createdAt()})}">t</td>
             <td th:replace="~{fragments :: dateCell(${t.updatedAt()})}">t</td>
           </tr>

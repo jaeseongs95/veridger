@@ -204,8 +204,8 @@ class ConfigBindingTest {
             LedgerAdminProperties.Update update = context.getBean(LedgerAdminProperties.class).update();
             assertThat(update.enabled()).isTrue();
             assertThat(update.repository()).isEqualTo("jaeseongs95/veridger");
-            assertThat(update.currentVersion()).isEqualTo("8.0.0");
-            assertThat(update.currentSchemaVersion()).isEqualTo(18);
+            assertThat(update.currentVersion()).isEqualTo("8.1.0");
+            assertThat(update.currentSchemaVersion()).isEqualTo(19);
         });
         secrets().withPropertyValues("ledger.admin.update.repository=bad repo name").run(context -> {
             assertThat(context).hasFailed();

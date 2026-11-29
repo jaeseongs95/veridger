@@ -177,7 +177,7 @@ class BatchAndErrorsTest {
                 .contains("E2E", "again");
         assertThat(new MessageFormat(ko.getString("error.ID_COUNTER_CHANGED")).format(new Object[] {"E2E"}))
                 .contains("E2E", "다시 보내");
-        assertThat(en.getString("error.SAME_SESSION")).contains("registered", "deliverables", "reports", "completed");
+        assertThat(en.getString("error.SAME_SESSION")).contains("independent", "deliverables", "reports", "Registering an issue");
         assertThat(ko.getString("error.SAME_SESSION")).contains("등록", "산출물", "사례", "완료 보고");
         ResourceBundle enReasons = ResourceBundle.getBundle("messages/ledger-reasons", Locale.ROOT);
         ResourceBundle koReasons = ResourceBundle.getBundle("messages/ledger-reasons", Locale.of("ko"));

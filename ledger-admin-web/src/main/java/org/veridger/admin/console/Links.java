@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.Objects;
+import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.Tokens;
@@ -59,6 +60,26 @@ public class Links {
                     ISSUE_CASE ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
+    }
+
+    /** Links a history row to the detail of its primary record, including cases and links. */
+    public String historyItemHref(String entity, String id) {
+        HistoryEntity kind = Tokens.parse("entity", entity, HistoryEntity.values());
+        HistoryEntity owner = switch (kind) {
+            case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION -> HistoryEntity.ISSUE;
+            case SPEC, SPEC_TASK -> HistoryEntity.SPEC;
+            case TASK -> HistoryEntity.TASK;
+            case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
+            case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
+        };
+        if (!hasItemPage(owner.token())) {
+            return null;
+        }
+        var href = UriComponentsBuilder.fromPath(itemPage(owner.token()));
+        if (owner != HistoryEntity.ISSUE) {
+            href.queryParam("id", "{id}");
+        }
+        return href.encode().buildAndExpand(new HistoryKey(kind, id).ownerId()).toUriString();
     }
 
     /** Drilldown URL from an overview attention count to the matching list filtered by that attention kind. */

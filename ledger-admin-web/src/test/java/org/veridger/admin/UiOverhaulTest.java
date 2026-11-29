@@ -76,6 +76,7 @@ class UiOverhaulTest {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "history linked issue");
         String taskId = seeds.task(project, "history linked task");
+        seeds.observe(issueId, "a case with its own history row", "https://example.org/evidence");
         Browser browser = Browser.signedIn(mvc);
 
         String filteredEmpty = browser.perform(browser.get("/issues?project=" + project.project() + "&owner=nobody-here"))
@@ -86,9 +87,15 @@ class UiOverhaulTest {
 
         String history = browser.perform(browser.get("/history?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(history).contains("href=\"/issues/" + issueId + "\"")
-                .contains("href=\"/tasks/detail?id=" + taskId + "\"")
+        assertThat(history).containsPattern("href=\"/issues/" + issueId + "\">[0-9]+</a>")
+                .containsPattern("href=\"/tasks/detail\\?id=" + taskId + "\">[0-9]+</a>")
+                .doesNotContain("class=\"code\">" + issueId)
                 .contains("data-changes-json");
+        String caseHistory = browser.perform(browser.get("/history").param("project", project.project())
+                .param("entity", "issue_case").header("Accept-Language", "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(caseHistory).containsPattern("href=\"/issues/" + issueId + "\">[0-9]+</a>")
+                .contains(">조회</button>").doesNotContain(">적용</button>");
     }
 
     @Test

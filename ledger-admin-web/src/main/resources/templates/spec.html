@@ -69,7 +69,7 @@
                 <td class="num cell-nowrap" th:text="${h.id()}">1</td>
                 <td class="cell-time"><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
                 <td class="cell-nowrap" th:text="${@labels.historyOp(h.op())}">Create</td>
-                <td class="cell-owner" th:text="${h.author()}">author</td>
+                <td class="cell-owner" th:text="${@sessionNames.label(h.author())}">author</td>
                 <td class="cell-reason"><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
               </tr>
             </tbody>
@@ -89,9 +89,9 @@
           <dt th:text="#{common.status}">Status</dt><dd><span th:class="'badge badge-' + ${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
           <dt th:if="${spec.priority() != null}" th:text="#{specs.priority}">Priority</dt><dd th:if="${spec.priority() != null}" th:text="${spec.priority()}">P1</dd>
           <dt th:if="${spec.parentId() != null}" th:text="#{spec.parent}">Parent spec</dt><dd th:if="${spec.parentId() != null}"><a class="code" th:href="@{/specs/detail(id=${spec.parentId()})}" th:text="${spec.parentId()}">ID</a></dd>
-          <dt th:text="#{common.owner}">Owner</dt><dd th:text="${spec.ownerActorId() != null} ? ${spec.ownerActorId()} : #{common.noneValue}">owner</dd>
-          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${spec.createdBy()}">author</dd>
-          <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${spec.completedBy() != null} ? ${spec.completedBy()} : #{common.noneValue}">reporter</dd>
+          <dt th:text="#{common.owner}">Owner</dt><dd th:text="${spec.ownerActorId() != null} ? ${@sessionNames.label(spec.ownerActorId())} : #{common.noneValue}">owner</dd>
+          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(spec.createdBy())}">author</dd>
+          <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${spec.completedBy() != null} ? ${@sessionNames.label(spec.completedBy())} : #{common.noneValue}">reporter</dd>
           <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${spec.version()}">1</dd>
           <dt th:text="#{col.created}">Created</dt><dd class="num"><time th:replace="~{fragments :: time(${spec.createdAt()})}">t</time></dd>
           <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${spec.updatedAt()})}">t</time></dd>

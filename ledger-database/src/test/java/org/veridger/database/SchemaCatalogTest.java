@@ -44,7 +44,7 @@ class SchemaCatalogTest {
 
     static final Set<String> TABLES = Set.of("project", "task", "spec", "issue", "deliverable", "issue_case",
             "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
-            "session_grant", "session_key", "session_token", "owner_audit", "history", "request_receipt", "common_code",
+            "session_alias", "session_grant", "session_key", "session_token", "owner_audit", "history", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage",

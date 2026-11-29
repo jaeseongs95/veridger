@@ -57,9 +57,9 @@
           <dd><a th:href="@{/(project=${task.projectId()})}" th:text="${@choices.projectName(task.projectId())}">p1</a></dd>
           <th:block th:replace="~{fragments :: relatedVersions(${task.projectId()}, 'task')}"></th:block>
           <dt th:text="#{common.state}">State</dt><dd><span th:class="'badge badge-' + ${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span></dd>
-          <dt th:text="#{common.owner}">Owner</dt><dd th:text="${task.ownerActorId() != null} ? ${task.ownerActorId()} : #{common.noneValue}">owner</dd>
-          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${task.createdBy()}">author</dd>
-          <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${task.completedBy() != null} ? ${task.completedBy()} : #{common.noneValue}">reporter</dd>
+          <dt th:text="#{common.owner}">Owner</dt><dd th:text="${task.ownerActorId() != null} ? ${@sessionNames.label(task.ownerActorId())} : #{common.noneValue}">owner</dd>
+          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(task.createdBy())}">author</dd>
+          <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${task.completedBy() != null} ? ${@sessionNames.label(task.completedBy())} : #{common.noneValue}">reporter</dd>
           <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${task.version()}">1</dd>
           <dt th:text="#{col.created}">Created</dt><dd class="num"><time th:replace="~{fragments :: time(${task.createdAt()})}">t</time></dd>
           <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${task.updatedAt()})}">t</time></dd>

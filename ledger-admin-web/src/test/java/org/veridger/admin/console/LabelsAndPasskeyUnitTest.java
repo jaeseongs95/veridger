@@ -228,20 +228,20 @@ class LabelsAndPasskeyUnitTest {
         List<String> knownHosts = List.of("codex", "claude", "gemini");
 
         GrantsController.AuthorGrantForm withHostAndSession = new GrantsController.AuthorGrantForm(
-                null, "codex", null, "s1", "p1", List.of("issue"), null, null);
+                null, "codex", null, "s1", "p1", List.of("issue"), null, null, null);
         assertThat(withHostAndSession.split(knownHosts).hostSelect()).isEqualTo("codex");
         assertThat(withHostAndSession.resolvedAuthor()).isEqualTo("codex:s1");
 
         GrantsController.AuthorGrantForm withCustomAndAuthor = new GrantsController.AuthorGrantForm(
-                "claude:s2", null, "custom", null, "p1", List.of("issue"), null, null);
+                "claude:s2", null, "custom", null, "p1", List.of("issue"), null, null, null);
         assertThat(withCustomAndAuthor.split(knownHosts).hostSelect()).isEqualTo("claude");
 
         GrantsController.AuthorGrantForm sessionOnly = new GrantsController.AuthorGrantForm(
-                null, "", "myhost", "s3", "p1", List.of("issue"), null, null);
+                null, "", "myhost", "s3", "p1", List.of("issue"), null, null, null);
         assertThat(sessionOnly.split(knownHosts).sessionId()).isEqualTo("s3");
 
         GrantsController.AuthorGrantForm emptyGrant = new GrantsController.AuthorGrantForm(
-                null, null, null, null, "p1", List.of(), null, null);
+                null, null, null, null, "p1", List.of(), null, null, null);
         assertThat(emptyGrant.split(knownHosts).sessionId()).isEmpty();
 
         GrantsController.RevokeForm rHostAndSession = new GrantsController.RevokeForm(

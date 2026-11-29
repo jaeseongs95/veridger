@@ -427,6 +427,12 @@ function initializeAdminPage() {
       setText("milestone-action-name", trigger.dataset.milestone);
     }
 
+    if (modalId === "modal-session-alias") {
+      setField("session-alias-author", trigger.dataset.author);
+      setField("session-alias-name", trigger.dataset.alias);
+      setText("session-alias-author-label", trigger.dataset.authorLabel);
+    }
+
     // Grants: Edit project scopes matrix modal
     if (modalId === "modal-edit-scopes") {
       const form = document.getElementById("edit-scopes-form");
@@ -436,7 +442,7 @@ function initializeAdminPage() {
       const scopeSet = new Set(scopesCsv.split(",").map((s) => s.trim()).filter(Boolean));
       setField("edit-scopes-author", author);
       setField("edit-scopes-project", project);
-      setText("edit-scopes-author-label", author);
+      setText("edit-scopes-author-label", trigger.dataset.authorLabel || author);
       setText("edit-scopes-project-label", enrolledProjects.get(project) ?? project);
       setField("edit-scopes-expires", trigger.dataset.expires || "");
       setField("edit-scopes-note", trigger.dataset.note || "");
@@ -468,6 +474,7 @@ function initializeAdminPage() {
       } else {
         populateSplitAuthor("enrolled", "", false);
       }
+      setField("enrolled-alias", trigger.dataset.alias || "");
       if (enrolledProjectSelect) {
         const allowed = mode === "session" ? new Set((trigger.dataset.availableProjects || "").split(",")) : null;
         const options = Array.from(enrolledProjects)
@@ -499,7 +506,7 @@ function initializeAdminPage() {
       if (summaryBox) { summaryBox.hidden = !isTargeted; }
       if (fieldsWrap) { fieldsWrap.hidden = isTargeted; }
       if (isTargeted) {
-        setText("revoke-summary-author", author);
+        setText("revoke-summary-author", trigger.dataset.authorLabel || author);
         const projLabel = document.getElementById("revoke-summary-project");
         if (projLabel) {
           projLabel.textContent = mode === "project" ? (enrolledProjects.get(project) ?? project)
@@ -690,7 +697,8 @@ function initializeAdminPage() {
           matchingProject ||= matches;
         });
         const show = matchingProject && (!host || element.dataset.host === host)
-          && element.dataset.sessionId.toLowerCase().includes(session);
+          && (element.dataset.sessionId.toLowerCase().includes(session)
+            || element.dataset.sessionAlias.toLowerCase().includes(session));
         element.hidden = !show;
         if (show) { visible += 1; }
       });

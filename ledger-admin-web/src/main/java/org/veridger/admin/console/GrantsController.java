@@ -12,6 +12,7 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
@@ -35,7 +36,7 @@ public class GrantsController {
 
     /** Issues project grants using split host/sessionId UI fields or a combined {@code <host>:<session_id>} author. */
     public record AuthorGrantForm(String author, String host, String customHost, String sessionId, String project,
-            List<String> scopes, String expiresAt, String note) {
+            List<String> scopes, String expiresAt, String note, String alias) {
 
         public String resolvedAuthor() {
             return SessionAuthorInput.resolve(host, customHost, sessionId, author);
@@ -83,12 +84,17 @@ public class GrantsController {
     public record SyncForm(String author, String project, List<String> scopes, String expiresAt, String note) {
     }
 
+    public record AliasForm(String author, String alias) {
+    }
+
     private final GrantService grants;
+    private final SessionAliasService aliases;
     private final Choices choices;
     private final GrantsUiProperties uiProperties;
 
-    public GrantsController(GrantService grants, Choices choices, GrantsUiProperties uiProperties) {
+    public GrantsController(GrantService grants, SessionAliasService aliases, Choices choices, GrantsUiProperties uiProperties) {
         this.grants = grants;
+        this.aliases = aliases;
         this.choices = choices;
         this.uiProperties = uiProperties;
     }
@@ -103,9 +109,17 @@ public class GrantsController {
     String grantAuthor(@ModelAttribute AuthorGrantForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("authorGrantForm", form));
-        grants.grant(new GrantCommand(form.resolvedAuthor(), form.project(), form.scopes(), form.expiresAt(), form.note()),
-                actor);
+        aliases.grant(new GrantCommand(form.resolvedAuthor(), form.project(), form.scopes(), form.expiresAt(), form.note()),
+                form.alias(), actor);
         flash.addFlashAttribute("flashKey", "flash.grantIssued");
+        return "redirect:/grants";
+    }
+
+    @PostMapping("/grants/alias")
+    String rename(@ModelAttribute AliasForm form, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("aliasForm", form));
+        aliases.rename(form.author(), form.alias(), actor);
+        flash.addFlashAttribute("flashKey", "flash.sessionAliasSaved");
         return "redirect:/grants";
     }
 

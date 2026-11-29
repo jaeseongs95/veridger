@@ -74,7 +74,7 @@
       <div class="filter-controls">
         <th:block th:replace="~{fragments :: dateFilters(false)}"></th:block>
         <div class="filter-actions">
-          <button type="submit" th:text="#{common.apply}">Apply</button>
+          <button type="submit" th:text="#{common.search}">Search</button>
           <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
         </div>
       </div>
@@ -105,7 +105,7 @@
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${i.status()}" th:text="${@labels.issueStatus(i.status())}">Open</span></td>
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${i.severity()}" th:attr="title=${i.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', i.severity())}">P1</span></td>
             <td class="cell-nowrap" th:attr="title=${i.category()}" th:text="${@labels.codeName('ISSUE_CATEGORY', i.category())}">ARC</td>
-            <td class="cell-owner" th:text="${i.owner() != null} ? ${i.owner()} : #{common.noneValue}">owner</td>
+            <td class="cell-owner" th:text="${i.owner() != null} ? ${@sessionNames.label(i.owner())} : #{common.noneValue}">owner</td>
             <td th:replace="~{fragments :: dateCell(${i.createdAt()})}">t</td>
             <td th:replace="~{fragments :: dateCell(${i.updatedAt()})}">t</td>
           </tr>

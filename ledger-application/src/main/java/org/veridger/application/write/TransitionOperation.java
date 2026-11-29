@@ -71,8 +71,7 @@ import org.springframework.stereotype.Component;
 /**
  * Transitions an issue, specification, task, or milestone criterion with one {@code TRANSITION} history row.
  * Entering or leaving verification states ({@code VERIFIED}, {@code MET}, {@code NOT_MET}) requires {@code Scope.VERIFY}
- * and the reviewer channel, plus independent-verifier separation from creators, owners, deliverable authors/amenders,
- * case reporters, and completion reporters.
+ * and the reviewer channel, plus independent-verifier separation from the participants in the work.
  */
 @Component
 public class TransitionOperation extends WriteOperation<TransitionCommand, TransitionResult> {
@@ -306,7 +305,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 ? deliverableContributors(DeliverableTarget.ISSUE, id.value())
                 : List.of();
         DeliverableHistory delivHistory = new DeliverableHistory(contributors,
-                reviewReturn || (verifyReady && to == IssueStatus.VERIFIED) ? reporters(row) : List.of());
+                reviewReturn || (verifyReady && to == IssueStatus.VERIFIED) ? issueContributors(row) : List.of());
         requireIndependentReturn(reviewReturn, to, evidence, delivHistory.involves(ctx.author().sessionKey()));
         row.status().requireTransitionTo(to, evidence, delivHistory, ctx.author().sessionKey(), id, target);
         Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
@@ -364,7 +363,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         return owners;
     }
 
-    private List<SessionKey> reporters(Issue row) {
+    /** Opening an issue is independent of the work that resolves it. */
+    private List<SessionKey> issueContributors(Issue row) {
         List<Issue> sources = new ArrayList<>(List.of(row));
         mergeChain.mergedInto(row.id()).forEach(merged -> sources.add(rows.issue(merged)));
         List<SessionKey> reporters = new ArrayList<>();
@@ -385,9 +385,6 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         && Objects.equals(IssueStatus.RESOLVED.name(), entry.toState())) {
                     reporters.add(entry.authorId().sessionKey());
                 }
-            }
-            if (source.createdBy() != null) {
-                reporters.add(source.createdBy().sessionKey());
             }
             cases.findByIssueIdOrderById(source.id()).forEach(c -> reporters.add(c.recordedBy().sessionKey()));
         }
