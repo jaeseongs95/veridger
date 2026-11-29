@@ -8,7 +8,7 @@
 
 ## 훅 설치와 갱신
 
-에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. `--version=vX.Y.Z`로 특정 릴리스를 지정할 수 있습니다.
+에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. 설치기는 자신이 속한 릴리스를 설치하며, `--version=vX.Y.Z`(또는 `latest`)로 다른 릴리스를 지정할 수 있고 같은 방식으로 검증합니다.
 
 | 호스트 | 훅 설정과 세션 식별자 |
 |---|---|
@@ -31,7 +31,7 @@
 클라이언트는 `java.base`만 불러오며(Spring, Jackson, 로깅 라이브러리 없음) 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
 `ledger-hook-resident.jar`(Spring Boot 애플리케이션)에 보내고 그 답을 출력합니다. 호스트가 보는 것은 바뀌지 않았습니다. 표준 입력은
 호스트 JSON이고, 표준 출력에는 답만 나가며(JVM 줄도 로그 줄도 없음), 종료 코드와 실패의 의미도 같습니다. 플러그인 디렉터리는
-`clients/claude`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 두 훅 JAR를 내려받아 `SHA256SUMS`를 검증하고 백업을 남기며 Claude·Antigravity 설정을 안전하게 병합한 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
+`clients/claude`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Claude·Antigravity 설정을 안전하게 병합한 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 쓰기는 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
 훅은 장부 도구 13종(쓰기 도구 12종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다. 읽기 도구에는 증명이 붙지 않습니다.

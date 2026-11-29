@@ -63,7 +63,9 @@ class InstallScriptsTest {
         return false;
     }
     private static final Pattern FORBIDDEN_TOOLS_SH = Pattern.compile(
-            "\\b(git|apt|apt-get|yum|dnf|zypper|pip|npm|psql|pg_dump|createuser|createdb|certbot|cloudflared|ssh|scp)\\b");
+            "\\b(git|apt|apt-get|yum|dnf|zypper|pip|npm|psql|pg_dump|createuser|createdb|certbot|cloudflared|scp)\\b"
+                    // ssh itself is no tool of an installer; ssh-keygen verifies the release signature (D-0026)
+                    + "|(?<![\\w-])ssh(?![\\w-])");
 
     private static String text(String script) {
         return Repository.read(script);
