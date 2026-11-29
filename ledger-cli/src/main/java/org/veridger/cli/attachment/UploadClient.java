@@ -3,23 +3,23 @@
 package org.veridger.cli.attachment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
-import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
-import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.Content;
-import io.modelcontextprotocol.spec.McpSchema.TextContent;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -28,8 +28,6 @@ import org.veridger.cli.attachment.AttachmentsUploadCommand.BundleSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.FileSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.StagedFile;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.Staging;
-import org.veridger.cli.mcp.McpCheckCommand;
-import org.veridger.cli.mcp.McpToolNamespace;
 import org.veridger.domain.value.Sha256;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,9 +36,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Resumable file uploader for {@code ledger-cli attachments-send}. Communicates with the running MCP server over
- * Streamable HTTP ({@link McpCheckCommand}) calling {@code artifact_status} and {@code artifact_chunk} by
- * {@code uploadId} capability (without {@code _hostAttestation}) so large file bytes bypass the LLM context.
+ * Resumable file uploader for {@code ledger-cli attachments-send} and {@code attachments-upload send}. The signed upload
+ * ticket that {@code artifact_begin} issued for a file is the only credential: where the server stands is read with
+ * {@code GET /attachments/upload-chunk} and every chunk is sent with {@code POST /attachments/upload-chunk}, with no MCP
+ * connection, no bearer token and no browser sign-in, so the bytes of a large file never pass through the context of a model.
  */
 @Component
 public class UploadClient {
@@ -60,50 +59,29 @@ public class UploadClient {
     public record Stopped(String message, long received, long nextSequence) implements Outcome {
     }
 
-    private record StatusRequest(String uploadId) {
-    }
-
-    private record ChunkRequest(String uploadId, long sequence, String data, String chunkSha256) {
-    }
-
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ToolErrorPayload(String code, String message) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record UploadStatusPayload(String kind, String attachmentId, Integer seq, String state, Long size,
-            String sha256, Long received, Long sequence, String fileName) {
+    private record UploadStatusPayload(String attachmentId, Integer seq, String state, Long size, String sha256,
+            Long received, Long sequence, String fileName) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record ChunkAckPayload(Long sequence, Long received) {
     }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record StatusEnvelope(String schemaVersion, Boolean ok, UploadStatusPayload data, ToolErrorPayload error) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ChunkEnvelope(String schemaVersion, Boolean ok, ChunkAckPayload data, ToolErrorPayload error) {
-    }
-
-    private final McpCheckCommand mcp;
+    private final TransferEndpoint endpoint;
     private final JsonMapper json;
 
-    public UploadClient(McpCheckCommand mcp, JsonMapper json) {
-        this.mcp = mcp;
+    UploadClient(TransferEndpoint endpoint, JsonMapper json) {
+        this.endpoint = endpoint;
         this.json = json;
     }
 
-    /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local MCP server). */
-    public Outcome send(Path file, String uploadId, String urlOption, boolean oauth) {
+    /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server). */
+    public Outcome send(Path file, String uploadId, String ticket, String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
-        URI uri = mcp.resolveEndpoint(urlOption);
-        String token = mcp.accessToken(uri, oauth);
-        String shown = mcp.shown(uri);
-        try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT)) {
-            McpToolNamespace tools = mcp.requireTools(client, shown, List.of("artifact_status"));
-            UploadStatusPayload status = readStatus(client, shown, tools, uploadId);
+        URI base = endpoint.resolve(urlOption);
+        try (HttpClient client = TransferHttp.client()) {
+            UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
             String attachmentId = status.attachmentId();
             int seq = status.seq() == null ? 0 : status.seq();
             if ("COMPLETED".equals(status.state())) {
@@ -117,32 +95,27 @@ public class UploadClient {
             }
             long offset = status.received() == null ? 0L : status.received();
             long sequence = status.sequence() == null ? 0L : status.sequence();
-            return sendAndVerify(client, uri, token, shown, tools, file, uploadId, attachmentId, seq, local, offset,
-                    sequence);
+            return sendAndVerify(client, base, ticket, file, uploadId, attachmentId, seq, local, offset, sequence);
         }
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
-    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption, boolean oauth) {
-        URI uri = mcp.resolveEndpoint(urlOption);
-        String token = mcp.accessToken(uri, oauth);
-        String shown = mcp.shown(uri);
+    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption) {
+        URI base = endpoint.resolve(urlOption);
         List<PendingFile> pending = new ArrayList<>(paths.size());
-        try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT)) {
-            McpToolNamespace tools = mcp.requireTools(client, shown, List.of("artifact_status"));
+        try (HttpClient client = TransferHttp.client()) {
             for (int index = 0; index < paths.size(); index++) {
                 Path file = paths.get(index);
                 StagedFile entry = staging.files().get(index);
-                UploadStatusPayload status = readStatus(client, shown, tools, entry.uploadId());
+                UploadStatusPayload status = readStatus(client, base, entry.uploadId(), entry.uploadTicket());
                 PreparedFile.Measure local = PreparedFile.measure(file);
-                pending.add(checkStagedFile(staging, index, file, entry.uploadId(), status, local));
+                pending.add(checkStagedFile(staging, index, file, entry, status, local));
             }
             List<FileSent> sent = new ArrayList<>(pending.size());
             for (PendingFile item : pending) {
                 sendChunks(item.path(), item.result().size(), item.received(), item.sequence(), false,
-                        (sequence, received, data) -> sendChunk(client, shown, tools, new ChunkRequest(item.uploadId(),
-                                sequence, Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex()),
-                                received));
+                        (sequence, received, data) -> sendChunk(client, base, item.ticket(), item.uploadId(),
+                                sequence, data, received));
                 requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
                 sent.add(item.result());
             }
@@ -150,7 +123,7 @@ public class UploadClient {
         }
     }
 
-    private static PendingFile checkStagedFile(Staging staging, int index, Path file, String uploadId,
+    private static PendingFile checkStagedFile(Staging staging, int index, Path file, StagedFile entry,
             UploadStatusPayload status, PreparedFile.Measure local) {
         String fileName = file.getFileName().toString();
         if (!Objects.equals(staging.attachmentId(), status.attachmentId())
@@ -164,29 +137,27 @@ public class UploadClient {
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
                     "server returned an invalid upload position");
         }
-        return new PendingFile(file, uploadId, status.received(), status.sequence(),
+        return new PendingFile(file, entry.uploadId(), entry.uploadTicket(), status.received(), status.sequence(),
                 new FileSent(index, fileName, local.size(), local.sha256()));
     }
 
-    private record PendingFile(Path path, String uploadId, long received, long sequence, FileSent result) {
+    private record PendingFile(Path path, String uploadId, String ticket, long received, long sequence,
+            FileSent result) {
     }
 
-    private Outcome sendAndVerify(McpSyncClient client, URI uri, String token, String shown, McpToolNamespace tools,
-            Path file, String uploadId, String attachmentId, int seq, PreparedFile.Measure local, long offset,
-            long sequence) {
+    private Outcome sendAndVerify(HttpClient client, URI base, String ticket, Path file, String uploadId,
+            String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
         try {
             sendChunks(file, local.size(), offset, sequence, true,
-                    (seqNo, received, data) -> sendChunk(client, shown, tools, new ChunkRequest(uploadId, seqNo,
-                            Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex()), received));
+                    (seqNo, received, data) -> sendChunk(client, base, ticket, uploadId, seqNo, data, received));
             requireUnchanged(file, local);
             return new Sent(uploadId, attachmentId, seq, local.size());
         } catch (FailureException interrupted) {
-            if (interrupted.code() == ErrorCode.ATTACHMENTS_TOOL_REFUSED
-                    || interrupted.code() == ErrorCode.MCP_AUTHORIZATION_REFUSED) {
+            if (interrupted.code() == ErrorCode.ATTACHMENTS_TRANSFER_REFUSED) {
                 throw interrupted;
             }
             LOG.debug("Chunk upload interrupted for {}; probing server status.", uploadId, interrupted);
-            return stopped(uri, token, shown, uploadId, local.size(), interrupted.code().name());
+            return stopped(client, base, ticket, uploadId, local.size(), interrupted.code().name());
         }
     }
 
@@ -234,10 +205,9 @@ public class UploadClient {
         return buffer.array();
     }
 
-    private Outcome stopped(URI uri, String token, String shown, String uploadId, long size, String causeCode) {
-        try (McpSyncClient probe = mcp.openClient(uri, token, CALL_TIMEOUT)) {
-            McpToolNamespace tools = mcp.requireTools(probe, shown, List.of("artifact_status"));
-            UploadStatusPayload status = readStatus(probe, shown, tools, uploadId);
+    private Outcome stopped(HttpClient client, URI base, String ticket, String uploadId, long size, String causeCode) {
+        try {
+            UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
             long received = status.received() == null ? 0L : status.received();
             long nextSeq = status.sequence() == null ? 0L : status.sequence();
             int seq = status.seq() == null ? 0 : status.seq();
@@ -251,94 +221,51 @@ public class UploadClient {
         }
     }
 
-    private UploadStatusPayload readStatus(McpSyncClient client, String shown, McpToolNamespace tools, String uploadId) {
-        String raw = callRaw(client, shown, tools.tool("artifact_status"), new StatusRequest(uploadId));
-        try {
-            StatusEnvelope envelope = json.readValue(raw, StatusEnvelope.class);
-            if (Boolean.FALSE.equals(envelope.ok()) || envelope.error() != null) {
-                throw refused(envelope.error(), raw);
-            }
-            if (envelope.data() != null) {
-                return envelope.data();
-            }
-            return json.readValue(raw, UploadStatusPayload.class);
-        } catch (JacksonException malformed) {
-            throw new FailureException(ErrorCode.MCP_FAILED, malformed, shown, "JacksonException");
-        }
+    private UploadStatusPayload readStatus(HttpClient client, URI base, String uploadId, String ticket) {
+        URI uri = TransferHttp.at(base, TransferHttp.UPLOAD_PATH + "?uploadId="
+                + URLEncoder.encode(uploadId, StandardCharsets.UTF_8));
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(CALL_TIMEOUT)
+                .header(TransferHttp.UPLOAD_HEADER, ticket).GET().build();
+        return read(base, TransferHttp.send(client, request, base).body(), UploadStatusPayload.class);
     }
 
-    private void sendChunk(McpSyncClient client, String shown, McpToolNamespace tools, ChunkRequest request,
+    private void sendChunk(HttpClient client, URI base, String ticket, String uploadId, long sequence, byte[] data,
             long expectedReceived) {
-        String raw = callRaw(client, shown, tools.tool("artifact_chunk"), request);
-        try {
-            ChunkEnvelope envelope = json.readValue(raw, ChunkEnvelope.class);
-            if (Boolean.FALSE.equals(envelope.ok()) || envelope.error() != null) {
-                throw refused(envelope.error(), raw);
-            }
-            ChunkAckPayload acknowledgement = envelope.data() == null
-                    ? json.readValue(raw, ChunkAckPayload.class)
-                    : envelope.data();
-            if (!Objects.equals(acknowledgement.sequence(), request.sequence())
-                    || !Objects.equals(acknowledgement.received(), expectedReceived)) {
-                throw new FailureException(ErrorCode.MCP_FAILED, shown, "InvalidChunkAcknowledgement");
-            }
-        } catch (JacksonException malformed) {
-            throw new FailureException(ErrorCode.MCP_FAILED, malformed, shown, "JacksonException");
+        String boundary = UUID.randomUUID().toString();
+        ByteArrayOutputStream form = new ByteArrayOutputStream(data.length + 512);
+        field(form, boundary, "uploadId", uploadId);
+        field(form, boundary, "sequence", Long.toString(sequence));
+        field(form, boundary, "chunkSha256", Sha256.ofBytes(data).hex());
+        form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        form.writeBytes(data);
+        form.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpRequest request = HttpRequest.newBuilder(TransferHttp.at(base, TransferHttp.UPLOAD_PATH))
+                .timeout(CALL_TIMEOUT).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .header(TransferHttp.UPLOAD_HEADER, ticket)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build();
+        ChunkAckPayload acknowledgement = read(base, TransferHttp.send(client, request, base).body(),
+                ChunkAckPayload.class);
+        if (!Objects.equals(acknowledgement.sequence(), sequence)
+                || !Objects.equals(acknowledgement.received(), expectedReceived)) {
+            throw TransferHttp.failed(base, "InvalidChunkAcknowledgement");
         }
     }
 
-    private String callRaw(McpSyncClient client, String shown, String tool, Record arguments) {
-        CallToolResult result = mcp.callTool(client, shown,
-                () -> client.callTool(CallToolRequest.builder(tool)
-                        .arguments(new JacksonMcpJsonMapper(json), json.writeValueAsString(arguments))
-                        .build()));
-        if (result == null) {
-            throw new FailureException(ErrorCode.MCP_FAILED, shown, "EmptyContent");
-        }
-        String structured = result.structuredContent() == null ? null
-                : json.writeValueAsString(result.structuredContent());
-        if (Boolean.TRUE.equals(result.isError())) {
-            throw decodeError(structured != null ? structured : firstText(result, shown), shown);
-        }
-        return structured != null ? structured : firstText(result, shown);
+    private static void field(ByteArrayOutputStream form, String boundary, String name, String value) {
+        form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value
+                + "\r\n").getBytes(StandardCharsets.UTF_8));
     }
 
-    private FailureException decodeError(String raw, String shown) {
-        try {
-            StatusEnvelope envelope = json.readValue(raw, StatusEnvelope.class);
-            if (envelope.error() != null) {
-                return refused(envelope.error(), raw);
+    private <T> T read(URI base, InputStream body, Class<T> type) {
+        try (body) {
+            T value = json.readValue(body.readAllBytes(), type);
+            if (value == null) {
+                throw TransferHttp.failed(base, "EmptyAnswer");
             }
-            ToolErrorPayload direct = json.readValue(raw, ToolErrorPayload.class);
-            if (direct.code() != null && !direct.code().isBlank()) {
-                return refused(direct, raw);
-            }
-        } catch (JacksonException notJson) {
-            int colon = raw.indexOf(": ");
-            if (colon > 0) {
-                return new FailureException(ErrorCode.ATTACHMENTS_TOOL_REFUSED,
-                        raw.substring(0, colon), raw.substring(colon + 2));
-            }
-            return new FailureException(ErrorCode.MCP_FAILED, notJson, shown, "JacksonException");
+            return value;
+        } catch (IOException | JacksonException malformed) {
+            throw TransferHttp.failed(base, malformed.getClass().getSimpleName());
         }
-        return new FailureException(ErrorCode.ATTACHMENTS_TOOL_REFUSED, "UNKNOWN", raw);
-    }
-
-    private static FailureException refused(ToolErrorPayload error, String fallback) {
-        String code = error == null || error.code() == null || error.code().isBlank() ? "UNKNOWN" : error.code();
-        String message = error == null || error.message() == null ? fallback : error.message();
-        return new FailureException(ErrorCode.ATTACHMENTS_TOOL_REFUSED, code, message);
-    }
-
-    private static String firstText(CallToolResult result, String shown) {
-        if (result.content() == null || result.content().isEmpty()) {
-            throw new FailureException(ErrorCode.MCP_FAILED, shown, "EmptyContent");
-        }
-        for (Content item : result.content()) {
-            if (item instanceof TextContent text) {
-                return text.text();
-            }
-        }
-        throw new FailureException(ErrorCode.MCP_FAILED, shown, "NonTextContent");
     }
 }

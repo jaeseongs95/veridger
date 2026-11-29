@@ -16,7 +16,6 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
-import org.veridger.cli.mcp.McpCheckCommand;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -50,7 +49,7 @@ public class AttachmentsUploadCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(FILE_LIST, OPERATION_KEY, STAGING, URL, McpCheckCommand.OAUTH);
+        return Set.of(FILE_LIST, OPERATION_KEY, STAGING, URL);
     }
 
     @Override
@@ -72,7 +71,7 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     private void plan(ApplicationArguments args) {
-        rejectOptions(args, STAGING, URL, McpCheckCommand.OAUTH);
+        rejectOptions(args, STAGING, URL);
         String operationKey = CliOptions.required(args, OPERATION_KEY);
         if (operationKey.length() > 128) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
@@ -85,8 +84,7 @@ public class AttachmentsUploadCommand implements Command {
         rejectOptions(args, OPERATION_KEY);
         List<Path> paths = filePaths(args);
         Staging staging = readStaging(AttachmentsPrepareCommand.parsePath(CliOptions.required(args, STAGING)), paths.size());
-        BundleSent result = uploads.sendBundle(paths, staging, CliOptions.valueOrNull(args, URL),
-                CliOptions.flag(args, McpCheckCommand.OAUTH));
+        BundleSent result = uploads.sendBundle(paths, staging, CliOptions.valueOrNull(args, URL));
         output.info(json.writeValueAsString(result));
     }
 
@@ -127,7 +125,7 @@ public class AttachmentsUploadCommand implements Command {
         for (int index = 0; index < expected; index++) {
             StagedFile entry = staging.files().get(index);
             if (entry == null || entry.seq() == null || entry.seq() != index || !validId(entry.uploadId())
-                    || !ids.add(entry.uploadId())) {
+                    || !TransferHttp.validTicket(entry.uploadTicket()) || !ids.add(entry.uploadId())) {
                 throw invalid(file, "staging entries must have unique upload IDs in file sequence order");
             }
         }
@@ -158,7 +156,7 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record StagedFile(Integer seq, String uploadId) {
+    record StagedFile(Integer seq, String uploadId, String uploadTicket) {
     }
 
     record BundleSent(String attachmentId, List<FileSent> files) {

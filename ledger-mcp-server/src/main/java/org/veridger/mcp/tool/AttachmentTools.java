@@ -12,6 +12,7 @@ import org.veridger.application.attachment.UploadCommands;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
+import org.veridger.mcp.upload.AttachmentUploadTickets;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -35,9 +36,13 @@ public class AttachmentTools implements ToolAdapter {
 
     private final AttachmentDownloadTickets downloads;
 
-    public AttachmentTools(AttachmentFlow flow, AttachmentDownloadTickets downloads) {
+    private final AttachmentUploadTickets uploads;
+
+    public AttachmentTools(AttachmentFlow flow, AttachmentDownloadTickets downloads,
+            AttachmentUploadTickets uploads) {
         this.flow = flow;
         this.downloads = downloads;
+        this.uploads = uploads;
     }
 
     @McpTool(name = "artifact_begin", description = "tool.artifact_begin", generateOutputSchema = true)
@@ -49,8 +54,10 @@ public class AttachmentTools implements ToolAdapter {
         List<UploadCommands.BeginFile> commandFiles = files == null ? null : files.stream()
                 .map(f -> f == null ? null : new UploadCommands.BeginFile(f.fileName(), f.mediaType(), f.size(), f.sha256()))
                 .toList();
-        return AttachmentOutputs.of(flow.begin(_hostAttestation,
-                new UploadCommands.Begin(operationKey, commandFiles, purpose)));
+        UploadCommands.Begun begun = flow.begin(_hostAttestation,
+                new UploadCommands.Begin(operationKey, commandFiles, purpose));
+        return AttachmentOutputs.of(begun, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(),
+                file.size(), file.sha256(), begun.expiresAt()).value());
     }
 
     @McpTool(name = "artifact_chunk", description = "tool.artifact_chunk", generateOutputSchema = true)

@@ -12,19 +12,20 @@ import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
-import org.veridger.cli.mcp.McpCheckCommand;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code attachments-send <file> --upload-id=<id> [--url=<url>]}: uploads chunks of a local regular file directly to
- * the running MCP server using the {@code uploadId} capability token from {@code artifact_begin}. Needs no database.
+ * {@code attachments-send <file> --upload-id=<id> --upload-ticket=<ticket> [--url=<url>]}: uploads chunks of a local regular file
+ * directly to the running server over HTTP with the signed upload ticket from {@code artifact_begin}. Needs no database,
+ * no MCP connection and no sign-in.
  */
 @Component
 public class AttachmentsSendCommand implements Command {
 
     static final String UPLOAD_ID = "upload-id";
+    static final String UPLOAD_TICKET = "upload-ticket";
     static final String URL = "url";
 
     private final UploadClient client;
@@ -44,7 +45,7 @@ public class AttachmentsSendCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(UPLOAD_ID, URL, McpCheckCommand.OAUTH);
+        return Set.of(UPLOAD_ID, UPLOAD_TICKET, URL);
     }
 
     @Override
@@ -58,8 +59,11 @@ public class AttachmentsSendCommand implements Command {
         Path file = AttachmentsPrepareCommand.parsePath(operands.getFirst());
         String uploadId = CliOptions.required(arguments, UPLOAD_ID);
         String url = CliOptions.valueOrNull(arguments, URL);
-        boolean oauth = CliOptions.flag(arguments, McpCheckCommand.OAUTH);
-        switch (client.send(file, uploadId, url, oauth)) {
+        String ticket = CliOptions.required(arguments, UPLOAD_TICKET);
+        if (!TransferHttp.validTicket(ticket)) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        switch (client.send(file, uploadId, ticket, url)) {
             case UploadClient.Sent sent -> output.info(json.writeValueAsString(sent));
             case UploadClient.Stopped stopped -> throw new FailureException(ErrorCode.ATTACHMENTS_UPLOAD_STOPPED,
                     stopped.message(), String.valueOf(stopped.received()), String.valueOf(stopped.nextSequence()));

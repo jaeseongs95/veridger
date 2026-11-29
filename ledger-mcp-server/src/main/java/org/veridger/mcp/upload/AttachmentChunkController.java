@@ -3,36 +3,68 @@
 package org.veridger.mcp.upload;
 
 import java.io.IOException;
+import java.util.Objects;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands.Received;
+import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
-/** A bearer-authenticated transfer for a file already staged by artifact_begin. */
+/**
+ * The transfer of the chunks of one file that {@code artifact_begin} staged. The only credential is the signed upload
+ * ticket of that file (header {@code X-Veridger-Upload}); it names the author, the upload and the declared size and
+ * SHA-256, and the grants of the author are checked again on every call.
+ */
 @RestController
 @ConditionalOnAttachments
 public class AttachmentChunkController {
 
     private final AttachmentFlow attachments;
+    private final AttachmentUploadTickets tickets;
 
-    public AttachmentChunkController(AttachmentFlow attachments) {
+    public AttachmentChunkController(AttachmentFlow attachments, AttachmentUploadTickets tickets) {
         this.attachments = attachments;
+        this.tickets = tickets;
     }
 
     @PostMapping(path = "/attachments/upload-chunk", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public Received upload(@RequestParam("uploadId") String uploadId, @RequestParam("sequence") long sequence,
-            @RequestParam("chunkSha256") String chunkSha256, @RequestPart("file") MultipartFile file) throws IOException {
-        return attachments.chunkBytes(null, uploadId, sequence, file.getBytes(), chunkSha256);
+    public Received upload(
+            @RequestHeader(value = TransferHeaders.UPLOAD, required = false) String ticket,
+            @RequestParam("uploadId") String uploadId, @RequestParam("sequence") long sequence,
+            @RequestParam("chunkSha256") String chunkSha256, @RequestPart("file") MultipartFile file)
+            throws IOException {
+        AttachmentUploadTickets.Claims claims = authorize(ticket, uploadId);
+        return attachments.ticketChunk(AuthorId.of(claims.author()), uploadId, sequence, file.getBytes(), chunkSha256);
+    }
+
+    /** Where the transfer of the file of the ticket resumes: the bytes and the next chunk the server holds. */
+    @GetMapping(path = "/attachments/upload-chunk", produces = MediaType.APPLICATION_JSON_VALUE)
+    public Progress progress(
+            @RequestHeader(value = TransferHeaders.UPLOAD, required = false) String ticket,
+            @RequestParam("uploadId") String uploadId) {
+        AttachmentUploadTickets.Claims claims = authorize(ticket, uploadId);
+        Status status = attachments.ticketUploadStatus(AuthorId.of(claims.author()), uploadId);
+        return new Progress(status.attachmentId(), status.seq(), status.fileName(), status.state(), status.size(),
+                status.sha256(), status.received(), status.sequence());
+    }
+
+    private AttachmentUploadTickets.Claims authorize(String ticket, String uploadId) {
+        return tickets.verify(ticket).filter(claims -> Objects.equals(claims.uploadId(), uploadId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }
 
     @ExceptionHandler(LedgerException.class)
@@ -48,5 +80,10 @@ public class AttachmentChunkController {
     }
 
     record UploadError(String code) {
+    }
+
+    /** The state of one staged upload as the client needs it to resume. */
+    record Progress(String attachmentId, Integer seq, String fileName, String state, Long size, String sha256,
+            Long received, Long sequence) {
     }
 }
