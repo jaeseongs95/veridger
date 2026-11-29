@@ -20,8 +20,9 @@ public class LedgerSessionRepository {
     private static final int IN_CHUNK_SIZE = 500;
     private static final String COLUMNS = "author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at";
     private static final RowMapper<LedgerSession> ROW = (rs, i) -> new LedgerSession(rs.getString("author_id"),
-            rs.getLong("session_no"), rs.getString("alias"), "Y".equals(rs.getString("use_yn")),
-            "Y".equals(rs.getString("del_yn")), rs.getLong("history_after_id"), UtcTime.read(rs, "opened_at"));
+            rs.getLong("session_no"), rs.getString("alias"), LedgerSession.Flag.of("Y".equals(rs.getString("use_yn"))),
+            LedgerSession.Flag.of("Y".equals(rs.getString("del_yn"))), rs.getLong("history_after_id"),
+            UtcTime.read(rs, "opened_at"));
 
     private final JdbcClient jdbc;
 
