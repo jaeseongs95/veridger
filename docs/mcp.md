@@ -181,15 +181,21 @@ The history and detail views retain source references on older records.
 - **Upload local files.** Write one path per line in a UTF-8 file. Relative paths resolve from the list's directory.
   Run `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`. Pass its JSON to
   `artifact_begin` from the authorized MCP session. Save the returned `data` object privately as `staging.json`.
-  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<mcp-url>]`.
-  The CLI uses the configured MCP bearer and the staged upload IDs to send bounded binary chunks over Spring Boot
-  multipart HTTP. It reads each file's server position on retry and returns the attachment ID and file SHA-256 digests.
+  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<mcp-url>] [--oauth]`.
+  For an OAuth portal, use `--url=<mcp-url> --oauth`. The CLI uses OAuth or the configured MCP bearer and the staged
+  upload IDs to send bounded chunks through MCP. File contents bypass the agent context.
+  It reads each file's server position on retry and returns the attachment ID and file SHA-256 digests.
   Call `artifact_finish` in the same MCP session, then use its `attachmentId` as `attachment_id` on the ledger write.
   The owner can adjust the normalized JSON file list limit under **Attachments → Upload limit**. The default is 256 KiB.
   Keep the staging JSON private until the transfer is complete. The CLI sends every chunk through the MCP endpoint, so a reverse proxy needs no separate attachment upload route.
+- **OAuth reuse.** Uploads, downloads, and `mcp-check` with `--oauth` share private credentials under `.veridger/oauth/` in the current user's home.
+  Valid credentials for the same MCP endpoint are reused across executions; expired tokens are renewed with a refresh token.
+  First login, revoked credentials, or authorization that cannot be renewed requires browser consent. Never add credential files to a ledger attachment or repository.
+  Download tickets and the session's live grants are still checked independently of OAuth reuse.
 - **MCP-only transfer.** Use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status` to resume.
 - **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
   `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`.
+  For an OAuth portal, also use `--url=<mcp-url> --oauth` for downloads.
   The CLI saves the original after verifying size and SHA-256 and prints its local path. Read the necessary parts of the saved file.
   The ticket expires after five minutes and the server checks the session's live grants again before transfer. Request a new ticket after expiry
   or server restart. The CLI reads pages with `artifact_download_chunk` through the MCP endpoint, so no separate download route is required.

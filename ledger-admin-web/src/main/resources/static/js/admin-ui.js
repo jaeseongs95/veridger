@@ -793,6 +793,58 @@ function initializeAdminPage() {
     }
   }
 
+  const attachmentDialog = document.getElementById("modal-history-attachment");
+  if (attachmentDialog) {
+    const body = attachmentDialog.querySelector("[data-attachment-body]");
+    const title = attachmentDialog.querySelector("h2");
+    const signal = pageListeners.signal;
+    let pendingTrigger;
+    const showMessage = (message, role) => {
+      const status = document.createElement("p");
+      status.setAttribute("role", role);
+      status.textContent = message;
+      body.replaceChildren(status);
+    };
+    listen("click", async (event) => {
+      const trigger = event.target.closest("[data-attachment-url]");
+      if (!trigger || pendingTrigger === trigger) { return; }
+      pendingTrigger = trigger;
+      const details = trigger.hasAttribute("data-attachment-details");
+      title.textContent = details ? attachmentDialog.dataset.detailTitle : attachmentDialog.dataset.downloadTitle;
+      if (details) {
+        showMessage(attachmentDialog.dataset.loading, "status");
+        openModal(attachmentDialog, trigger);
+      }
+      trigger.setAttribute("aria-busy", "true");
+      try {
+        const response = await fetch(trigger.dataset.attachmentUrl, { signal, redirect: "error" });
+        if (!response.ok) { throw new Error("Attachment request failed"); }
+        const content = new DOMParser().parseFromString(await response.text(), "text/html")
+          .querySelector("[data-attachment-content]");
+        if (!content) { throw new Error("Attachment view missing"); }
+        if (signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open)) { return; }
+        const files = content.querySelectorAll("[data-attachment-file]");
+        const download = files.length === 1 ? files[0].querySelector("a[download]") : null;
+        if (!details && download) {
+          body.replaceChildren(download);
+          download.click();
+          body.replaceChildren();
+          return;
+        }
+        body.replaceChildren(content);
+        content.dispatchEvent(new Event("veridger:attachment", { bubbles: true }));
+        if (!details) { openModal(attachmentDialog, trigger); }
+      } catch {
+        if (signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open)) { return; }
+        showMessage(attachmentDialog.dataset.error, "alert");
+        if (!details) { openModal(attachmentDialog, trigger); }
+      } finally {
+        if (pendingTrigger === trigger) { pendingTrigger = null; }
+        trigger.removeAttribute("aria-busy");
+      }
+    });
+  }
+
   // 13. History JSON diff progressive enhancement + modal JSON viewer
   const historyJsonDialog = document.getElementById("modal-history-json");
   const historyJsonPre = document.getElementById("history-json-pre");

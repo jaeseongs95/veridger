@@ -162,6 +162,11 @@ class AttachmentPagesTest {
                 .getResponse().getContentAsString();
     }
 
+    private String details(Browser browser, String attachment) throws Exception {
+        return browser.perform(browser.get("/attachments/" + attachment + "/details")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
     /** The page and the file hold nothing of the places: no storage key, no folder, no key id. */
     private void assertNoPlaces(String text, String attachmentId) {
         for (var file : files.ofAttachment(attachmentId)) {
@@ -205,7 +210,11 @@ class AttachmentPagesTest {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = history(browser, project);
+        String list = history(browser, project);
+        assertThat(list).contains("modal-history-attachment", "/attachments/" + attachment + "/details",
+                "/attachments/" + attachment + "/details?preview=false")
+                .doesNotContain("attachment-row", "report.txt", "alert(1)");
+        String page = details(browser, attachment);
 
         assertThat(page).contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quoted&quot; &lt;b&gt;bold&lt;/b&gt;")
                 .doesNotContain("<script>alert(1)</script>").doesNotContain("<b>bold</b>");
@@ -222,7 +231,7 @@ class AttachmentPagesTest {
     }
 
     @Test
-    @DisplayName("ata023_longTextIsCutAtTheLimit: a text attachment over 256 KiB shows its first 256 KiB and says so")
+    @DisplayName("ata023_longTextIsCutAtTheLimit: a text attachment over 256 KiB has a bounded preview loaded on demand")
     void ata023_longTextIsCutAtTheLimit() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "issue with a long report");
@@ -230,9 +239,13 @@ class AttachmentPagesTest {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = history(browser, project);
+        String page = details(browser, attachment);
 
         assertThat(page).contains("x".repeat(262_144)).doesNotContain("x".repeat(262_145));
+        String files = browser.perform(browser.get("/attachments/" + attachment + "/details?preview=false"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(files).contains("long.txt", "/attachments/" + attachment + "/download")
+                .doesNotContain("<pre", "x".repeat(128), "File information");
         assertThat(page).contains("Only the first 256 KiB are shown.");
     }
 
@@ -247,7 +260,7 @@ class AttachmentPagesTest {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = history(browser, project);
+        String page = details(browser, attachment);
         MockHttpServletResponse download = browser.perform(browser.get("/attachments/" + attachment + "/download"))
                 .andExpect(status().isOk()).andReturn().getResponse();
 
@@ -275,7 +288,7 @@ class AttachmentPagesTest {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = history(browser, project);
+        String page = details(browser, attachment);
 
         assertThat(page).doesNotContain("<pre").contains("/attachments/" + attachment + "/download");
     }
@@ -287,14 +300,17 @@ class AttachmentPagesTest {
 
         Browser anonymous = new Browser(mvc);
         anonymous.perform(anonymous.get("/attachments/" + id + "/download")).andExpect(status().is3xxRedirection());
+        anonymous.perform(anonymous.get("/attachments/" + id + "/details")).andExpect(status().is3xxRedirection());
 
         Browser owner = Browser.signedIn(mvc);
         owner.perform(owner.get("/attachments/" + id + "/download")).andExpect(status().isNotFound());
         owner.perform(owner.get("/attachments/not-an-id/download")).andExpect(status().isNotFound());
+        owner.perform(owner.get("/attachments/not-an-id/details")).andExpect(status().isNotFound());
+        assertThat(details(owner, id)).contains("This attachment does not exist.").doesNotContain("data-attachment-file");
     }
 
     @Test
-    @DisplayName("ATA-044: multi-file bundle renders all files on history and downloads each by ?seq=N (default 0), returning 404 on invalid seq")
+    @DisplayName("ATA-044: history attachment details list all files from a bundle and downloads each by ?seq=N (default 0), returning 404 on invalid seq")
     void ata044_multiFileBundleRendersAndDownloadsBySeq() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "issue with a multi-file bundle");
@@ -307,7 +323,7 @@ class AttachmentPagesTest {
         seeds.disputeWithAttachment(issue, attachment);
         Browser browser = Browser.signedIn(mvc);
 
-        String page = history(browser, project);
+        String page = details(browser, attachment);
         assertThat(page).contains("summary.md", "text/markdown", "# Bundle Summary",
                 "trace.bin", "application/octet-stream",
                 "/attachments/" + attachment + "/download?seq=0",

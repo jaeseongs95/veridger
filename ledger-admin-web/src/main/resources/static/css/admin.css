@@ -1174,7 +1174,8 @@ form.list-filters {
 
 .history-table .cell-target {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
   align-items: center;
 }
 
@@ -1883,21 +1884,53 @@ blockquote.origin-quote {
   white-space: pre-wrap;
 }
 
-.attachment-row td {
-  background: var(--bg-surface-subtle);
-  padding: var(--space-4);
+.attachment-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
 }
 
-.attachment-panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
+:is(button, a.button).attachment-action {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  color: var(--text-muted);
 }
 
-.attachment-title {
-  font-size: 0.95rem;
-  margin: 0 0 var(--space-3);
+:is(button, a.button).attachment-action:is(:hover, :focus-visible) {
+  color: var(--accent);
+}
+
+.attachment-file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.attachment-file-header h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.attachment-disclosure {
+  margin-top: var(--space-3);
+}
+
+.attachment-disclosure summary {
+  width: fit-content;
+  padding-block: var(--space-1);
+  cursor: pointer;
+}
+
+.attachment-disclosure .facts {
+  margin-top: var(--space-2);
 }
 
 .attachment-file + .attachment-file {
@@ -1909,7 +1942,7 @@ blockquote.origin-quote {
 .attachment-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 24rem;
+  max-height: min(24rem, 46dvh);
   overflow: auto;
   margin: var(--space-2) 0;
   padding: var(--space-3);

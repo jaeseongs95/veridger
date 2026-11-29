@@ -1,0 +1,48 @@
+<div xmlns:th="http://www.thymeleaf.org" data-attachment-content th:with="a=${attachment}">
+  <p th:if="${a.state().name() == 'NOT_FOUND'}" class="hint" th:text="#{history.attachment.notFound}">Attachment not found</p>
+  <p th:if="${#lists.isEmpty(a.files()) and a.state().name() == 'NOT_CONFIGURED'}"
+     class="alert alert-warning" th:text="#{history.attachment.notConfigured}">Not configured</p>
+  <p th:if="${#lists.isEmpty(a.files()) and a.state().name() == 'UNAVAILABLE'}"
+     class="alert alert-danger" th:text="#{history.attachment.unavailable}">Unavailable</p>
+  <section class="attachment-file" data-attachment-file th:each="f : ${a.files()}">
+    <div class="attachment-file-header">
+      <h3 th:text="${f.fileName()}">report.txt</h3>
+      <a class="button ghost attachment-action" download th:if="${f.isDownload()}"
+         th:href="${a.files().size() == 1} ? @{/attachments/{id}/download(id=${a.id()})} : @{/attachments/{id}/download(id=${a.id()}, seq=${f.seq()})}"
+         th:attr="aria-label=#{history.attachment.download},title=#{history.attachment.download}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+        </svg>
+      </a>
+    </div>
+    <p th:if="${f.state().name() == 'NOT_CONFIGURED'}" class="alert alert-warning"
+       th:text="#{history.attachment.notConfigured}">Not configured</p>
+    <p th:if="${f.state().name() == 'UNAVAILABLE'}" class="alert alert-danger"
+       th:text="#{history.attachment.unavailable}">Unavailable</p>
+    <th:block th:if="${preview}">
+      <details class="attachment-disclosure" th:if="${f.isText()}">
+        <summary th:text="#{history.attachment.text}">Preview</summary>
+        <pre class="attachment-text" tabindex="0" th:attr="aria-label=#{history.attachment.text}" th:text="${f.text()}">text</pre>
+        <p class="hint" th:if="${f.truncated()}" th:text="#{history.attachment.truncated}">Truncated preview</p>
+      </details>
+      <details class="attachment-disclosure">
+        <summary th:text="#{history.attachment.metadata}">File information</summary>
+        <dl class="facts">
+          <dt th:text="#{history.attachment.type}">Media type</dt><dd class="code" th:text="${f.mediaType()}">text/plain</dd>
+          <dt th:text="#{history.attachment.size}">Size</dt><dd class="num" th:text="${f.sizeBytes()}">0</dd>
+          <dt th:text="#{history.attachment.sha256}">SHA-256</dt>
+          <dd>
+            <span class="cell-code">
+              <code th:text="${f.sha256()}">abc</code>
+              <button type="button" class="ghost btn-sm" th:attr="data-copy=${f.sha256()}" th:text="#{common.copy}">Copy</button>
+            </span>
+          </dd>
+          <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt>
+          <dd th:text="${@sessionNames.label(a.uploadedBy(), a.uploadedAt())}">author</dd>
+          <dt th:text="#{history.attachment.uploadedAt}">Uploaded at</dt>
+          <dd class="num"><time th:replace="~{fragments :: time(${a.uploadedAt()})}">t</time></dd>
+        </dl>
+      </details>
+    </th:block>
+  </section>
+</div>
