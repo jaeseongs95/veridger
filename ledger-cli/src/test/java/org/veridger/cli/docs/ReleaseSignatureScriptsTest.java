@@ -340,10 +340,14 @@ class ReleaseSignatureScriptsTest {
      * shell functions, which go before every program of the PATH. The scripts themselves have no such seam: only this copy has it.
      */
     private static Path copyWithKey(String script, Path to, String key) throws IOException {
-        return Files.writeString(to, withSeam(Repository.read(script), key));
+        return Files.writeString(to, withSeam(Repository.read(script), key, true));
     }
 
-    private static String withSeam(String text, String key) {
+    /**
+     * The text of a script with the key of the test and the seam. {@code fakePython} makes python3 a function that does nothing:
+     * the hook installer would merge the settings of the user with it; the host updater needs the real one for its file operations.
+     */
+    private static String withSeam(String text, String key, boolean fakePython) {
         String replaced = text.replaceFirst("(?m)^RELEASE_SIGNING_KEY='[^']*'$", Matcher.quoteReplacement("RELEASE_SIGNING_KEY='" + key + "'"));
         assertThat(replaced).isNotEqualTo(text);
         String seam = String.join("\n", "set -eu",
@@ -362,7 +366,7 @@ class ReleaseSignatureScriptsTest {
                 "  [ -f \"$FAKE_RELEASE/$name\" ] || return 22",
                 "  cp \"$FAKE_RELEASE/$name\" \"$out\"",
                 "}",
-                "python3() { return 0; }",
+                fakePython ? "python3() { return 0; }" : ":",
                 "flock() { return 0; }", "");
         assertThat(replaced).contains("\nset -eu\n");
         return replaced.replaceFirst("\nset -eu\n", Matcher.quoteReplacement("\n" + seam));
@@ -658,7 +662,7 @@ class ReleaseSignatureScriptsTest {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
         // the copy: a root of its own instead of /opt, /etc and /var/tmp, no flock, a curl that serves the fake release
-        String copy = withSeam(Repository.read("deploy/veridger-updater.sh"), keys.aPublic)
+        String copy = withSeam(Repository.read("deploy/veridger-updater.sh"), keys.aPublic, false)
                 .replace("\nLIB=/opt/$NAME\n", "\nLIB=$TESTROOT/opt/$NAME\n").replace("\nETC=/etc/$NAME\n", "\nETC=$TESTROOT/etc/$NAME\n")
                 .replace("mktemp -d /var/tmp/veridger-update.XXXXXXXX", "mktemp -d \"$TESTROOT/tmp/veridger-update.XXXXXXXX\"");
         assertThat(copy).contains("$TESTROOT/opt/$NAME", "$TESTROOT/etc/$NAME", "$TESTROOT/tmp/veridger-update");
@@ -684,7 +688,10 @@ class ReleaseSignatureScriptsTest {
 
             String out = tools.runShell(tmp, Map.of("FAKE_RELEASE", posix(release), "TESTROOT", posix(root), "HOME", root.toString()),
                     script.toString(), "--java=" + posix(java));
-            String status = Files.readString(update.getParent().resolve("status.properties"));
+            Path statusFile = update.getParent().resolve("status.properties");
+            // what the updater printed is part of the message, so that a failure on another host can be read from the log
+            assertThat(statusFile).as("the updater answers with a status (%s): %s", sig, out).isRegularFile();
+            String status = Files.readString(statusFile);
             assertThat(status).as(sig + ": " + out).contains("state=FAILED");
             assertThat(requestFile).as("the request is answered: " + sig).doesNotExist();
             assertThat(lib.resolve("ledger-cli.jar")).as("no jar is installed: " + sig).doesNotExist();
