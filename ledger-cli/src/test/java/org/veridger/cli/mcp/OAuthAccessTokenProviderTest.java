@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -34,6 +36,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -395,6 +398,45 @@ class OAuthAccessTokenProviderTest {
             assertThat(output.warnings()).hasSize(1);
             assertThat(cache).isEmptyDirectory();
         }
+    }
+
+    /**
+     * I-0109: a process that runs elevated owns what it creates as the administrators group, not as its account, and the cache
+     * refuses a folder or file that its account does not own. A test cannot run elevated, so it watches how the protection is
+     * used: every path the cache creates must be settled with the owner taken over, never judged with the owner left as it is.
+     */
+    @Test
+    void takesOverTheOwnerOfEveryFolderAndFileItCreatesBeforeJudgingThem() throws Exception {
+        Path home = profile("takes-owner");
+        List<FileProtection> watched = new ArrayList<>();
+        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
+                cacheDirectory(home), WellKnownAccounts.host(), protection -> {
+                    FileProtection spy = mock(protection.getClass(), delegatesTo(protection));
+                    watched.add(spy);
+                    return spy;
+                });
+        String resource = "https://mcp.example/mcp";
+
+        try (OAuthTokenCache.Locked locked = cache.lock(resource, resource, "https://issuer.example")) {
+            locked.write(new OAuthTokenCache.Entry(resource, resource, "https://issuer.example", "client",
+                    "http://127.0.0.1/callback", "https://issuer.example/token", "access", "refresh", 1L));
+            assertThat(locked.read()).isPresent();
+        }
+
+        assertThat(watched).hasSize(1);
+        List<String> settledWithOwner = new ArrayList<>();
+        List<String> settledAsItIs = new ArrayList<>();
+        for (var invocation : mockingDetails(watched.getFirst()).getInvocations()) {
+            if ("settle".equals(invocation.getMethod().getName())) {
+                String name = ((Path) invocation.getArgument(0)).getFileName().toString();
+                ((Boolean) invocation.getArgument(1) ? settledWithOwner : settledAsItIs).add(name);
+            }
+        }
+        assertThat(settledAsItIs).isEmpty();
+        assertThat(settledWithOwner).contains(".veridger", "oauth")
+                .anyMatch(name -> name.startsWith("lock-") && name.endsWith(".lck"))
+                .filteredOn(name -> name.startsWith(".oauth-") && name.endsWith(".tmp")).hasSize(2);
+        assertPrivateCache(home);
     }
 
     @Test

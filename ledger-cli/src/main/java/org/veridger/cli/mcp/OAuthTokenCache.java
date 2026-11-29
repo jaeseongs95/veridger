@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.secret.ProcessUser;
@@ -55,6 +56,7 @@ public final class OAuthTokenCache {
     private final ProcessUser processUser;
     private final Path directory;
     private final WellKnownAccounts accounts;
+    private final UnaryOperator<FileProtection> protectionOf;
 
     @Autowired
     public OAuthTokenCache(JsonMapper json, ProcessUser processUser) {
@@ -66,6 +68,13 @@ public final class OAuthTokenCache {
     }
 
     OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts) {
+        this(json, processUser, directory, accounts, UnaryOperator.identity());
+    }
+
+    /** {@code protectionOf} lets a test observe how the protection chosen for the file system is used. */
+    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
+            UnaryOperator<FileProtection> protectionOf) {
+        this.protectionOf = Objects.requireNonNull(protectionOf);
         this.json = Objects.requireNonNull(json);
         this.processUser = Objects.requireNonNull(processUser);
         this.directory = Objects.requireNonNull(directory).toAbsolutePath().normalize();
@@ -80,7 +89,7 @@ public final class OAuthTokenCache {
     /** Locks a resource/issuer identity until its cached token has been read, refreshed or replaced. */
     Locked lock(String requestedResource, String resource, String issuer) throws IOException {
         Identity identity = new Identity(requestedResource, resource, issuer);
-        FileProtection protection = protection(directory, processUser);
+        FileProtection protection = protectionOf.apply(protection(directory, processUser));
         UserPrincipal owner = processUser.current(directory.getFileSystem());
         Path parent = directory.getParent();
         Path home = parent == null ? null : parent.getParent();
@@ -342,8 +351,14 @@ public final class OAuthTokenCache {
         }
     }
 
+    /**
+     * For a path this process has just created, before a byte of a credential is written: makes the account of this process its
+     * owner and leaves only the entries of the policy. A process that runs elevated (an administrator's terminal, a CI runner)
+     * owns what it creates as the administrators group, not as its account, so the owner of a new path is taken over here; the
+     * check of an existing path ({@link #requirePrivateDirectory}, {@link #requirePrivateFile}) stays strict about the owner.
+     */
     private static void requireSettled(Path path, FileProtection protection, String message) throws IOException {
-        if (protection.settle(path, false).isPresent()) {
+        if (protection.settle(path, true).isPresent()) {
             throw new IOException(message);
         }
     }
