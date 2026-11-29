@@ -6,6 +6,8 @@ import java.time.Clock;
 import java.util.List;
 import javax.sql.DataSource;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -18,6 +20,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestDataSourceConfiguration;
@@ -54,6 +57,20 @@ public class AdminTestInfrastructure {
     @ConditionalOnProperty(name = "admin.test.moving-ticker", havingValue = "true", matchIfMissing = true)
     java.util.function.LongSupplier testTicker(MutableClock clock) {
         return clock.ticker();
+    }
+
+    /** The host key pair of the test PC: the hook of the seeds, which write through the services as plain authors. */
+    @Bean
+    TestKeyRing testKeyRing() {
+        return new TestKeyRing();
+    }
+
+    /** Signs the plain authors of the seeds with the host key of the test PC and hands them to the real verifier. */
+    @Bean
+    @Primary
+    SigningAttestationVerifier signingAttestationVerifier(SignedAttestationVerifier real, TestKeyRing keys, Clock clock,
+            HostKeyService hostKeys, PlatformTransactionManager transactions) {
+        return new SigningAttestationVerifier(real, keys, clock, hostKeys, transactions);
     }
 
     @Bean

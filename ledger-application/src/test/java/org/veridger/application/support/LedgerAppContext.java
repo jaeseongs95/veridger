@@ -4,6 +4,8 @@ package org.veridger.application.support;
 
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.veridger.apptest.SigningAttestationVerifier;
+import org.veridger.apptest.TestKeyRing;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,9 +34,17 @@ public final class LedgerAppContext {
         return context.getBean(TestClock.class);
     }
 
-    /** Kept as a no-op for test fixtures: v4.0.0 validates plain {@code <vendor>:<session_id>} authors without session keys. */
+    /** The host key pair of the test PC and the signing of attestations (the hook of the service tests). */
+    public TestKeyRing keys() {
+        return context.getBean(TestKeyRing.class);
+    }
+
+    /**
+     * Kept as a no-op for test fixtures: any author is a session of the test host, whose key is registered when the first
+     * call needs it (see {@link SigningAttestationVerifier}); no author has a key of its own.
+     */
     public void enroll(String author) {
-        // no per-session key enrollment required
+        // the host key signs for every author
     }
 
     public JdbcClient jdbc() {
