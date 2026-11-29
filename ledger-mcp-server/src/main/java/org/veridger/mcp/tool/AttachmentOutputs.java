@@ -96,7 +96,7 @@ public final class AttachmentOutputs {
             @JsonProperty("offsetBytes") long offsetBytes,
             @JsonProperty("totalBytes") long totalBytes,
             @JsonProperty("size") int size,
-            @JsonProperty("data") byte[] data,
+            @JsonProperty("data") String data,
             @JsonProperty("mediaType") String mediaType,
             @JsonProperty("fileName") String fileName) {
     }

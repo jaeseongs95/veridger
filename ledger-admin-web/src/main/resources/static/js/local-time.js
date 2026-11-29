@@ -4,11 +4,12 @@
   "use strict";
   var format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
   var zone = format.resolvedOptions().timeZone;
-  function localizeDates() {
-    document.querySelectorAll("[data-date-zone]").forEach(function (field) {
+  function localizeDates(event) {
+    var root = event && event.type === "veridger:attachment" ? event.target : document;
+    root.querySelectorAll("[data-date-zone]").forEach(function (field) {
       if (!field.value && zone) { field.value = zone; }
     });
-    var times = document.querySelectorAll("time[datetime]");
+    var times = root.querySelectorAll("time[datetime]");
     for (var i = 0; i < times.length; i++) {
       var time = times[i];
       var utc = time.getAttribute("datetime");
@@ -22,4 +23,5 @@
 
   localizeDates();
   document.addEventListener("veridger:page", localizeDates);
+  document.addEventListener("veridger:attachment", localizeDates);
 })();

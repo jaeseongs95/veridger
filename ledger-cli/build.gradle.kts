@@ -23,6 +23,8 @@ dependencies {
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     implementation(libs.mcp.sdk)
     implementation("tools.jackson.core:jackson-databind")
+    // Standard OAuth authorization-code/refresh grant clients; versions follow the Spring Boot BOM.
+    implementation("org.springframework.security:spring-security-oauth2-client")
     // The seed bundle (the initial data of a new installation) and its reader; the H2 driver that reads it comes with this
     // module and is on the runtime class path of this tool only (the root build, DRV-014, allows it nowhere else).
     implementation(project(":ledger-seed"))

@@ -85,6 +85,24 @@
             <td>
               <span class="cell-target">
                 <span class="badge" th:attr="title=${h.entity()}" th:text="${@labels.entity(h.entity())}">Issue</span>
+                <span class="attachment-actions" th:if="${h.attachmentId() != null}">
+                  <button type="button" class="ghost attachment-action"
+                          th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()}, preview=false)},
+                                   aria-label=#{history.attachment.download},title=#{history.attachment.download}">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="ghost attachment-action" data-attachment-details
+                          aria-haspopup="dialog" aria-controls="modal-history-attachment"
+                          th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()})},
+                                   aria-label=#{history.attachment.details},title=#{history.attachment.details}">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+                      <circle cx="12" cy="12" r="2.5"/>
+                    </svg>
+                  </button>
+                </span>
               </span>
             </td>
             <td th:replace="~{fragments :: versionCell(${itemVersions[h.id()]}, null, null)}"></td>
@@ -115,56 +133,29 @@
                          data-row-author=${rowAuthor}"
                 th:text="${h.changes() == null} ? '' : ${h.changes().text()}">{}</td>
           </tr>
-          <tr class="attachment-row" th:if="${attachments.containsKey(h.id())}" th:with="a=${attachments.get(h.id())}">
-            <td colspan="9">
-              <section class="attachment-panel" th:attr="aria-label=#{history.attachment}">
-                <h2 class="attachment-title" th:text="#{history.attachment}">Attachment</h2>
-                <p th:if="${a.state().name() == 'NOT_FOUND'}" class="hint" th:text="#{history.attachment.notFound}">None</p>
-                <th:block th:if="${a.state().name() != 'NOT_FOUND'}">
-                  <dl class="facts" th:if="${#lists.isEmpty(a.files())}">
-                    <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt><dd th:text="${@sessionNames.label(a.uploadedBy(), a.uploadedAt())}">author</dd>
-                    <dt th:text="#{history.attachment.uploadedAt}">Uploaded at</dt><dd class="num"><time th:replace="~{fragments :: time(${a.uploadedAt()})}">t</time></dd>
-                  </dl>
-                  <p th:if="${#lists.isEmpty(a.files()) and a.state().name() == 'NOT_CONFIGURED'}" class="alert alert-warning" th:text="#{history.attachment.notConfigured}">Not configured</p>
-                  <p th:if="${#lists.isEmpty(a.files()) and a.state().name() != 'NOT_CONFIGURED'}" class="alert alert-danger" th:text="#{history.attachment.unavailable}">Unavailable</p>
-                  <div class="attachment-file" th:each="f : ${a.files()}">
-                    <dl class="facts">
-                      <dt th:text="#{history.attachment.name}">File name</dt><dd th:text="${f.fileName()}">report.txt</dd>
-                      <dt th:text="#{history.attachment.type}">Media type</dt><dd class="code" th:text="${f.mediaType()}">text/plain</dd>
-                      <dt th:text="#{history.attachment.size}">Size</dt><dd class="num" th:text="${f.sizeBytes()}">0</dd>
-                      <dt th:text="#{history.attachment.sha256}">SHA-256</dt>
-                      <dd>
-                        <span class="cell-code">
-                          <code th:text="${f.sha256()}">abc</code>
-                          <button type="button" class="ghost btn-sm" th:attr="data-copy=${f.sha256()}" th:text="#{common.copy}">Copy</button>
-                        </span>
-                      </dd>
-                      <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt><dd th:text="${@sessionNames.label(a.uploadedBy(), a.uploadedAt())}">author</dd>
-                      <dt th:text="#{history.attachment.uploadedAt}">Uploaded at</dt><dd class="num"><time th:replace="~{fragments :: time(${a.uploadedAt()})}">t</time></dd>
-                    </dl>
-                    <p th:if="${f.state().name() == 'NOT_CONFIGURED'}" class="alert alert-warning" th:text="#{history.attachment.notConfigured}">Not configured</p>
-                    <p th:if="${f.state().name() == 'UNAVAILABLE'}" class="alert alert-danger" th:text="#{history.attachment.unavailable}">Unavailable</p>
-                    <p th:if="${f.state().name() == 'DOWNLOAD'}" class="hint" th:text="#{history.attachment.notText}">Not shown</p>
-                    <th:block th:if="${f.isText()}">
-                      <h3 th:text="#{history.attachment.text}">Content</h3>
-                      <pre class="attachment-text" th:text="${f.text()}">text</pre>
-                      <p class="hint" th:if="${f.truncated()}" th:text="#{history.attachment.truncated}">Cut</p>
-                    </th:block>
-                    <p th:if="${f.isDownload() or f.isText()}">
-                      <a class="button secondary btn-sm" th:if="${a.files().size() == 1}" th:href="@{/attachments/{id}/download(id=${a.id()})}" th:text="#{history.attachment.download}">Download</a>
-                      <a class="button secondary btn-sm" th:if="${a.files().size() > 1}" th:href="@{/attachments/{id}/download(id=${a.id()}, seq=${f.seq()})}" th:text="#{history.attachment.download}">Download</a>
-                    </p>
-                  </div>
-                </th:block>
-              </section>
-            </td>
-          </tr>
         </th:block>
       </tbody>
     </table>
   </div>
   <th:block th:if="${#lists.isEmpty(page.items())}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
   <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+
+  <dialog id="modal-history-attachment" class="modal-dialog modal-dialog-wide"
+          aria-labelledby="history-attachment-title"
+          th:attr="data-detail-title=#{history.attachment.details},data-download-title=#{history.attachment.download},
+                   data-loading=#{history.attachment.loading},data-error=#{history.attachment.loadFailed}">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="history-attachment-title" th:text="#{history.attachment.details}">Attachment details</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close autofocus th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body" data-attachment-body></div>
+  </dialog>
 
   <!-- Native Raw JSON Diff Modal -->
   <dialog id="modal-history-json" class="modal-dialog modal-dialog-wide" aria-labelledby="history-json-title">

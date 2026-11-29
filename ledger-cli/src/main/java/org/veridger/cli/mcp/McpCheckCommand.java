@@ -167,7 +167,7 @@ public class McpCheckCommand implements Command {
         return token;
     }
 
-    /** Uses interactive OAuth when requested, otherwise preserves the installed static-token behavior. */
+    /** Uses the shared OAuth cache/refresh flow when requested, otherwise the installed static token. */
     public String accessToken(URI uri, boolean useOAuth) {
         if (!useOAuth) {
             return requireToken();

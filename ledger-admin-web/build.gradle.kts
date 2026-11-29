@@ -54,6 +54,9 @@ tasks.test {
 }
 
 val veridgerVersion = project.version.toString()
+springBoot {
+    buildInfo()
+}
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
     destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
     property("ledger.admin.update.current-version", veridgerVersion)

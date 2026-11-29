@@ -28,11 +28,11 @@
 
     <dl class="facts">
       <dt th:text="#{updates.currentVersion}">Current version</dt>
-      <dd class="code" th:text="${update.currentVersion()}">4.1.0</dd>
+      <dd class="code" th:text="${update.currentVersion()}"></dd>
 
       <dt th:text="#{updates.latestVersion}">Latest release</dt>
       <dd>
-        <span th:if="${!update.latestVersion().isEmpty()}" class="code" th:text="${update.latestVersion()}">4.1.0</span>
+        <span th:if="${!update.latestVersion().isEmpty()}" class="code" th:text="${update.latestVersion()}"></span>
         <span th:if="${update.latestVersion().isEmpty()}" class="muted">—</span>
         <a th:if="${!update.releaseUrl().isEmpty()}" th:href="${update.releaseUrl()}" rel="noopener noreferrer"
            class="button ghost btn-sm" th:text="#{updates.releaseNotes}">Release notes</a>
@@ -91,7 +91,7 @@
       <div class="modal-summary-box">
         <dl class="facts">
           <dt th:text="#{updates.currentVersion}">Current version</dt>
-          <dd class="code" th:text="${update.currentVersion()}">4.1.0</dd>
+          <dd class="code" th:text="${update.currentVersion()}"></dd>
           <dt th:text="#{updates.latestVersion}">Latest release</dt>
           <dd class="code" th:text="${update.latestVersion()}">4.1.1</dd>
         </dl>
