@@ -18,6 +18,8 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.LedgerSessionRepository;
+import org.veridger.database.repository.LedgerSessionRepository.Session;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -45,8 +47,8 @@ import org.springframework.transaction.annotation.Transactional;
  * end with exactly one live row. Grants apply directly to any valid {@code <vendor>:<session-id>} author without
  * requiring any separate session key or per-session token registration.
  *
- * <p>The order of the locks of every method is the one of the writes: the project row, then the {@code session_grant} rows (in
- * {@link LockOrder}), then the numbers (see {@code Counter}).
+ * <p>The order of the locks is project (when scoped to a pinned project), session, grants (in {@link LockOrder}),
+ * then the counters.
  */
 @Service
 @Transactional
@@ -70,16 +72,18 @@ public class GrantService {
 
     private final GrantStateRepository state;
     private final SessionGrantRepository grants;
+    private final LedgerSessionRepository sessions;
     private final ProjectRepository projects;
     private final ProjectPinner projectPinner;
     private final IdAllocator ids;
     private final OwnerAuditWriter audit;
     private final Clock clock;
 
-    public GrantService(GrantStateRepository state, SessionGrantRepository grants, ProjectRepository projects,
+    public GrantService(GrantStateRepository state, SessionGrantRepository grants, LedgerSessionRepository sessions, ProjectRepository projects,
             ProjectPinner projectPinner, IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
         this.state = state;
         this.grants = grants;
+        this.sessions = sessions;
         this.projects = projects;
         this.projectPinner = projectPinner;
         this.ids = ids;
@@ -126,12 +130,13 @@ public class GrantService {
      */
     private List<Long> insertGrants(Plan plan) {
         projectPinner.pin(plan.project());
+        long sessionNo = activeSession(plan.author(), sessions.lockLatest(plan.author()).orElse(null));
         for (Scope scope : plan.scopes().stream().sorted(LockOrder.SCOPE).toList()) {
             closeLive(plan.author(), plan.project(), scope, plan.now());
         }
         List<Long> issued = new ArrayList<>(plan.scopes().size());
         for (Scope scope : plan.scopes()) {
-            issued.add(insertGrant(plan.author(), plan.project(), scope, plan.now(), plan.expiresAt(), plan.note()));
+            issued.add(insertGrant(plan.author(), plan.project(), scope, plan.now(), plan.expiresAt(), plan.note(), sessionNo));
         }
         return issued;
     }
@@ -150,11 +155,25 @@ public class GrantService {
                         + issued.stream().map(String::valueOf).collect(Collectors.joining(",")));
     }
 
+    private long activeSession(AuthorId author, Session latest) {
+        if (latest != null && latest.enabled()) {
+            return latest.number();
+        }
+        long number = latest == null ? 1 : latest.number() + 1;
+        try {
+            sessions.insert(author, number, latest == null ? null : latest.alias(), true,
+                    latest == null ? null : clock.instant());
+        } catch (DuplicateKeyException duplicate) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("session " + author.value()), duplicate);
+        }
+        return number;
+    }
+
     private long insertGrant(AuthorId author, ProjectId project, Scope scope, Instant now, Instant expiresAt,
-            String note) {
+            String note, long sessionNo) {
         long id = ids.next(Counter.SESSION_GRANT);
         try {
-            grants.insert(SessionGrant.issue(id, author, project, scope, AuthorId.OWNER, now, expiresAt, note));
+            grants.insert(SessionGrant.issue(id, author, project, scope, AuthorId.OWNER, now, expiresAt, note, sessionNo));
         } catch (DuplicateKeyException duplicate) {
             // another grant of the same key became live at the same moment: the unique key of the live grant decided
             throw new ConflictException(ConflictCode.DUPLICATE_KEY,
@@ -195,11 +214,12 @@ public class GrantService {
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         Instant now = clock.instant();
         projectPinner.pin(project);
-        return syncProjectScopes(author, project, desired, expiresAt, command.note(), now, actor);
+        Session session = sessions.lockLatest(author).orElse(null);
+        return syncProjectScopes(author, project, desired, expiresAt, command.note(), now, actor, session);
     }
 
     private SyncResult syncProjectScopes(AuthorId author, ProjectId project, Set<Scope> desired, Instant expiresAt,
-            String note, Instant now, OwnerIdentity actor) {
+            String note, Instant now, OwnerIdentity actor, Session session) {
         Map<Scope, SessionGrant> current = new LinkedHashMap<>();
         for (SessionGrant liveGrant : state.findLive(author, now)) {
             if (Objects.equals(project, liveGrant.projectId())) {
@@ -234,9 +254,10 @@ public class GrantService {
         }
 
         List<Long> issuedIds = new ArrayList<>(toAdd.size());
+        long sessionNo = toAdd.isEmpty() ? 0 : activeSession(author, session);
         for (Scope scope : toAdd) {
             SessionGrant previous = current.get(scope.bundledScope());
-            issuedIds.add(previous == null ? insertGrant(author, project, scope, now, expiresAt, note)
+            issuedIds.add(previous == null ? insertGrant(author, project, scope, now, expiresAt, note, sessionNo)
                     : splitGrant(previous, scope));
         }
 
@@ -244,6 +265,9 @@ public class GrantService {
         toRevoke.forEach(grant -> revoked.add(grant.scope()));
         toAdd.stream().filter(current::containsKey).forEach(revoked::add);
         int revokedCount = revoked.size();
+        if (revokedCount > 0 && issuedIds.isEmpty()) {
+            closeIfNoGrants(author, now, session);
+        }
         if (revokedCount > 0) {
             String revokedTokens = revoked.stream().sorted(LockOrder.SCOPE).map(Scope::token)
                     .collect(Collectors.joining(","));
@@ -268,8 +292,26 @@ public class GrantService {
         long id = ids.next(Counter.SESSION_GRANT);
         grants.insert(new SessionGrant(id, previous.authorId(), previous.projectId(), scope, previous.grantedBy(),
                 previous.grantedAt(), previous.expiresAt(), null, previous.lastUsedAt(), previous.note(),
-                SessionGrant.liveKey(previous.authorId(), previous.projectId(), scope)));
+                SessionGrant.liveKey(previous.authorId(), previous.projectId(), scope), previous.sessionNo()));
         return id;
+    }
+
+    /** Revokes every grant and removes the specified generation from the default management list. */
+    public void deleteSession(String author, long sessionNo, OwnerIdentity actor) {
+        AuthorId key = Authors.of(author);
+        Session session = sessions.lockLatest(key)
+                .filter(row -> row.number() == sessionNo && !row.deleted())
+                .orElseThrow(() -> new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("session", author)));
+        int revoked = state.revokeLive(key, null, null, clock.instant());
+        sessions.end(session, true);
+        audit.record(actor, OwnerAction.GRANT_REVOKED, author,
+                "scope=all revoked=" + revoked + " session_no=" + sessionNo + " deleted=true");
+    }
+
+    private void closeIfNoGrants(AuthorId author, Instant now, Session session) {
+        if (session != null && session.enabled() && state.findLive(author, now).isEmpty()) {
+            sessions.end(session, false);
+        }
     }
 
     private int revokeAll(RevokeCommand command, OwnerIdentity actor) {
@@ -282,15 +324,19 @@ public class GrantService {
         ProjectId project = hasProject ? ProjectId.of(command.project()) : null;
         Scope scope = hasScope ? Tokens.parse("scope", command.scope(), Scope.values()) : null;
         Instant now = clock.instant();
-        if (scope != null && scope.bundledScope() != null && projects.existsById(project)) {
+        boolean maySplit = scope != null && scope.bundledScope() != null && projects.existsById(project);
+        if (maySplit) {
             projectPinner.pin(project);
+        }
+        Session session = sessions.lockLatest(author).orElse(null);
+        if (maySplit) {
             List<SessionGrant> live = state.findLive(author, now).stream()
                     .filter(grant -> Objects.equals(project, grant.projectId())).toList();
             if (live.stream().anyMatch(grant -> grant.scope() == scope.bundledScope())) {
                 Set<Scope> desired = new LinkedHashSet<>();
                 live.forEach(grant -> desired.addAll(grant.scope().effectiveScopes()));
                 desired.remove(scope);
-                return syncProjectScopes(author, project, desired, null, null, now, actor).revoked();
+                return syncProjectScopes(author, project, desired, null, null, now, actor, session).revoked();
             }
         }
         int revoked;
@@ -302,6 +348,7 @@ public class GrantService {
             revoked = scopes.stream().sorted(LockOrder.SCOPE)
                     .mapToInt(value -> state.revokeLive(author, project, value, now)).sum();
         }
+        closeIfNoGrants(author, now, session);
         audit.record(actor, OwnerAction.GRANT_REVOKED,
                 author.value() + (project == null ? "" : "|" + project.value()),
                 "scope=" + (scope == null ? "all" : scope.token()) + " revoked=" + revoked);

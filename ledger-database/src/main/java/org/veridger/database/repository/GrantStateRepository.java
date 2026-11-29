@@ -163,11 +163,12 @@ public class GrantStateRepository {
     }
 
     private static final String LIVE_COLUMNS = "SELECT id, author_id, project_id, grant_scope, granted_by, granted_at, "
-            + "expires_at, revoked_at, last_used_at, note, active_key FROM session_grant ";
+            + "expires_at, revoked_at, last_used_at, note, active_key, session_no FROM session_grant ";
 
     private static final RowMapper<SessionGrant> GRANT_ROW = (rs, n) -> new SessionGrant(rs.getLong("id"),
             AuthorId.of(rs.getString("author_id")), ProjectId.of(rs.getString("project_id")),
             Scope.valueOf(rs.getString("grant_scope")), AuthorId.of(rs.getString("granted_by")),
             UtcTime.read(rs, "granted_at"), UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"),
-            UtcTime.read(rs, "last_used_at"), rs.getString("note"), rs.getString("active_key"));
+            UtcTime.read(rs, "last_used_at"), rs.getString("note"), rs.getString("active_key"),
+            rs.getLong("session_no"));
 }

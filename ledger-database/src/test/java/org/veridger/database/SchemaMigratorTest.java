@@ -174,7 +174,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -202,24 +202,72 @@ class SchemaMigratorTest {
                 succeeded(18, 1, "V18__granular_session_grants.sql", resource("db/V18__granular_session_grants.sql"), T0),
                 succeeded(19, 1, "V19__session_aliases.sql", resource("db/V19__session_aliases.sql"), T0),
                 succeeded(20, 1, "V20__attachment_locations.sql", resource("db/V20__attachment_locations.sql"), T0),
-                succeeded(21, 1, "V21__attachment_location_audit.sql", resource("db/V21__attachment_location_audit.sql"), T0)));
+                succeeded(21, 1, "V21__attachment_location_audit.sql", resource("db/V21__attachment_location_audit.sql"), T0),
+                succeeded(22, 1, "V22__remove_legacy_issue_versions.sql",
+                        resource("db/V22__remove_legacy_issue_versions.sql"), T0),
+                succeeded(23, 1, "V23__ledger_sessions.sql", resource("db/V23__ledger_sessions.sql"), T0),
+                succeeded(24, 1, "V24__remove_session_aliases.sql", resource("db/V24__remove_session_aliases.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("project_version")).isTrue();
-        assertThat(tableExists("issue_project_version")).isTrue();
+        assertThat(tableExists("issue_project_version")).isFalse();
         assertThat(tableExists("project_version_item")).isTrue();
         assertThat(tableExists("milestone_archive")).isTrue();
-        assertThat(tableExists("session_alias")).isTrue();
+        assertThat(tableExists("ledger_session")).isTrue();
+        assertThat(tableExists("session_alias")).isFalse();
         JdbcClient jdbc = JdbcClient.create(pool);
         assertThat(jdbc.sql("""
                 SELECT COUNT(*) FROM information_schema.table_constraints
-                WHERE table_schema = :schema AND table_name IN ('project_version', 'issue_project_version', 'project_version_item')
+                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item')
                 """).param("schema", schema).query(Long.class).single()).isZero();
         assertThat(jdbc.sql("""
                 SELECT COUNT(*) FROM information_schema.columns
-                WHERE table_schema = :schema AND table_name IN ('project_version', 'issue_project_version', 'project_version_item')
+                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item')
                   AND is_nullable = 'NO'
                 """).param("schema", schema).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void existingAliasesAndClosedGrantsMigrateToTheirFirstSession() throws IOException {
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        Map<String, String> baseline = new LinkedHashMap<>();
+        for (var file : shipped) {
+            if (file.version() <= 22) {
+                baseline.put(file.fileName(), file.text());
+            }
+        }
+        Path dir = files(baseline);
+        migrator(dir).migrate();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        jdbc.sql("INSERT INTO session_alias (author_id, alias) VALUES "
+                + "('codex:closed', 'Archived colleague'), ('codex:alias-only', 'Named colleague')").update();
+        jdbc.sql("""
+                INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by)
+                VALUES ('upgrade', 'UPGRADE', 'Upgrade', 'Upgrade', 0, 1, 'user:owner')
+                """).update();
+        jdbc.sql("""
+                INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, revoked_at, active_key)
+                VALUES
+                  (80, 'codex:closed', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, :at, 'revoked:80'),
+                  (81, 'codex:active', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, NULL, 'codex:active|upgrade|issue_create')
+                """).param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
+        for (var file : shipped) {
+            if (file.version() > 22) {
+                Files.writeString(dir.resolve(file.fileName()), file.text());
+            }
+        }
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24);
+        assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
+                .query().listOfRows()).satisfiesExactly(
+                        row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
+                                .containsEntry("del_yn", "N").containsEntry("session_no", 1L).containsEntry("alias", null),
+                        row -> assertThat(row).containsEntry("author_id", "codex:alias-only").containsEntry("use_yn", "N")
+                                .containsEntry("alias", "Named colleague"),
+                        row -> assertThat(row).containsEntry("author_id", "codex:closed").containsEntry("use_yn", "N")
+                                .containsEntry("del_yn", "N").containsEntry("alias", "Archived colleague"));
+        assertThat(jdbc.sql("SELECT session_no FROM session_grant ORDER BY id").query(Long.class).list())
+                .containsExactly(1L, 1L);
+        assertThat(tableExists("session_alias")).isFalse();
     }
 
     @Test
@@ -755,7 +803,7 @@ class SchemaMigratorTest {
         assertThat(jdbc.sql("SELECT title FROM " + neighbour + ".defect WHERE id = 'OLD-D-1'").query(String.class).single())
                 .isEqualTo("old");
         assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :schema")
-                .param("schema", named).query(Integer.class).single()).isEqualTo(tablesOfTheShippedFiles());
+                .param("schema", named).query(Integer.class).single()).isEqualTo(SchemaCatalogTest.TABLES.size());
     }
 
     /** The migration files that the product ships (V1 .. Vn of {@code classpath:db/}), as the migrator reads them. */
@@ -764,8 +812,4 @@ class SchemaMigratorTest {
                 SchemaProperties.DEFAULT_LOCATION);
     }
 
-    /** The tables of a migrated schema: one per CREATE TABLE of the shipped files, and the schema_history the migrator makes. */
-    private static int tablesOfTheShippedFiles() {
-        return 1 + shippedFiles().stream().mapToInt(file -> file.text().split("CREATE TABLE", -1).length - 1).sum();
-    }
 }

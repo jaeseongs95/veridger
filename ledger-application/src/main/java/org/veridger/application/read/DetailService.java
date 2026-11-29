@@ -2,6 +2,7 @@
 
 package org.veridger.application.read;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -88,7 +89,7 @@ public class DetailService {
             Instant updatedAt, String createdBy, String resolvedBy, Instant resolvedAt, LastChange lastChange,
             List<DeliverableView> deliverables, List<TaskRef> tasks, List<String> specs, List<String> criteria,
             List<CaseView> cases, List<RelationView> relations, List<ChangeSummary> recentChanges,
-            List<String> projectVersions) {
+            List<String> projectVersions, @JsonIgnore Instant createdAt) {
     }
 
     public record SpecDetail(String id, String projectId, String parentId, String title, String summary,
@@ -109,7 +110,7 @@ public class DetailService {
     public record CriterionDetail(String id, String projectId, String milestoneName, String goalLabel, String code,
             String criterionText, String state, long version, String createdBy, LastChange lastChange,
             List<String> issues, List<String> specs, List<String> tasks, List<ChangeSummary> recentChanges,
-            List<VersionRef> relatedVersions) {
+            List<VersionRef> relatedVersions, @JsonIgnore Instant createdAt) {
     }
 
     private final IssueRepository issues;
@@ -181,7 +182,7 @@ public class DetailService {
                 lastDeliv == null ? null : lastDeliv.recordedAt(), digest.lastChange(),
                 toDeliverableViews(delivRows), taskRefs, links.specsOfIssue(id), links.criteriaOfIssue(id),
                 cases(i), relations, digest.recentChanges(),
-                projectVersions.namesForIssue(i.projectId().value(), id.value()));
+                projectVersions.namesForIssue(i.projectId().value(), id.value()), i.createdAt());
     }
 
     public SpecDetail spec(String rawId) {
@@ -250,7 +251,8 @@ public class DetailService {
         return new CriterionDetail(rawId, c.projectId().value(), c.milestone(), c.goalLabel(), c.code(),
                 Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
                 digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
-                relatedVersions(c.projectId().value(), HistoryEntity.CRITERION, id.value()));
+                relatedVersions(c.projectId().value(), HistoryEntity.CRITERION, id.value()),
+                historyQueries.firstCreationAt(HistoryEntity.CRITERION, rawId).orElse(null));
     }
 
     private List<VersionRef> relatedVersions(String project, HistoryEntity kind, String id) {

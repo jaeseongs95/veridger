@@ -145,6 +145,58 @@ class GrantScreenTest {
     }
 
     @Test
+    void fullRevocationKeepsTheSessionAndRegrantUsesANewGeneration() throws Exception {
+        Seeded project = seeds.project();
+        String author = newAuthor();
+        Browser browser = Browser.signedIn(mvc);
+        String historyUrl = "/history?project=" + project.project();
+        post(browser, "/grants/author", Form.of("author", author, "alias", "Review team one", "project",
+                project.project(), "scopes", "issue", "scopes", "task")).andExpect(status().is3xxRedirection());
+        String oldIssue = seeds.issue(project, author, "Issue recorded by the first session generation");
+        post(browser, "/grants/revoke", Form.of("author", author, "project", project.project(), "scope", "task"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row).containsEntry("use_yn", "Y"));
+        post(browser, "/grants/revoke", Form.of("author", author)).andExpect(status().is3xxRedirection());
+        assertThat(grants.live(author)).isEmpty();
+        assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row)
+                .containsEntry("use_yn", "N").containsEntry("del_yn", "N"));
+        assertThat(grantsHtml(browser)).contains(">Review team one<");
+
+        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(grantsHtml(browser)).doesNotContain(">Review team one<");
+        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains(">Review team one</td>");
+
+        seeds.tick();
+        post(browser, "/grants/author", Form.of("author", author, "alias", "Review team two", "project",
+                project.project(), "scopes", "issue")).andExpect(status().is3xxRedirection());
+        seeds.issue(project, author, "Issue recorded after regrant");
+        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
+                .andExpect(status().isConflict());
+        assertThat(grants.live(author)).extracting(g -> g.sessionNo()).containsExactly(2L);
+        assertThat(sessionRows(author)).satisfiesExactly(
+                row -> assertThat(row).containsEntry("session_no", 1L).containsEntry("alias", "Review team one")
+                        .containsEntry("use_yn", "N").containsEntry("del_yn", "Y"),
+                row -> assertThat(row).containsEntry("session_no", 2L).containsEntry("alias", "Review team two")
+                        .containsEntry("use_yn", "Y").containsEntry("del_yn", "N"));
+        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString()).contains(">Review team one</td>", ">Review team two</td>");
+        assertThat(browser.perform(browser.get("/issues/" + oldIssue)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString()).contains(">Review team one<").doesNotContain(">Review team two<");
+    }
+
+    private List<java.util.Map<String, Object>> sessionRows(String author) {
+        return jdbc.sql("SELECT session_no, alias, use_yn, del_yn FROM ledger_session "
+                + "WHERE author_id = :author ORDER BY session_no").param("author", author).query().listOfRows();
+    }
+
+    private String grantsHtml(Browser browser) throws Exception {
+        return browser.perform(browser.get("/grants")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+    }
+
+    @Test
     @DisplayName("ADM-076: adding a project is recorded in the owner audit trail with the signed-in owner")
     void adm076_aNewProjectIsAudited() throws Exception {
         int number = SEQUENCE.incrementAndGet();

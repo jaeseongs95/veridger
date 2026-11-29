@@ -433,6 +433,12 @@ function initializeAdminPage() {
       setText("session-alias-author-label", trigger.dataset.authorLabel);
     }
 
+    if (modalId === "modal-delete-session") {
+      setField("delete-session-author", trigger.dataset.author);
+      setField("delete-session-number", trigger.dataset.sessionNo);
+      setText("delete-session-author-label", trigger.dataset.authorLabel);
+    }
+
     // Grants: Edit project scopes matrix modal
     if (modalId === "modal-edit-scopes") {
       const form = document.getElementById("edit-scopes-form");
