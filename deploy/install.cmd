@@ -140,6 +140,12 @@ for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" start || exit /b 1
 set "UPD_SRC="
 if exist "%JARS_ARG%\veridger-updater.cmd" set "UPD_SRC=%JARS_ARG%\veridger-updater.cmd"
 if not defined UPD_SRC if exist "%SCRIPT_DIR%veridger-updater.cmd" set "UPD_SRC=%SCRIPT_DIR%veridger-updater.cmd"
+if defined UPD_SRC if exist "%JARS_ARG%\SHA256SUMS" (
+  set "VI_MODE=updater"
+  set "VI_FILE=%UPD_SRC%"
+  set "VI_DIR=%JARS_ARG%"
+  call :run_ps || exit /b 1
+)
 if defined UPD_SRC (
   copy /y "%UPD_SRC%" "%WHOME%\lib\veridger-updater.cmd" >nul || exit /b 1
   schtasks /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
@@ -181,21 +187,20 @@ $ErrorActionPreference = 'Stop'
 $mode = $env:VI_MODE
 $dir = $env:VI_DIR
 
-# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# The public key that signs the releases of Veridger (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk). The
 # private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
 # and nothing can replace it: no option, no environment variable.
-$releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+$releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
-# namespace, a changed SHA256SUMS, or no ssh-keygen.exe (the OpenSSH client of Windows) all fail, and nothing is installed after
-# a failure. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
+# taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
+# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
   $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
-    $found = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
-    if (-not $found) { throw 'ssh-keygen.exe is required to verify the release signature. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again.' }
-    $sshKeygen = $found.Source
+    throw 'ssh-keygen.exe was not found in the System32\OpenSSH folder of Windows. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again. The PATH is not searched.'
   }
   if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
     throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
@@ -207,10 +212,32 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
     $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
-    if ($run.ExitCode -ne 0) { throw 'The signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed.' }
+    if ($run.ExitCode -ne 0) {
+      $detail = ''
+      foreach ($file in @($stderr, $stdout)) {
+        if (-not $detail) { $first = Get-Content -LiteralPath $file -TotalCount 1 -ErrorAction SilentlyContinue; if ($first) { $detail = [string]$first } }
+      }
+      throw ('The signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed (ssh-keygen said: ' + $detail + '; OpenSSH 8.0 or newer is required).')
+    }
   } finally {
     Remove-Item -LiteralPath $allowed, $stdout, $stderr -Force -ErrorAction SilentlyContinue
   }
+}
+
+# Test-ReleaseVersion <SHA256SUMS> <expected tag, or latest>: the first line of a signed SHA256SUMS is "# veridger-release vX.Y.Z".
+# It binds the signature to one release, so that the signed files of an older release cannot be put into a newer one. It must
+# name the expected tag; with 'latest' it must name a release, whichever. Returns the tag, or throws the reason.
+function Test-ReleaseVersion($sumsFile, $expected) {
+  $reader = New-Object System.IO.StreamReader($sumsFile)
+  try { $first = $reader.ReadLine() } finally { $reader.Dispose() }
+  if ($null -eq $first -or -not ($first -match '^# veridger-release (v[0-9]+\.[0-9]+\.[0-9]+)$')) {
+    throw 'The signed SHA256SUMS does not name its release (its first line is not ''# veridger-release vX.Y.Z''): the release is not installed.'
+  }
+  $tag = $Matches[1]
+  if ($expected -ne 'latest' -and $tag -ne $expected) {
+    throw ('The signed SHA256SUMS belongs to release ' + $tag + ', not to ' + $expected + ': the release is not installed.')
+  }
+  return $tag
 }
 
 function Invoke-HttpsDownload($url, $dest) {
@@ -249,8 +276,8 @@ function Invoke-HttpsDownload($url, $dest) {
   throw 'Too many redirects'
 }
 
-# Test-Sha256Entries <SHA256SUMS> <directory> <names>: every name has exactly one entry in the manifest and the file matches it.
-function Test-Sha256Entries($sumsFile, $where, $names) {
+# Get-Sha256Entries <SHA256SUMS>: the digests of the manifest by file name (a name twice is an error; other lines are no entries).
+function Get-Sha256Entries($sumsFile) {
   $sums = @{}
   foreach ($l in Get-Content -LiteralPath $sumsFile) {
     if ($l -match '^([0-9a-fA-F]{64})\s+\*?([A-Za-z0-9._-]+)$') {
@@ -259,6 +286,12 @@ function Test-Sha256Entries($sumsFile, $where, $names) {
       $sums[$k] = $Matches[1].ToLowerInvariant()
     }
   }
+  return $sums
+}
+
+# Test-Sha256Entries <SHA256SUMS> <directory> <names>: every name has exactly one entry in the manifest and the file matches it.
+function Test-Sha256Entries($sumsFile, $where, $names) {
+  $sums = Get-Sha256Entries $sumsFile
   foreach ($f in $names) {
     if (-not $sums.ContainsKey($f)) { throw ('SHA256SUMS missing entry for ' + $f) }
     $actual = (Get-FileHash -LiteralPath (Join-Path $where $f) -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -277,10 +310,19 @@ if ($mode -eq 'local') {
   if (-not (Test-Path -LiteralPath $sumsPath) -and -not (Test-Path -LiteralPath $sigPath)) { exit 0 }
   if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' holds SHA256SUMS.sig but no SHA256SUMS') }
   Test-ReleaseSignature $sumsPath $sigPath
+  $null = Test-ReleaseVersion $sumsPath 'latest'
   $localNames = $serverJars
   if (Test-Path -LiteralPath (Join-Path $dir 'veridger-updater.cmd') -PathType Leaf) { $localNames += 'veridger-updater.cmd' }
   Test-Sha256Entries $sumsPath $dir $localNames
   Write-Host 'Signature and SHA-256 verification passed.'
+  exit 0
+}
+
+if ($mode -eq 'updater') {
+  # The host updater that is to be installed beside a verified release has to be the one of that release (a directory of jars
+  # of your own has no SHA256SUMS and is not asked).
+  $updaterFile = $env:VI_FILE
+  Test-Sha256Entries (Join-Path $dir 'SHA256SUMS') (Split-Path -Parent $updaterFile) @((Split-Path -Leaf $updaterFile))
   exit 0
 }
 
@@ -289,10 +331,14 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $base = if ($ver -eq 'latest') { 'https://github.com/jaeseongs95/veridger/releases/latest/download' } elseif ($ver -match '^v[0-9]+\.[0-9]+\.[0-9]+$') { 'https://github.com/jaeseongs95/veridger/releases/download/' + $ver } else { throw 'Invalid version tag' }
 foreach ($f in @('SHA256SUMS', 'SHA256SUMS.sig')) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
 Test-ReleaseSignature (Join-Path $dir 'SHA256SUMS') (Join-Path $dir 'SHA256SUMS.sig')
+$releaseTag = Test-ReleaseVersion (Join-Path $dir 'SHA256SUMS') $ver
+Write-Host ('The signature is valid for release ' + $releaseTag + '.')
 foreach ($f in $serverJars) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
-$hasUpd = $false
-try { Invoke-HttpsDownload ($base + '/veridger-updater.cmd') (Join-Path $dir 'veridger-updater.cmd'); $hasUpd = $true } catch { Remove-Item -LiteralPath (Join-Path $dir 'veridger-updater.cmd') -Force -ErrorAction SilentlyContinue }
+# the signed SHA256SUMS says whether the release has the host updater: if it lists it, it has to be downloaded and to match
 $toCheck = $serverJars
-if ($hasUpd) { $toCheck += 'veridger-updater.cmd' }
+if ((Get-Sha256Entries (Join-Path $dir 'SHA256SUMS')).ContainsKey('veridger-updater.cmd')) {
+  Invoke-HttpsDownload ($base + '/veridger-updater.cmd') (Join-Path $dir 'veridger-updater.cmd')
+  $toCheck += 'veridger-updater.cmd'
+}
 Test-Sha256Entries (Join-Path $dir 'SHA256SUMS') $dir $toCheck
 Write-Host 'Signature and SHA-256 verification passed.'

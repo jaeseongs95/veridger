@@ -30,6 +30,7 @@ NAME=
 JAVA=
 JARS=
 VERSION=v10.0.3
+VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 DRIVER_JAR=
 DRIVER_CLASS=
@@ -86,28 +87,53 @@ verify_sha256_entry() {
   [ "$actual" = "$expected" ] || die "SHA-256 verification failed for $file_name"
 }
 
-# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# The public key that signs the releases of Veridger (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk). The
 # private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
 # and nothing can replace it: no option, no environment variable.
-RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
 # verify_release_signature <SHA256SUMS> <SHA256SUMS.sig>: succeeds only when the file is signed by the release key in the
 # namespace veridger-release. Otherwise it prints the reason and returns 1: no signature, a damaged or forged one, the
 # signature of another key or namespace, a changed SHA256SUMS, or no ssh-keygen all fail. Nothing is installed after a failure.
+# ssh-keygen is taken from /usr/bin or /bin only, never from the PATH, because this script runs with the rights of root.
 verify_release_signature() {
   sums_file=$1
   sig_file=$2
-  command -v ssh-keygen >/dev/null 2>&1 || { echo "ssh-keygen (OpenSSH 8.0 or newer) is required to verify the release signature"; return 1; }
+  ssh_keygen=
+  for candidate in /usr/bin/ssh-keygen /bin/ssh-keygen; do
+    if [ -x "$candidate" ]; then ssh_keygen=$candidate; break; fi
+  done
+  [ -n "$ssh_keygen" ] || { echo "ssh-keygen (OpenSSH 8.0 or newer) was not found in /usr/bin or /bin: it is required to verify the release signature"; return 1; }
   [ -s "$sig_file" ] || { echo "the release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed"; return 1; }
   allowed_file=$(mktemp) || { echo "cannot create a temporary file to verify the release signature"; return 1; }
   printf 'veridger-release namespaces="veridger-release" %s\n' "$RELEASE_SIGNING_KEY" > "$allowed_file"
-  if ssh-keygen -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" >/dev/null 2>&1; then
+  if detail=$("$ssh_keygen" -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" 2>&1); then
     rm -f "$allowed_file"
     return 0
   fi
   rm -f "$allowed_file"
-  echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed"
+  detail=$(printf '%s\n' "$detail" | sed -n '1p')
+  echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed (ssh-keygen said: $detail; OpenSSH 8.0 or newer is required)"
   return 1
+}
+
+# verify_release_version <SHA256SUMS> <expected tag, or latest>: the first line of a signed SHA256SUMS is "# veridger-release vX.Y.Z".
+# It binds the signature to one release, so that the signed files of an older release cannot be put into a newer one. It must
+# name the expected tag; with "latest" it must name a release, whichever. Prints the tag, or the reason with return code 1.
+verify_release_version() {
+  sums_file=$1
+  expected=$2
+  first_line=$(sed -n '1p' "$sums_file" | tr -d '\r')
+  tag=${first_line#'# veridger-release '}
+  if [ "$tag" = "$first_line" ] || ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+    echo "the signed SHA256SUMS does not name its release (its first line is not '# veridger-release vX.Y.Z'): the release is not installed"
+    return 1
+  fi
+  if [ "$expected" != latest ] && [ "$tag" != "$expected" ]; then
+    echo "the signed SHA256SUMS belongs to release $tag, not to $expected: the release is not installed"
+    return 1
+  fi
+  echo "$tag"
 }
 
 download_release_jars() {
@@ -126,14 +152,16 @@ download_release_jars() {
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS" -o "$TMP_JARS/SHA256SUMS" || die "failed to download SHA256SUMS from $BASE_URL"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS.sig" -o "$TMP_JARS/SHA256SUMS.sig" || die "failed to download SHA256SUMS.sig from $BASE_URL: the release is not signed, and an unsigned release is not installed"
   reason=$(verify_release_signature "$TMP_JARS/SHA256SUMS" "$TMP_JARS/SHA256SUMS.sig") || die "$reason"
+  release_tag=$(verify_release_version "$TMP_JARS/SHA256SUMS" "$VERSION") || die "$release_tag"
+  echo "install.sh: the signature is valid for release $release_tag"
   for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/$asset" -o "$TMP_JARS/$asset" || die "failed to download $asset from $BASE_URL"
     verify_sha256_entry "$TMP_JARS/SHA256SUMS" "$TMP_JARS/$asset" "$asset"
   done
-  if curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/veridger-updater.sh" -o "$TMP_JARS/veridger-updater.sh"; then
+  # the signed SHA256SUMS says whether the release has the host updater: if it lists it, it has to be downloaded and to match
+  if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+\*?veridger-updater\.sh[[:space:]]*$' "$TMP_JARS/SHA256SUMS"; then
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/veridger-updater.sh" -o "$TMP_JARS/veridger-updater.sh" || die "failed to download veridger-updater.sh from $BASE_URL, which the signed SHA256SUMS lists"
     verify_sha256_entry "$TMP_JARS/SHA256SUMS" "$TMP_JARS/veridger-updater.sh" "veridger-updater.sh"
-  else
-    rm -f "$TMP_JARS/veridger-updater.sh"
   fi
   JARS=$TMP_JARS
 }
@@ -145,6 +173,10 @@ verify_local_release() {
   [ -e "$JARS/SHA256SUMS" ] || [ -e "$JARS/SHA256SUMS.sig" ] || return 0
   [ -f "$JARS/SHA256SUMS" ] || die "$JARS holds SHA256SUMS.sig but no SHA256SUMS"
   reason=$(verify_release_signature "$JARS/SHA256SUMS" "$JARS/SHA256SUMS.sig") || die "$reason"
+  # without --version the directory may be of any release; with it, of that release only
+  expected_tag=latest
+  [ -z "$VERSION_GIVEN" ] || expected_tag=$VERSION
+  release_tag=$(verify_release_version "$JARS/SHA256SUMS" "$expected_tag") || die "$release_tag"
   for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
     verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/$asset" "$asset"
   done
@@ -159,7 +191,7 @@ for arg in "$@"; do
     --name=*) NAME=${arg#*=}; set -- "$@" "$arg" ;;
     --java=*) JAVA=${arg#*=} ;;
     --jars=*) JARS=${arg#*=} ;;
-    --version=*) VERSION=${arg#*=} ;;
+    --version=*) VERSION=${arg#*=}; VERSION_GIVEN=1 ;;
     --repo=*) REPO=${arg#*=} ;;
     --driver-jar=*) DRIVER_JAR=${arg#*=} ;;
     --driver-class=*) DRIVER_CLASS=${arg#*=} ;;
@@ -260,6 +292,10 @@ if [ -f "$JARS/veridger-updater.sh" ]; then
   UPDATER_SRC="$JARS/veridger-updater.sh"
 elif [ -f "$SCRIPT_DIR/veridger-updater.sh" ]; then
   UPDATER_SRC="$SCRIPT_DIR/veridger-updater.sh"
+  # beside a verified release the copy has to be the one of that release; a directory of jars of your own has no SHA256SUMS
+  if [ -f "$JARS/SHA256SUMS" ]; then
+    verify_sha256_entry "$JARS/SHA256SUMS" "$UPDATER_SRC" "veridger-updater.sh"
+  fi
 fi
 if [ -n "$UPDATER_SRC" ]; then
   [ ! -L "$ETC" ] && [ ! -L "$ETC/update" ] || die "refused symbolic link at $ETC/update"

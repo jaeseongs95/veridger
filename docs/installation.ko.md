@@ -172,8 +172,8 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   내장되어 있으며, 옵션, 환경 변수, 설정 어느 것으로도 바꾸거나 검사를 끌 수 없습니다.
 
   ```text
-  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing
-  SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing
+  SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk
   ```
 
   서명을 먼저 검증하고, 그다음 각 파일을 `SHA256SUMS`의 해시와 대조합니다. 릴리스에 `SHA256SUMS.sig`가 없거나, 서명이 손상되었거나
@@ -181,15 +181,32 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   선택 기능인 OpenSSH 클라이언트)이 없으면 아무것도 설치하거나 스테이징하지 않고 이유와 함께 중단합니다. 11.0.0 이전 릴리스에는
   서명이 없으므로 11.0.0 이후의 설치기는 그 릴리스를 내려받지 않습니다. 그런 릴리스는 해당 릴리스의 설치기로 설치하거나 직접 빌드한
   디렉터리(`--jars`)로 설치합니다.
+- **서명 하나는 릴리스 하나.** `SHA256SUMS`의 첫 줄은 `# veridger-release vX.Y.Z`이며 파일의 나머지와 함께 서명됩니다. 스크립트는
+  서명을 검증한 뒤 이 줄을 읽습니다. 줄은 요청한 릴리스(스크립트의 버전 또는 `--version=vX.Y.Z`, 호스트 업데이터와 관리 웹에서는
+  설치하려는 릴리스)를 가리켜야 하며, `latest`이면 어느 릴리스든 되고 스크립트가 그 릴리스를 표시합니다. 이전 릴리스에 서명된
+  `SHA256SUMS`와 jar를 새 릴리스에 끼워 넣을 수 없고(롤백), 이 줄이 없는 파일은 거부합니다.
+- **ssh-keygen.** Linux와 macOS에서 root로 도는 스크립트(`install.sh`, `veridger-updater.sh`)는 `/usr/bin/ssh-keygen` 또는
+  `/bin/ssh-keygen`만 실행하고 `PATH`에서 찾은 것은 쓰지 않습니다. 사용자로 도는 `install-hook.sh`는 같은 위치를 먼저 쓰고 없을 때만
+  `PATH`를 봅니다. Windows에서는 `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`만 쓰며(`PATH`는 찾지 않습니다), 없으면 OpenSSH
+  클라이언트를 추가하라고 안내하고 중단합니다. ssh-keygen이 서명을 거부하면 그가 한 말의 첫 줄이 메시지에 들어갑니다.
+- **호스트 업데이터.** 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 요청한 버전의 `SHA256SUMS`를 받아 서명과 릴리스
+  줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 호스트 업데이터는 자신을 교체하지 않습니다. 설치기가 설치하는
+  릴리스의 업데이터를 함께 설치하며, 관리 웹의 업데이트는 주 버전 업그레이드가 아니므로(주 버전은 설치기로 안내합니다) 11.0.0으로의
+  이동은 언제나 설치기를 실행합니다. 11.0.0 이전에 설치한 호스트는 서명을 검증하지 않는 옛 업데이터를 그대로 갖고 있으므로, 11.0.0으로
+  올린 기존 호스트는 install을 한 번 다시 실행해야 업데이터가 서명을 검증합니다. 업그레이드한 뒤 실행하고, 옛 설치의 업데이트
+  버튼에 기대지 마십시오. 서명된 `SHA256SUMS`가 업데이터를 나열하면 설치기는 반드시 내려받아야 하고 해시가 맞아야 하며, 검증된
+  릴리스를 쓸 때 설치기 옆의 복사본도 `SHA256SUMS`와 대조합니다.
 - **직접 빌드한 jar.** `--jars`로 준 디렉터리에 `SHA256SUMS`와 `SHA256SUMS.sig`가 모두 없으면 그대로 사용합니다. 직접 빌드한 것은
   서명이 없기 때문입니다. 둘 중 하나라도 있으면 둘 다 있어야 하며, 서명과 모든 해시를 검증합니다.
 - **직접 확인.** 내려받은 파일을 직접 확인하려면 다음을 실행합니다(Windows에서는 두 번째 명령을 `cmd.exe`에서 실행합니다. `<`가 파일을 바꾸지 않고 넘깁니다).
 
   ```sh
-  printf 'veridger-release namespaces="veridger-release" %s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing' > allowed_signers
+  printf 'veridger-release namespaces="veridger-release" %s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing' > allowed_signers
   ssh-keygen -Y verify -f allowed_signers -I veridger-release -n veridger-release -s SHA256SUMS.sig < SHA256SUMS
   sha256sum -c SHA256SUMS --ignore-missing
   ```
+
+  `SHA256SUMS`의 첫 줄이 내려받은 버전의 `# veridger-release vX.Y.Z`인지도 확인합니다.
 
   첫 명령은 위 지문과 함께 `Good "veridger-release" signature`를 출력합니다. 문구만이 아니라 지문을 대조합니다. 서명 키가 바뀌면
   스크립트의 새 릴리스가 나옵니다. 이전 키가 서명하지 않은 다운로드가 아니라 신뢰하는 출처에서 받습니다.

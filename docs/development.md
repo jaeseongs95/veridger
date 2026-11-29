@@ -82,7 +82,7 @@ together with the properties above.
 ## Publishing a release
 
 The release assets are built and signed by the workflow `.github/workflows/release-publish.yml`, not on a developer machine, so
-that the private signing key exists only as the Actions secret `RELEASE_SIGNING_SSH_KEY`. The installers, the host updaters and
+that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY` of the GitHub Environment `release`, whose deployment branch is `main`. The installers, the host updaters and
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
@@ -91,9 +91,12 @@ in the installation guide).
    release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
 2. Merge the verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
-   It refuses a tag that is not on `main` or does not match the version of the build; it runs `./gradlew assemble`, writes
-   `SHA256SUMS` for the six jars and the six scripts, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the
-   signature with the key that the scripts pin, and creates a draft release with every asset and `SHA256SUMS.sig`.
+   It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
+   note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
+   `# veridger-release vX.Y.Z`, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
+   bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
+   creates a draft release with every asset and `SHA256SUMS.sig`.
 4. Check the draft release, then publish it.
 
 The public key is a literal in the six scripts and in `ReleaseSignatureVerifier`; a new signing key is a change of all of them

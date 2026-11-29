@@ -153,7 +153,7 @@ class UpdateFeatureTest {
         byte[] cliBytes = "cli-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
         byte[] mcpBytes = "mcp-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
         byte[] adminBytes = "admin-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
-        String sums = sha256Hex(cliBytes) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.1\n" + sha256Hex(cliBytes) + "  ledger-cli.jar\n"
                 + sha256Hex(mcpBytes) + "  ledger-mcp-server.jar\n"
                 + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n";
         Map<String, byte[]> files = Map.of(
@@ -224,7 +224,7 @@ class UpdateFeatureTest {
         byte[] tamperedCli = "cli-TAMPERED".getBytes(StandardCharsets.UTF_8);
         byte[] mcpBytes = "mcp".getBytes(StandardCharsets.UTF_8);
         byte[] adminBytes = "admin".getBytes(StandardCharsets.UTF_8);
-        String sums = sha256Hex(goodCli) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.2\n" + sha256Hex(goodCli) + "  ledger-cli.jar\n"
                 + sha256Hex(mcpBytes) + "  ledger-mcp-server.jar\n"
                 + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n";
         Map<String, byte[]> files = Map.of(
@@ -301,7 +301,7 @@ class UpdateFeatureTest {
     @DisplayName("UPD-SIG-01 (D-0026): a release without the signature, with a signature that is missing, forged, of another key, "
             + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
     void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
-        String sums = sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.1\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
                 + sha256Hex("mcp".getBytes(StandardCharsets.UTF_8)) + "  ledger-mcp-server.jar\n"
                 + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n";
         byte[] genuine = signature(sums);
@@ -310,6 +310,8 @@ class UpdateFeatureTest {
         byte[] otherKey = TestSshSignatures.sign(TestSshSignatures.newKey(), sums.getBytes(StandardCharsets.UTF_8));
         byte[] otherContents = signature(sums + sha256Hex(new byte[0]) + "  extra.jar\n");
         byte[] otherNamespace = TestSshSignatures.sign(TEST_RELEASE_KEY, "other", "sha512", sums.getBytes(StandardCharsets.UTF_8));
+        String olderRelease = sums.replace("v4.1.1", "v4.1.0");
+        String noReleaseLine = sums.substring(sums.indexOf('\n') + 1);
         record Case(String name, boolean listed, byte[] served, ChecksumVerifier verifier) {
         }
         List<Case> cases = List.of(
@@ -329,6 +331,15 @@ class UpdateFeatureTest {
             assertThat(result.flashKey()).as(each.name()).isEqualTo("updates.error.signatureFailed");
             assertThat(updateDir.resolve("request.properties")).as(each.name()).doesNotExist();
             assertThat(updateDir.resolve("staged")).as(each.name()).doesNotExist();
+            stopServer();
+        }
+        // the files and the signature of an older release, put into this one (a rollback), and a manifest that names no release
+        for (String manifest : List.of(olderRelease, noReleaseLine, sums.replace("# veridger-release", "#veridger-release"))) {
+            Path updateDir = tempDir.resolve("manifest-" + Math.abs(manifest.hashCode()));
+            UpdateService.ApplyResult result = applyWithSignature(updateDir, manifest, true, signature(manifest), signedByTestKey());
+            assertThat(result.accepted()).as(manifest).isFalse();
+            assertThat(result.flashKey()).as(manifest).isEqualTo("updates.error.signatureFailed");
+            assertThat(updateDir.resolve("request.properties")).as(manifest).doesNotExist();
             stopServer();
         }
         // and the same release with the signature of the key that the service trusts is staged

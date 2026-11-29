@@ -193,8 +193,8 @@ The release files are run with the rights of the host (the installers as root or
   setting replaces it or turns the check off:
 
   ```text
-  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing
-  SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing
+  SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk
   ```
 
   The signature is verified first, then each file against its digest in `SHA256SUMS`. Nothing is installed or staged when the
@@ -202,15 +202,35 @@ The release files are run with the rights of the host (the installers as root or
   `SHA256SUMS` changed after it was signed, or when `ssh-keygen` (OpenSSH 8.0 or newer; on Windows the OpenSSH Client, an optional
   feature) is missing: the script stops with the reason. Releases before 11.0.0 have no signature, so an installer of 11.0.0 or
   later does not download them; install such a release from its own installer, or from a directory (`--jars`) that you built.
+- **One release per signature.** The first line of `SHA256SUMS` is `# veridger-release vX.Y.Z`, and it is signed with the rest of
+  the file. After the signature the scripts read that line: it has to name the release that was asked for (the version of the
+  script or `--version=vX.Y.Z`; for the host updater and the admin web, the release that is being installed), or, for `latest`,
+  any release, which the script prints. A signed `SHA256SUMS` and its jars of an older release cannot be put into a newer one
+  (a rollback), and a file without the line is refused.
+- **ssh-keygen.** On Linux and macOS the root scripts (`install.sh`, `veridger-updater.sh`) run `/usr/bin/ssh-keygen` or
+  `/bin/ssh-keygen` and never one found on the `PATH`; `install-hook.sh`, which runs as a user, uses the same places first and then
+  the `PATH`. On Windows only `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` is used (the `PATH` is not searched); when it is
+  missing the script stops and tells you to add the OpenSSH Client. When ssh-keygen refuses a signature, the first line of what it
+  said is part of the message.
+- **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
+  line of the `SHA256SUMS` that it fetches for the requested version, and the admin web verifies them before it stages anything.
+  A host updater does not replace itself: the installer installs the updater of the release it installs, and an update from the
+  admin web is never a major upgrade (the admin web sends you to the installer for that), so every move to 11.0.0 runs the
+  installer. An installation that was made before 11.0.0 keeps its old updater, which does not verify signatures, until the
+  installer of 11.0.0 or later has been run once again on that host: run it after you have upgraded, and do not rely on the
+  Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it and
+  it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
 - **Your own jars.** With `--jars` a directory with no `SHA256SUMS` and no `SHA256SUMS.sig` is used as it is: a build of your own
   is not signed. A directory that carries either file has to carry both, and the signature and every digest are verified.
 - **By hand.** To check a download yourself (on Windows run the second command in `cmd.exe`, whose `<` passes the file unchanged):
 
   ```sh
-  printf 'veridger-release namespaces="veridger-release" %s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing' > allowed_signers
+  printf 'veridger-release namespaces="veridger-release" %s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing' > allowed_signers
   ssh-keygen -Y verify -f allowed_signers -I veridger-release -n veridger-release -s SHA256SUMS.sig < SHA256SUMS
   sha256sum -c SHA256SUMS --ignore-missing
   ```
+
+  Check also that the first line of `SHA256SUMS` is `# veridger-release vX.Y.Z` with the version you downloaded.
 
   The first command prints `Good "veridger-release" signature` with the fingerprint above. Compare the fingerprint, not only the
   words. A new signing key is a new release of the scripts: take them from a source you trust, not from a download that the old

@@ -33,9 +33,9 @@ public final class ReleaseSignatureVerifier {
     /** The namespace of the signatures of the release workflow ({@code ssh-keygen -Y sign -n veridger-release}). */
     public static final String NAMESPACE = "veridger-release";
 
-    /** The public key of the release signing key (fingerprint {@code SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q}). */
+    /** The public key of the release signing key (fingerprint {@code SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk}). */
     public static final String RELEASE_PUBLIC_KEY = "ssh-ed25519 "
-            + "AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing";
+            + "AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing";
 
     private static final String KEY_TYPE = "ssh-ed25519";
     private static final byte[] MAGIC = "SSHSIG".getBytes(StandardCharsets.US_ASCII);

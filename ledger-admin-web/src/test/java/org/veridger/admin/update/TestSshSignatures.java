@@ -116,6 +116,11 @@ public final class TestSshSignatures {
         if (publicKey.getPoint().isXOdd()) {
             raw[31] |= (byte) 0x80;
         }
+        return publicBlobOf(raw);
+    }
+
+    /** The wire form of a public key with the given key bytes, of any length (a test makes a wrong length). */
+    public static byte[] publicBlobOf(byte[] raw) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);

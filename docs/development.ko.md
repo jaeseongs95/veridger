@@ -73,7 +73,7 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
 ## 릴리스 발행
 
 릴리스 자산은 개발 머신이 아니라 워크플로 `.github/workflows/release-publish.yml`이 빌드하고 서명합니다. 그래서 비공개 서명 키는
-Actions 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
+GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
 1. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
@@ -81,9 +81,11 @@ Actions 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호�
    스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다.
 2. 검증한 릴리스 후보를 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
-   `main`에 없는 태그나 빌드 버전과 다른 태그는 거부하며, `./gradlew assemble`을 실행하고, jar 여섯 개와 스크립트 여섯 개의
-   `SHA256SUMS`를 만들고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든 자산과
-   `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
+   `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
+   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
+   만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
+   계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
+   자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
 4. 초안 릴리스를 확인한 다음 공개합니다.
 
 공개키는 스크립트 여섯 개와 `ReleaseSignatureVerifier`에 상수로 있으며, 서명 키를 바꾸면 모두 바꾸고 새 릴리스를 내야 합니다.

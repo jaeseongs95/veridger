@@ -172,21 +172,20 @@ function Invoke-HttpsDownload($url, $dest) {
   throw 'Too many redirects'
 }
 
-# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# The public key that signs the releases of Veridger (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk). The
 # private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
 # and nothing can replace it: no option, no environment variable.
-$releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+$releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
-# namespace, a changed SHA256SUMS, or no ssh-keygen.exe (the OpenSSH client of Windows) all fail, and nothing is installed after
-# a failure. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
+# taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
+# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
   $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
-    $found = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
-    if (-not $found) { throw 'ssh-keygen.exe is required to verify the release signature. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again.' }
-    $sshKeygen = $found.Source
+    throw 'ssh-keygen.exe was not found in the System32\OpenSSH folder of Windows. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again. The PATH is not searched.'
   }
   if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
     throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
@@ -198,10 +197,32 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
     $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
-    if ($run.ExitCode -ne 0) { throw 'The signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed.' }
+    if ($run.ExitCode -ne 0) {
+      $detail = ''
+      foreach ($file in @($stderr, $stdout)) {
+        if (-not $detail) { $first = Get-Content -LiteralPath $file -TotalCount 1 -ErrorAction SilentlyContinue; if ($first) { $detail = [string]$first } }
+      }
+      throw ('The signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed (ssh-keygen said: ' + $detail + '; OpenSSH 8.0 or newer is required).')
+    }
   } finally {
     Remove-Item -LiteralPath $allowed, $stdout, $stderr -Force -ErrorAction SilentlyContinue
   }
+}
+
+# Test-ReleaseVersion <SHA256SUMS> <expected tag, or latest>: the first line of a signed SHA256SUMS is "# veridger-release vX.Y.Z".
+# It binds the signature to one release, so that the signed files of an older release cannot be put into a newer one. It must
+# name the expected tag; with 'latest' it must name a release, whichever. Returns the tag, or throws the reason.
+function Test-ReleaseVersion($sumsFile, $expected) {
+  $reader = New-Object System.IO.StreamReader($sumsFile)
+  try { $first = $reader.ReadLine() } finally { $reader.Dispose() }
+  if ($null -eq $first -or -not ($first -match '^# veridger-release (v[0-9]+\.[0-9]+\.[0-9]+)$')) {
+    throw 'The signed SHA256SUMS does not name its release (its first line is not ''# veridger-release vX.Y.Z''): the release is not installed.'
+  }
+  $tag = $Matches[1]
+  if ($expected -ne 'latest' -and $tag -ne $expected) {
+    throw ('The signed SHA256SUMS belongs to release ' + $tag + ', not to ' + $expected + ': the release is not installed.')
+  }
+  return $tag
 }
 
 # Test-Sha256Entries <SHA256SUMS> <directory> <names>: every name has exactly one entry in the manifest and the file matches it.
@@ -230,6 +251,9 @@ function Test-LocalRelease($dir, $names) {
   if (-not (Test-Path -LiteralPath $sumsPath) -and -not (Test-Path -LiteralPath $sigPath)) { return }
   if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' holds SHA256SUMS.sig but no SHA256SUMS') }
   Test-ReleaseSignature $sumsPath $sigPath
+  # without --version the directory may be of any release; with it, of that release only
+  $expectedTag = if ($env:VH_VER_GIVEN) { $ver } else { 'latest' }
+  $null = Test-ReleaseVersion $sumsPath $expectedTag
   Test-Sha256Entries $sumsPath $dir $names
 }
 
@@ -244,6 +268,8 @@ try {
       Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $tmp $f)
     }
     Test-ReleaseSignature (Join-Path $tmp 'SHA256SUMS') (Join-Path $tmp 'SHA256SUMS.sig')
+    $releaseTag = Test-ReleaseVersion (Join-Path $tmp 'SHA256SUMS') $ver
+    Write-Host ('The signature is valid for release ' + $releaseTag + '.')
     foreach ($f in @('ledger-client-hook.jar', 'ledger-hook-resident.jar')) {
       Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $tmp $f)
     }

@@ -161,13 +161,13 @@ class ReleaseSignatureVerifierTest {
     }
 
     @Test
-    @DisplayName("SIG-06 the pinned key is the release key (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q) and only an ssh-ed25519 key is accepted as a key")
+    @DisplayName("SIG-06 the pinned key is the release key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk) and only an ssh-ed25519 key is accepted as a key")
     void sig06_pinnedKeyAndKeyFormat() throws Exception {
         String[] fields = ReleaseSignatureVerifier.RELEASE_PUBLIC_KEY.split(" ");
         byte[] blob = Base64.getDecoder().decode(fields[1]);
         String fingerprint = "SHA256:" + Base64.getEncoder().withoutPadding()
                 .encodeToString(MessageDigest.getInstance("SHA-256").digest(blob));
-        assertThat(fingerprint).isEqualTo("SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q");
+        assertThat(fingerprint).isEqualTo("SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk");
         assertThat(ReleaseSignatureVerifier.NAMESPACE).isEqualTo("veridger-release");
 
         assertThatThrownBy(() -> new ReleaseSignatureVerifier("")).isInstanceOf(IllegalArgumentException.class);
@@ -199,5 +199,57 @@ class ReleaseSignatureVerifierTest {
             assertThatCode(() -> verifier.verify(message, TestSshSignatures.sign(key, message))).doesNotThrowAnyException();
         }
         assertThat(odd && even).as("keys of both parities were tried").isTrue();
+    }
+
+    @Test
+    @DisplayName("SIG-08 an armor with blank lines and indented lines still verifies; a space inside a line, a length of 0x7FFFFFFF, and a key of 31 or 33 bytes are refused")
+    void sig08_armorLengthAndKeyEdges() throws Exception {
+        byte[] sums = resource("SHA256SUMS");
+        String valid = ascii(resource("valid-sha512.sig"));
+        String[] lines = valid.strip().split("\\R");
+        String spaced = String.join("\n", lines[0], "", "   " + lines[1], lines[2] + "   ", "", lines[3], lines[4], lines[5])
+                + "\n\n";
+        assertThatCode(() -> verifierOfTestKey().verify(sums, spaced.getBytes(StandardCharsets.US_ASCII)))
+                .doesNotThrowAnyException();
+        String inner = valid.replaceFirst("(?m)^(.{10})", "$1 ");
+        assertThatThrownBy(() -> verifierOfTestKey().verify(sums, inner.getBytes(StandardCharsets.US_ASCII)))
+                .isInstanceOf(IOException.class);
+
+        KeyPair key = TestSshSignatures.newKey();
+        ReleaseSignatureVerifier verifier = new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(key));
+        byte[] message = "m".getBytes(StandardCharsets.US_ASCII);
+        byte[] blob = TestSshSignatures.blob("SSHSIG", 1, TestSshSignatures.publicBlob(key), ReleaseSignatureVerifier.NAMESPACE,
+                "sha512", "ssh-ed25519", TestSshSignatures.rawSignature(key, ReleaseSignatureVerifier.NAMESPACE, "sha512", message),
+                new byte[0]);
+        // the length of the signer string (after the magic and the version) is 0x7FFFFFFF, far past the end
+        byte[] huge = blob.clone();
+        huge[10] = 0x7F;
+        huge[11] = (byte) 0xFF;
+        huge[12] = (byte) 0xFF;
+        huge[13] = (byte) 0xFF;
+        assertThatThrownBy(() -> verifier.verify(message, TestSshSignatures.armor(huge))).isInstanceOf(IOException.class);
+
+        for (int length : new int[] { 31, 33 }) {
+            String line = "ssh-ed25519 " + Base64.getEncoder().encodeToString(TestSshSignatures.publicBlobOf(new byte[length]));
+            assertThatThrownBy(() -> new ReleaseSignatureVerifier(line)).as("key of %d bytes", length)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("SIG-09 the first line of the signed manifest binds it to one release: the expected tag passes (also with CR LF), another tag, no line, a changed line and a missing manifest are refused")
+    void sig09_manifestNamesItsRelease() throws IOException {
+        ChecksumVerifier checksums = new ChecksumVerifier();
+        assertThatCode(() -> checksums.verifyManifestRelease("# veridger-release v11.0.0\nabc\n", "v11.0.0"))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> checksums.verifyManifestRelease("# veridger-release v11.0.0\r\nabc\r\n", "v11.0.0"))
+                .doesNotThrowAnyException();
+        for (String manifest : new String[] { "# veridger-release v11.0.1\nabc\n", "abc\n# veridger-release v11.0.0\n", "",
+            "#veridger-release v11.0.0\n", "# veridger-release v11.0.0 \n", "# veridger-release v11.0.00\n" }) {
+            assertThatThrownBy(() -> checksums.verifyManifestRelease(manifest, "v11.0.0")).as(manifest)
+                    .isInstanceOf(IOException.class).hasMessageContaining("v11.0.0");
+        }
+        assertThatThrownBy(() -> checksums.verifyManifestRelease(null, "v11.0.0")).isInstanceOf(IOException.class);
+        assertThat(checksums.parseManifest("# veridger-release v11.0.0\n" + "a".repeat(64) + "  x.jar\n")).containsOnlyKeys("x.jar");
     }
 }

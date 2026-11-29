@@ -207,11 +207,11 @@ public final class UpdateService {
         Path tempDir = null;
         try {
             byte[] sumsBytes = releases.downloadBytes(sumsAsset.downloadUrl(), MAX_SUMS_BYTES);
-            if (!signatureIsValid(sumsBytes, signatureAsset)) {
-                LOG.warn("update aborted: the signature of {} of release {} is not valid", SHA256SUMS, latest.tagName());
+            String sumsText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(sumsBytes)).toString();
+            if (!signatureIsValid(sumsBytes, signatureAsset) || !namesRelease(sumsText, latest.tagName())) {
+                LOG.warn("update aborted: the signature of {} of release {} is not valid for it", SHA256SUMS, latest.tagName());
                 return new ApplyResult(false, "updates.error.signatureFailed", latest.version().text());
             }
-            String sumsText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(sumsBytes)).toString();
             Map<String, String> expectedHashes = verifier.parseManifest(sumsText);
 
             tempDir = queue.createVerificationDirectory();
@@ -249,6 +249,17 @@ public final class UpdateService {
             return true;
         } catch (IOException | IllegalArgumentException e) {
             LOG.warn("the release signature could not be verified", e);
+            return false;
+        }
+    }
+
+    /** Whether the signed manifest is the one of this release and not of another that was signed too (no rollback). */
+    private boolean namesRelease(String sumsText, String tagName) {
+        try {
+            verifier.verifyManifestRelease(sumsText, tagName);
+            return true;
+        } catch (IOException e) {
+            LOG.warn("the signed SHA256SUMS is not the one of release {}", tagName, e);
             return false;
         }
     }

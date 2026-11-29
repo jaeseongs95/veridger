@@ -80,28 +80,54 @@ verify_sha256_entry() {
   [ "$actual" = "$expected" ] || die "SHA-256 verification failed for $file_name"
 }
 
-# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# The public key that signs the releases of Veridger (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk). The
 # private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
 # and nothing can replace it: no option, no environment variable.
-RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
 # verify_release_signature <SHA256SUMS> <SHA256SUMS.sig>: succeeds only when the file is signed by the release key in the
 # namespace veridger-release. Otherwise it prints the reason and returns 1: no signature, a damaged or forged one, the
 # signature of another key or namespace, a changed SHA256SUMS, or no ssh-keygen all fail. Nothing is installed after a failure.
+# ssh-keygen is taken from /usr/bin or /bin first, and from the PATH of the user only when it is in neither.
 verify_release_signature() {
   sums_file=$1
   sig_file=$2
-  command -v ssh-keygen >/dev/null 2>&1 || { echo "ssh-keygen (OpenSSH 8.0 or newer) is required to verify the release signature"; return 1; }
+  ssh_keygen=
+  for candidate in /usr/bin/ssh-keygen /bin/ssh-keygen; do
+    if [ -x "$candidate" ]; then ssh_keygen=$candidate; break; fi
+  done
+  [ -n "$ssh_keygen" ] || ssh_keygen=$(command -v ssh-keygen || true)
+  [ -n "$ssh_keygen" ] || { echo "ssh-keygen (OpenSSH 8.0 or newer) is required to verify the release signature"; return 1; }
   [ -s "$sig_file" ] || { echo "the release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed"; return 1; }
   allowed_file=$(mktemp) || { echo "cannot create a temporary file to verify the release signature"; return 1; }
   printf 'veridger-release namespaces="veridger-release" %s\n' "$RELEASE_SIGNING_KEY" > "$allowed_file"
-  if ssh-keygen -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" >/dev/null 2>&1; then
+  if detail=$("$ssh_keygen" -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" 2>&1); then
     rm -f "$allowed_file"
     return 0
   fi
   rm -f "$allowed_file"
-  echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed"
+  detail=$(printf '%s\n' "$detail" | sed -n '1p')
+  echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed (ssh-keygen said: $detail; OpenSSH 8.0 or newer is required)"
   return 1
+}
+
+# verify_release_version <SHA256SUMS> <expected tag, or latest>: the first line of a signed SHA256SUMS is "# veridger-release vX.Y.Z".
+# It binds the signature to one release, so that the signed files of an older release cannot be put into a newer one. It must
+# name the expected tag; with "latest" it must name a release, whichever. Prints the tag, or the reason with return code 1.
+verify_release_version() {
+  sums_file=$1
+  expected=$2
+  first_line=$(sed -n '1p' "$sums_file" | tr -d '\r')
+  tag=${first_line#'# veridger-release '}
+  if [ "$tag" = "$first_line" ] || ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+    echo "the signed SHA256SUMS does not name its release (its first line is not '# veridger-release vX.Y.Z'): the release is not installed"
+    return 1
+  fi
+  if [ "$expected" != latest ] && [ "$tag" != "$expected" ]; then
+    echo "the signed SHA256SUMS belongs to release $tag, not to $expected: the release is not installed"
+    return 1
+  fi
+  echo "$tag"
 }
 
 # A directory of release files that was given with --jars is verified when it carries SHA256SUMS or its signature: both must be
@@ -111,6 +137,10 @@ verify_local_release() {
   [ -e "$JARS/SHA256SUMS" ] || [ -e "$JARS/SHA256SUMS.sig" ] || return 0
   [ -f "$JARS/SHA256SUMS" ] || die "$JARS holds SHA256SUMS.sig but no SHA256SUMS"
   reason=$(verify_release_signature "$JARS/SHA256SUMS" "$JARS/SHA256SUMS.sig") || die "$reason"
+  # without --version the directory may be of any release; with it, of that release only
+  expected_tag=latest
+  [ -z "$VERSION_GIVEN" ] || expected_tag=$VERSION
+  release_tag=$(verify_release_version "$JARS/SHA256SUMS" "$expected_tag") || die "$release_tag"
   for f in ledger-client-hook.jar ledger-hook-resident.jar; do
     verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/$f" "$f"
   done
@@ -129,6 +159,8 @@ if [ -z "$JARS" ]; then
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS" || die "failed to download SHA256SUMS"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS.sig" -o "$TMP_DIR/SHA256SUMS.sig" || die "failed to download SHA256SUMS.sig: the release is not signed, and an unsigned release is not installed"
   reason=$(verify_release_signature "$TMP_DIR/SHA256SUMS" "$TMP_DIR/SHA256SUMS.sig") || die "$reason"
+  release_tag=$(verify_release_version "$TMP_DIR/SHA256SUMS" "$VERSION") || die "$release_tag"
+  echo "install-hook.sh: the signature is valid for release $release_tag"
   for f in ledger-client-hook.jar ledger-hook-resident.jar; do
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/$f" -o "$TMP_DIR/$f" || die "failed to download $f"
     verify_sha256_entry "$TMP_DIR/SHA256SUMS" "$TMP_DIR/$f" "$f"
