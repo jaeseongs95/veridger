@@ -7,13 +7,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
 
-/** Gives each rendered page a consistent set of session display names with one database read. */
+/** Keeps session display names consistent within a rendered page. */
 @Component
 @RequestScope
 public class SessionNames {
@@ -23,6 +24,12 @@ public class SessionNames {
 
     public SessionNames(SessionAliasService service) {
         this.service = service;
+    }
+
+    /** Loads the generations of the session authors displayed by this page. */
+    public void loadFor(Stream<String> pageAuthors) {
+        List<String> authors = pageAuthors.filter(AuthorId::isSessionId).distinct().toList();
+        sessions = service.sessionsFor(authors).stream().collect(Collectors.groupingBy(LedgerSession::author));
     }
 
     public String alias(String author) {

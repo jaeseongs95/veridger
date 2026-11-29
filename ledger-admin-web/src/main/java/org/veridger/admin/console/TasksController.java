@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.Objects;
 import org.veridger.application.admin.MilestoneAdminService;
 import org.veridger.application.read.DetailService;
@@ -46,14 +47,16 @@ public class TasksController {
     private final DetailService details;
     private final Links links;
     private final MilestoneAdminService milestones;
+    private final SessionNames sessionNames;
 
     public TasksController(Choices choices, ListService lists, DetailService details, Links links,
-            MilestoneAdminService milestones) {
+            MilestoneAdminService milestones, SessionNames sessionNames) {
         this.choices = choices;
         this.lists = lists;
         this.details = details;
         this.links = links;
         this.milestones = milestones;
+        this.sessionNames = sessionNames;
     }
 
     @GetMapping("/tasks")
@@ -97,6 +100,8 @@ public class TasksController {
     @GetMapping("/tasks/detail")
     String task(@RequestParam("id") String id, Model model) {
         var task = details.task(id);
+        sessionNames.loadFor(Stream.concat(Stream.of(task.ownerActorId(), task.createdBy(), task.completedBy()),
+                task.deliverables().stream().map(DetailService.DeliverableView::by)));
         model.addAttribute("task", task);
         model.addAttribute("relatedVersions", task.relatedVersions());
         return "task";
@@ -169,6 +174,8 @@ public class TasksController {
     @GetMapping("/criteria/detail")
     String criterion(@RequestParam("id") String id, Model model) {
         var criterion = details.criterion(id);
+        sessionNames.loadFor(Stream.concat(Stream.of(criterion.createdBy()),
+                criterion.recentChanges().stream().map(DetailService.ChangeSummary::author)));
         model.addAttribute("criterion", criterion);
         model.addAttribute("relatedVersions", criterion.relatedVersions());
         return "criterion";

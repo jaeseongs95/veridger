@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -17,6 +19,8 @@ import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.SessionAliasService;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -44,6 +48,9 @@ class GrantScreenTest {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private SessionAliasService aliases;
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
@@ -184,6 +191,25 @@ class GrantScreenTest {
                 .getContentAsString()).contains(">Review team one</td>", ">Review team two</td>");
         assertThat(browser.perform(browser.get("/issues/" + oldIssue)).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString()).contains(">Review team one<").doesNotContain(">Review team two<");
+    }
+
+    @Test
+    void scopedAliasReadReturnsOnlyTheRequestedAuthorsAcrossBatches() {
+        Seeded project = seeds.project();
+        String first = newAuthor();
+        String last = newAuthor();
+        String unrelated = newAuthor();
+        for (String author : List.of(first, last, unrelated)) {
+            aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), author,
+                    TestOwners.OWNER);
+        }
+        List<String> authors = new ArrayList<>();
+        authors.add(first);
+        IntStream.range(0, 499).mapToObj(i -> "codex:missing-alias-test-" + i).forEach(authors::add);
+        authors.add(last);
+
+        assertThat(aliases.sessionsFor(List.of())).isEmpty();
+        assertThat(aliases.sessionsFor(authors)).extracting(LedgerSession::author).containsExactly(first, last);
     }
 
     private List<java.util.Map<String, Object>> sessionRows(String author) {

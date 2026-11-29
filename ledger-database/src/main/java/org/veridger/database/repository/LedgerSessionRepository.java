@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.veridger.database.time.UtcTime;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class LedgerSessionRepository {
 
+    private static final int IN_CHUNK_SIZE = 500;
     private static final String COLUMNS = "author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at";
     private static final RowMapper<LedgerSession> ROW = (rs, i) -> new LedgerSession(rs.getString("author_id"),
             rs.getLong("session_no"), rs.getString("alias"), "Y".equals(rs.getString("use_yn")),
@@ -30,6 +32,16 @@ public class LedgerSessionRepository {
     public List<LedgerSession> all() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session ORDER BY author_id, session_no")
                 .query(ROW).list();
+    }
+
+    public List<LedgerSession> findByAuthors(List<String> authors) {
+        List<LedgerSession> result = new ArrayList<>();
+        for (int start = 0; start < authors.size(); start += IN_CHUNK_SIZE) {
+            List<String> batch = authors.subList(start, Math.min(start + IN_CHUNK_SIZE, authors.size()));
+            result.addAll(jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session WHERE author_id IN (:authors) "
+                    + "ORDER BY author_id, session_no").param("authors", batch).query(ROW).list());
+        }
+        return result;
     }
 
     /**

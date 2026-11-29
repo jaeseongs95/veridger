@@ -35,6 +35,11 @@ public class SessionAliasService {
         return sessions.all();
     }
 
+    @Transactional(readOnly = true)
+    public List<LedgerSession> sessionsFor(List<String> authors) {
+        return sessions.findByAuthors(authors);
+    }
+
     public void grant(GrantCommand command, String name, OwnerIdentity owner) {
         String alias = TextRule.SESSION_ALIAS.required(name);
         AuthorId author = Authors.of(command.author());
