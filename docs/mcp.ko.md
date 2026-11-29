@@ -176,14 +176,13 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   다시 실행하면 서버가 받은 위치부터 이어 보내며, 첨부 ID와 각 파일의 SHA-256을 출력합니다.
   같은 MCP 세션에서 `artifact_finish`를 호출하고 그 결과의 `attachmentId`를 장부 기록의 `attachment_id`로 사용합니다.
   관리자 페이지 **첨부 → 업로드 한도**에서 정규화한 JSON 파일 목록의 크기 한도를 변경할 수 있습니다. 기본값은 256 KiB입니다.
-  전송에 쓰는 `staging.json`은 비공개로 보관합니다. MCP 앞에 프록시가 있다면 같은 주소와 경로 접두사에서
-  `/attachments/upload-chunk`도 전달해야 합니다.
+  전송에 쓰는 `staging.json`은 비공개로 보관합니다. CLI는 모든 청크를 MCP 주소로 보내므로 프록시에 별도 첨부 업로드 경로가 필요하지 않습니다.
 - **MCP 도구로 전송.** 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다.
 - **원본 다운로드.** `artifact_read`에 `attachmentId`와 `seq`(기본값 `0`)를 넣습니다. 응답의 `data` 객체를 `download.json`에 비공개로 저장합니다.
-  `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>]`를 실행합니다.
+  `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`를 실행합니다.
   CLI는 크기와 SHA-256을 검증하고 원본을 저장한 절대 경로를 반환합니다. 그 파일에서 필요한 부분을 읽습니다.
   티켓의 유효 기간은 5분입니다. 서버는 전송 전에 세션의 활성 권한을 다시 확인합니다. 만료되거나 서버가 재시작되면 새 티켓을 요청하세요.
-  프록시를 사용한다면 `/attachments/download` 경로와 Bearer 인증 및 `X-Veridger-Download` 헤더를 전달합니다.
+  CLI는 MCP 주소의 `artifact_download_chunk`로 페이지를 읽으므로 별도 다운로드 경로를 프록시할 필요가 없습니다.
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
 - **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-cli attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-cli attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
 - **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).

@@ -60,6 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class McpCheckCommand implements Command {
 
     static final String URL = "url";
+    public static final String OAUTH = "oauth";
 
     private static final Logger LOG = LoggerFactory.getLogger(McpCheckCommand.class);
 
@@ -71,15 +72,17 @@ public class McpCheckCommand implements Command {
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
+    private final OAuthAccessTokenProvider oauth;
 
     /** @param json the {@code JsonMapper} bean of Spring Boot, which the MCP client of this command writes its JSON with */
     McpCheckCommand(McpCheckProperties properties, InstallDefaults defaults, JsonMapper json, CliOutput output,
-            CliMessages messages) {
+            CliMessages messages, OAuthAccessTokenProvider oauth) {
         this.properties = properties;
         this.defaults = defaults;
         this.json = json;
         this.output = output;
         this.messages = messages;
+        this.oauth = oauth;
     }
 
     /** The address the MCP server binds to by default (the server listens on {@code 127.0.0.1} only, see {@code LoopbackOnly} of the MCP server): loopback, the MCP port of the install defaults. */
@@ -94,7 +97,7 @@ public class McpCheckCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(URL);
+        return Set.of(URL, OAUTH);
     }
 
     @Override
@@ -103,10 +106,7 @@ public class McpCheckCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         URI uri = endpoint(CliOptions.value(arguments, URL).orElseGet(this::defaultUrl));
-        String token = properties.token();
-        if (token == null || token.isBlank()) {
-            throw new FailureException(ErrorCode.MCP_TOKEN_MISSING);
-        }
+        String token = accessToken(uri, CliOptions.flag(arguments, OAUTH));
         String shown = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri);
         List<String> listed = listTools(uri, token, shown);
         List<String> missing = ToolContract.all().stream().filter(name -> !listed.contains(name)).toList();
@@ -166,6 +166,14 @@ public class McpCheckCommand implements Command {
             throw new FailureException(ErrorCode.MCP_TOKEN_MISSING);
         }
         return token;
+    }
+
+    /** Uses interactive OAuth when requested, otherwise preserves the installed static-token behavior. */
+    public String accessToken(URI uri, boolean useOAuth) {
+        if (!useOAuth) {
+            return requireToken();
+        }
+        return oauth.login(uri);
     }
 
     /** Formats {@code uri} for log/error messages without query, fragment, or user info. */

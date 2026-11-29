@@ -16,6 +16,7 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.mcp.McpCheckCommand;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -49,7 +50,7 @@ public class AttachmentsUploadCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(FILE_LIST, OPERATION_KEY, STAGING, URL);
+        return Set.of(FILE_LIST, OPERATION_KEY, STAGING, URL, McpCheckCommand.OAUTH);
     }
 
     @Override
@@ -71,7 +72,7 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     private void plan(ApplicationArguments args) {
-        rejectOptions(args, STAGING, URL);
+        rejectOptions(args, STAGING, URL, McpCheckCommand.OAUTH);
         String operationKey = CliOptions.required(args, OPERATION_KEY);
         if (operationKey.length() > 128) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
@@ -84,7 +85,8 @@ public class AttachmentsUploadCommand implements Command {
         rejectOptions(args, OPERATION_KEY);
         List<Path> paths = filePaths(args);
         Staging staging = readStaging(AttachmentsPrepareCommand.parsePath(CliOptions.required(args, STAGING)), paths.size());
-        BundleSent result = uploads.sendBundle(paths, staging, CliOptions.valueOrNull(args, URL));
+        BundleSent result = uploads.sendBundle(paths, staging, CliOptions.valueOrNull(args, URL),
+                CliOptions.flag(args, McpCheckCommand.OAUTH));
         output.info(json.writeValueAsString(result));
     }
 

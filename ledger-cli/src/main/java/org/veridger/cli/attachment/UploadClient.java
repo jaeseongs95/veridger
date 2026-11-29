@@ -95,10 +95,10 @@ public class UploadClient {
     }
 
     /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local MCP server). */
-    public Outcome send(Path file, String uploadId, String urlOption) {
+    public Outcome send(Path file, String uploadId, String urlOption, boolean oauth) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         URI uri = mcp.resolveEndpoint(urlOption);
-        String token = mcp.requireToken();
+        String token = mcp.accessToken(uri, oauth);
         String shown = mcp.shown(uri);
         try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT)) {
             UploadStatusPayload status = readStatus(client, shown, uploadId);
@@ -120,13 +120,12 @@ public class UploadClient {
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
-    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption) {
+    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption, boolean oauth) {
         URI uri = mcp.resolveEndpoint(urlOption);
-        String token = mcp.requireToken();
+        String token = mcp.accessToken(uri, oauth);
         String shown = mcp.shown(uri);
         List<PendingFile> pending = new ArrayList<>(paths.size());
-        try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT);
-                MultipartChunkSender sender = new MultipartChunkSender(uri, token, json)) {
+        try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT)) {
             for (int index = 0; index < paths.size(); index++) {
                 Path file = paths.get(index);
                 StagedFile entry = staging.files().get(index);
@@ -137,8 +136,8 @@ public class UploadClient {
             List<FileSent> sent = new ArrayList<>(pending.size());
             for (PendingFile item : pending) {
                 sendChunks(item.path(), item.result().size(), item.received(), item.sequence(), false,
-                        (sequence, received, data) -> sender.send(item.uploadId(), sequence, received,
-                                Sha256.ofBytes(data).hex(), data));
+                        (sequence, received, data) -> sendChunk(client, shown, new ChunkRequest(item.uploadId(),
+                                sequence, Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex())));
                 requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
                 sent.add(item.result());
             }

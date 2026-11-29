@@ -67,7 +67,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
 
     private static final Set<String> READ_ONLY_TOOLS = Stream.concat(
             ToolContract.READ.stream(),
-            Stream.of("ledger_whoami", "artifact_status", "artifact_read"))
+            Stream.of("ledger_whoami", "artifact_status", "artifact_read", "artifact_download_chunk"))
             .collect(Collectors.toUnmodifiableSet());
 
     private final McpSyncServer server;
