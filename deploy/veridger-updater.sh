@@ -4,8 +4,8 @@
 # Security model: never trusts SHA256SUMS from the service-user-writable update directory, never runs chown on
 # service-writable paths, uses FD-pinned O_NOFOLLOW directory operations (eliminating symlink/FIFO/TOCTOU races),
 # enforces a monotonic version floor against root-owned /opt/<name>/.installed-version, copies staged JARs into a
-# root-owned 0700 temp directory before fetching authoritative SHA256SUMS over HTTPS-only redirects from the pinned
-# repository and verifying every digest. Schema updates require a private host configuration and a database backup.
+# root-owned 0700 temp directory before fetching authoritative SHA256SUMS and its SSH signature over HTTPS-only redirects
+# from the pinned repository, verifying the signature with the pinned release key and then every digest. Schema updates require a private host configuration and a database backup.
 # Automatic JAR rollback is available up to the point where a database migration begins.
 set -eu
 umask 022
@@ -248,10 +248,38 @@ if [ -n "$INSTALLED_VER" ] && printf '%s\n' "$INSTALLED_VER" | grep -Eq '^[0-9]+
     || fail_and_cleanup "$TARGET_VER" "targetVersion $TARGET_VER must be newer than installed version $INSTALLED_VER"
 fi
 
-# Fetch authoritative SHA256SUMS directly over HTTPS-only redirects from the root-pinned GitHub repository.
+# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
+# and nothing can replace it: no option, no environment variable.
+RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+
+# verify_release_signature <SHA256SUMS> <SHA256SUMS.sig>: succeeds only when the file is signed by the release key in the
+# namespace veridger-release. Otherwise it prints the reason and returns 1: no signature, a damaged or forged one, the
+# signature of another key or namespace, a changed SHA256SUMS, or no ssh-keygen all fail. Nothing is installed after a failure.
+verify_release_signature() {
+  sums_file=$1
+  sig_file=$2
+  command -v ssh-keygen >/dev/null 2>&1 || { echo "ssh-keygen (OpenSSH 8.0 or newer) is required to verify the release signature"; return 1; }
+  [ -s "$sig_file" ] || { echo "the release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed"; return 1; }
+  allowed_file=$(mktemp) || { echo "cannot create a temporary file to verify the release signature"; return 1; }
+  printf 'veridger-release namespaces="veridger-release" %s\n' "$RELEASE_SIGNING_KEY" > "$allowed_file"
+  if ssh-keygen -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" >/dev/null 2>&1; then
+    rm -f "$allowed_file"
+    return 0
+  fi
+  rm -f "$allowed_file"
+  echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed"
+  return 1
+}
+
+# Fetch authoritative SHA256SUMS and its signature directly over HTTPS-only redirects from the root-pinned GitHub repository;
+# nothing of SHA256SUMS is used before the signature is verified with the pinned release key.
 SUMS_URL="https://github.com/$REPO/releases/download/v$TARGET_VER/SHA256SUMS"
 curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 20 "$SUMS_URL" -o "$WORK/SHA256SUMS" \
   || fail_and_cleanup "$TARGET_VER" "failed to fetch authoritative SHA256SUMS over HTTPS"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 20 "$SUMS_URL.sig" -o "$WORK/SHA256SUMS.sig" \
+  || fail_and_cleanup "$TARGET_VER" "the release is not signed: failed to fetch SHA256SUMS.sig over HTTPS"
+reason=$(verify_release_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig") || fail_and_cleanup "$TARGET_VER" "$reason"
 
 lookup_manifest_hash() {
   jar_name=$1

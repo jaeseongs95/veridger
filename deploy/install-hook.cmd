@@ -1,15 +1,18 @@
 @echo off
 rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Claude Code and Gemini/Antigravity on
 rem Windows. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
-rem verifies every artifact explicitly against SHA256SUMS, stops any running resident hook before copying into a
+rem verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
+rem installed when either fails), stops any running resident hook before copying into a
 rem versioned directory under %LOCALAPPDATA%\Programs\veridger-hook (preserving prior versions as rollback backup),
 rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), and runs a live
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
 rem   deploy\install-hook.cmd [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=claude,antigravity] [--java=<path>]
+rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
-set "VH_VER=latest"
+set "VH_VER=v10.0.3"
+set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
 set "VH_HOSTS=claude,antigravity"
@@ -35,6 +38,7 @@ exit /b 1
 :opt_version
 if "%~2"=="" goto :missing
 set "VH_VER=%~2"
+set "VH_VER_GIVEN=1"
 shift
 shift
 goto :parse
@@ -77,6 +81,7 @@ goto :parse
 
 :eq_version
 set "VH_VER=%A:~10%"
+set "VH_VER_GIVEN=1"
 shift
 goto :parse
 
@@ -167,6 +172,67 @@ function Invoke-HttpsDownload($url, $dest) {
   throw 'Too many redirects'
 }
 
+# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
+# and nothing can replace it: no option, no environment variable.
+$releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+
+# Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
+# veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
+# namespace, a changed SHA256SUMS, or no ssh-keygen.exe (the OpenSSH client of Windows) all fail, and nothing is installed after
+# a failure. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+function Test-ReleaseSignature($sumsFile, $sigFile) {
+  $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+  if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
+    $found = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
+    if (-not $found) { throw 'ssh-keygen.exe is required to verify the release signature. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again.' }
+    $sshKeygen = $found.Source
+  }
+  if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
+    throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
+  }
+  $allowed = [System.IO.Path]::GetTempFileName()
+  $stdout = [System.IO.Path]::GetTempFileName()
+  $stderr = [System.IO.Path]::GetTempFileName()
+  try {
+    [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
+    $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
+    $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
+    if ($run.ExitCode -ne 0) { throw 'The signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed.' }
+  } finally {
+    Remove-Item -LiteralPath $allowed, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+  }
+}
+
+# Test-Sha256Entries <SHA256SUMS> <directory> <names>: every name has exactly one entry in the manifest and the file matches it.
+function Test-Sha256Entries($sumsFile, $dir, $names) {
+  $sums = @{}
+  foreach ($l in Get-Content -LiteralPath $sumsFile) {
+    if ($l -match '^([0-9a-fA-F]{64})\s+\*?([A-Za-z0-9._-]+)$') {
+      $k = $Matches[2]
+      if ($sums.ContainsKey($k)) { throw ('Duplicate SHA256SUMS entry: ' + $k) }
+      $sums[$k] = $Matches[1].ToLowerInvariant()
+    }
+  }
+  foreach ($f in $names) {
+    if (-not $sums.ContainsKey($f)) { throw ('SHA256SUMS missing entry for ' + $f) }
+    $actual = (Get-FileHash -LiteralPath (Join-Path $dir $f) -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $sums[$f]) { throw ('SHA-256 mismatch for ' + $f) }
+  }
+}
+
+# A directory of release files that was given with --jars is verified when it carries SHA256SUMS or its signature: both must be
+# there, the signature must be valid, and the files must match. A directory of jars that you built yourself has neither and is
+# used as it is (a build of your own is not signed).
+function Test-LocalRelease($dir, $names) {
+  $sumsPath = Join-Path $dir 'SHA256SUMS'
+  $sigPath = Join-Path $dir 'SHA256SUMS.sig'
+  if (-not (Test-Path -LiteralPath $sumsPath) -and -not (Test-Path -LiteralPath $sigPath)) { return }
+  if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' holds SHA256SUMS.sig but no SHA256SUMS') }
+  Test-ReleaseSignature $sumsPath $sigPath
+  Test-Sha256Entries $sumsPath $dir $names
+}
+
 try {
   if (-not $jars) {
     if ($repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid --repo' }
@@ -174,25 +240,20 @@ try {
     $tmp = Join-Path $env:TEMP ('veridger-hook-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
     Write-Host ('Downloading Veridger hook JARs from ' + $base + ' ...')
-    foreach ($f in @('SHA256SUMS', 'ledger-client-hook.jar', 'ledger-hook-resident.jar')) {
+    foreach ($f in @('SHA256SUMS', 'SHA256SUMS.sig')) {
       Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $tmp $f)
     }
-    $sums = @{}
-    foreach ($l in Get-Content -LiteralPath (Join-Path $tmp 'SHA256SUMS')) {
-      if ($l -match '^([0-9a-fA-F]{64})\s+\*?([A-Za-z0-9._-]+)$') {
-        $k = $Matches[2]
-        if ($sums.ContainsKey($k)) { throw ('Duplicate SHA256SUMS entry: ' + $k) }
-        $sums[$k] = $Matches[1].ToLowerInvariant()
-      }
-    }
+    Test-ReleaseSignature (Join-Path $tmp 'SHA256SUMS') (Join-Path $tmp 'SHA256SUMS.sig')
     foreach ($f in @('ledger-client-hook.jar', 'ledger-hook-resident.jar')) {
-      if (-not $sums.ContainsKey($f)) { throw ('SHA256SUMS missing entry for ' + $f) }
-      $actual = (Get-FileHash -LiteralPath (Join-Path $tmp $f) -Algorithm SHA256).Hash.ToLowerInvariant()
-      if ($actual -ne $sums[$f]) { throw ('SHA-256 mismatch for ' + $f) }
+      Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $tmp $f)
     }
+    Test-Sha256Entries (Join-Path $tmp 'SHA256SUMS') $tmp @('ledger-client-hook.jar', 'ledger-hook-resident.jar')
     $jars = $tmp
+  } else {
+    Test-LocalRelease $jars @('ledger-client-hook.jar', 'ledger-hook-resident.jar')
   }
-  $tag = if ($ver -eq 'latest') { if ($tmp) { 'latest' } else { 'local' } } else { $ver.TrimStart('v') }
+  # jars of your own (--jars) without a --version of a release are installed as 'local', not as the version of this script
+  $tag = if ($tmp) { if ($ver -eq 'latest') { 'latest' } else { $ver.TrimStart('v') } } elseif ($ver -eq 'latest' -or -not $env:VH_VER_GIVEN) { 'local' } else { $ver.TrimStart('v') }
   $dest = Join-Path (Join-Path $env:LOCALAPPDATA 'Programs\veridger-hook') $tag
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
   $jarPath = Join-Path $dest 'ledger-client-hook.jar'

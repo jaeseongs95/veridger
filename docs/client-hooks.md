@@ -8,7 +8,7 @@ In the host's MCP settings, register a Streamable HTTP server with the instance'
 
 ## Install or update the hook
 
-Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=claude,antigravity` on Windows. Keep only the host names you use. `--version=vX.Y.Z` selects a specific release.
+Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=claude,antigravity` on Windows. Keep only the host names you use. The installer takes the release it belongs to; `--version=vX.Y.Z` (or `latest`) selects another release, which is verified in the same way.
 
 | Host | Hook configuration and session identity |
 |---|---|
@@ -32,7 +32,7 @@ The hook is two programs that lie next to each other in the plugin folder. The h
 logging library) and, for every call, carries the input of the host over the loopback to the **resident program**,
 `ledger-hook-resident.jar` (a Spring Boot application), and prints what that answers. What the host sees did not change: the host
 JSON on the standard input, only the answer on the standard output (no JVM line, no log line), the exit codes and what a failure
-means. The plugin directories are in `clients/claude` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download and verify `SHA256SUMS` for both hook JARs, safely merge Claude and Antigravity hook configurations with backups, and run a live smoke test. The hook
+means. The plugin directories are in `clients/claude` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download the hook JARs of their own release, verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then both digests, safely merge Claude and Antigravity hook configurations with backups, and run a live smoke test. The hook
 needs a Java 25 runtime on the `PATH` of the client host; with no hook, or a failing hook, a write is refused with
 `HOST_ATTESTATION_REQUIRED`.
 

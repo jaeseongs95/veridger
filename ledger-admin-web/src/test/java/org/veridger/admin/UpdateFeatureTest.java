@@ -42,8 +42,10 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.update.ChecksumVerifier;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.ReleaseSignatureVerifier;
 import org.veridger.admin.update.SchemaVersionSource;
 import org.veridger.admin.update.SemVer;
+import org.veridger.admin.update.TestSshSignatures;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
 import org.veridger.testing.TestOwners;
@@ -74,6 +76,17 @@ class UpdateFeatureTest {
 
     private static String sha256Hex(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    private static final java.security.KeyPair TEST_RELEASE_KEY = TestSshSignatures.newKey();
+
+    /** The verifier of the tests: it trusts the key of the test, because the private release key is not in any test. */
+    private static ChecksumVerifier signedByTestKey() {
+        return new ChecksumVerifier(new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(TEST_RELEASE_KEY)));
+    }
+
+    private static byte[] signature(String sums) {
+        return TestSshSignatures.sign(TEST_RELEASE_KEY, sums.getBytes(StandardCharsets.UTF_8));
     }
 
     private static SchemaVersionSource schema(int version) {
@@ -147,7 +160,8 @@ class UpdateFeatureTest {
                 "ledger-cli.jar", cliBytes,
                 "ledger-mcp-server.jar", mcpBytes,
                 "ledger-admin-web.jar", adminBytes,
-                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
+                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
+                "SHA256SUMS.sig", signature(sums));
         AtomicReference<String> json = new AtomicReference<>("");
         HttpServer http = startReleaseServer(json, files);
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
@@ -162,16 +176,17 @@ class UpdateFeatureTest {
                     {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":13},
                     {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":13},
                     {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":15},
-                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260}
+                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
+                    {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
                   ]
                 }
-                """.formatted(base, base, base, base));
+                """.formatted(base, base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
         UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(p), fixed);
+                signedByTestKey(), new FileUpdateQueue(p), fixed);
 
         UpdateService.UpdateView before = service.inspect();
         assertThat(before.availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -216,7 +231,8 @@ class UpdateFeatureTest {
                 "ledger-cli.jar", tamperedCli,
                 "ledger-mcp-server.jar", mcpBytes,
                 "ledger-admin-web.jar", adminBytes,
-                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
+                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
+                "SHA256SUMS.sig", signature(sums));
         AtomicReference<String> json = new AtomicReference<>("");
         HttpServer http = startReleaseServer(json, files);
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
@@ -231,20 +247,94 @@ class UpdateFeatureTest {
                     {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":12},
                     {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":3},
                     {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":5},
-                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260}
+                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
+                    {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
                   ]
                 }
-                """.formatted(base, base, base, base));
+                """.formatted(base, base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(p), Clock.systemUTC());
+                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC());
 
         UpdateService.ApplyResult result = service.applyLatest(TestOwners.OWNER);
         assertThat(result.accepted()).isFalse();
         assertThat(result.flashKey()).isEqualTo("updates.error.checksumFailed");
         assertThat(updateDir.resolve("request.properties")).doesNotExist();
+    }
+
+    /**
+     * Applies release 4.1.1 whose assets are the three jars and the given SHA256SUMS; the signature asset is listed when
+     * {@code listSignature} is set, and the server holds it only when {@code signatureBytes} is not null.
+     */
+    private UpdateService.ApplyResult applyWithSignature(Path updateDir, String sums, boolean listSignature,
+            byte[] signatureBytes, ChecksumVerifier verifier) throws Exception {
+        Map<String, byte[]> files = new java.util.HashMap<>();
+        files.put("ledger-cli.jar", "cli".getBytes(StandardCharsets.UTF_8));
+        files.put("ledger-mcp-server.jar", "mcp".getBytes(StandardCharsets.UTF_8));
+        files.put("ledger-admin-web.jar", "admin".getBytes(StandardCharsets.UTF_8));
+        files.put("SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
+        if (signatureBytes != null) {
+            files.put("SHA256SUMS.sig", signatureBytes);
+        }
+        AtomicReference<String> json = new AtomicReference<>("");
+        HttpServer http = startReleaseServer(json, files);
+        String base = "http://127.0.0.1:" + http.getAddress().getPort();
+        String signatureAsset = listSignature
+                ? ",{\"name\":\"SHA256SUMS.sig\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS.sig\",\"size\":300}"
+                : "";
+        json.set("{\"tag_name\":\"v4.1.1\",\"html_url\":\"https://github.com/jaeseongs95/veridger/releases/tag/v4.1.1\","
+                + "\"body\":\"Schema-Version: V11\",\"draft\":false,\"prerelease\":false,\"assets\":["
+                + "{\"name\":\"ledger-cli.jar\",\"browser_download_url\":\"" + base + "/download/ledger-cli.jar\",\"size\":3},"
+                + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base + "/download/ledger-mcp-server.jar\",\"size\":3},"
+                + "{\"name\":\"ledger-admin-web.jar\",\"browser_download_url\":\"" + base + "/download/ledger-admin-web.jar\",\"size\":5},"
+                + "{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS\",\"size\":260}"
+                + signatureAsset + "]}");
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
+                verifier, new FileUpdateQueue(p), Clock.systemUTC());
+        return service.applyLatest(TestOwners.OWNER);
+    }
+
+    @Test
+    @DisplayName("UPD-SIG-01 (D-0026): a release without the signature, with a signature that is missing, forged, of another key, "
+            + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
+    void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
+        String sums = sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
+                + sha256Hex("mcp".getBytes(StandardCharsets.UTF_8)) + "  ledger-mcp-server.jar\n"
+                + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n";
+        byte[] genuine = signature(sums);
+        byte[] forged = genuine.clone();
+        forged[forged.length / 2] = (byte) (forged[forged.length / 2] == 'A' ? 'B' : 'A');
+        byte[] otherKey = TestSshSignatures.sign(TestSshSignatures.newKey(), sums.getBytes(StandardCharsets.UTF_8));
+        byte[] otherContents = signature(sums + sha256Hex(new byte[0]) + "  extra.jar\n");
+        byte[] otherNamespace = TestSshSignatures.sign(TEST_RELEASE_KEY, "other", "sha512", sums.getBytes(StandardCharsets.UTF_8));
+        record Case(String name, boolean listed, byte[] served, ChecksumVerifier verifier) {
+        }
+        List<Case> cases = List.of(
+                new Case("no signature asset", false, null, signedByTestKey()),
+                new Case("listed but not downloadable", true, null, signedByTestKey()),
+                new Case("empty", true, new byte[0], signedByTestKey()),
+                new Case("garbage", true, "garbage".getBytes(StandardCharsets.US_ASCII), signedByTestKey()),
+                new Case("forged", true, forged, signedByTestKey()),
+                new Case("other key", true, otherKey, signedByTestKey()),
+                new Case("other contents", true, otherContents, signedByTestKey()),
+                new Case("other namespace", true, otherNamespace, signedByTestKey()),
+                new Case("pinned release key", true, genuine, new ChecksumVerifier()));
+        for (Case each : cases) {
+            Path updateDir = tempDir.resolve(each.name().replace(' ', '-'));
+            UpdateService.ApplyResult result = applyWithSignature(updateDir, sums, each.listed(), each.served(), each.verifier());
+            assertThat(result.accepted()).as(each.name()).isFalse();
+            assertThat(result.flashKey()).as(each.name()).isEqualTo("updates.error.signatureFailed");
+            assertThat(updateDir.resolve("request.properties")).as(each.name()).doesNotExist();
+            assertThat(updateDir.resolve("staged")).as(each.name()).doesNotExist();
+            stopServer();
+        }
+        // and the same release with the signature of the key that the service trusts is staged
+        Path accepted = tempDir.resolve("accepted");
+        assertThat(applyWithSignature(accepted, sums, true, genuine, signedByTestKey()).accepted()).isTrue();
+        assertThat(accepted.resolve("request.properties")).isRegularFile();
     }
 
     @Test
@@ -265,7 +355,7 @@ class UpdateFeatureTest {
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(p), Clock.systemUTC());
+                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC());
 
         UpdateService.UpdateView view = service.inspect();
         assertThat(view.availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
@@ -294,7 +384,7 @@ class UpdateFeatureTest {
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         var properties = props(base, tempDir, "4.1.0");
         var service = new UpdateService(properties, schema(11), new GitHubReleaseClient(properties, schema(11), testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(properties), Clock.systemUTC());
+                signedByTestKey(), new FileUpdateQueue(properties), Clock.systemUTC());
 
         Files.createFile(properties.update().schemaMigrationMarker());
         assertThat(service.inspect().canApply()).isTrue();
@@ -337,7 +427,7 @@ class UpdateFeatureTest {
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0");
         UpdateService service = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, schema(11), testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(localProps), Clock.systemUTC());
+                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC());
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
 
         // Malformed asset URL degrades gracefully to CHECK_FAILED instead of uncaught exception (fresh instance bypasses 5-min cache)
@@ -352,7 +442,7 @@ class UpdateFeatureTest {
                 }
                 """);
         UpdateService freshService = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, schema(11), testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(localProps), Clock.systemUTC());
+                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC());
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
 
@@ -402,7 +492,7 @@ class UpdateFeatureTest {
                 }
             };
             UpdateService service = new UpdateService(p, schema(12), new GitHubReleaseClient(p, schema(12), testRestClient(), mapper),
-                    new ChecksumVerifier(), new FileUpdateQueue(p), mutableClock);
+                    signedByTestKey(), new FileUpdateQueue(p), mutableClock);
 
             // First inspect fetches once; second inspect within 5 minutes hits cache
             assertThat(service.inspect().latestVersion()).isEqualTo("4.2.1");

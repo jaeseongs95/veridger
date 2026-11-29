@@ -17,12 +17,36 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
-/** Parses {@code SHA256SUMS} manifests and verifies downloaded artifacts with constant-time SHA-256 comparison. */
+/**
+ * Verifies that a {@code SHA256SUMS} manifest is the one the release key signed, parses it, and verifies downloaded
+ * artifacts against it with constant-time SHA-256 comparison.
+ */
 @Component
 public final class ChecksumVerifier {
 
     private static final int BUFFER_SIZE = 16_384;
     private static final Pattern LINE = Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?([A-Za-z0-9._-]+)$");
+
+    private final ReleaseSignatureVerifier signatures;
+
+    /** The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. */
+    public ChecksumVerifier() {
+        this(new ReleaseSignatureVerifier());
+    }
+
+    /** A verifier that trusts the key of {@code signatures}; for tests. */
+    public ChecksumVerifier(ReleaseSignatureVerifier signatures) {
+        this.signatures = signatures;
+    }
+
+    /**
+     * Verifies the signature {@code SHA256SUMS.sig} of the manifest; nothing of the manifest is read before this passes.
+     *
+     * @throws IOException when the signature is missing, invalid, or not made with the release key
+     */
+    public void verifyManifestSignature(byte[] manifest, byte[] signature) throws IOException {
+        signatures.verify(manifest, signature);
+    }
 
     /** Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. */
     public Map<String, String> parseManifest(String text) {

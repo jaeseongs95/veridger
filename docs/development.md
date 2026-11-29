@@ -76,5 +76,25 @@ together with the properties above.
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the test case catalogue, the release note format and the release notes.
 - `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build.
-- `deploy/`: the two installers, `install.sh` (Linux) and `install.cmd` (Windows).
+- `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
+
+## Publishing a release
+
+The release assets are built and signed by the workflow `.github/workflows/release-publish.yml`, not on a developer machine, so
+that the private signing key exists only as the Actions secret `RELEASE_SIGNING_SSH_KEY`. The installers, the host updaters and
+the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
+in the installation guide).
+
+1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
+   (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
+   release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
+2. Merge the verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit.
+3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
+   It refuses a tag that is not on `main` or does not match the version of the build; it runs `./gradlew assemble`, writes
+   `SHA256SUMS` for the six jars and the six scripts, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the
+   signature with the key that the scripts pin, and creates a draft release with every asset and `SHA256SUMS.sig`.
+4. Check the draft release, then publish it.
+
+The public key is a literal in the six scripts and in `ReleaseSignatureVerifier`; a new signing key is a change of all of them
+and a new release.

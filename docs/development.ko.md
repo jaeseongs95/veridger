@@ -67,5 +67,23 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 시험 사례 목록, 릴리스 노트 형식, 릴리스 노트.
 - `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드.
-- `deploy/`: 설치기 두 개, `install.sh`(Linux)와 `install.cmd`(Windows)입니다.
+- `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
+
+## 릴리스 발행
+
+릴리스 자산은 개발 머신이 아니라 워크플로 `.github/workflows/release-publish.yml`이 빌드하고 서명합니다. 그래서 비공개 서명 키는
+Actions 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
+`SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
+
+1. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
+   `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
+   스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다.
+2. 검증한 릴리스 후보를 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다.
+3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
+   `main`에 없는 태그나 빌드 버전과 다른 태그는 거부하며, `./gradlew assemble`을 실행하고, jar 여섯 개와 스크립트 여섯 개의
+   `SHA256SUMS`를 만들고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든 자산과
+   `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
+4. 초안 릴리스를 확인한 다음 공개합니다.
+
+공개키는 스크립트 여섯 개와 `ReleaseSignatureVerifier`에 상수로 있으며, 서명 키를 바꾸면 모두 바꾸고 새 릴리스를 내야 합니다.

@@ -1,17 +1,20 @@
 #!/bin/sh
 # deploy/install-hook.sh: one-stop Veridger client hook installer for Claude Code and Gemini/Antigravity on
 # Linux/macOS. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
-# verifies every artifact explicitly against SHA256SUMS, installs into a versioned directory (preserving prior versions
+# verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
+# installed when either fails), installs into a versioned directory (preserving prior versions
 # as rollback backup), stops any running resident hook, safely merges PreToolUse entries without clobbering unrelated
 # hooks/settings, and runs a live smoke test on mcp__veridger__ledger_ledger_whoami.
 #
 # Usage:
 #   sh install-hook.sh [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger]
+# The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
 umask 077
 
-VERSION=latest
+VERSION=v10.0.3
+VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
 HOSTS=claude,antigravity
@@ -24,7 +27,7 @@ trap cleanup EXIT INT TERM
 
 for arg in "$@"; do
   case $arg in
-    --version=*) VERSION=${arg#*=} ;;
+    --version=*) VERSION=${arg#*=}; VERSION_GIVEN=1 ;;
     --repo=*) REPO=${arg#*=} ;;
     --jars=*) JARS=${arg#*=} ;;
     --hosts=*) HOSTS=${arg#*=} ;;
@@ -68,13 +71,49 @@ verify_sha256_entry() {
   ' "$sums_file")
   [ -n "$expected" ] || die "SHA256SUMS is missing a unique entry for $file_name"
   if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$file_path" | awk '{print tolower($1)}')
+    actual=$(sha256sum < "$file_path" | awk '{print tolower($1)}')
   elif command -v shasum >/dev/null 2>&1; then
-    actual=$(shasum -a 256 "$file_path" | awk '{print tolower($1)}')
+    actual=$(shasum -a 256 < "$file_path" | awk '{print tolower($1)}')
   else
     die "sha256sum or shasum is required to verify SHA256SUMS"
   fi
   [ "$actual" = "$expected" ] || die "SHA-256 verification failed for $file_name"
+}
+
+# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
+# and nothing can replace it: no option, no environment variable.
+RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+
+# verify_release_signature <SHA256SUMS> <SHA256SUMS.sig>: succeeds only when the file is signed by the release key in the
+# namespace veridger-release. Otherwise it prints the reason and returns 1: no signature, a damaged or forged one, the
+# signature of another key or namespace, a changed SHA256SUMS, or no ssh-keygen all fail. Nothing is installed after a failure.
+verify_release_signature() {
+  sums_file=$1
+  sig_file=$2
+  command -v ssh-keygen >/dev/null 2>&1 || { echo "ssh-keygen (OpenSSH 8.0 or newer) is required to verify the release signature"; return 1; }
+  [ -s "$sig_file" ] || { echo "the release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed"; return 1; }
+  allowed_file=$(mktemp) || { echo "cannot create a temporary file to verify the release signature"; return 1; }
+  printf 'veridger-release namespaces="veridger-release" %s\n' "$RELEASE_SIGNING_KEY" > "$allowed_file"
+  if ssh-keygen -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" >/dev/null 2>&1; then
+    rm -f "$allowed_file"
+    return 0
+  fi
+  rm -f "$allowed_file"
+  echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed"
+  return 1
+}
+
+# A directory of release files that was given with --jars is verified when it carries SHA256SUMS or its signature: both must be
+# there, the signature must be valid, and the files must match. A directory of jars that you built yourself has neither and is
+# used as it is (a build of your own is not signed).
+verify_local_release() {
+  [ -e "$JARS/SHA256SUMS" ] || [ -e "$JARS/SHA256SUMS.sig" ] || return 0
+  [ -f "$JARS/SHA256SUMS" ] || die "$JARS holds SHA256SUMS.sig but no SHA256SUMS"
+  reason=$(verify_release_signature "$JARS/SHA256SUMS" "$JARS/SHA256SUMS.sig") || die "$reason"
+  for f in ledger-client-hook.jar ledger-hook-resident.jar; do
+    verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/$f" "$f"
+  done
 }
 
 if [ -z "$JARS" ]; then
@@ -88,13 +127,17 @@ if [ -z "$JARS" ]; then
   TMP_DIR=$(mktemp -d)
   echo "install-hook.sh: downloading Veridger hook JARs from $BASE_URL ..."
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS" || die "failed to download SHA256SUMS"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS.sig" -o "$TMP_DIR/SHA256SUMS.sig" || die "failed to download SHA256SUMS.sig: the release is not signed, and an unsigned release is not installed"
+  reason=$(verify_release_signature "$TMP_DIR/SHA256SUMS" "$TMP_DIR/SHA256SUMS.sig") || die "$reason"
   for f in ledger-client-hook.jar ledger-hook-resident.jar; do
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/$f" -o "$TMP_DIR/$f" || die "failed to download $f"
     verify_sha256_entry "$TMP_DIR/SHA256SUMS" "$TMP_DIR/$f" "$f"
   done
   JARS=$TMP_DIR
 else
-  [ "$INSTALL_TAG" != "latest" ] || INSTALL_TAG="local"
+  verify_local_release
+  # jars of your own (--jars) without a --version of a release are installed as "local", not as the version of this script
+  [ "$INSTALL_TAG" != "latest" ] && [ -n "$VERSION_GIVEN" ] || INSTALL_TAG="local"
 fi
 
 [ -f "$JARS/ledger-client-hook.jar" ] || die "ledger-client-hook.jar not found in $JARS"

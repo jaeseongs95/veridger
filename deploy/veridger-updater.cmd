@@ -4,7 +4,8 @@ rem when ledger-admin-web stages release JARs and writes C:\ProgramData\<name>\e
 rem Security model: never trusts SHA256SUMS from the service-writable directory, checks ReparsePoint on every segment
 rem (including dangling symlinks/junctions), enforces a monotonic version floor against SYSTEM-owned .installed-version,
 rem copies request.properties and staged JARs into a SYSTEM-private temp directory before fetching authoritative
-rem SHA256SUMS over HTTPS-only allowlisted redirects from the pinned repository and verifying every digest, backs up
+rem SHA256SUMS and its SSH signature over HTTPS-only allowlisted redirects from the pinned repository, verifying the
+rem signature with the pinned release key and then every digest, backs up
 rem existing JARs, restarts WinSW services, and verifies both /healthz endpoints.
 rem Schema updates require a database backup. JAR-only rollback ends when the database migration begins.
 setlocal EnableExtensions DisableDelayedExpansion
@@ -110,6 +111,38 @@ function Invoke-HttpsDownload($url, $dest, $maxBytes) {
   throw 'Too many redirects'
 }
 
+# The public key that signs the releases of Veridger (fingerprint SHA256:KMPvMxLvKnKWh44CAbUouQd5pyuV4+UzdkmBmUo2n4Q). The
+# private key is a secret of the release workflow and is in no repository. Every installer and updater pins this one key
+# and nothing can replace it: no option, no environment variable.
+$releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMwXPecEmD+oL8mOuhU1jw/W8NfuE2eX6fmxobuyog+u veridger-release-signing'
+
+# Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
+# veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
+# namespace, a changed SHA256SUMS, or no ssh-keygen.exe (the OpenSSH client of Windows) all fail, and nothing is installed after
+# a failure. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+function Test-ReleaseSignature($sumsFile, $sigFile) {
+  $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+  if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
+    $found = Get-Command ssh-keygen.exe -ErrorAction SilentlyContinue
+    if (-not $found) { throw 'ssh-keygen.exe is required to verify the release signature. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again.' }
+    $sshKeygen = $found.Source
+  }
+  if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
+    throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
+  }
+  $allowed = [System.IO.Path]::GetTempFileName()
+  $stdout = [System.IO.Path]::GetTempFileName()
+  $stderr = [System.IO.Path]::GetTempFileName()
+  try {
+    [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
+    $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
+    $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
+    if ($run.ExitCode -ne 0) { throw 'The signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed.' }
+  } finally {
+    Remove-Item -LiteralPath $allowed, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Get-InstalledVersion($libDir) {
   $vf = Join-Path $libDir '.installed-version'
   if ((Test-Path -LiteralPath $vf -PathType Leaf) -and -not (Test-IsReparse $vf)) {
@@ -190,7 +223,12 @@ try {
   }
 
   $sumsFile = Join-Path $work 'SHA256SUMS'
-  Invoke-HttpsDownload ('https://github.com/' + $repo + '/releases/download/v' + $targetVer + '/SHA256SUMS') $sumsFile 1048576
+  $sumsUrl = 'https://github.com/' + $repo + '/releases/download/v' + $targetVer + '/SHA256SUMS'
+  Invoke-HttpsDownload $sumsUrl $sumsFile 1048576
+  $sigFile = Join-Path $work 'SHA256SUMS.sig'
+  try { Invoke-HttpsDownload ($sumsUrl + '.sig') $sigFile 16384 } catch { throw ('The release is not signed: SHA256SUMS.sig could not be fetched (' + $_.Exception.Message + ')') }
+  # nothing of SHA256SUMS is used before the signature is verified with the pinned release key
+  Test-ReleaseSignature $sumsFile $sigFile
   $sums = @{}
   foreach ($l in Get-Content -LiteralPath $sumsFile) {
     if ($l -match '^([0-9a-fA-F]{64})\s+\*?([A-Za-z0-9._-]+)$') {

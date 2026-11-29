@@ -25,8 +25,8 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Orchestrates Veridger release checks, schema-compatibility gating, SHA-256 artifact verification, and staging of
- * least-privilege OS update requests.
+ * Orchestrates Veridger release checks, schema-compatibility gating, verification of the release signature of
+ * {@code SHA256SUMS} and of the SHA-256 digest of every artifact, and staging of least-privilege OS update requests.
  */
 @Service
 public final class UpdateService {
@@ -35,7 +35,10 @@ public final class UpdateService {
     public static final List<String> SERVER_JARS = List.of(
             "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar");
     private static final String SHA256SUMS = "SHA256SUMS";
+    /** The OpenSSH signature of {@code SHA256SUMS}, made with the release key by the release workflow. */
+    private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";
     private static final long MAX_SUMS_BYTES = 1_048_576L;
+    private static final long MAX_SIGNATURE_BYTES = 16_384L;
     private static final long MAX_JAR_BYTES = 134_217_728L;
     private static final Duration INSPECT_CACHE_TTL = Duration.ofMinutes(5);
 
@@ -186,6 +189,11 @@ public final class UpdateService {
             LOG.warn("update aborted: release {} is missing {}", latest.tagName(), SHA256SUMS);
             return new ApplyResult(false, "updates.error.missingAssets", latest.version().text());
         }
+        ReleaseAsset signatureAsset = assetByName.get(SHA256SUMS_SIGNATURE);
+        if (signatureAsset == null) {
+            LOG.warn("update aborted: release {} is not signed ({} is missing)", latest.tagName(), SHA256SUMS_SIGNATURE);
+            return new ApplyResult(false, "updates.error.signatureFailed", latest.version().text());
+        }
         Map<String, ReleaseAsset> jarAssets = new LinkedHashMap<>();
         for (String jarName : SERVER_JARS) {
             ReleaseAsset asset = assetByName.get(jarName);
@@ -199,6 +207,10 @@ public final class UpdateService {
         Path tempDir = null;
         try {
             byte[] sumsBytes = releases.downloadBytes(sumsAsset.downloadUrl(), MAX_SUMS_BYTES);
+            if (!signatureIsValid(sumsBytes, signatureAsset)) {
+                LOG.warn("update aborted: the signature of {} of release {} is not valid", SHA256SUMS, latest.tagName());
+                return new ApplyResult(false, "updates.error.signatureFailed", latest.version().text());
+            }
             String sumsText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(sumsBytes)).toString();
             Map<String, String> expectedHashes = verifier.parseManifest(sumsText);
 
@@ -226,6 +238,18 @@ public final class UpdateService {
             return new ApplyResult(false, "updates.error.checksumFailed", latest.version().text());
         } finally {
             cleanupTempDir(tempDir);
+        }
+    }
+
+    /** Whether the signature asset is a signature of the manifest made with the release key; a failed download is a failure. */
+    private boolean signatureIsValid(byte[] sumsBytes, ReleaseAsset signatureAsset) {
+        try {
+            byte[] signature = releases.downloadBytes(signatureAsset.downloadUrl(), MAX_SIGNATURE_BYTES);
+            verifier.verifyManifestSignature(sumsBytes, signature);
+            return true;
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.warn("the release signature could not be verified", e);
+            return false;
         }
     }
 
