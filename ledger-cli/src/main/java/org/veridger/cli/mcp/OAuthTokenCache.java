@@ -16,6 +16,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
@@ -28,10 +29,24 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.FileProtection;
+import org.veridger.files.WellKnownAccounts;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Owner-only, cross-process cache for OAuth credentials used by the CLI. */
+/**
+ * Owner-only, cross-process cache for OAuth credentials used by the CLI. The folder that holds the credentials
+ * ({@code ~/.veridger/oauth}) must be private to the account of this process wherever the file system can say so. What is
+ * required of the folders above it depends on the kind of file system, which is chosen by its attribute views and never by the
+ * name of the operating system:
+ * <ul>
+ * <li>POSIX permissions: the home must be owned by the account and {@code ~/.veridger} must be private to it (unchanged).
+ * <li>ACLs: the home and {@code ~/.veridger} may be owned by the account, the system or the administrators and may carry other
+ * entries (a Windows home is usually owned by the system and inherits entries for the system and the administrators), as long
+ * as no other ordinary account is allowed to add to, delete from, rename in or re-permission them
+ * ({@link OAuthCacheAncestors}), and they are real directories, not links.
+ * </ul>
+ * Whenever no safe folder can be had, {@link #lock} throws an {@link IOException} and nothing is written.
+ */
 @Component
 public final class OAuthTokenCache {
 
@@ -39,6 +54,7 @@ public final class OAuthTokenCache {
     private final JsonMapper json;
     private final ProcessUser processUser;
     private final Path directory;
+    private final WellKnownAccounts accounts;
 
     @Autowired
     public OAuthTokenCache(JsonMapper json, ProcessUser processUser) {
@@ -46,9 +62,19 @@ public final class OAuthTokenCache {
     }
 
     OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory) {
+        this(json, processUser, directory, WellKnownAccounts.host());
+    }
+
+    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts) {
         this.json = Objects.requireNonNull(json);
         this.processUser = Objects.requireNonNull(processUser);
         this.directory = Objects.requireNonNull(directory).toAbsolutePath().normalize();
+        this.accounts = Objects.requireNonNull(accounts);
+    }
+
+    /** The folder of the credentials, for messages that tell the user where the cache would live. */
+    Path directory() {
+        return directory;
     }
 
     /** Locks a resource/issuer identity until its cached token has been read, refreshed or replaced. */
@@ -56,8 +82,15 @@ public final class OAuthTokenCache {
         Identity identity = new Identity(requestedResource, resource, issuer);
         FileProtection protection = protection(directory, processUser);
         UserPrincipal owner = processUser.current(directory.getFileSystem());
-        requireOwnedHome(directory.getParent().getParent(), owner);
-        ensurePrivateDirectory(directory.getParent(), protection, owner);
+        Path parent = directory.getParent();
+        Path home = parent == null ? null : parent.getParent();
+        if (protection instanceof FileProtection.Acl) {
+            requireTrustedAncestor(home, owner);
+            ensureTrustedParent(parent, protection, owner);
+        } else {
+            requireOwnedHome(home, owner);
+            ensurePrivateDirectory(parent, protection, owner);
+        }
         ensurePrivateDirectory(directory, protection, owner);
 
         Path lockPath = directory.resolve("lock-" + digest(identity.requestedResource() + "\0"
@@ -145,6 +178,55 @@ public final class OAuthTokenCache {
         requirePrivateDirectory(path, protection, owner);
     }
 
+    /** ACL file systems: creates {@code ~/.veridger} private to the account when absent, and accepts an existing one that is safe. */
+    private void ensureTrustedParent(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
+        if (path == null) {
+            throw new IOException("Private OAuth cache directory has no parent");
+        }
+        if (attributesIfPresent(path).isEmpty()) {
+            try {
+                java.nio.file.Files.createDirectory(path, protection.directoryAttributes());
+                requireSettled(path, protection, "New OAuth cache directory is not private");
+            } catch (FileAlreadyExistsException race) {
+                // The next check validates the directory made by the other process.
+                if (attributesIfPresent(path).isEmpty()) {
+                    throw race;
+                }
+            }
+        }
+        requireTrustedAncestor(path, owner);
+    }
+
+    /**
+     * Accepts a directory above the cache when it is a real directory owned by the account, the system or the administrators and
+     * no other account may add to, delete from, rename in or re-permission it. Other accounts may read it.
+     */
+    private void requireTrustedAncestor(Path path, UserPrincipal current) throws IOException {
+        if (path == null) {
+            throw new IOException("Current user's home directory is unavailable");
+        }
+        BasicFileAttributes attributes = java.nio.file.Files.readAttributes(path, BasicFileAttributes.class,
+                LinkOption.NOFOLLOW_LINKS);
+        if (!OAuthCacheAncestors.plainDirectory(attributes)) {
+            throw new IOException("A directory above the OAuth cache is a link or not a directory: " + path);
+        }
+        UserPrincipal pathOwner = java.nio.file.Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
+        if (!OAuthCacheAncestors.trusted(pathOwner, current, accounts)) {
+            throw new IOException("A directory above the OAuth cache is owned by another account: " + path);
+        }
+        AclFileAttributeView view = java.nio.file.Files.getFileAttributeView(path, AclFileAttributeView.class,
+                LinkOption.NOFOLLOW_LINKS);
+        if (view == null) {
+            throw new IOException("The permissions of a directory above the OAuth cache cannot be read: " + path);
+        }
+        Optional<UserPrincipal> controlling = OAuthCacheAncestors.controllingPrincipal(view.getAcl(), current,
+                accounts);
+        if (controlling.isPresent()) {
+            throw new IOException("A directory above the OAuth cache lets another account change it ("
+                    + controlling.orElseThrow().getName() + "): " + path);
+        }
+    }
+
     private void requireOwnedHome(Path home, UserPrincipal owner) throws IOException {
         if (home == null) {
             throw new IOException("Current user's home directory is unavailable");
@@ -160,7 +242,7 @@ public final class OAuthTokenCache {
     private void requirePrivateDirectory(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
         BasicFileAttributes attributes = java.nio.file.Files.readAttributes(path, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isDirectory() || attributes.isSymbolicLink()
+        if (!OAuthCacheAncestors.plainDirectory(attributes)
                 || !Objects.equals(owner, java.nio.file.Files.getOwner(path, LinkOption.NOFOLLOW_LINKS))) {
             throw new IOException("OAuth cache directory is not a private directory");
         }

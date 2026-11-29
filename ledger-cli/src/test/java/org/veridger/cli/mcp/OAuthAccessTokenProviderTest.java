@@ -4,6 +4,7 @@ package org.veridger.cli.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -21,12 +22,19 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -38,10 +46,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.CliMessages;
+import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.secret.SystemProcessUser;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.files.FileKind;
 import org.veridger.files.FileProtection;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 import tools.jackson.databind.json.JsonMapper;
 
 class OAuthAccessTokenProviderTest {
@@ -229,7 +243,7 @@ class OAuthAccessTokenProviderTest {
             forged.resourceOverride = trusted.origin();
             assertThatThrownBy(() -> provider.login(forged.endpoint("/mcp")))
                     .isInstanceOfSatisfying(FailureException.class,
-                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_OAUTH_FAILED));
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
             assertThat(forged.registrations()).isEmpty();
             assertThat(forged.tokenRequests).isEmpty();
             assertThat(browserCalls).hasValue(1);
@@ -289,15 +303,182 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    // I-0109: a Windows home is usually not owned by the account and its folders inherit entries for the system and the
+    // administrators. The tests below choose by what the file system can say (its attribute views), never by the name of the OS.
+
+    @Test
+    void keepsTheCacheWhenTheParentFolderIsNotPrivateAndAnotherAccountMayOnlyRead() throws Exception {
+        assumeAclFileSystem();
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            Path home = profile("shared-parent");
+            Path parent = Files.createDirectory(home.resolve(".veridger"));
+            UserPrincipal reader = otherAccount();
+            List<AclEntry> before = allow(parent, reader, ServicePrincipalAcl.READ_FOLDER);
+            RecordingOutput output = new RecordingOutput();
+            AtomicInteger browserCalls = new AtomicInteger();
+            URI resource = server.endpoint("/mcp");
+
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), browserCalls).login(resource))
+                    .isEqualTo("access-one");
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), browserCalls).login(resource))
+                    .isEqualTo("access-one");
+
+            assertThat(output.warnings()).isEmpty();
+            assertThat(browserCalls).hasValue(1);
+            assertThat(server.codeRequests()).hasSize(1);
+            assertPrivateCache(home);
+            assertThat(Files.getFileAttributeView(parent, AclFileAttributeView.class).getAcl()).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void signsInWithoutCacheAndWritesNothingWhenAnotherAccountMayChangeTheParentFolder() throws Exception {
+        assumeAclFileSystem();
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            server.tokenResponse(200, token("access-two", "refresh-two", 3600));
+            Path home = profile("writable-parent");
+            Path parent = Files.createDirectory(home.resolve(".veridger"));
+            allow(parent, otherAccount(), EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA,
+                    AclEntryPermission.APPEND_DATA, AclEntryPermission.DELETE_CHILD));
+            RecordingOutput output = new RecordingOutput();
+            AtomicInteger browserCalls = new AtomicInteger();
+            URI resource = server.endpoint("/mcp");
+
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), browserCalls).login(resource))
+                    .isEqualTo("access-one");
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), browserCalls).login(resource))
+                    .isEqualTo("access-two");
+
+            assertThat(browserCalls).hasValue(2);
+            assertThat(output.warnings()).hasSize(2).allSatisfy(warning -> {
+                assertThat(warning).contains(cacheDirectory(home).toString()).contains("another account");
+                assertThat(warning).doesNotContain("access-").doesNotContain("refresh-");
+            });
+            assertThat(cacheDirectory(home)).doesNotExist();
+            assertThat(parent).isEmptyDirectory();
+            assertThat(output.info()).doesNotContain("access-").doesNotContain("refresh-");
+        }
+    }
+
+    @Test
+    void signsInWithoutCacheWhenAnotherAccountMayChangeTheHome() throws Exception {
+        assumeAclFileSystem();
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            Path home = profile("writable-home");
+            allow(home, otherAccount(), EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.DELETE_CHILD));
+            RecordingOutput output = new RecordingOutput();
+
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-one");
+
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(home.resolve(".veridger")).doesNotExist();
+        }
+    }
+
+    @Test
+    void doesNotUseOrWriteIntoAnExistingCacheFolderThatAnotherAccountMayRead() throws Exception {
+        assumeAclFileSystem();
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            Path home = profile("exposed-cache");
+            Path cache = Files.createDirectories(cacheDirectory(home));
+            allow(cache, otherAccount(), ServicePrincipalAcl.READ_FOLDER);
+            RecordingOutput output = new RecordingOutput();
+
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-one");
+
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(cache).isEmptyDirectory();
+        }
+    }
+
+    @Test
+    void refusesALinkInPlaceOfTheCacheFolderOrItsParent() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            server.tokenResponse(200, token("access-two", "refresh-two", 3600));
+            Path target = Files.createDirectory(temporaryDirectory.resolve("link-target"));
+
+            Path linkedCacheHome = profile("linked-cache");
+            Files.createDirectory(linkedCacheHome.resolve(".veridger"));
+            link(cacheDirectory(linkedCacheHome), target);
+            Path linkedParentHome = profile("linked-parent");
+            link(linkedParentHome.resolve(".veridger"), target);
+            RecordingOutput output = new RecordingOutput();
+
+            assertThat(provider(linkedCacheHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-one");
+            assertThat(provider(linkedParentHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-two");
+
+            assertThat(output.warnings()).hasSize(2);
+            assertThat(target).isEmptyDirectory();
+        }
+    }
+
+    @Test
+    void aParentFolderOpenToOthersStaysRefusedWhereTheFileSystemHasPosixPermissions() throws Exception {
+        assumeTrue(FileKind.of(temporaryDirectory.getFileSystem()) == FileKind.POSIX,
+                "needs a file system with POSIX permissions");
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            Path home = profile("posix-open-parent");
+            Path parent = Files.createDirectory(home.resolve(".veridger"));
+            Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("rwxr-xr-x"));
+            RecordingOutput output = new RecordingOutput();
+
+            assertThat(provider(home, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-one");
+
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(cacheDirectory(home)).doesNotExist();
+        }
+    }
+
+    @Test
+    void unusableServerMetadataIsToldApartFromAFailedBrowserSignIn() throws Exception {
+        Path home = profile("failure-kinds");
+        RecordingOutput output = new RecordingOutput();
+        int closedPort;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            closedPort = socket.getLocalPort();
+        }
+
+        assertThatThrownBy(() -> provider(home, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                .login(URI.create("http://127.0.0.1:" + closedPort + "/mcp")))
+                .isInstanceOfSatisfying(FailureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            // No token response is queued: the token endpoint answers 500.
+            assertThatThrownBy(() -> provider(home, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                    .login(server.endpoint("/mcp")))
+                    .isInstanceOfSatisfying(FailureException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_OAUTH_FAILED));
+        }
+        assertThat(output.warnings()).isEmpty();
+    }
+
     private OAuthAccessTokenProvider provider(Path home, List<String> output,
+            List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
+        return provider(home, (CliOutput) output::add, authorizationRequests, browserCalls);
+    }
+
+    private OAuthAccessTokenProvider provider(Path home, CliOutput output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
         CliMessages messages = mock(CliMessages.class);
         when(messages.get(eq("mcp.oauth.open"), any(String[].class))).thenReturn("Opening authorization page");
+        when(messages.get(eq("mcp.oauth.cache.unavailable"), any(String[].class))).thenAnswer(invocation ->
+                "Private credential storage " + String.join(" | ", (String[]) invocation.getRawArguments()[1]));
         when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
         when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
         JsonMapper mapper = JsonMapper.builder().build();
         OAuthTokenCache cache = new OAuthTokenCache(mapper, new SystemProcessUser(), cacheDirectory(home));
-        return new OAuthAccessTokenProvider(mapper, output::add, messages, cache, authorizationUri -> {
+        return new OAuthAccessTokenProvider(mapper, output, messages, cache, authorizationUri -> {
             browserCalls.incrementAndGet();
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             authorizationRequests.add(parameters);
@@ -318,10 +499,53 @@ class OAuthAccessTokenProviderTest {
         }, Clock.systemUTC());
     }
 
+    /**
+     * A home as Windows makes one: full control for the account, the system and the administrators, inherited by what is created
+     * in it, and nothing else (the entries of the temporary folder of this machine, which other accounts may write, are not
+     * inherited). A home of a file system without ACLs is made as it is.
+     */
     private Path profile(String name) throws IOException {
         Path home = temporaryDirectory.resolve(name);
         Files.createDirectory(home);
+        FileSystem files = home.getFileSystem();
+        if (FileKind.of(files) == FileKind.ACL) {
+            UserPrincipal account = new SystemProcessUser().current(files);
+            WellKnownAccounts host = WellKnownAccounts.host();
+            List<AclEntry> acl = new java.util.ArrayList<>(ServicePrincipalAcl.ownerOnly(account, true));
+            for (WellKnownAccount builtIn : List.of(WellKnownAccount.SYSTEM, WellKnownAccount.ADMINISTRATORS)) {
+                acl.addAll(ServicePrincipalAcl.ownerOnly(ServicePrincipalAcl.principal(files, builtIn, host), true));
+            }
+            Files.getFileAttributeView(home, AclFileAttributeView.class).setAcl(acl);
+        }
         return home;
+    }
+
+    private void assumeAclFileSystem() {
+        assumeTrue(FileKind.of(temporaryDirectory.getFileSystem()) == FileKind.ACL,
+                "needs a file system with ACLs and without POSIX permissions");
+    }
+
+    private UserPrincipal otherAccount() throws IOException {
+        return ServicePrincipalAcl.principal(temporaryDirectory.getFileSystem());
+    }
+
+    /** Adds an ALLOW entry for {@code who} to the ACL of {@code path} and returns the ACL as the file system holds it. */
+    private static List<AclEntry> allow(Path path, UserPrincipal who,
+            java.util.Set<AclEntryPermission> permissions) throws IOException {
+        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
+        List<AclEntry> acl = new java.util.ArrayList<>(view.getAcl());
+        acl.add(AclEntry.newBuilder().setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(who)
+                .setPermissions(permissions).build());
+        view.setAcl(acl);
+        return view.getAcl();
+    }
+
+    private static void link(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            assumeTrue(false, "symbolic links cannot be created here: " + unavailable);
+        }
     }
 
     private static Path cacheDirectory(Path home) {
