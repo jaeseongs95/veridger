@@ -9,6 +9,7 @@ package org.veridger.domain.rule;
 public enum OwnerAction {
     GRANT_ISSUED,
     GRANT_REVOKED,
+    SESSION_ALIAS_SET,
     KEY_REGISTERED,
     KEY_REPLACED,
     KEY_REVOKED,

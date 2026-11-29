@@ -231,7 +231,7 @@
         <span th:if="${d.checkResult() != null}" th:class="'badge badge-' + ${d.checkResult()}" th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
       </div>
       <div class="deliverable-card-meta">
-        <span th:text="${d.by()}">by</span>
+        <span th:text="${@sessionNames.label(d.by())}">by</span>
         <th:block th:if="${d.at() != null}"><th:block th:replace="~{fragments :: time(${d.at()})}"></th:block></th:block>
       </div>
     </div>

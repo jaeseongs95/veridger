@@ -104,7 +104,7 @@ class FormsTest {
         String author = "gemini:admin-ui-test";
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes", "issue",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue",
                 "scopes", "task", "expiresAt", "2099-12-31T00:00:00Z", "note", "a note"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue", "task");
@@ -139,6 +139,7 @@ class FormsTest {
         MultiValueMap<String, String> fields = Form.of();
         input.fields().forEach((name, values) -> values.forEach(value -> fields.add(name,
                 "p".equals(value) ? project.project() : value)));
+        fields.add("alias", "Test session");
         Browser browser = Browser.signedIn(mvc);
 
         post(browser, "/grants", "/grants/author", fields).andExpect(status().is4xxClientError())

@@ -23,6 +23,7 @@ GRANT SELECT, INSERT, UPDATE ON milestone_archive TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_grant TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE ON session_alias TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_key TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_token TO ${dml_account};
 GRANT SELECT, INSERT ON history TO ${dml_account};

@@ -35,6 +35,7 @@ public enum TextRule {
     EVIDENCE(2000, true),
     SOURCE_QUOTE(2000, false),
     GRANT_NOTE(500, false),
+    SESSION_ALIAS(80, true),
     DELIVERABLE_REF(300, true),
     LOCATION(300, true),
     DELIVERABLE_SUMMARY(1000, true),

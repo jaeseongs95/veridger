@@ -16,6 +16,8 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -54,7 +56,7 @@ class GrantScreenTest {
     }
 
     private static MultiValueMap<String, String> issue(String author, Seeded project) {
-        return Form.of("author", author, "project", project.project(), "scopes", "issue", "scopes", "task");
+        return Form.of("author", author, "alias", "Test session", "project", project.project(), "scopes", "issue", "scopes", "task");
     }
 
     @Test
@@ -78,14 +80,14 @@ class GrantScreenTest {
         String author = newAuthor();
         Browser browser = Browser.signedIn(mvc);
 
-        post(browser, "/grants/author", Form.of("author", author, "project", "no-such-project", "scopes", "issue"))
+        post(browser, "/grants/author", Form.of("alias", "Test session", "author", author, "project", "no-such-project", "scopes", "issue"))
                 .andExpect(status().isNotFound());
         assertThat(grants.live(author)).isEmpty();
         assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE subject LIKE :author")
                 .param("author", author + "%").query(Integer.class).single()).isZero();
 
         browser.perform(browser.form("/grants/author",
-                Form.of("author", author, "project", project.project(), "scopes", "issue"),
+                Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue"),
                 browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactly("issue");
     }
@@ -108,8 +110,38 @@ class GrantScreenTest {
         List<String> rows = jdbc.sql("SELECT operation || ' ' || actor FROM owner_audit WHERE subject IN (:subjects) "
                 + "ORDER BY id").param("subjects", List.of(author + "|" + project.project(), author,
                         "ISSUE_CATEGORY/AUDITED")).query(String.class).list();
-        assertThat(rows).containsExactly("GRANT_ISSUED token:owner", "GRANT_REVOKED token:owner", "CODE_SET token:owner");
+        assertThat(rows).containsExactly("GRANT_ISSUED token:owner", "SESSION_ALIAS_SET token:owner",
+                "GRANT_REVOKED token:owner", "CODE_SET token:owner");
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
+    }
+
+    @Test
+    void sessionAliasIsRequiredAndUpdatesTheDisplayOfExistingRecords() throws Exception {
+        Seeded project = seeds.project();
+        String author = newAuthor();
+        grants.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), TestOwners.OWNER);
+        String issueId = seeds.issue(project, author, "Issued before assigning an alias");
+        Browser browser = Browser.signedIn(mvc);
+        String historyUrl = "/history?project=" + project.project();
+        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains(">" + author + "</td>");
+
+        String newAuthor = newAuthor();
+        var fields = Form.of("author", newAuthor, "project", project.project(), "scopes", "issue", "alias", " ");
+        post(browser, "/grants/author", fields).andExpect(status().is4xxClientError());
+        assertThat(grants.live(newAuthor)).isEmpty();
+
+        post(browser, "/grants/alias", Form.of("author", author, "alias", "   Review <team>   "))
+                .andExpect(status().is3xxRedirection());
+        for (String url : List.of("/grants", historyUrl, "/issues/" + issueId)) {
+            String html = browser.perform(browser.get(url)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(html).contains(">Review &lt;team&gt;<");
+        }
+        var rename = Form.of("author", author, "alias", "Updated alias");
+        post(browser, "/grants/alias", rename).andExpect(status().is3xxRedirection());
+        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains(">Updated alias</td>");
     }
 
     @Test

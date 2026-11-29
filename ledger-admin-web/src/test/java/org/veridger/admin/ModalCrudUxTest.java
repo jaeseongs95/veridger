@@ -112,7 +112,7 @@ class ModalCrudUxTest {
         String session = "agent:mux-" + SEQUENCE.incrementAndGet();
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("author", session, "project",
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
                 project.project(), "scopes", "issue", "scopes", "task"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
@@ -138,7 +138,7 @@ class ModalCrudUxTest {
         // HTML 4xx on grant submission auto-reopens modal-add-project with preserved author
         String badSession = "agent:mux-err-" + SEQUENCE.incrementAndGet();
         String errHtml = browser.perform(browser.form("/grants/author",
-                Form.of("author", badSession, "project", "no-such-proj-mux", "scopes", "issue"),
+                Form.of("alias", "Test session", "author", badSession, "project", "no-such-proj-mux", "scopes", "issue"),
                 browser.csrfOf("/grants")))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
         assertThat(errHtml)
