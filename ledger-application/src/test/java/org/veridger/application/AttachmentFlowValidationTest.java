@@ -21,6 +21,7 @@ import org.veridger.application.attachment.UploadService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
@@ -33,13 +34,34 @@ import org.veridger.domain.value.Sha256;
 class AttachmentFlowValidationTest {
 
     @Test
+    void changingTheManifestLimitAppliesToNewUploadsAndPreservesReplays(Scenario s) {
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        UploadStagingRepository staging = s.bean(UploadStagingRepository.class);
+        String emptyFileSha = Sha256.ofBytes(new byte[0]).hex();
+        List<BeginFile> files = IntStream.range(0, 95)
+                .mapToObj(i -> new BeginFile("f".repeat(250) + i + ".txt", "text/plain", 0L, emptyFileSha)).toList();
+        Begin first = new Begin(Scenario.uuid(), files, "evidence");
+        Begun begun = flow.begin(Scenario.AUTHOR, first);
+        int originalLimit = staging.manifestLimitKiB();
+        try {
+            staging.setManifestLimitKiB(16);
+            Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), files, "evidence")),
+                    ConflictCode.ARTIFACT_LIMIT);
+            assertThat(flow.begin(Scenario.AUTHOR, first).attachmentId()).isEqualTo(begun.attachmentId());
+            assertThat(flow.finish(Scenario.AUTHOR, begun.attachmentId()).files()).hasSize(95);
+        } finally {
+            staging.setManifestLimitKiB(originalLimit);
+        }
+    }
+
+    @Test
     @DisplayName("ATA-VAL-01 AttachmentFlow and UploadService reject invalid begin, chunk, status, and read inputs")
     void validatesBeginChunkStatusAndReadBoundaries(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String zeroSha = Sha256.ofBytes(new byte[0]).hex();
         BeginFile validFile = new BeginFile("a.txt", "text/plain", 0L, zeroSha);
 
-        // Begin validation: null, blank/long operationKey, empty/>64 files, unsupported purpose
+        // Begin validation: null, blank/long operationKey, empty/oversized file list, unsupported purpose
         Expect.failure(() -> flow.begin(Scenario.AUTHOR, null), ValidationCode.VALIDATION_FAILED);
         Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin("", List.of(validFile), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
@@ -47,8 +69,8 @@ class AttachmentFlowValidationTest {
                 ValidationCode.VALIDATION_FAILED);
         Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
-        List<BeginFile> tooMany = IntStream.range(0, UploadService.MAX_FILES + 1)
-                .mapToObj(i -> new BeginFile("f" + i + ".txt", "text/plain", 0L, zeroSha)).toList();
+        List<BeginFile> tooMany = IntStream.range(0, 512)
+                .mapToObj(i -> new BeginFile("f".repeat(500) + i + ".txt", "text/plain", 0L, zeroSha)).toList();
         Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), tooMany, "evidence")),
                 ConflictCode.ARTIFACT_LIMIT);
         Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(validFile), "unsupported")),

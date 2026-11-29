@@ -22,12 +22,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -379,6 +383,112 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(8)
+    @DisplayName("Uploads 95 original files through Spring Boot multipart and seals one attachment with MCP")
+    void uploadsOriginalFilesAsOneAttachment() throws Exception {
+        require(client, "SYS-007");
+        Path originals = Files.createDirectory(work.resolve("originals"));
+        List<String> names = new ArrayList<>();
+        List<byte[]> bytes = new ArrayList<>();
+        for (int seq = 0; seq < 95; seq++) {
+            String name = "근거 " + seq + ".bin";
+            byte[] contents = sampleBytes(seq);
+            Files.write(originals.resolve(name), contents);
+            names.add(name);
+            bytes.add(contents);
+        }
+        Path list = Files.writeString(originals.resolve("paths.txt"), "\uFEFF" + String.join("\n", names));
+        JavaProcess.Result plan = cli(false, null, "attachments-upload", "plan", "--file-list=" + list,
+                "--operation-key=" + UUID.randomUUID());
+        assertThat(plan.exit()).as(plan.streams()).isZero();
+        Map<String, Object> declaration = new LinkedHashMap<>();
+        mapper.readTree(plan.out()).properties()
+                .forEach(field -> declaration.put(field.getKey(), mapper.convertValue(field.getValue(), Object.class)));
+        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", declaration));
+        assertThat(begun.path("files").size()).isEqualTo(95);
+
+        String attachmentId = begun.path("attachmentId").asString();
+        String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        int chunkSize = begun.path("maxChunkBytes").asInt();
+        byte[] first = Arrays.copyOf(bytes.getFirst(), 2);
+        assertMultipartGuards(uploadId, first);
+        call(client, "artifact_chunk", Map.of("uploadId", uploadId, "sequence", 0,
+                "data", Base64.getEncoder().encodeToString(first), "chunkSha256", sha(first)));
+
+        Path staging = originals.resolve("staging.json");
+        Files.writeString(staging, mapper.writeValueAsString(begun));
+        String[] send = {"attachments-upload", "send", "--file-list=" + list, "--staging=" + staging,
+                "--url=http://127.0.0.1:" + port + "/mcp"};
+        JavaProcess.Result uploaded = cli(false, null, send);
+        assertThat(uploaded.exit()).as(uploaded.streams()).isZero();
+        assertThat(uploaded.out()).doesNotContain(uploadId);
+        JsonNode receipt = mapper.readTree(uploaded.out());
+        assertThat(receipt.path("attachmentId").asString()).isEqualTo(attachmentId);
+        assertThat(receipt.path("files").size()).isEqualTo(95);
+        JavaProcess.Result retried = cli(false, null, send);
+        assertThat(retried.exit()).as(retried.streams()).isZero();
+        assertThat(mapper.readTree(retried.out())).isEqualTo(receipt);
+        JsonNode sealed = call(client, "artifact_finish", hooked("artifact_finish", Map.of("attachmentId", attachmentId)));
+        assertThat(sealed.path("attachmentId").asString()).isEqualTo(attachmentId);
+        assertThat(sealed.path("files").size()).isEqualTo(95);
+        for (int seq = 0; seq < bytes.size(); seq++) {
+            JsonNode file = sealed.path("files").get(seq);
+            assertThat(file.path("fileName").asString()).isEqualTo(names.get(seq));
+            assertThat(file.path("sha256").asString()).isEqualTo(sha(bytes.get(seq)));
+            assertThat(file.path("size").asLong()).isEqualTo(bytes.get(seq).length);
+        }
+        for (int seq : List.of(0, 1, 94)) {
+            Map<String, Object> read = hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq,
+                    "offsetBytes", 0, "maxBytes", chunkSize));
+            JsonNode page = call(client, "artifact_read", read);
+            byte[] received = Base64.getDecoder().decode(page.path("data").asString());
+            assertThat(received).isEqualTo(Arrays.copyOf(bytes.get(seq), Math.min(chunkSize, bytes.get(seq).length)));
+        }
+        JsonNode tail = call(client, "artifact_read", hooked("artifact_read",
+                Map.of("attachmentId", attachmentId, "seq", 0, "offsetBytes", chunkSize, "maxBytes", chunkSize)));
+        assertThat(Base64.getDecoder().decode(tail.path("data").asString()))
+                .isEqualTo(Arrays.copyOfRange(bytes.getFirst(), chunkSize, bytes.getFirst().length));
+    }
+
+
+    private void assertMultipartGuards(String uploadId, byte[] part) throws Exception {
+        String boundary = "test-" + UUID.randomUUID();
+        String invalidSha = sha(new byte[0]);
+        String requestData = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"uploadId\"\r\n\r\n"
+                + uploadId + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"sequence\"\r\n\r\n0"
+                + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"chunkSha256\"\r\n\r\n"
+                + invalidSha + "\r\n--" + boundary
+                + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"part.bin\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/attachments/upload-chunk"))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(requestData),
+                        HttpRequest.BodyPublishers.ofByteArray(part),
+                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpResponse<String> unauthenticated = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(unauthenticated.statusCode()).isEqualTo(401);
+            HttpResponse<String> wrongHash = http.send(request.header("Authorization", "Bearer " + token).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(wrongHash.statusCode()).isEqualTo(409);
+            assertThat(mapper.readTree(wrongHash.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
+        }
+        JsonNode status = call(client, "artifact_status", Map.of("uploadId", uploadId));
+        assertThat(status.path("received").asLong(-1)).isZero();
+    }
+
+    private static byte[] sampleBytes(int sequence) {
+        byte[] contents = new byte[sequence == 0 ? 262147 : sequence == 1 ? 0 : 32];
+        new Random(sequence).nextBytes(contents);
+        return contents;
+    }
+
+    private static String sha(byte[] bytes) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    @Test
+    @Order(9)
     @DisplayName("SYS-008: the rows, one receipt per write and the before_data are in the database as the writes made them")
     void rowsReceiptsAndBeforeData() throws IOException {
         require(issueId, "SYS-007");
@@ -422,7 +532,7 @@ class PackagedProductSystemTest {
     }
 
     @Test
-    @Order(9)
+    @Order(10)
     @DisplayName("SYS-009: migrate as the application account is refused, nothing is created and schema_history does not change")
     void migrateAsApplicationAccountIsRefused() {
         require(schemaHistoryAfterMigrate, "SYS-004");
@@ -434,7 +544,7 @@ class PackagedProductSystemTest {
     }
 
     @Test
-    @Order(10)
+    @Order(11)
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook is refused by the packaged server and writes nothing")
     void unsignedWriteIsRefused() throws IOException {
         require(client, "SYS-007");
@@ -454,7 +564,7 @@ class PackagedProductSystemTest {
     // ---- the end -------------------------------------------------------------------------------------------------
 
     @Test
-    @Order(11)
+    @Order(12)
     @DisplayName("SYS-011: the server process ends and the schemas are dropped")
     void stopAndDrop() {
         close();
@@ -466,7 +576,7 @@ class PackagedProductSystemTest {
     }
 
     @Test
-    @Order(12)
+    @Order(13)
     @DisplayName("SYS-012: no file of the instance and no output of a process holds a password")
     void noPasswordOnDisk() throws IOException {
         List<String> offenders = new ArrayList<>();

@@ -27,6 +27,7 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
@@ -88,6 +89,9 @@ class AttachmentPagesTest {
     private AttachmentStore store;
 
     @Autowired
+    private AttachmentUploadPolicy uploadPolicy;
+
+    @Autowired
     private AttachmentFileRepository files;
 
     @Autowired
@@ -128,6 +132,27 @@ class AttachmentPagesTest {
                     .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
         } finally {
             browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+        }
+    }
+
+    @Test
+    void uploadManifestLimitUsesTheOwnerFormAndRejectsInvalidValues() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+        browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), null))
+                .andExpect(status().isForbidden());
+        try {
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(64);
+            assertThat(browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString()).contains("attachment-manifest-limit", "value=\"64\"");
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0"), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(64);
+        } finally {
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256"), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }

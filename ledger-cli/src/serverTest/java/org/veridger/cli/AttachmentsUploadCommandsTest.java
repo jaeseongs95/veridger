@@ -6,12 +6,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -52,6 +58,68 @@ class AttachmentsUploadCommandsTest {
 
     private Outcome run(Cli cli, RecordingOutput output, String... args) {
         return cli.run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    @Test
+    void plansAndResumesABinaryBundleWithoutPrintingCapabilities(Cli cli) throws Exception {
+        Path file = Files.writeString(tmp.resolve("original report.txt"), "the original report");
+        Path list = Files.writeString(tmp.resolve("paths.txt"), file.getFileName().toString());
+        Path staging = tmp.resolve("staging.json");
+        byte[] contents = Files.readAllBytes(file);
+        String sha = Sha256.ofBytes(contents).hex();
+        String upload = UUID.randomUUID().toString();
+        String attachment = UUID.randomUUID().toString();
+        String fileName = file.getFileName().toString();
+        String operation = UUID.randomUUID().toString();
+        RecordingOutput plan = new RecordingOutput();
+        assertThat(run(cli, plan, "attachments-upload", "plan", "--file-list=" + list,
+                "--operation-key=" + operation).exitCode()).isZero();
+        var declaration = mapper.readTree(plan.info());
+        assertThat(declaration.path("operationKey").asString()).isEqualTo(operation);
+        assertThat(declaration.path("files").get(0).path("sha256").asString()).isEqualTo(sha);
+        assertThat(plan.info()).doesNotContain(tmp.toString());
+
+        Files.writeString(staging, "{}");
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+                "--staging=" + staging).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        Files.writeString(staging, mapper.writeValueAsString(Map.of("attachmentId", attachment,
+                "files", List.of(Map.of("seq", 0, "uploadId", upload)))));
+        AtomicLong received = new AtomicLong(4);
+        AtomicInteger posts = new AtomicInteger();
+        HttpServlet multipart = new HttpServlet() {
+            @Override
+            protected void doPost(HttpServletRequest request, HttpServletResponse response)
+                    throws IOException, ServletException {
+                byte[] part = request.getPart("file").getInputStream().readAllBytes();
+                assertThat(part).isEqualTo(Arrays.copyOfRange(contents, 4, contents.length));
+                assertThat(request.getParameter("uploadId")).isEqualTo(upload);
+                assertThat(request.getParameter("sequence")).isEqualTo("1");
+                assertThat(request.getParameter("chunkSha256")).isEqualTo(Sha256.ofBytes(part).hex());
+                posts.incrementAndGet();
+                response.setContentType("application/json");
+                mapper.writeValue(response.getOutputStream(), Map.of("sequence", 1, "received", received.addAndGet(part.length)));
+            }
+        };
+        try (McpTestServer server = McpTestServer.start(Files.createDirectories(tmp.resolve("multipart-tomcat")), TOKEN,
+                spec -> spec.toolCall(Tool.builder("artifact_status", Map.of("type", "object")).build(),
+                        (exchange, request) -> CallToolResult.builder()
+                                .structuredContent(Map.of("ok", true, "data", Map.of("attachmentId", attachment,
+                                        "seq", 0, "size", contents.length, "fileName", fileName, "sha256", sha,
+                                        "received", received.get(), "sequence", received.get() == 4 ? 1 : 2)))
+                                .build()), multipart)) {
+            String[] send = {"attachments-upload", "send", "--file-list=" + list, "--staging=" + staging,
+                    "--url=" + server.url()};
+            Cli authed = cli.withArguments("--ledger.mcp.token=" + TOKEN);
+            Files.writeString(file, "a different file");
+            assertThat(run(authed, new RecordingOutput(), send).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(posts.get()).isZero();
+            Files.write(file, contents);
+            RecordingOutput sent = new RecordingOutput();
+            assertThat(run(authed, sent, send).exitCode()).isZero();
+            assertThat(sent.info()).contains(attachment, sha).doesNotContain(upload, TOKEN);
+            assertThat(run(authed, new RecordingOutput(), send).exitCode()).isZero();
+            assertThat(posts.get()).isEqualTo(1);
+        }
     }
 
     @Test

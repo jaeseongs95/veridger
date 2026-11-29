@@ -74,22 +74,30 @@ public class AttachmentFlow {
         if (command == null) {
             throw ValidationException.invalid("chunk", ValidationReason.REQUIRED);
         }
-        byte[] plain = decodeChunk(command.data());
-        Sha256 declaredChunkSha = parseChunkSha(command.chunkSha256());
+        return chunkBytes(actor, command.uploadId(), command.sequence(), decodeChunk(command.data()), command.chunkSha256());
+    }
+
+    /** Receives one decoded chunk from a bearer-authenticated binary transfer or the MCP adapter. */
+    public Received chunkBytes(String actor, String uploadId, long sequence, byte[] plain, String chunkSha256) {
+        if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
+            throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
+                    Integer.toString(AttachmentProperties.CHUNK_BYTES));
+        }
+        Sha256 declaredChunkSha = parseChunkSha(chunkSha256);
         if (!Objects.equals(Sha256.ofBytes(plain), declaredChunkSha)) {
             throw new ConflictException(ConflictCode.CHUNK_HASH_MISMATCH, List.of());
         }
-        return switch (service.planChunk(actor, command.uploadId(), command.sequence(), plain.length, declaredChunkSha)) {
+        return switch (service.planChunk(actor, uploadId, sequence, plain.length, declaredChunkSha)) {
             case ChunkPlan.AlreadyApplied applied -> applied.received();
             case ChunkPlan.Append append -> {
                 UploadStaging row = append.row();
                 AttachmentStore target = store.at(row.storageDirectory());
                 long storedBytes = target.append(row.storageKey(), row.keyId(), row.storedBytes(),
-                        command.sequence(), plain, declaredChunkSha);
+                        sequence, plain, declaredChunkSha);
                 try {
                     yield service.recordChunk(actor, row, storedBytes, plain.length, declaredChunkSha);
                 } catch (LedgerException failed) {
-                    if (command.sequence() == 0L) {
+                    if (sequence == 0L) {
                         target.remove(row.storageKey());
                     }
                     throw failed;
@@ -167,10 +175,6 @@ public class AttachmentFlow {
             decoded = Base64.getDecoder().decode(data);
         } catch (IllegalArgumentException invalidBase64) {
             throw ValidationException.invalid("data", ValidationReason.MUST_MATCH, invalidBase64, "base64");
-        }
-        if (decoded.length < 1 || decoded.length > AttachmentProperties.CHUNK_BYTES) {
-            throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
-                    Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
         return decoded;
     }

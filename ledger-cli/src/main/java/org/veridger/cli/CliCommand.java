@@ -25,6 +25,7 @@ public enum CliCommand implements CommandName {
     ATTACHMENTS_KEY_CREATE("attachments-key-create"),
     ATTACHMENTS_PREPARE("attachments-prepare"),
     ATTACHMENTS_SEND("attachments-send"),
+    ATTACHMENTS_UPLOAD("attachments-upload"),
     MCP_CHECK("mcp-check"),
     RENDER_DEPLOY("render-deploy"),
     PREPARE_HOST("prepare-host"),
@@ -47,7 +48,7 @@ public enum CliCommand implements CommandName {
      */
     public boolean usesDatabase() {
         return switch (this) {
-            case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, MCP_CHECK, RENDER_DEPLOY,
+            case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, ATTACHMENTS_UPLOAD, MCP_CHECK, RENDER_DEPLOY,
                     PREPARE_HOST, INSTALL_DEFAULT -> false;
             default -> true;
         };

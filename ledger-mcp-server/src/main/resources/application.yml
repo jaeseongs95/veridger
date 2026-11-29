@@ -4,6 +4,12 @@ spring:
   threads:
     virtual:
       enabled: true
+  servlet:
+    multipart:
+      # Match the application chunk size and allow for multipart headers and transfer fields.
+      max-file-size: 256KB
+      max-request-size: 272KB
+      file-size-threshold: 256KB
   messages:
     # the bundles of the domain (error codes, validation reasons) and of this server (tool and argument texts)
     basename: messages/ledger-errors,messages/ledger-reasons,messages/mcp
@@ -22,7 +28,8 @@ spring:
           Create and link a record with ledger_batch save plus project_version, or link existing records with op=project_version.
           Register a missing version with op=project_version and create=true when its name is known.
           When your client reads structuredContent, set structured_only=true. Use ledger_batch for author changes and
-          ledger_review for independent decisions. Inspect attachment status when resuming a transfer.
+          ledger_review for independent decisions. For local evidence, use attachments-upload plan, artifact_begin,
+          attachments-upload send and artifact_finish. Record the sealed attachment_id on ledger writes.
         streamable-http:
           mcp-endpoint: /mcp
         # The catalog (ToolCatalog) is the only one that registers the tools, with the definitions built for this server. With the

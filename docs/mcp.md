@@ -28,11 +28,11 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 
-Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The authenticated `attachments-send` CLI uses the per-file `uploadId` to send and resume chunks directly.
+Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The authenticated `attachments-upload` CLI sends local files directly and resumes each file with its `uploadId`.
 
 | Tool | What |
 |---|---|
-| `artifact_begin` | start the upload of a bundle of 1..64 files (`files`, required `operationKey`, optional `purpose` = `evidence`) |
+| `artifact_begin` | start the upload of one ordered file list (`files`, required `operationKey`, optional `purpose` = `evidence`) |
 | `artifact_chunk` | send the next chunk (at most 262144 bytes, base64) with `chunkSha256`; idempotent by `uploadId`, `sequence` and `chunkSha256` (no `operationKey`) |
 | `artifact_finish` | verify every declared file size and SHA-256 and seal the attachment bundle; idempotent by `attachmentId` (no `operationKey`) |
 | `artifact_status` | inspect the state, size, SHA-256, expiry and progress of an `uploadId` or `attachmentId` (never a path or storage key) |
@@ -178,12 +178,18 @@ Find `attachment_id` in deliverable or case details or in `ledger_history`. Use 
 numbers, then `artifact_read` for file contents. The uploader and sessions with a live grant on a linked project can read the files.
 The history and detail views retain source references on older records.
 
-- **Upload.** Uploads are made through the five MCP tools above: `artifact_begin` (with a required `operationKey` and an
-  ordered `files` list of 1..64 files), `artifact_chunk` for each chunk of at most 262144 bytes, `artifact_finish` (with
-  `attachmentId`), and `artifact_status` and `artifact_read` (with optional `seq`, default `0`) to inspect or read a file.
-  To upload local files without sending raw bytes through the model context, measure them locally with
-  `ledger-cli attachments-prepare <file> [--name=<name>]` and stream chunks directly to `/mcp` with
-  `ledger-cli attachments-send <file> --upload-id=<id>` (uses `uploadId` capability without session attestation).
+- **Upload local files.** Write one path per line in a UTF-8 file. Relative paths resolve from the list's directory.
+  Run `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`. Pass its JSON to
+  `artifact_begin` from the authorized MCP session. Save the returned `data` object privately as `staging.json`.
+  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<mcp-url>]`.
+  The CLI uses the configured MCP bearer and the staged upload IDs to send bounded binary chunks over Spring Boot
+  multipart HTTP. It reads each file's server position on retry and returns the attachment ID and file SHA-256 digests.
+  Call `artifact_finish` in the same MCP session, then use its `attachmentId` as `attachment_id` on the ledger write.
+  The owner can adjust the normalized JSON file list limit under **Attachments → Upload limit**. The default is 256 KiB.
+  Keep the staging JSON private until the transfer is complete. If the MCP endpoint is proxied, forward
+  `/attachments/upload-chunk` on the same host and path prefix.
+- **MCP-only transfer.** Use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status` to resume.
+  After sealing, `artifact_status` lists sequence numbers and `artifact_read` reads a file by `seq` (default `0`).
 - **Storage.** The database holds only bundle/file metadata and storage copy revisions (`upload_staging`, `attachment`,
   `attachment_file`, `attachment_storage`; no body column, no foreign key). Each file copy is under `ledger.attachments.directory`,
   named by 128 random bits, with no extension and no original name, encrypted with AES-256-GCM in segments (one per chunk, the

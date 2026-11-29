@@ -195,7 +195,7 @@ class UsageTest {
         assertThat(Stream.of(CliCommand.values()).map(CliCommand::cliName)).containsExactly("secret-set",
                 "token-generate", "driver-register", "migrate", "setup", "passkey-code", "project-add", "code-set",
                 "codes", "grant", "revoke", "grants", "attachments-check", "attachments-rekey", "attachments-key-create",
-                "attachments-prepare", "attachments-send", "mcp-check", "render-deploy", "prepare-host", "install-default");
+                "attachments-prepare", "attachments-send", "attachments-upload", "mcp-check", "render-deploy", "prepare-host", "install-default");
     }
 
     @Test
@@ -246,6 +246,11 @@ class UsageTest {
                 Arguments.of(new String[] { "attachments-send", "a" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "attachments-send", "a", "--upload-id=1", "--url" }, ErrorCode.MISSING_OPTION_VALUE),
                 Arguments.of(new String[] { "attachments-send", "a", "--upload-id=1", "--bogus=1" }, ErrorCode.UNKNOWN_OPTION),
+                Arguments.of(new String[] { "attachments-upload" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "attachments-upload", "plan", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "attachments-upload", "unknown" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "attachments-upload", "plan", "--staging=unexpected" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "attachments-upload", "send", "--operation-key=unexpected" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "driver-register" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "driver-register", "--jar=x" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "driver-register", "--jar=x", "--class=y", "extra" },

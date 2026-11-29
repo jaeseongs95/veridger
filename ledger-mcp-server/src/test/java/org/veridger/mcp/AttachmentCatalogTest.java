@@ -138,9 +138,9 @@ class AttachmentCatalogTest {
         String finish = session.tool("artifact_finish").description();
         SchemaView beginInput = SchemaView.of(session.mapper(), session.tool("artifact_begin").inputSchema());
 
-        assertThat(begin).contains("1..64 files", "same files on retry", "artifact_chunk", "artifact_finish", "64 MiB");
+        assertThat(begin).contains("attachments-upload plan", "attachments-upload send", "operationKey", "artifact_finish", "64 MiB");
         assertThat(beginInput.properties().get("operationKey").description()).contains("Required");
-        assertThat(chunk).contains("262144", "349528", "repeated chunk returns the current state",
+        assertThat(chunk).contains("262144", "attachments-upload send",
                 "ARTIFACT_BUSY", "retry the same chunk later");
         assertThat(finish).contains("ARTIFACT_INCOMPLETE", "resume with artifact_status and artifact_chunk",
                 "ARTIFACT_HASH_MISMATCH", "bytes are kept until expiry", "attachment_id");
@@ -160,9 +160,9 @@ class AttachmentCatalogTest {
         assertThat(chunk.required()).doesNotContain("operationKey");
         assertThat(finish.properties()).doesNotContainKey("operationKey");
         assertThat(finish.required()).doesNotContain("operationKey");
-        assertThat(session.tool("artifact_begin").description()).contains("caller-chosen operationKey");
+        assertThat(session.tool("artifact_begin").description()).contains("operationKey");
         assertThat(session.tool("artifact_chunk").description()).contains("Retry by uploadId, sequence and chunkSha256");
-        assertThat(session.tool("artifact_finish").description()).contains("Retry with the same attachmentId");
+        assertThat(session.tool("artifact_finish").description()).contains("Retry with the same ID");
     }
 
     @Test

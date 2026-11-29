@@ -70,6 +70,14 @@ public class UploadStagingRepository {
         }
     }
 
+    public int manifestLimitKiB() {
+        return jdbc.sql("SELECT manifest_limit_kib FROM upload_quota_gate WHERE id = 1").query(Integer.class).single();
+    }
+
+    public void setManifestLimitKiB(int limit) {
+        jdbc.sql("UPDATE upload_quota_gate SET manifest_limit_kib = ? WHERE id = 1").param(limit).update();
+    }
+
     public void insert(UploadStaging row) {
         jdbc.sql("INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, "
                 + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, last_chunk_sha256, "
