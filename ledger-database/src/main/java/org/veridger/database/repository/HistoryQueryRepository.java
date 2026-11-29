@@ -118,11 +118,44 @@ public class HistoryQueryRepository {
         if (projectIds.isEmpty()) {
             return false;
         }
-        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM history h WHERE h.attachment_id = :attachmentId "
-                + "AND h.entity <> 'DELIVERABLE' "
-                + "AND EXISTS (SELECT 1 FROM project access_project WHERE access_project.id IN (:projects) AND "
-                + IN_PROJECT.replace(":project", "access_project.id") + "))")
-                .param("attachmentId", attachmentId).param("projects", projectIds).query(Boolean.class).single();
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM history h
+                WHERE h.attachment_id = :attachmentId
+                  AND EXISTS (
+                  SELECT 1 FROM project granted WHERE granted.id IN (:projects)
+                    AND granted.id = CASE h.entity
+                    WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
+                    WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
+                    WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
+                    WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
+                    WHEN 'SPEC_TASK' THEN (
+                      SELECT p.project_id FROM spec p
+                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                        AND NOT EXISTS (
+                          SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                            AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                        )
+                    )
+                    WHEN 'CRITERION_LINK' THEN (
+                      SELECT p.project_id FROM milestone_criterion p
+                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                        AND NOT EXISTS (
+                          SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                            AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                        )
+                    )
+                    ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
+                      SELECT p.project_id FROM issue p
+                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                    ) END
+                  END)
+                """)
+                .param("attachmentId", attachmentId).param("projects", projectIds).query(Long.class).single() > 0;
     }
 
     public record DeliverableAttachmentOrigin(String changes, String beforeData) {}
@@ -141,13 +174,12 @@ public class HistoryQueryRepository {
     }
 
     public boolean deliverableTargetInProjects(DeliverableTarget target, String id, List<String> projectIds) {
-        String table = switch (target) {
-            case ISSUE -> "issue";
-            case SPEC -> "spec";
-            case TASK -> "task";
+        JdbcClient.StatementSpec statement = switch (target) {
+            case ISSUE -> jdbc.sql("SELECT COUNT(*) FROM issue WHERE id = :id AND project_id IN (:projects)");
+            case SPEC -> jdbc.sql("SELECT COUNT(*) FROM spec WHERE id = :id AND project_id IN (:projects)");
+            case TASK -> jdbc.sql("SELECT COUNT(*) FROM task WHERE id = :id AND project_id IN (:projects)");
         };
-        return jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE id = :id AND project_id IN (:projects)")
-                .param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
+        return statement.param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
     }
 
     public Map<String, String> caseAttachments(List<String> caseKeys) {

@@ -14,9 +14,11 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.model.Attachment;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -235,19 +237,26 @@ class AttachmentRecordWireTest {
                 .isEqualTo(NOT_FOUND);
     }
 
-    @Test
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(DeliverableTarget.class)
     @DisplayName("Deliverable files and later check evidence follow the exact target project")
-    void deliverableEvidenceUsesTheStoredTarget(McpSession session, Scenario scenario) {
+    void deliverableEvidenceUsesTheStoredTarget(DeliverableTarget kind, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         Scenario other = scenario.anotherProject();
         String reader = scenario.actorWith("deliverable-reader", "verify");
         String outsider = other.actorWith("outside-reader", "verify");
+        String targetId = switch (kind) {
+            case ISSUE -> seed.issue();
+            case SPEC -> seed.spec();
+            case TASK -> seed.task();
+        };
         session.ok("ledger_task_save", Calls.TaskSave.create(other.projectId(), "unrelated task", Scenario.AUTHOR)
-                .withId("issue:" + seed.issue()), WriteOutputs.Saved.class);
+                .withId(kind.token() + ":" + targetId), WriteOutputs.Saved.class);
 
         String archived = Ledger.uploadEvidence(session, Scenario.AUTHOR);
         Args deliverable = Ledger.withAttachment(session,
-                Calls.RecordDeliverable.ofIssue(seed.issue(), "archived", Scenario.AUTHOR), archived)
+                Calls.RecordDeliverable.ofIssue(targetId, "archived", Scenario.AUTHOR), archived)
+                .with("target_entity", kind.token())
                 .with("mark_done", false);
         session.ok("ledger_record_deliverable", deliverable, WriteOutputs.DeliverableRecorded.class);
         String report = Ledger.uploadEvidence(session, Scenario.AUTHOR);
@@ -258,6 +267,8 @@ class AttachmentRecordWireTest {
         for (String id : List.of(archived, report)) {
             assertThat(session.ok("artifact_read", AttachmentCalls.Read.of(id, 0, 64, reader),
                     AttachmentOutputs.Page.class).text()).isEqualTo("Integration test evidence");
+            assertThat(session.ok("artifact_status", AttachmentCalls.Status.ofAttachment(id, reader),
+                    AttachmentOutputs.Status.class).attachmentId()).isEqualTo(id);
             assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(id, 0, 64, outsider)).code())
                     .isEqualTo(NOT_FOUND);
         }
