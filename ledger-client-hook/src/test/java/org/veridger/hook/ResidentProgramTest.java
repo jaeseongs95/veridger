@@ -452,8 +452,12 @@ class ResidentProgramTest {
         org.veridger.hookclient.HookAnswer decoded = new org.veridger.hookclient.Wire()
                 .decodeAnswer(new java.io.ByteArrayInputStream(accepted.body()));
         assertThat(decoded.exit()).isZero();
-        assertThat(new Run(decoded.exit(), decoded.stdout(), decoded.stderr()).out())
-                .contains(claude.author(HookFixture.HOST_ID));
+        long now = java.time.Instant.now().getEpochSecond();
+        Attestations.Stamp stamp = Attestations.verify(jar.keyDirectory(), new Attestations.Window(now - 120, now + 120),
+                claude.server(), claude.author(HookFixture.HOST_ID), "issue_save", INPUT,
+                claude.stampedPart(new Run(decoded.exit(), decoded.stdout(), decoded.stderr())));
+        assertThat(stamp.claims().author()).isEqualTo(claude.author(HookFixture.HOST_ID));
+        assertThat(jar.keyDirectory()).as("the accepted call made the key").exists();
         assertThat(HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + resident.port() + "/call"))
                 .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8)))
                 .GET().build(), HttpResponse.BodyHandlers.ofByteArray()).statusCode()).as("GET").isEqualTo(405);
@@ -677,5 +681,9 @@ class ResidentProgramTest {
         assertThat(Residents.stateFolders(jar.home())).hasSize(2);
         assertThat(Residents.startsOf(jar.home())).isEqualTo(2);
         assertThat(stateOf(jar).directory()).isNotEqualTo(StateFolder.locate(jar.home().toString(), elsewhere.toString()).directory());
+        // the key of the other folder is made in that folder: one key file for the server of the call
+        try (Stream<Path> keys = Files.list(elsewhere)) {
+            assertThat(keys.count()).isEqualTo(1);
+        }
     }
 }

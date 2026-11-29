@@ -1046,17 +1046,37 @@ class DocsTest {
 
     @ParameterizedTest
     @MethodSource("clientCases")
-    @DisplayName("v4 client plugin READMEs (EN and KO) describe direct host stamping without per-session key registration or token issuance")
-    void clientReadmesDescribeDirectHostStamping(Language language, String directory) {
+    @DisplayName("client plugin READMEs (EN and KO) describe the host key signed attestation: the host-key command, its registration by the owner, the key folder and the refusals of an unregistered or unsigned call; no per-session key")
+    void clientReadmesDescribeHostKeySigning(Language language, String directory) {
         String file = directory + "/" + (language == Language.EN ? "README.md" : "README.ko.md");
         String text = Repository.read(file);
 
         assertThat(text).as(file)
                 .contains("ledger.mcp.token")
                 .contains("HOST_ATTESTATION_REQUIRED")
-                .doesNotContain("key-register")
+                .contains("host-key")
+                .contains("host-key-register")
+                .contains("LEDGER_HOOK_KEY_DIR")
+                .contains("ATTESTATION_UNSIGNED")
+                .contains("ATTESTATION_SIGNATURE_INVALID")
                 .doesNotContain("session-key")
-                .doesNotContain("LEDGER_HOOK_KEY_DIR");
+                .doesNotContain("`key-register`");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Language.class)
+    @DisplayName("the guide describes the signed attestation: token ala4, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
+    void guideDescribesHostKeySigning(Language language) {
+        String guide = language.guide().text();
+
+        assertThat(guide).contains("ala4", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
+                "LEDGER_HOOK_KEY_DIR", "ledger.attestation.window", "HOST_ATTESTATION_REQUIRED", "ATTESTATION_UNSIGNED",
+                "ATTESTATION_MALFORMED", "ATTESTATION_SIGNATURE_INVALID", "ATTESTATION_BINDING_MISMATCH",
+                "ATTESTATION_TIME_WINDOW", "SESSION_NOT_GRANTED")
+                .doesNotContain("session-key")
+                .doesNotContain("AuthorAttestationVerifier")
+                .doesNotContain("hook stamps")
+                .doesNotContain("host-stamped");
     }
 
     @ParameterizedTest

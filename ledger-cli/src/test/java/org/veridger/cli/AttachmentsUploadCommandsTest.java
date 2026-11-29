@@ -472,6 +472,99 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    private static String statusJson(Map<String, Object> fields) {
+        StringBuilder json = new StringBuilder("{");
+        fields.forEach((name, value) -> json.append(json.length() > 1 ? "," : "").append('"').append(name).append("\":")
+                .append(value instanceof String ? "\"" + value + "\"" : value));
+        return json.append('}').toString();
+    }
+
+    @Test
+    @DisplayName("a status that leaves fields out is read with the defaults, and a probe that finds every byte staged is a success")
+    void sparseStatusesAreReadWithTheDefaults(Cli cli) throws Exception {
+        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
+        Path data = write("data.bin", content);
+        String sha = Sha256.ofBytes(content).hex();
+        FakeServer fake = new FakeServer();
+        Upload upload = fake.stage(TICKET_A, "data.bin", content);
+        AtomicInteger statusCalls = new AtomicInteger();
+        Map<String, Object> sparse = Map.of("attachmentId", "A", "state", "STAGING", "size", content.length,
+                "sha256", sha);
+
+        try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
+            // no seq, received or sequence: the defaults are 0, and the chunk is sent from the start
+            fake.override = request -> "GET".equals(request.method()) ? Reply.json(200, statusJson(sparse))
+                    : Reply.json(200, "{\"sequence\":0,\"received\":" + content.length + "}");
+            RecordingOutput sent = new RecordingOutput();
+            assertThat(send(cli, sent, data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
+            assertThat(mapper.readValue(sent.info(), UploadClient.Sent.class).seq()).isZero();
+
+            // COMPLETED without a count, and a status without a size
+            fake.override = request -> Reply.json(200, statusJson(Map.of("state", "COMPLETED")));
+            RecordingOutput completed = new RecordingOutput();
+            assertThat(send(cli, completed, data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
+            assertThat(mapper.readValue(completed.info(), UploadClient.Sent.class).received()).isZero();
+            fake.override = request -> Reply.json(200, statusJson(Map.of("state", "STAGING")));
+            assertThat(send(cli, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+
+            // an interrupted chunk, then a probe that leaves everything out: stopped at the start
+            fake.override = request -> "POST".equals(request.method()) ? Reply.of(500, new byte[0])
+                    : statusCalls.incrementAndGet() == 1 ? Reply.json(200, statusJson(sparse))
+                            : Reply.json(200, statusJson(Map.of("state", "STAGING")));
+            assertThat(send(cli, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).code())
+                    .contains(ErrorCode.ATTACHMENTS_UPLOAD_STOPPED);
+
+            // a probe that finds every byte staged
+            statusCalls.set(0);
+            fake.override = request -> "POST".equals(request.method()) ? Reply.of(500, new byte[0])
+                    : statusCalls.incrementAndGet() == 1 ? Reply.json(200, statusJson(sparse))
+                            : Reply.json(200, statusJson(Map.of("seq", 0, "state", "STAGING", "received",
+                                    content.length, "sequence", 1)));
+            assertThat(send(cli, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("a bundle whose staged upload contradicts the file, or reports an impossible position, is refused before any chunk")
+    void aBundleThatContradictsTheServerIsRefusedBeforeAnyChunk(Cli cli) throws Exception {
+        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
+        Path file = write("data.bin", content);
+        Path list = Files.writeString(tmp.resolve("one.txt"), file.getFileName().toString());
+        FakeServer fake = new FakeServer();
+        fake.stage(TICKET_A, "data.bin", content);
+        Path staging = staging(fake);
+        Map<String, Object> good = new java.util.LinkedHashMap<>(Map.of("attachmentId", fake.attachmentId, "seq", 0,
+                "fileName", "data.bin", "state", "STAGING", "size", content.length, "sha256",
+                Sha256.ofBytes(content).hex(), "received", 0, "sequence", 0));
+        List<Map<String, Object>> bad = List.of(with(good, "attachmentId", "another"), with(good, "seq", 3),
+                with(good, "fileName", "other.bin"), with(good, "size", content.length + 1),
+                with(good, "sha256", "b".repeat(64)), with(good, "received", content.length + 1),
+                with(good, "received", -1), with(good, "sequence", -1), without(good, "received"),
+                without(good, "sequence"));
+
+        for (Map<String, Object> status : bad) {
+            try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200, statusJson(status)))) {
+                assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
+                        "--staging=" + staging, "--url=" + server.url()).code())
+                        .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+                assertThat(server.requests()).noneMatch(request -> "POST".equals(request.method()));
+            }
+        }
+    }
+
+    private static Map<String, Object> with(Map<String, Object> base, String name, Object value) {
+        Map<String, Object> copy = new java.util.LinkedHashMap<>(base);
+        copy.put(name, value);
+        return copy;
+    }
+
+    private static Map<String, Object> without(Map<String, Object> base, String name) {
+        Map<String, Object> copy = new java.util.LinkedHashMap<>(base);
+        copy.remove(name);
+        return copy;
+    }
+
     private Outcome send(Cli cli, RecordingOutput output, Path file, String uploadId, String ticket, String url) {
         return run(cli, output, "attachments-send", file.toString(), "--upload-id=" + uploadId,
                 "--upload-ticket=" + ticket, "--url=" + url);

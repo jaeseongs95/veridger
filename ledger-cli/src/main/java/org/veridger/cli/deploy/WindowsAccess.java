@@ -11,19 +11,19 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
+import org.veridger.files.AclAccess;
 import org.springframework.stereotype.Component;
 
 /**
- * The access of an installation on a file system with ACLs (Windows), written with {@link AclFileAttributeView} and no
- * {@code icacls}: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html .
+ * The access of an installation on a file system with ACLs (Windows), written with the ACL view of {@link AclAccess} (the
+ * {@code AclFileAttributeView} of {@code ledger-files}, the one place that takes it) and no {@code icacls}:
+ * https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html .
  * The rights are the ones the installer gave with {@code icacls}: the home is closed to every account but SYSTEM and
  * Administrators; the one service account (LocalService) reads and runs the jars, changes the settings and writes its logs and
  * the attachments. The secrets are the installing user's (a folder made by {@code prepare-host} has the ACL of
@@ -78,10 +78,6 @@ final class WindowsAccess {
         return List.copyOf(acl);
     }
 
-    private static AclFileAttributeView view(Path path) {
-        return Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-    }
-
     /**
      * Verifies that an existing path is neither a symbolic link nor owned by an untrusted account before an elevated run
      * modifies its ACL or writes beneath it. Read-only: never changes ownership.
@@ -98,7 +94,7 @@ final class WindowsAccess {
 
     /** Replaces the ACL of the path. The owner is never changed. */
     void set(Path path, List<AclEntry> acl) throws IOException {
-        view(path).setAcl(acl);
+        AclAccess.set(path, acl);
     }
 
     /** What a path had before a run changed it: put back by {@link #restore} when the run fails. */
@@ -107,14 +103,11 @@ final class WindowsAccess {
 
     /** The ACL of the path, read before the first change (reading needs only the right to read the ACL). */
     Saved save(Path path) throws IOException {
-        return new Saved(path, view(path).getAcl());
+        return new Saved(path, AclAccess.read(path));
     }
 
     /** Puts the path back as {@link #save} found it. A path whose ACL is as it was is not touched. */
     void restore(Saved saved) throws IOException {
-        AclFileAttributeView view = view(saved.path());
-        if (!Objects.equals(saved.acl(), view.getAcl())) {
-            view.setAcl(saved.acl());
-        }
+        AclAccess.restore(saved.path(), saved.acl());
     }
 }

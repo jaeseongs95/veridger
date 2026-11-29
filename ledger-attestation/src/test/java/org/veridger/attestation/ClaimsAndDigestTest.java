@@ -18,9 +18,10 @@ class ClaimsAndDigestTest {
 
     private static final String DIGEST = ArgumentsDigest.of(Map.of("a", 1));
     private static final String OTHER_DIGEST = ArgumentsDigest.of(Map.of("a", 2));
+    private static final String KEY_ID = "0123456789abcdef".repeat(4);
 
     private static final AttestationClaims CLAIMS =
-            new AttestationClaims("claude:s1", "ledger_save", "r1", DIGEST, 1_700_000_000L);
+            new AttestationClaims("claude:s1", "ledger_save", "r1", DIGEST, 1_700_000_000L, KEY_ID);
 
     @Test
     @DisplayName("ATT-050 the claims name the first bound field that differs from the call, in the order tool, operation key, arguments (renamed from request id by OPK-015)")
@@ -40,7 +41,7 @@ class ClaimsAndDigestTest {
     @Test
     @DisplayName("ATT-050 a call without an operation key matches claims whose operation key is empty, and only those")
     void callWithoutOperationKey() {
-        AttestationClaims whoami = new AttestationClaims("claude:s1", "ledger_whoami", "", DIGEST, 1L);
+        AttestationClaims whoami = new AttestationClaims("claude:s1", "ledger_whoami", "", DIGEST, 1L, KEY_ID);
         assertThat(whoami.firstMismatch("ledger_whoami", null, DIGEST)).isEmpty();
         assertThat(whoami.firstMismatch("ledger_whoami", "", DIGEST)).isEmpty();
         assertThat(whoami.firstMismatch("ledger_whoami", "r1", DIGEST)).hasValue(AttestationClaims.Field.OPERATION_KEY);
@@ -50,7 +51,7 @@ class ClaimsAndDigestTest {
     @Test
     @DisplayName("ATT-050 ATA-021 a claim for an attachment tool carries its hyphenated name and an empty operation key, and matches only that tool")
     void attachmentToolClaim() {
-        AttestationClaims chunk = new AttestationClaims("claude:s1", "artifact-chunk", "", DIGEST, 1L);
+        AttestationClaims chunk = new AttestationClaims("claude:s1", "artifact-chunk", "", DIGEST, 1L, KEY_ID);
         assertThat(chunk.firstMismatch("artifact-chunk", null, DIGEST)).isEmpty();
         assertThat(chunk.firstMismatch("artifact-chunk", "", DIGEST)).isEmpty();
         assertThat(chunk.firstMismatch("artifact-chunk", "r1", DIGEST)).hasValue(AttestationClaims.Field.OPERATION_KEY);
@@ -75,9 +76,9 @@ class ClaimsAndDigestTest {
     @DisplayName("OPK-015 the claims carry the operation key as given (any text, empty included) and answer it by operationKey(); the order of the mismatch checks is tool, operation key, arguments")
     void claimsCarryTheOperationKey() {
         String key = "op-key 한글/with.dots and spaces";
-        AttestationClaims claims = new AttestationClaims("claude:s1", "ledger_save", key, DIGEST, 1L);
+        AttestationClaims claims = new AttestationClaims("claude:s1", "ledger_save", key, DIGEST, 1L, KEY_ID);
         assertThat(claims.operationKey()).isEqualTo(key);
-        assertThat(new AttestationClaims("claude:s1", "ledger_save", "", DIGEST, 1L).operationKey()).isEmpty();
+        assertThat(new AttestationClaims("claude:s1", "ledger_save", "", DIGEST, 1L, KEY_ID).operationKey()).isEmpty();
         assertThat(claims.firstMismatch("ledger_save", key, DIGEST)).isEmpty();
         // a key that differs only in case or by one character is another key
         assertThat(claims.firstMismatch("ledger_save", key.toUpperCase(), DIGEST))
@@ -86,7 +87,7 @@ class ClaimsAndDigestTest {
                 .hasValue(AttestationClaims.Field.OPERATION_KEY);
         assertThat(claims.firstMismatch("ledger_link", key + "x", OTHER_DIGEST)).hasValue(AttestationClaims.Field.TOOL);
         assertThat(claims.firstMismatch("ledger_save", key, OTHER_DIGEST)).hasValue(AttestationClaims.Field.ARGUMENTS);
-        assertThatThrownBy(() -> new AttestationClaims("claude:s1", "ledger_save", null, DIGEST, 1L))
+        assertThatThrownBy(() -> new AttestationClaims("claude:s1", "ledger_save", null, DIGEST, 1L, KEY_ID))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("operationKey");
     }
 

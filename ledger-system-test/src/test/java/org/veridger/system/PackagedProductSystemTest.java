@@ -223,7 +223,7 @@ class PackagedProductSystemTest {
         List<String> tables = owner.rows("SELECT table_name FROM information_schema.tables WHERE table_schema = '"
                 + schema + "'").stream().map(row -> row.get("table_name")).toList();
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
-                "request_receipt", "session_key", "session_token", "session_grant", "schema_history");
+                "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         schemaHistoryAfterMigrate = schemaHistory(schema);
         assertThat(schemaHistoryAfterMigrate).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
                 .isEqualTo("SUCCEEDED"));
@@ -236,7 +236,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(5)
-    @DisplayName("SYS-005: the owner sets up the project and grants directly for two sessions with the commands of the product")
+    @DisplayName("SYS-005: the owner sets up the project, registers the host key that the hook printed and grants directly for two sessions with the commands of the product")
     void ownerSetup() throws IOException {
         // The real install in its order (ATA-036, ATA-037): prepare-host makes the folders (it is not run here: it needs an
         // elevated prompt for the ACLs, section 21), then setup makes the first attachment key (its folder, owner-only, if it is not
@@ -267,6 +267,19 @@ class PackagedProductSystemTest {
         JavaProcess.Result listed = cli(true, null, "grants", author);
         assertThat(listed.exit()).as(listed.streams()).isZero();
         assertThat(listed.out()).contains(author, projectId, "issue", "spec", "task", "deliverable", "verify");
+
+        // the hook of this PC prints the host key for the server name of the host (ledger); the owner compares the fingerprint
+        // and registers the key. Every session of this PC is proven by it, the grants decide what a session may do
+        JavaProcess.Result printed = hook(keys, "", "host-key", "ledger");
+        assertThat(printed.exit()).as(printed.streams()).isZero();
+        String publicKey = printedLine(printed.out(), "public-key: ");
+        String fingerprint = printedLine(printed.out(), "fingerprint: ");
+        assertThat(printedLine(printed.out(), "server: ")).isEqualTo("ledger");
+        JavaProcess.Result registered = cli(true, null, "host-key-register", "system-pc", publicKey, fingerprint);
+        assertThat(registered.exit()).as(registered.streams()).isZero();
+        JavaProcess.Result keyList = cli(true, null, "host-key-list");
+        assertThat(keyList.exit()).as(keyList.streams()).isZero();
+        assertThat(keyList.out()).contains("system-pc", fingerprint);
 
         secondHostId = "rev" + UUID.randomUUID().toString().substring(0, 8);
         secondAuthor = "claude:" + secondHostId;
@@ -560,7 +573,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(11)
-    @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook is refused by the packaged server and writes nothing")
+    @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
     void unsignedWriteIsRefused() throws IOException {
         require(client, "SYS-007");
         CallToolResult result = send(client, "ledger_issue_save", Map.of("operationKey", UUID.randomUUID().toString(),
@@ -572,6 +585,18 @@ class PackagedProductSystemTest {
         assertThat(envelope.path("ok").asBoolean()).isFalse();
         assertThat(envelope.path("data").isNull()).isTrue();
         assertThat(envelope.path("error").path("code").asString()).isEqualTo("HOST_ATTESTATION_REQUIRED");
+        assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
+        assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
+
+        // a plain author, as the hooks of the versions 4 to 10 sent it, is not proven by anything
+        Map<String, Object> plain = new LinkedHashMap<>(Map.of("operationKey", UUID.randomUUID().toString(),
+                "project_id", projectId, "title", "plain", "category", "ARC", "severity", "P2", "symptom", "b",
+                "root_cause", "c", "reason", REASON));
+        plain.put("_hostAttestation", author);
+        CallToolResult unsigned = send(client, "ledger_issue_save", plain);
+        assertThat(unsigned.isError()).as("the plain author must fail, got %s", unsigned.content()).isTrue();
+        assertThat(mapper.valueToTree(unsigned.structuredContent()).path("error").path("code").asString())
+                .isEqualTo("ATTESTATION_UNSIGNED");
         assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
         assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
     }
@@ -673,8 +698,20 @@ class PackagedProductSystemTest {
         assertThat(updated.isObject()).as("the hook answered %s", run.out()).isTrue();
         Map<String, Object> sent = new LinkedHashMap<>();
         updated.properties().forEach(entry -> sent.put(entry.getKey(), mapper.convertValue(entry.getValue(), Object.class)));
-        assertThat(String.valueOf(sent.get("_hostAttestation"))).isEqualTo(expectedAuthor);
+        // the hook signs: the token is ala4.<author>.<tool>... with the author as unpadded base64url in its second part
+        String token = String.valueOf(sent.get("_hostAttestation"));
+        String[] parts = token.split("[.]", -1);
+        assertThat(parts).hasSize(8);
+        assertThat(parts[0]).isEqualTo("ala4");
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)).isEqualTo(expectedAuthor);
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8)).isEqualTo(tool);
         return sent;
+    }
+
+    /** The value of the line of the output of the hook command host-key that starts with {@code prefix}. */
+    private static String printedLine(String output, String prefix) {
+        return output.lines().filter(line -> line.startsWith(prefix)).findFirst()
+                .orElseThrow(() -> new AssertionError("no line " + prefix + " in: " + output)).substring(prefix.length()).strip();
     }
 
     private JsonNode write(String tool, Map<String, Object> input) throws IOException {

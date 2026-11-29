@@ -43,6 +43,8 @@ class NoDriverTest {
                 Arguments.of((Object) new String[] { "grant", "claude:e2e-author", "e2e", "issue" }),
                 Arguments.of((Object) new String[] { "revoke", "claude:e2e-author" }),
                 Arguments.of((Object) new String[] { "grants" }),
+                Arguments.of((Object) new String[] { "host-key-revoke", "work-pc" }),
+                Arguments.of((Object) new String[] { "host-key-list" }),
                 // ATA-008, ATA-022, ATA-031: the commands of the attachments need the ledger database as well
                 Arguments.of((Object) new String[] { "attachments-check" }),
                 Arguments.of((Object) new String[] { "attachments-check", "--purge-orphans" }),

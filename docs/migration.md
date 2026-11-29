@@ -119,7 +119,7 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
    The import writes the whole ledger; `--owner-account=<account>` runs it as the DDL account, whose
    password is typed with hidden input and is not stored (`--stdin` takes it from the first line of standard input instead and needs `--owner-account`).
    It reads the 1.x schema read only and writes the new schema in one transaction; see What the import does below.
-7. **Review imported grants.** The grants of 1.x are copied directly and work as soon as the client hook stamps the session author id.
+7. **Review imported grants.** The grants of 1.x are copied directly and work as soon as the owner has registered the host key of the client PC (`host-key-register`) and the client hook signs the session author id.
 8. **Check.** Run `ledger-cli mcp-check --url=<its public URL>` and `import-1x --verify-only` (it needs the settings of the 1.x source and
    changes nothing), and run `ledger-cli passkey-code` and register your first passkey in the admin web (the admin token of the installer signs a
    browser in only with `ledger.admin.sign-in=token`; the default is `passkey`). Clients: the tools `execute_sql_reader` and `search_objects_reader` were removed; the read tools replace them. The results of the write

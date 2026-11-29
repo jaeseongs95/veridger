@@ -182,12 +182,15 @@ smoke_hook() {
   client=$1
   event=$2
   expected=$3
+  # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the
+  # author is the second part in unpadded base64url
+  expected_part=$(printf '%s' "$expected" | base64 | tr -d '\n=' | tr '+/' '-_')
   smoke=$(printf '%s' "$event" \
     | "$JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable \
       -jar "$DEST/ledger-client-hook.jar" "$client")
   case $smoke in
-    *'"_hostAttestation":"'"$expected"'"'*) ;;
-    *) die "$client smoke test did not stamp _hostAttestation: $smoke" ;;
+    *'"_hostAttestation":"ala4.'"$expected_part"'.'*) ;;
+    *) die "$client smoke test did not sign _hostAttestation: $smoke" ;;
   esac
 }
 
@@ -198,3 +201,5 @@ case ",$HOSTS," in
   *,antigravity,*|*,gemini,*) smoke_hook antigravity '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke' ;;
 esac
 echo "install-hook.sh: verified ($DEST/ledger-client-hook.jar)."
+echo "install-hook.sh: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,"
+echo "  who registers it with host-key-register: \"$JAVA\" -jar \"$DEST/ledger-client-hook.jar\" host-key <server>"

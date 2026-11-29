@@ -61,11 +61,12 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("antigravityNames")
-    @DisplayName("HK-011 Antigravity MCP names mcp:<server><:|/|_>[<prefix>_]ledger_issue_save (prefix = server, ledger, or veridger) are stamped")
+    @DisplayName("HK-011 Antigravity MCP names mcp:<server><:|/|_>[<prefix>_]ledger_issue_save (prefix = server, ledger, or veridger) are stamped, signed with the host key of the server in the name")
     void antigravityNameCandidatesAreStamped(String name, String server, HookFixture fixture) {
         Run run = fixture.runClean(AGY, AGY.event(name, EMPTY));
-        Attestations.Stamp stamp = fixture.stampCarrier(AGY.author(HookFixture.HOST_ID), "issue_save", EMPTY,
+        Attestations.Stamp stamp = fixture.stampCarrier(server, AGY.author(HookFixture.HOST_ID), "issue_save", EMPTY,
                 AGY.stampedPart(run));
+        assertThat(stamp.claims().tool()).isEqualTo("ledger_issue_save");
         assertThat(run.document()).isEqualTo(AGY.allowed(EMPTY, stamp.token()));
     }
 
@@ -133,11 +134,12 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("artifactOps")
-    @DisplayName("HK-012 ATA-021 call_mcp_tool with Arguments as an object: the five attachment tools are stamped plain, with ServerName prefix, or with canonical gateway prefix (ledger/veridger)")
+    @DisplayName("HK-012 ATA-021 call_mcp_tool with Arguments as an object: the five attachment tools are stamped for their own name, plain, with ServerName prefix, or with canonical gateway prefix (ledger/veridger), with the host key of the ServerName")
     void wrapperArtifactToolsAreStamped(String op, HookFixture fixture) {
         for (String toolName : List.of(op, "t0001sink_" + op, "ledger_" + op, "veridger_" + op)) {
             Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope(toolName, INPUT)));
-            Attestations.Stamp stamp = fixture.stampCarrier(AGY.author(ID), op, INPUT, AGY.echoed(run));
+            Attestations.Stamp stamp = fixture.stampCarrier("t0001sink", AGY.author(ID), op, INPUT, AGY.echoed(run));
+            assertThat(stamp.claims().tool()).as(toolName).isEqualTo(op);
             assertThat(run.document()).as(toolName).isEqualTo(AGY.allowedWrapped(Json.stamped(INPUT, stamp.token())));
         }
     }
@@ -163,6 +165,7 @@ class ToolSelectionTest {
         JsonNode input = Json.tree(Map.of("marker", "namespace"));
         Run run = fixture.runClean(CLAUDE, CLAUDE.event(gateway(op), input));
         Attestations.Stamp stamp = fixture.stamp(CLAUDE, op, input, run);
+        assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
         assertThat(run.document()).isEqualTo(CLAUDE.allowed(input, stamp.token()));
     }
 
@@ -204,8 +207,10 @@ class ToolSelectionTest {
     void gatewayCanonicalPrefixIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "portal"));
         for (String toolName : List.of("mcp__veridger__ledger_ledger_" + op, "mcp__portal__veridger_ledger_" + op)) {
+            String server = toolName.split("__")[1];
             Run run = fixture.runClean(CLAUDE, CLAUDE.event(toolName, input));
-            Attestations.Stamp stamp = fixture.stamp(CLAUDE, op, input, run);
+            Attestations.Stamp stamp = fixture.stampCarrier(server, CLAUDE.author(ID), op, input,
+                    CLAUDE.stampedPart(run));
             assertThat(run.document()).as(toolName).isEqualTo(CLAUDE.allowed(input, stamp.token()));
 
             JsonNode forged = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
@@ -251,7 +256,7 @@ class ToolSelectionTest {
     @DisplayName("HK-012 call_mcp_tool with Arguments as an object: only Arguments is overwritten, still an object, envelope untouched")
     void wrapperObjectArguments(String op, HookFixture fixture) {
         Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope("t0001sink_ledger_" + op, INPUT)));
-        Attestations.Stamp stamp = fixture.stampCarrier(AGY.author(ID), op, INPUT, AGY.echoed(run));
+        Attestations.Stamp stamp = fixture.stampCarrier("t0001sink", AGY.author(ID), op, INPUT, AGY.echoed(run));
         assertThat(run.document()).isEqualTo(AGY.allowedWrapped(Json.stamped(INPUT, stamp.token())));
     }
 
@@ -262,7 +267,7 @@ class ToolSelectionTest {
         Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope("t0001sink_ledger_" + op, Json.MAPPER.writeValueAsString(INPUT))));
         JsonNode text = AGY.echoed(run);
         assertThat(text.isString()).as("Arguments stays JSON text").isTrue();
-        Attestations.Stamp stamp = fixture.stampCarrier(AGY.author(ID), op, INPUT, Json.of(text.stringValue()));
+        Attestations.Stamp stamp = fixture.stampCarrier("t0001sink", AGY.author(ID), op, INPUT, Json.of(text.stringValue()));
         assertThat(run.document()).isEqualTo(AGY.allowedWrapped(
                 Json.MAPPER.writeValueAsString(Json.stamped(INPUT, stamp.token()))));
     }
@@ -360,7 +365,7 @@ class ToolSelectionTest {
     void wrapperUnknownFieldsSurvive(HookFixture fixture) {
         JsonNode input = Json.tree(new UnknownFields(new Unknown(List.of(1, 2, Map.of("b", Json.of("null")))), "한글"));
         Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope("ledger_batch", input)));
-        Attestations.Stamp stamp = fixture.stampCarrier(AGY.author(ID), "batch", input, AGY.echoed(run));
+        Attestations.Stamp stamp = fixture.stampCarrier("t0001sink", AGY.author(ID), "batch", input, AGY.echoed(run));
         assertThat(run.document()).isEqualTo(AGY.allowedWrapped(Json.stamped(input, stamp.token())));
     }
 }

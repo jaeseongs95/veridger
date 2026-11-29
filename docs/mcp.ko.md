@@ -151,12 +151,18 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 - 정확한 인자 이름, JSON 자료형, 필수 필드는 연결한 서버의 `tools/list` 스키마를 사용합니다. 위 표에서 각 도구의 동작과 권한 범위를 확인합니다.
 - `ok`가 `true`이면 `data`에 도구 결과가 있습니다. `ok`가 `false`이면 `error.code`에서 고정 오류 코드를, `error.details`에서 오류 맥락을, `error.issues`에서 필드 오류를 확인합니다. 필드 오류는 `path`, `reason`, 해당하는 경우 `allowed` 값을 제공합니다.
+- 쓰기 도구, `ledger_whoami`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에는 예약 인자 `_hostAttestation`도 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. 조회 도구에는 증명이 붙지 않습니다.
 - 조회 도구는 전송 계층 인증 정보가 필요합니다. `ledger_whoami`는 호스트 증명도 필요합니다. 작성 도구는 영향을 받는 프로젝트마다 해당 동작의 유효 권한이 필요합니다. 검토 도구는 검토자 규칙도 적용합니다. [장부 개념](concepts.ko.md#개념)
 
 | 오류 코드 | 처리 방법 |
 |---|---|
 | `VALIDATION_FAILED` | `error.issues`가 가리키는 필드를 고칩니다. |
 | `HOST_ATTESTATION_REQUIRED` | 호스트가 세션 증명을 추가했는지 확인합니다. [에이전트 연결 확인](client-hooks.ko.md#연결-확인) |
+| `ATTESTATION_UNSIGNED` | 값이 평문 `<vendor>:<session-id>`입니다. 클라이언트 훅을 서명 형식으로 갱신합니다. |
+| `ATTESTATION_MALFORMED` | 값이 올바른 서명 토큰이 아닙니다(옛 버전의 토큰 포함). 직접 쓰지 말고 클라이언트 훅이 만들게 합니다. |
+| `ATTESTATION_SIGNATURE_INVALID` | 이 서버에 등록된 유효한 호스트 키 중 서명과 맞는 것이 없습니다. PC의 키가 등록되지 않았거나, 폐기되었거나, 틀린 경우이며 셋 모두 같은 응답입니다. `host-key <server>`로 키를 출력해 소유자에게 `host-key-register`로 등록해 달라고 요청합니다. |
+| `ATTESTATION_BINDING_MISMATCH` | 토큰이 다른 도구, `operationKey` 또는 인자에 대해 서명되었습니다(`error.details.field`가 어느 쪽인지 알려 줍니다). 훅이 서명한 뒤에는 호출을 바꾸지 않습니다. |
+| `ATTESTATION_TIME_WINDOW` | 발급 시각이 서버 시각에서 `ledger.attestation.window`보다 벌어져 있습니다. 클라이언트 PC의 시계를 확인합니다. |
 | `SESSION_NOT_GRANTED` | 대상 프로젝트에서 해당 세션의 유효 권한을 확인합니다. |
 | `VERSION_CONFLICT` | 최신 행 버전과 달라진 내용을 확인하고 다시 시도합니다. |
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |

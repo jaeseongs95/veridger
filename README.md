@@ -38,7 +38,7 @@ Review Go/No-Go evidence by milestone and check which criteria passed independen
 
 1. Download the [latest release](https://github.com/jaeseongs95/veridger/releases/latest). Prepare Java 25, PostgreSQL, and its JDBC driver. Windows also requires WinSW.
 2. Run the installer for your host. See the [Linux instructions](docs/installation.md#linux-server) or [Windows instructions](docs/installation.md#windows-a-personal-pc-or-a-server).
-3. Create a project in the admin console, connect your agent to the `/mcp` endpoint, install its hook, and grant the session the permissions it needs. [Client setup](docs/client-hooks.md)
+3. Create a project in the admin console, connect your agent to the `/mcp` endpoint, install its hook, register the host key of the PC with `host-key-register`, and grant the session the permissions it needs. [Client setup](docs/client-hooks.md)
 
 ## Documentation
 

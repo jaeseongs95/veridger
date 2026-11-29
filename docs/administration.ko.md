@@ -5,7 +5,7 @@
 ## 소유자 점검 순서
 
 1. 소유자 로그인 방식을 선택하고 로그인할 수 있는지 확인합니다. 소유자 인증 정보와 MCP Bearer 인증 정보는 분리해 관리합니다. [관리 웹](#관리-웹)을 참조합니다.
-2. 프로젝트를 만들고 접근할 호스트와 세션을 확인합니다. 부여하기 전에 `ledger_whoami`로 세션을 확인하고, 작업이 바뀌면 **세션 권한**에서 권한을 수정하거나 해제합니다.
+2. 클라이언트 PC마다 호스트 키를 등록합니다(`host-key-register`). 프로젝트를 만들고 접근할 호스트와 세션을 확인합니다. 부여하기 전에 `ledger_whoami`로 세션을 확인하고, 작업이 바뀌면 **세션 권한**에서 권한을 수정하거나 해제합니다.
 3. **첨부**에서 저장한 근거를 확인합니다. 인스턴스 점검, 백업, 업데이트, 복구는 [운영 및 장애 대응](operations.ko.md)을 따릅니다.
 
 프로젝트의 기록을 조회하고 관리하는 방법은 [사용자 가이드](user-guide.ko.md)를 참조합니다.
@@ -29,6 +29,9 @@
 | `grant` | `grant <author> <project> <scope>... [--note=<text>] [--expires=<ISO-8601 with Z or an offset>]` | 작성자(`<vendor>:<session-id>`)에게 프로젝트의 범위를 바로 부여합니다 |
 | `revoke` | `revoke <author> [<project> [<scope>]]` | 유효한 부여를 회수합니다 |
 | `grants` | `grants [<author>]` | 유효한 부여를 나열합니다 |
+| `host-key-register` | `host-key-register <label> <public-key-or-block> <fingerprint>` | 클라이언트 PC에서 훅의 `host-key <server>`가 출력한 공개키를 그 PC를 나타내는 라벨로 등록합니다. 둘째 인자는 키만이거나 출력된 세 줄이며, 지문이 키와 맞지 않으면 거절합니다. 같은 라벨에 같은 키를 다시 등록하면 아무것도 바뀌지 않고, 같은 키를 다른 라벨로 등록하거나 유효한 라벨에 다른 키를 등록하면 거절합니다 |
+| `host-key-revoke` | `host-key-revoke <fingerprint-or-label>` | 지문이나 라벨이 가리키는 유효한 호스트 키를 닫습니다. 행은 닫힌 채 남으며, 그 PC의 키를 다시 등록할 때까지 그 PC의 세션은 거절됩니다(`ATTESTATION_SIGNATURE_INVALID`). 세션의 부여는 그대로 남습니다 |
+| `host-key-list` | `host-key-list` | 유효한 호스트 키를 라벨, 지문, 등록 시각, 등록한 사람과 함께 나열합니다 |
 | `attachments-check` | `attachments-check [--purge-orphans]` | 첨부를 그 파일 및 키와 맞춰 봅니다. 어느 행도 가리키지 않는 파일과 `attachments-rekey`가 대체한 파일은 지우지 않고 `orphans/`로 옮기며, `orphans/`에 있던 파일의 행이 다시 생겼으면 되돌립니다. 보고서는 건수와, 없어졌거나 손상되었거나 어느 이력 행도 가리키지 않는 첨부의 ID(저장 키나 경로는 출력하지 않습니다)를 보여 주고, 없어졌거나 손상된 첨부가 있으면 종료 코드는 `1`입니다. 키 파일이 없거나 디스크를 읽을 수 없으면 점검은 그 오류로 멈추며, 손상된 파일로 보고하지 않습니다. `--purge-orphans`는 먼저 `orphans/`에서 어느 행도 가리키지 않는 파일을 지우고(행이 다시 생긴 파일은 지우지 않고 점검이 되돌립니다) 그 수를 감사 기록에 남깁니다 |
 | `attachments-rekey` | `attachments-rekey --from=<keyId>` | 키 `<keyId>`로 쓴 첨부 파일을 활성 키 `ledger.attachments.active-key-id`(다른 키여야 합니다)로 다시 씁니다. 옛 파일은 `ledger.attachments.orphan-grace`가 지난 뒤 `attachments-check`가 `orphans/`로 옮깁니다 |
 | `attachments-key-create` | `attachments-key-create` | 키 디렉터리에 새 256비트 키 파일을 만들고(서비스 계정만 읽을 수 있습니다. Windows에서는 설치한 사용자와, 읽기만 하는 LocalService) 키 ID를 출력합니다. 키 자체는 출력하지 않으며, 새 업로드를 그 키로 쓰려면 `ledger.attachments.active-key-id`를 그 값으로 설정합니다 |
@@ -40,6 +43,8 @@
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | 서비스 정의(systemd 유닛, Windows에서는 WinSW 설정)와 설정을 씁니다. 설치기가 호출합니다 |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | 호스트의 파일을 준비합니다(root로, Windows에서는 관리자 권한으로 실행). 폴더를 소유자·모드 또는 ACL(Windows에서는 LocalService의 접근과 설치한 사용자의 비밀 폴더)과 함께 만들고, jar와 드라이버(Windows에서는 WinSW도)를 복사하고, `render-deploy`가 쓰는 것을 씁니다. 설치기가 호출합니다 |
 | `install-default` | `install-default <name>` | 시드 번들에서 설치 기본값 하나(`instance-name`, `mcp-port`, `admin-port`)를 출력합니다. 설치기가 기본값을 이것으로 받습니다 |
+
+호스트 키는 PC(PC 계정과 MCP 서버 이름)를 증명하고, 그 PC의 각 세션이 무엇을 할 수 있는지는 부여가 정합니다. 라벨은 영문자나 숫자로 시작하고 영문자, 숫자, `.`, `_`, `-`가 이어지며 최대 100자이고 지문의 모양(16진수 64자)이 아니어야 합니다. 예: `work-pc`. `host-key-register`와 `host-key-revoke`는 소유자 감사 기록에 `HOST_KEY_REGISTERED`와 `HOST_KEY_REVOKED`를 남깁니다. MCP 도구나 관리 웹 화면으로는 키를 등록할 수 없습니다. PC 쪽 절차는 [에이전트 연동](client-hooks.ko.md#연결-확인)을 참조합니다.
 
 ## 관리 웹
 
@@ -67,6 +72,6 @@
   BLOB 없음, 자격 증명은 바꾸거나 삭제하지 않고 닫는 것도 별도의 행입니다).
 - **브라우저 보안.** Spring Security가 CSRF 토큰, 기본으로 `Secure`인 `SameSite=Strict` 세션 쿠키, `Host` 허용 목록, 콘텐츠 보안 정책을 제공합니다.
 - **화면.** 키보드로 탐색할 수 있는 사이드바에서 장부를 조회하고 프로젝트와 세션 권한을 관리합니다. 첨부, JDBC 드라이버, 패스키, 업데이트도 이곳에서 엽니다. 목록과 양식은 한국어와 영어를 지원합니다. 시각은 UTC로 전송하고 브라우저의 시간대로 표시합니다.
-- **부여.** 세션은 작성자별 카드로 묶여 호스트 배지와 세션 ID를 분리해 보여 주며, 저장 형식은 기존 `<vendor>:<session-id>`를 그대로 유지합니다. 소유자는 키 등록이나 세션별 토큰 발급 없이 모달에서 호스트(`claude`, `gemini` 또는 직접 입력)와 세션 ID를 나누어 입력하고(`<vendor>:<session-id>`를 붙여넣으면 자동 분리), 프로젝트의 모든 권한 범위를 한 번에 원자적으로 동기화하거나, 확인 모달을 통해 부여를 회수합니다.
+- **부여.** 세션은 작성자별 카드로 묶여 호스트 배지와 세션 ID를 분리해 보여 주며, 저장 형식은 기존 `<vendor>:<session-id>`를 그대로 유지합니다. 소유자는 이 화면의 키 절차 없이(PC의 호스트 키는 세션별이 아니라 `host-key-register`로 등록합니다) 그리고 세션별 토큰 발급 없이 모달에서 호스트(`claude`, `gemini` 또는 직접 입력)와 세션 ID를 나누어 입력하고(`<vendor>:<session-id>`를 붙여넣으면 자동 분리), 프로젝트의 모든 권한 범위를 한 번에 원자적으로 동기화하거나, 확인 모달을 통해 부여를 회수합니다.
 - **프로젝트 버전.** 버전을 열어 명세, 이슈, 작업, 출시 기준을 조회하고 등록하거나 연결을 변경할 수 있습니다. 에이전트는 `ledger_batch`의 `save` 생성에 `project_version` 이름을 지정하여 하나의 트랜잭션으로 등록과 연결을 처리할 수 있습니다. `ledger_get`에 `include_details=true`를 지정하면 네 가지 항목 모두 `project_versions`를 반환합니다.
 - **업데이트 (`/updates`).** 소유자가 검증된 릴리스의 설치를 요청하면 호스트가 서비스 재시작과 DB 마이그레이션을 처리합니다. [PostgreSQL 스키마 자동 업데이트](installation.ko.md#postgresql-스키마-자동-업데이트)를 참고하세요.

@@ -55,9 +55,9 @@ public sealed interface FileProtection
     /**
      * The protection of {@code fileSystem}, chosen by what it supports ({@link FileKind}): {@link Posix} where it has POSIX
      * permissions, else the {@link Acl} that {@code acl} makes where it has ACLs (only then is it asked, because an account is
-     * looked up for it), else nothing. The three users of this module (the attachments, the secret store, the key store of the hook)
-     * take the choice from here and decide for themselves what a file system with neither view means: the first two refuse it, the
-     * hook leaves the protection of the user profile ({@link Unprotected}).
+     * looked up for it), else nothing. The users of this module (the attachments, the secret store, the OAuth token cache and the
+     * state folder of the hook client) take the choice from here and decide for themselves what a file system with neither view
+     * means: the first ones refuse it, the hook client leaves the protection of the user profile ({@link Unprotected}).
      */
     static Optional<FileProtection> select(FileSystem fileSystem, AclChoice acl) throws IOException {
         return switch (FileKind.of(fileSystem)) {

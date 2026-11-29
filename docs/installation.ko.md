@@ -40,6 +40,7 @@
 | `ledger.mcp.session-idle-timeout` | MCP 서버 | 비활성 Streamable HTTP MCP 세션을 메모리에서 자동 제거하기까지의 유휴 시간, 기본 30m |
 | `ledger.mcp.max-sessions` | MCP 서버 | 메모리에 유지할 수 있는 동시 Streamable HTTP MCP 세션 상한, 기본 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP 서버 | Streamable HTTP SSE keep-alive 핑 주기(`0s`로 설정하면 POST 전용 클라이언트용 비활성화), 기본 30s |
+| `ledger.attestation.window` | MCP 서버 | 호스트 증명의 발급 시각이 서버 시각과 앞뒤로 얼마나 벌어질 수 있는지(1초 이상의 ISO-8601 기간), 기본 PT5M |
 | `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
 | `ledger.admin.agent-token` | 관리 웹 | 필수: 에이전트의 bearer 토큰으로 `ledger.mcp.token`과 같은 값이어야 하고 `ledger.admin.token`과는 달라야 합니다. 관리 웹은 이 토큰을 `AGENT_TOKEN_FORBIDDEN`으로 거절합니다(비밀) |
 | `ledger.admin.allowed-hosts` | 관리 웹 | 허용하는 `Host` 값(DNS 리바인딩 방어), 기본 `127.0.0.1`과 `localhost` |
@@ -260,7 +261,10 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
    그 화면이 `ledger-cli driver-register`로 드라이버를 등록하라고 알려 줍니다(데이터베이스가 없으면 로그인에 쓸 패스키가 없으므로 관리 웹의 드라이버 화면은 콘솔 화면입니다).
 2. 소유자 쪽 설정을 합니다. `project-add`, `code-set`을 실행합니다. 1.x에서 온 경우에는 프로젝트를 직접 만들지 말고 1.x에서 업그레이드를 따릅니다. Linux에서는
    `ledger-cli`를 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
-3. 클라이언트 훅을 설치하고(클라이언트 훅 참조), `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다.
+3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
+4. `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다. 호스트 키는 PC를 증명하고, 각 세션이 무엇을 할 수 있는지는 부여가 정합니다.
+
+클라이언트가 아직 평문 `<vendor>:<session-id>`를 보내는 서버(서명 형식 이전의 훅)를 업그레이드할 때는 서버를 먼저 갱신하고(`migrate`가 호스트 키를 담는 스키마를 적용합니다), 이어서 훅 JAR를 갱신한 다음, 위와 같이 PC마다 호스트 키를 등록합니다. 그 전까지 옛 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 기존 이력과 부여는 바뀌지 않습니다. PC와 서버 사이 시계 차이의 허용 범위는 `ledger.attestation.window`(기본 5분)입니다.
 
 `migrate`는 파일 `V{n}__*.sql`을 순서대로 적용하고, 시도마다 파일의 SHA-256과 함께 `schema_history` 표에 기록합니다. 표는 버전의 시도마다 한 행을
 가지며 열은 `version`, `attempt`, `script`, `digest`, `applied_at`, `outcome`(`SUCCEEDED` 또는 `FAILED`)입니다. 시도 하나는 트랜잭션 하나입니다. 시도는

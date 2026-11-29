@@ -70,6 +70,9 @@ public final class LedgerTestRunners {
                 .withBean("dataSource", DataSource.class, () -> running.bean(DataSource.class),
                         definition -> definition.setDestroyMethodName(""))
                 .withBean("clock", Clock.class, running::clock)
+                // the host key pair of the running context: its key is registered in the schema, so it signs for the restart
+                .withBean(TestKeyRing.class, running::keys)
+                .withUserConfiguration(RestartSigning.class)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     test.accept(context);

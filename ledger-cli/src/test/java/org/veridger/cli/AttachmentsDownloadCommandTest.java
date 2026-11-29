@@ -138,10 +138,22 @@ class AttachmentsDownloadCommandTest {
         assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
                 "--plan=" + plan, "--out=" + target, "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
         for (String url : new String[] {"ftp://example.test", "http://user:secret@example.test", "http://example.test?a=b",
-                "http://example.test#fragment", "not a url", "http:///missing-host"}) {
+                "http://example.test#fragment", "example.test", "not a url", "http:///missing-host"}) {
             assertThat(run(cli, new RecordingOutput(), plan, target, url).code())
                     .contains(ErrorCode.INVALID_OPTION_VALUE);
         }
+        assertThat(target).doesNotExist();
+    }
+
+    @Test
+    void withoutAnUrlTheLocalServerIsTried(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        var outcome = cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
+                "--plan=" + plan, "--out=" + target);
+        assertThat(outcome.code()).isNotEmpty();
+        assertThat(outcome.refusal().orElseThrow().arguments())
+                .anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
         assertThat(target).doesNotExist();
     }
 

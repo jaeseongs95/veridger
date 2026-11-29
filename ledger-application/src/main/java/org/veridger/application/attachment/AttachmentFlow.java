@@ -212,6 +212,20 @@ public class AttachmentFlow {
     }
 
     public Page read(String actor, String attachmentId, int seq, long offsetBytes, int maxBytes) {
+        checkPage(offsetBytes, maxBytes);
+        return page(service.fileView(actor, attachmentId, seq), offsetBytes, maxBytes);
+    }
+
+    /**
+     * Read side of a download ticket: the reader is the author that the ticket names, already authenticated when the ticket
+     * was issued (a signed attestation), so no attestation is asked for again; the grants are checked on every transfer.
+     */
+    public Page read(AuthorId reader, String attachmentId, int seq, long offsetBytes, int maxBytes) {
+        checkPage(offsetBytes, maxBytes);
+        return page(service.downloadView(reader, attachmentId, seq), offsetBytes, maxBytes);
+    }
+
+    private static void checkPage(long offsetBytes, int maxBytes) {
         if (offsetBytes < 0) {
             throw ValidationException.invalid("offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
@@ -219,7 +233,9 @@ public class AttachmentFlow {
             throw ValidationException.invalid("maxBytes", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
-        FileView view = service.fileView(actor, attachmentId, seq);
+    }
+
+    private Page page(FileView view, long offsetBytes, int maxBytes) {
         AttachmentStore.Page page = store.at(view.current().storageDirectory())
                 .read(view.current().storageKey(), view.current().keyId(), offsetBytes, maxBytes);
         return new Page(

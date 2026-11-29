@@ -9,6 +9,7 @@ import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.regex.Pattern;
 
 /**
  * The text forms of an Ed25519 public key: X.509 SubjectPublicKeyInfo (DER) in standard base64, which is what the
@@ -18,6 +19,7 @@ import java.util.Base64;
 public final class PublicKeys {
 
     private static final String ALGORITHM = "Ed25519";
+    private static final Pattern FINGERPRINT = Pattern.compile("[0-9a-f]{64}");
 
     private PublicKeys() {
     }
@@ -61,6 +63,11 @@ public final class PublicKeys {
     /** SHA-256 of the X.509 DER bytes, 64 lower-case hex characters. */
     public static String fingerprint(PublicKey key) {
         return Sha256Hex.of(key.getEncoded());
+    }
+
+    /** Whether the text is a fingerprint in the form {@link #fingerprint} writes: 64 lower-case hex characters. */
+    public static boolean isFingerprint(String text) {
+        return text != null && FINGERPRINT.matcher(text).matches();
     }
 
     /** The text that stands for the same key in one canonical form (what the server stores). */

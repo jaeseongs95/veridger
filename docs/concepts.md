@@ -4,10 +4,12 @@
 
 ## Concepts
 
-- **Author identity is stamped by the host hook, not claimed by the model.** Every MCP request authenticates over HTTP with the
-  configured `Bearer` token `ledger.mcp.token`, and every write call and `ledger_whoami` carries the reserved key `_hostAttestation`
-  set to `<vendor>:<session-id>`, which the client host hook stamps and models must omit. For example, the author is `claude:1f2e3d4c`
-  or `gemini:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument.
+- **Author identity is signed by the host hook, not claimed by the model.** Every MCP request authenticates over HTTP with the
+  configured `Bearer` token `ledger.mcp.token`, and every write call and `ledger_whoami` carries the reserved key `_hostAttestation`,
+  a token that the client host hook signs with the host key of its PC and that models must omit. The token names the author
+  `<vendor>:<session-id>` and is bound to the tool, the `operationKey` and the arguments of the call. For example, the author is `claude:1f2e3d4c`
+  or `gemini:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument. The server accepts a signature
+  only from a host key that the owner registered with `host-key-register`; a plain `<vendor>:<session-id>` is refused (`ATTESTATION_UNSIGNED`).
 - **Writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
   the admin web). Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and project versions have corresponding scopes. Author-side state changes and relationships require
@@ -79,4 +81,4 @@
   and MySQL do), all three must be utf8mb4: the default character set of the database of the JDBC URL (the schema that is checked), the variable
   character_set_server and the character set of the connection. `migrate` refuses to go on, before it changes anything, when the first two are not.
 
-A direct MCP caller is authenticated on HTTP by the configured `Bearer` token `ledger.mcp.token`, paired with the host-stamped `_hostAttestation`.
+A direct MCP caller is authenticated on HTTP by the configured `Bearer` token `ledger.mcp.token`, paired with the host-signed `_hostAttestation`.

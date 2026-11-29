@@ -115,8 +115,8 @@ public final class ToolBinding {
 
     /**
      * Binds the arguments and calls the tool. The tool name and the RFC 8785 digest of the raw arguments are bound to
-     * {@link ToolScope} for the call (v4.x authenticates callers via the host-stamped {@code <vendor>:<session-id>}
-     * {@code _hostAttestation} value, while the canonical arguments digest remains available in scope for diagnostics).
+     * {@link ToolScope} for the call: the author attestation of the host ({@code _hostAttestation}, signed by the host key
+     * of the PC) is bound to exactly this tool and these arguments, and the gate checks that.
      *
      * @throws ValidationException when the arguments do not fit the tool
      */
@@ -157,9 +157,9 @@ public final class ToolBinding {
     }
 
     /**
-     * Computes the RFC 8785 SHA-256 digest of the raw arguments when {@code _hostAttestation} is present. In v4.x,
-     * host attestation uses the host-stamped {@code <vendor>:<session-id>} identity rather than cryptographic signatures,
-     * while non-JSON arguments leave the digest {@code null} and log a debug diagnostic.
+     * Computes the RFC 8785 SHA-256 digest of the raw arguments when {@code _hostAttestation} is present (the member itself
+     * is left out of the digest). Non-JSON arguments leave the digest {@code null}, so no attestation matches them, and log a
+     * debug diagnostic.
      */
     private String argumentsDigest(Map<String, Object> given) {
         if (!given.containsKey(ArgumentsDigest.ATTESTATION_MEMBER)) {

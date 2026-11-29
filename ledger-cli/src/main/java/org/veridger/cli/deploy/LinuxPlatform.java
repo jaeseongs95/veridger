@@ -13,6 +13,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.veridger.cli.secret.SecretFolder;
+import org.veridger.files.FileKind;
 import org.springframework.stereotype.Component;
 
 /**
@@ -89,7 +90,7 @@ final class LinuxPlatform implements ServicePlatform {
         Path lib = hostPath(root, layout.lib());
         Path etc = hostPath(root, layout.etc());
         FileSystem fileSystem = lib.getFileSystem();
-        host.requireView(fileSystem, "posix");
+        host.requireKind(fileSystem, FileKind.POSIX);
         // the accounts are looked up before the first change: a host without the service user is refused with nothing done
         UserPrincipal user = accounts.user(fileSystem, layout.serviceUser());
         GroupPrincipal group = accounts.group(fileSystem, layout.serviceUser());

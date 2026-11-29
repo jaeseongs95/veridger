@@ -23,7 +23,7 @@ for a client is stated in the release notes ([2.0.0](release-notes/2.0.0.md), [2
 | [README](../README.md) | Get an overview, see the admin console and quality badges, and get started. |
 | [User guide](user-guide.md) | Navigate projects, versions, specifications, issues, tasks, release criteria, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
-| [Agent integration](client-hooks.md) | Connect an MCP client and install and verify the host hook. |
+| [Agent integration](client-hooks.md) | Connect an MCP client, install the host hook, register the host key of the PC, and verify the connection. |
 | [Practical workflows](workflows.md) | Coordinate multiple agents, review evidence independently, and make release decisions. |
 | [Architecture](architecture.md) | Understand the modules, domain model, transactions, and trust boundaries. |
 | [MCP reference](mcp.md) | Find tool inputs, outputs, errors, and permission requirements. |

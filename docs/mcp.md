@@ -156,12 +156,18 @@ The session that opened an issue can review a fix made by someone else. An owner
 
 - Use the connected server's `tools/list` schemas for the exact parameter names, JSON types, and required fields. The tool tables above describe each operation and its scope.
 - When `ok` is `true`, read the tool's result in `data`. When `ok` is `false`, read `error.code` for the stable error token, `error.details` for context, and `error.issues` for field errors. A field error gives its `path`, `reason`, and `allowed` values where applicable.
+- The write tools, `ledger_whoami` and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`) also carry the reserved argument `_hostAttestation`: a token `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. The read tools carry no attestation.
 - Read tools require the transport credential. `ledger_whoami` also needs the host identity. Author writes require a live grant for the operation on each affected project. Reviewer writes additionally enforce the reviewer rules. See [Ledger concepts](concepts.md#concepts).
 
 | Error code | Handle it by |
 |---|---|
 | `VALIDATION_FAILED` | Correct the fields identified in `error.issues`. |
 | `HOST_ATTESTATION_REQUIRED` | Confirm the host added the session proof. See the [agent integration checklist](client-hooks.md#verify-the-connection). |
+| `ATTESTATION_UNSIGNED` | The value is a plain `<vendor>:<session-id>`. Update the client hook to the signed form. |
+| `ATTESTATION_MALFORMED` | The value is not a valid signed token (an older token version included). Let the client hook make it; do not write it by hand. |
+| `ATTESTATION_SIGNATURE_INVALID` | No live host key registered on this server matches the signature: the key of the PC is not registered, was revoked or is wrong. All three give the same answer. Print the key with `host-key <server>` and ask the owner to register it with `host-key-register`. |
+| `ATTESTATION_BINDING_MISMATCH` | The token was signed for another tool, `operationKey` or arguments (`error.details.field` names which). Do not change a call after the hook signed it. |
+| `ATTESTATION_TIME_WINDOW` | The issue time is outside `ledger.attestation.window` from the server time. Check the clock of the client PC. |
 | `SESSION_NOT_GRANTED` | Confirm the session's live scope on the target project. |
 | `VERSION_CONFLICT` | Read the latest row version and review the changes before trying again. |
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |

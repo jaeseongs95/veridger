@@ -14,6 +14,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.cli.CliOptions;
@@ -121,7 +122,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         Path etc = hostPath(root, layout.etc());
         Path logs = hostPath(root, layout.logs());
         FileSystem fileSystem = lib.getFileSystem();
-        host.requireView(fileSystem, "acl");
+        host.requireKind(fileSystem, FileKind.ACL);
         UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
         UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
         UserPrincipal service = accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE);

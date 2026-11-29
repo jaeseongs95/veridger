@@ -30,6 +30,7 @@ import java.util.stream.Stream;
  */
 class ArchitectureTest {
 
+    private static final String KEYS_PACKAGE = "org.veridger.hook.keys..";
     private static final String RESIDENT_PACKAGE = "org.veridger.hook.resident..";
 
     private static final JavaClasses hook = new ClassFileImporter()
@@ -69,9 +70,9 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("HK-018 file system APIs (java.nio.file, java.nio.channels, java.io.File*) are used only by the resident package (the state folder, the instance lock)")
-    void fileSystemOnlyInResidentPackage() {
-        noClasses().that().resideOutsideOfPackage(RESIDENT_PACKAGE)
+    @DisplayName("HK-018 file system APIs (java.nio.file, java.nio.channels, java.io.File*) are used only by the classes of the keys package (the key store) and of the resident package (the state folder, the instance lock)")
+    void fileSystemOnlyInKeysPackage() {
+        noClasses().that().resideOutsideOfPackages(KEYS_PACKAGE, RESIDENT_PACKAGE)
                 .should().dependOnClassesThat().resideInAnyPackage("java.nio.file..", "java.nio.channels..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.io.File")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.io.FileInputStream")
@@ -80,6 +81,8 @@ class ArchitectureTest {
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.io.FileWriter")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.io.RandomAccessFile")
                 .check(hook);
+        // the packages exist in the imported classes: the rule above is not vacuous for them
+        assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.keys".equals(type.getPackageName()))).isTrue();
         assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.resident".equals(type.getPackageName()))).isTrue();
     }
 
