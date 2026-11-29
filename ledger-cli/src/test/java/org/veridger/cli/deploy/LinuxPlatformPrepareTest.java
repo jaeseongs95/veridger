@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.deploy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.IOException;
+import java.nio.file.FileSystem;
+import java.nio.file.Path;
+import java.nio.file.attribute.GroupPrincipal;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.secret.SecretFolder;
+import org.veridger.files.PosixAccess;
+import org.veridger.files.WellKnownAccount;
+
+/**
+ * What {@code prepare-host} does on a Linux server ({@link LinuxPlatform#prepare}): which folders it makes with which owner and mode,
+ * in which order, what it reads first so that a failed run can put it back, and what it puts back. The file operations are those of
+ * {@link HostFiles} (a test double here, because only root may give a folder to another account); the accounts are played.
+ */
+class LinuxPlatformPrepareTest {
+
+    private static final UserPrincipal SERVICE_USER = () -> "veridger";
+    private static final GroupPrincipal SERVICE_GROUP = () -> "veridger";
+
+    private final HostAccounts accounts = new HostAccounts() {
+        @Override
+        public UserPrincipal user(FileSystem fileSystem, String name) throws IOException {
+            if (!"veridger".equals(name)) {
+                throw new UserPrincipalNotFoundException(name);
+            }
+            return SERVICE_USER;
+        }
+
+        @Override
+        public UserPrincipal wellKnown(FileSystem fileSystem, WellKnownAccount account) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public GroupPrincipal group(FileSystem fileSystem, String name) throws IOException {
+            if (!"veridger".equals(name)) {
+                throw new UserPrincipalNotFoundException(name);
+            }
+            return SERVICE_GROUP;
+        }
+    };
+
+    private final HostFiles host = mock(HostFiles.class);
+    private final LinuxPlatform linux = new LinuxPlatform(accounts, host, new DeployFiles());
+    private final DeployLayout layout = DeployLayout.linux("veridger");
+
+    private List<Path> changedFolders(Path root) {
+        List<Path> changed = new ArrayList<>(List.of(linux.hostPath(root, layout.lib()), linux.hostPath(root, layout.etc()),
+                linux.hostPath(root, layout.etc()).resolve("drivers"), linux.hostPath(root, layout.secretDirectory())));
+        for (SecretFolder folder : SecretFolder.all()) {
+            changed.add(linux.hostPath(root, layout.secretFolder(folder)));
+        }
+        for (String folder : List.of(layout.attachmentKeyDirectory(), layout.driverStateDirectory(), layout.updateDirectory(),
+                layout.data(), layout.attachmentDirectory())) {
+            changed.add(linux.hostPath(root, folder));
+        }
+        return changed;
+    }
+
+    @Test
+    @DisplayName("prepare makes the lib folder root's 0755, the settings folder the service group's 0750, the drivers folder 0755 and every secret, key, data and attachment folder the service user's alone 0700, then copies the jars")
+    void prepareMakesTheFoldersAndCopiesTheJars(@TempDir Path root) throws IOException {
+        Path jars = root.resolve("jars");
+        Path driver = root.resolve("postgresql.jar");
+        when(host.save(any())).thenReturn(Optional.empty());
+        InOrder order = inOrder(host);
+
+        linux.prepare(layout, root, jars, driver, List.of());
+
+        Path lib = linux.hostPath(root, layout.lib());
+        Path etc = linux.hostPath(root, layout.etc());
+        order.verify(host).requireKind(lib.getFileSystem(), org.veridger.files.FileKind.POSIX);
+        order.verify(host).directory(lib, "rwxr-xr-x", null, null);
+        order.verify(host).directory(etc, "rwxr-x---", null, SERVICE_GROUP);
+        order.verify(host).directory(etc.resolve("drivers"), "rwxr-xr-x", null, null);
+        for (Path folder : changedFolders(root).subList(3, changedFolders(root).size())) {
+            order.verify(host).directory(folder, "rwx------", SERVICE_USER, SERVICE_GROUP);
+        }
+        order.verify(host).copyProduct(jars, driver, lib, etc.resolve("drivers"));
+        verify(host, never()).restore(any());
+    }
+
+    @Test
+    @DisplayName("prepare reads what it will change first, in the order it changes it, and only what exists")
+    void prepareReadsWhatItChangesFirst(@TempDir Path root) throws IOException {
+        List<Path> changed = changedFolders(root);
+        Path existing = changed.getFirst();
+        PosixAccess.State state = new PosixAccess.State(SERVICE_USER, SERVICE_GROUP, PosixFilePermissions.fromString("rwxr-xr-x"));
+        when(host.save(any())).thenReturn(Optional.empty());
+        when(host.save(existing)).thenReturn(Optional.of(new HostFiles.Saved(existing, state)));
+
+        linux.prepare(layout, root, root.resolve("jars"), root.resolve("driver.jar"), List.of());
+
+        ArgumentCaptor<Path> saved = ArgumentCaptor.forClass(Path.class);
+        verify(host, org.mockito.Mockito.times(changed.size())).save(saved.capture());
+        assertThat(saved.getAllValues()).containsExactlyElementsOf(changed);
+    }
+
+    @Test
+    @DisplayName("a host without the service user is refused with nothing read and nothing done")
+    void anUnknownServiceUserIsRefusedBeforeAnyChange(@TempDir Path root) throws IOException {
+        DeployLayout other = DeployLayout.linux("nobody-here");
+        LinuxPlatform platform = new LinuxPlatform(accounts, host, new DeployFiles());
+        List<Path> noWrappers = List.of();
+
+        assertThatThrownBy(() -> platform.prepare(other, root, root, root, noWrappers))
+                .isInstanceOf(UserPrincipalNotFoundException.class);
+
+        verify(host, never()).save(any());
+        verify(host, never()).directory(any(), any(), any(), any());
+        verify(host, never()).copyProduct(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("a file system that is not POSIX is refused by the host files before any account is looked up")
+    void aFileSystemWithoutPosixPermissionsIsRefused(@TempDir Path root) throws IOException {
+        doThrow(new FailureException(org.veridger.cli.ErrorCode.HOST_UNSUPPORTED, "posix")).when(host).requireKind(any(), any());
+        List<Path> noWrappers = List.of();
+
+        assertThatThrownBy(() -> linux.prepare(layout, root, root, root, noWrappers)).isInstanceOf(FailureException.class);
+
+        verify(host, never()).save(any());
+        verify(host, never()).directory(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("a failed run puts back what it read, the last first, goes on when one cannot be put back and reports the failure of the run with that one attached")
+    void aFailedRunPutsBackWhatItChanged(@TempDir Path root) throws IOException {
+        List<Path> changed = changedFolders(root);
+        PosixAccess.State state = new PosixAccess.State(SERVICE_USER, SERVICE_GROUP, PosixFilePermissions.fromString("rwxr-xr-x"));
+        List<HostFiles.Saved> saved = new ArrayList<>();
+        for (Path path : changed) {
+            HostFiles.Saved before = new HostFiles.Saved(path, state);
+            saved.add(before);
+            when(host.save(path)).thenReturn(Optional.of(before));
+        }
+        IOException failure = new IOException("disk full");
+        IOException cannotRestore = new IOException("cannot put back");
+        doThrow(failure).when(host).copyProduct(any(), any(), any(), any());
+        doThrow(cannotRestore).when(host).restore(saved.get(2));
+        Path jars = root.resolve("jars");
+        Path driver = root.resolve("driver.jar");
+        List<Path> noWrappers = List.of();
+
+        assertThatThrownBy(() -> linux.prepare(layout, root, jars, driver, noWrappers))
+                .isSameAs(failure).satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(cannotRestore));
+
+        InOrder order = inOrder(host);
+        for (HostFiles.Saved before : saved.reversed()) {
+            order.verify(host).restore(before);
+        }
+    }
+
+    @Test
+    @DisplayName("a failure while a folder is made also puts back what was read, and stops before the jars are copied")
+    void aFailureWhileMakingAFolderStopsTheRun(@TempDir Path root) throws IOException {
+        Path lib = linux.hostPath(root, layout.lib());
+        HostFiles.Saved before = new HostFiles.Saved(lib,
+                new PosixAccess.State(SERVICE_USER, SERVICE_GROUP, PosixFilePermissions.fromString("rwxr-xr-x")));
+        when(host.save(any())).thenReturn(Optional.empty());
+        when(host.save(lib)).thenReturn(Optional.of(before));
+        IOException failure = new IOException("read-only file system");
+        doThrow(failure).when(host).directory(eq(linux.hostPath(root, layout.etc())), any(), any(), any());
+        List<Path> noWrappers = List.of();
+
+        assertThatThrownBy(() -> linux.prepare(layout, root, root, root, noWrappers)).isSameAs(failure);
+
+        verify(host).restore(before);
+        verify(host, never()).copyProduct(any(), any(), any(), any());
+    }
+}

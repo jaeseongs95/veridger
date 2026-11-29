@@ -46,6 +46,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.CliMessages;
@@ -505,6 +506,320 @@ class OAuthAccessTokenProviderTest {
         assertThat(output.warnings()).isEmpty();
     }
 
+    // --- metadata that cannot be used, a registration that is refused, a sign-in that is not completed ---
+
+    private static org.veridger.cli.ErrorKey loginFailure(OAuthAccessTokenProvider provider, URI resource) {
+        Throwable failure = org.assertj.core.api.Assertions.catchThrowable(() -> provider.login(resource));
+        assertThat(failure).isInstanceOf(FailureException.class);
+        return ((FailureException) failure).code();
+    }
+
+    @Test
+    void resourceMetadataThatIsMissingOrNamesNoResourceIsUnusable() throws Exception {
+        try (StubOAuthServer missing = new StubOAuthServer(); StubOAuthServer noResource = new StubOAuthServer()) {
+            missing.override("/.well-known/oauth-protected-resource/mcp", 404, "{}");
+            String servers = "{\"authorization_servers\":[\"" + noResource.origin() + "\"]}";
+            noResource.override("/.well-known/oauth-protected-resource/mcp", 200, servers);
+
+            assertThat(loginFailure(provider(profile("missing"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), new AtomicInteger()), missing.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+            assertThat(loginFailure(provider(profile("no-resource"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), new AtomicInteger()), noResource.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+        }
+    }
+
+    @Test
+    void theMetadataOfTheOriginIsUsedWhenTheOneOfThePathNamesNoAuthorizationServer() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.override("/.well-known/oauth-protected-resource/mcp", 200,
+                    "{\"resource\":\"" + server.origin() + "\",\"authorization_servers\":[]}");
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+
+            assertThat(provider(profile("origin-metadata"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), new AtomicInteger()).login(server.endpoint("/mcp")))
+                    .isEqualTo("access-one");
+            assertThat(server.requestedPaths()).contains("/.well-known/oauth-protected-resource/mcp",
+                    "/.well-known/oauth-protected-resource");
+        }
+    }
+
+    @Test
+    void theAuthorizationMetadataOfTheIssuerIsUsedWhenTheOneOfTheResourceIsIncomplete() throws Exception {
+        try (StubOAuthServer resource = new StubOAuthServer(); StubOAuthServer issuer = new StubOAuthServer()) {
+            resource.override("/.well-known/oauth-protected-resource/mcp", 200, "{\"resource\":\"" + resource.origin()
+                    + "\",\"authorization_servers\":[\"" + issuer.origin() + "\"]}");
+            resource.override("/.well-known/oauth-authorization-server", 200, "{}");
+            issuer.tokenResponse(200, token("access-issuer", "refresh-issuer", 3600));
+
+            assertThat(provider(profile("issuer-metadata"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), new AtomicInteger()).login(resource.endpoint("/mcp")))
+                    .isEqualTo("access-issuer");
+            assertThat(issuer.registrations()).hasSize(1);
+            assertThat(resource.registrations()).isEmpty();
+        }
+    }
+
+    @Test
+    void authorizationMetadataWithoutAnIssuerTakesTheAuthorizationServerOfTheResource() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            String origin = server.origin();
+            server.override("/.well-known/oauth-authorization-server", 200, "{\"authorization_endpoint\":\"" + origin
+                    + "/authorize\",\"token_endpoint\":\"" + origin + "/token\",\"registration_endpoint\":\"" + origin
+                    + "/register\"}");
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+
+            assertThat(provider(profile("no-issuer"), new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(),
+                    new AtomicInteger()).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+        }
+    }
+
+    @Test
+    void authorizationMetadataThatStaysIncompleteOrNamesAnIssuerNobodyListedIsUnusable() throws Exception {
+        try (StubOAuthServer incomplete = new StubOAuthServer(); StubOAuthServer foreign = new StubOAuthServer();
+                StubOAuthServer broken = new StubOAuthServer()) {
+            incomplete.override("/.well-known/oauth-authorization-server", 200, "{}");
+            String endpoints = "\"authorization_endpoint\":\"" + foreign.origin() + "/authorize\",\"token_endpoint\":\""
+                    + foreign.origin() + "/token\",\"registration_endpoint\":\"" + foreign.origin() + "/register\"";
+            foreign.override("/.well-known/oauth-authorization-server", 200,
+                    "{\"issuer\":\"https://somebody-else.example\"," + endpoints + "}");
+            broken.override("/.well-known/oauth-authorization-server", 500, "{}");
+
+            int number = 0;
+            for (StubOAuthServer server : List.of(incomplete, foreign, broken)) {
+                assertThat(loginFailure(provider(profile("unusable-" + number++),
+                        new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(), new AtomicInteger()),
+                        server.endpoint("/mcp"))).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+            }
+        }
+    }
+
+    @Test
+    void aResourceThatIsNotAnHttpAddressWithoutUserInformationOrFragmentIsUnusable() throws Exception {
+        int number = 0;
+        for (String resource : List.of("ftp://example.test/mcp", "mcp-resource", "http://user@example.test/mcp",
+                "http://example.test/mcp#fragment")) {
+            try (StubOAuthServer server = new StubOAuthServer()) {
+                server.override("/.well-known/oauth-protected-resource/mcp", 200,
+                        "{\"resource\":\"" + resource + "\",\"authorization_servers\":[\"" + server.origin() + "\"]}");
+
+                assertThat(loginFailure(provider(profile("resource-" + number++),
+                        new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(), new AtomicInteger()),
+                        server.endpoint("/mcp"))).as(resource).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+            }
+        }
+    }
+
+    @Test
+    void aRegistrationThatIsRefusedOrGivesNoClientEndsTheSignIn() throws Exception {
+        try (StubOAuthServer refused = new StubOAuthServer(); StubOAuthServer noClient = new StubOAuthServer()) {
+            refused.override("/register", 500, "{}");
+            noClient.override("/register", 201, "{\"client_id\":\" \"}");
+            AtomicInteger browserCalls = new AtomicInteger();
+
+            assertThat(loginFailure(provider(profile("refused"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), browserCalls), refused.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_FAILED);
+            assertThat(loginFailure(provider(profile("no-client"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), browserCalls), noClient.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_FAILED);
+            assertThat(browserCalls).hasValue(0);
+        }
+    }
+
+    @Test
+    void aCallbackWithAnErrorOrTheWrongStateEndsTheSignInAndNothingIsStored() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            Path home = profile("bad-callback");
+            for (Function<String, String> query : List.<Function<String, String>>of(
+                    state -> "error=access_denied&state=" + state, state -> "code=one-time-code&state=forged",
+                    state -> "state=" + state)) {
+                OAuthAccessTokenProvider provider = providerWith(new OAuthTokenCache(JsonMapper.builder().build(),
+                        new SystemProcessUser(), cacheDirectory(home)), new CopyOnWriteArrayList<String>()::add,
+                        callbackWith(query), Clock.systemUTC());
+
+                assertThat(loginFailure(provider, server.endpoint("/mcp"))).isEqualTo(ErrorCode.MCP_OAUTH_FAILED);
+            }
+            assertThat(server.codeRequests()).isEmpty();
+        }
+    }
+
+    // --- a credential cache that fails: the sign-in goes on without it and says so ---
+
+    private OAuthTokenCache failingCache(OAuthTokenCache.Locked locked) throws IOException {
+        OAuthTokenCache cache = mock(OAuthTokenCache.class);
+        when(cache.directory()).thenReturn(temporaryDirectory.resolve("unusable-cache"));
+        when(cache.lock(any(), any(), any())).thenReturn(locked);
+        return cache;
+    }
+
+    private static OAuthTokenCache.Entry cached(StubOAuthServer server, String tokenEndpoint, String refreshToken,
+            long expiresAt) {
+        String resource = server.origin();
+        return new OAuthTokenCache.Entry(server.origin() + "/mcp", resource, resource, "client-cached",
+                "http://127.0.0.1:9/oauth/callback", tokenEndpoint, "access-cached", refreshToken, expiresAt);
+    }
+
+    @Test
+    void aCacheThatCannotBeReadOrReleasedIsToldAndTheSignInGoesOnWithoutIt() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
+            when(locked.read()).thenThrow(new IOException("read denied"));
+            org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
+            RecordingOutput output = new RecordingOutput();
+
+            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+
+            assertThat(access).isEqualTo("access-one");
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(output.warnings().getFirst()).contains("read denied");
+            org.mockito.Mockito.verify(locked, org.mockito.Mockito.never()).write(any());
+        }
+    }
+
+    @Test
+    void aCacheThatCannotBeWrittenIsToldWithTheKindOfTheFailureWhenItHasNoMessage() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
+            when(locked.read()).thenReturn(java.util.Optional.empty());
+            org.mockito.Mockito.doThrow(new IOException()).when(locked).write(any());
+            RecordingOutput output = new RecordingOutput();
+
+            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+
+            assertThat(access).isEqualTo("access-one");
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(output.warnings().getFirst()).contains("IOException");
+            org.mockito.Mockito.verify(locked).close();
+        }
+    }
+
+    @Test
+    void aCacheThatCannotBeReleasedAfterASuccessfulSignInIsToldOnce() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
+            when(locked.read()).thenReturn(java.util.Optional.empty());
+            org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
+            RecordingOutput output = new RecordingOutput();
+
+            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+
+            assertThat(access).isEqualTo("access-one");
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(output.warnings().getFirst()).contains("release denied");
+            org.mockito.Mockito.verify(locked).write(any());
+        }
+    }
+
+    @Test
+    void aCacheThatCannotDropARejectedCredentialIsToldAndAFreshSignInFollows() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(400, "{\"error\":\"invalid_grant\"}");
+            server.tokenResponse(200, token("access-fresh", "refresh-fresh", 3600));
+            OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
+            when(locked.read()).thenReturn(java.util.Optional.of(cached(server, server.origin() + "/token", "refresh-old", 1L)));
+            org.mockito.Mockito.doThrow(new IOException("drop denied")).when(locked).invalidate();
+            RecordingOutput output = new RecordingOutput();
+
+            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+
+            assertThat(access).isEqualTo("access-fresh");
+            assertThat(server.refreshRequests()).hasSize(1);
+            assertThat(server.codeRequests()).hasSize(1);
+            assertThat(output.warnings()).hasSize(1);
+            assertThat(output.warnings().getFirst()).contains("drop denied");
+            org.mockito.Mockito.verify(locked, org.mockito.Mockito.never()).write(any());
+        }
+    }
+
+    @Test
+    void aCredentialThatCannotBeJudgedExpiredIsRefreshed() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-refreshed", "refresh-two", 3600));
+            OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
+            when(locked.read()).thenReturn(java.util.Optional.of(cached(server, server.origin() + "/token", "refresh-one",
+                    Long.MAX_VALUE)));
+            RecordingOutput output = new RecordingOutput();
+
+            // a clock at the end of time: 30 seconds on top of it do not exist, so the expiry cannot be compared
+            String access = providerWith(failingCache(locked), output, authorizationUri -> {
+                throw new IOException("no browser expected");
+            }, Clock.fixed(java.time.Instant.MAX, java.time.ZoneOffset.UTC)).login(server.endpoint("/mcp"));
+
+            assertThat(access).isEqualTo("access-refreshed");
+            assertThat(server.refreshRequests()).hasSize(1);
+            assertThat(output.warnings()).isEmpty();
+        }
+    }
+
+    @Test
+    void aCredentialOfAnotherTokenEndpointOrWithoutARefreshTokenStartsAFreshSignIn() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            for (int i = 0; i < 4; i++) {
+                server.tokenResponse(200, token("access-" + i, "refresh-" + i, 3600));
+            }
+            long later = System.currentTimeMillis() + 3_600_000L;
+            List<OAuthTokenCache.Entry> unusable = List.of(
+                    cached(server, server.origin() + "/elsewhere", "refresh-old", later),
+                    cached(server, "not a valid endpoint", "refresh-old", later),
+                    cached(server, null, "refresh-old", later),
+                    cached(server, server.origin() + "/token", null, 1L));
+            AtomicInteger browserCalls = new AtomicInteger();
+
+            for (int i = 0; i < unusable.size(); i++) {
+                OAuthTokenCache.Locked locked = mock(OAuthTokenCache.Locked.class);
+                when(locked.read()).thenReturn(java.util.Optional.of(unusable.get(i)));
+                String access = providerWith(failingCache(locked), new RecordingOutput(), authorizationUri -> {
+                    browserCalls.incrementAndGet();
+                    completeSignIn(authorizationUri);
+                }, Clock.systemUTC()).login(server.endpoint("/mcp"));
+
+                assertThat(access).isEqualTo("access-" + i);
+            }
+            assertThat(browserCalls).hasValue(4);
+            assertThat(server.refreshRequests()).isEmpty();
+        }
+    }
+
+    private OAuthAccessTokenProvider providerWith(OAuthTokenCache cache, CliOutput output,
+            OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
+        CliMessages messages = mock(CliMessages.class);
+        when(messages.get(eq("mcp.oauth.open"), any(String[].class))).thenReturn("Opening authorization page");
+        when(messages.get(eq("mcp.oauth.cache.unavailable"), any(String[].class))).thenAnswer(invocation ->
+                "Private credential storage " + String.join(" | ", (String[]) invocation.getRawArguments()[1]));
+        when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
+        when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
+        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), output, messages, cache, browser, clock);
+    }
+
+    /** The browser of a user who signs in: the authorization server sends them back to the loopback address with a code. */
+    private static void completeSignIn(URI authorizationUri) throws IOException {
+        callbackWith(state -> "code=one-time-code&state=" + URLEncoder.encode(state, StandardCharsets.UTF_8))
+                .open(authorizationUri);
+    }
+
+    private static OAuthAccessTokenProvider.AuthorizationBrowser callbackWith(Function<String, String> queryFor) {
+        return authorizationUri -> {
+            Map<String, String> parameters = query(authorizationUri.getRawQuery());
+            URI callback = URI.create(parameters.get("redirect_uri") + "?" + queryFor.apply(parameters.get("state")));
+            try {
+                HttpClient.newHttpClient().send(HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5))
+                        .GET().build(), HttpResponse.BodyHandlers.discarding());
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted during loopback callback", interrupted);
+            }
+        };
+    }
+
     private OAuthAccessTokenProvider provider(Path home, List<String> output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
         return provider(home, (CliOutput) output::add, authorizationRequests, browserCalls);
@@ -657,6 +972,8 @@ class OAuthAccessTokenProviderTest {
         private volatile String resourceOverride;
         private volatile long tokenDelayMillis;
         private final AtomicInteger clientSequence = new AtomicInteger();
+        private final Map<String, TokenResponse> overrides = new java.util.concurrent.ConcurrentHashMap<>();
+        private final List<String> requestedPaths = new CopyOnWriteArrayList<>();
 
         private StubOAuthServer() throws IOException {
             this(null);
@@ -681,6 +998,15 @@ class OAuthAccessTokenProviderTest {
             tokenResponses.add(new TokenResponse(status, body));
         }
 
+        /** Answers {@code path} with this status and body instead of what the server would say. */
+        void override(String path, int status, String body) {
+            overrides.put(path, new TokenResponse(status, body));
+        }
+
+        List<String> requestedPaths() {
+            return requestedPaths;
+        }
+
         List<String> registrations() {
             return registrationRequests;
         }
@@ -701,7 +1027,11 @@ class OAuthAccessTokenProviderTest {
 
         private void handle(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
-            if (path.contains("oauth-protected-resource")) {
+            requestedPaths.add(path);
+            TokenResponse overridden = overrides.get(path);
+            if (overridden != null) {
+                respond(exchange, overridden.status(), overridden.body());
+            } else if (path.contains("oauth-protected-resource")) {
                 String resource = resourceOverride == null ? origin() : resourceOverride;
                 respond(exchange, 200, "{\"resource\":\"" + resource + "\",\"authorization_servers\":[\""
                         + origin() + "\"]}");

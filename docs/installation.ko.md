@@ -233,6 +233,12 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 신뢰하므로, 프록시는 이 두 헤더를 자신이 받은 연결의 주소와 스킴으로 덮어써야 합니다(리다이렉트와 WebAuthn 출처 확인 및 요청 기록에 쓰이며, 자격 증명 속도 제한은 `ledger.admin.lockout.global-delay`를 쓰므로 클라이언트 주소별로 잠그지 않습니다). 오래 유지되는 MCP 연결(Streamable HTTP)에는 충분히 긴 프록시 타임아웃이
 필요합니다. 인증서, 그 갱신, 방화벽도 운영자의 몫입니다.
 
+MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`(최대 약 272 KiB의
+`multipart/form-data` 청크)도 제공합니다. 이 경로의 자격은 베어러 토큰이 아니라 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`에 담긴 단기 서명 티켓입니다.
+따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 두 경로를 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
+MCP 서버로 전달해야 합니다. `/mcp`를 포함한 다른 모든 경로는 운영자가 원하는 인증 뒤에 둡니다. 서버는 유효한 티켓이 없는 요청을 `403`으로 거부합니다.
+자세한 내용은 [첨부](mcp.ko.md)를 참조하세요.
+
 ### Windows: 개인 PC 또는 서버
 
 관리자 권한 프롬프트에서 실행합니다. 스크립트의 인자는 아래 순서이며, 서비스는 Spring Boot 문서가 Windows 서비스로 안내하는 WinSW로 등록합니다. WinSW 2.x

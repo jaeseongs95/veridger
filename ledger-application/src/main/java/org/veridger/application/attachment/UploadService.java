@@ -19,6 +19,7 @@ import org.veridger.application.attachment.UploadCommands.BegunFile;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
@@ -215,9 +216,10 @@ public class UploadService {
                     now,
                     now,
                     storageDirectory));
-            begunFiles.add(new BegunFile(seq, uploadId));
+            begunFiles.add(new BegunFile(seq, uploadId, file.size(), file.sha256().hex()));
         }
-        return new Begun(attachmentId, List.copyOf(begunFiles), AttachmentProperties.CHUNK_BYTES, expiresAt);
+        return new Begun(attachmentId, List.copyOf(begunFiles), AttachmentProperties.CHUNK_BYTES, expiresAt,
+                owner.value());
     }
 
     private List<ValidatedFile> validateBegin(Begin command) {
@@ -304,6 +306,22 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public ChunkPlan planChunk(String actor, String uploadId, long sequence, int chunkBytes, Sha256 chunkSha256) {
+        return planFor(optionalOwner(actor), null, uploadId, sequence, chunkBytes, chunkSha256);
+    }
+
+    /**
+     * As {@link #planChunk}, for a transfer whose signed upload ticket names {@code owner}: the upload must belong to
+     * that author, who must still hold a live grant.
+     */
+    @Transactional(readOnly = true)
+    public ChunkPlan planTicketChunk(AuthorId owner, TicketBinding binding, String uploadId, long sequence,
+            int chunkBytes, Sha256 chunkSha256) {
+        gate.requireAnyLiveGrant(owner);
+        return planFor(owner, binding, uploadId, sequence, chunkBytes, chunkSha256);
+    }
+
+    private ChunkPlan planFor(AuthorId caller, TicketBinding binding, String uploadId, long sequence, int chunkBytes,
+            Sha256 chunkSha256) {
         if (sequence < 0) {
             throw ValidationException.invalid("sequence", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
@@ -311,8 +329,7 @@ public class UploadService {
             throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
-        AuthorId caller = optionalOwner(actor);
-        UploadStaging row = findOwnedUpload(caller, uploadId);
+        UploadStaging row = findOwnedUpload(caller, binding, uploadId);
         if (row.state() != UploadState.STAGING) {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT,
                     List.of("Upload is already completed"));
@@ -355,7 +372,18 @@ public class UploadService {
     @Transactional
     public UploadCommands.Received recordChunk(String actor, UploadStaging row, long storedBytes, int chunkBytes,
             Sha256 chunkSha256) {
-        AuthorId caller = optionalOwner(actor);
+        return recordFor(optionalOwner(actor), row, storedBytes, chunkBytes, chunkSha256);
+    }
+
+    /** As {@link #recordChunk}, for the author named by a signed upload ticket. */
+    @Transactional
+    public UploadCommands.Received recordTicketChunk(AuthorId owner, UploadStaging row, long storedBytes,
+            int chunkBytes, Sha256 chunkSha256) {
+        return recordFor(owner, row, storedBytes, chunkBytes, chunkSha256);
+    }
+
+    private UploadCommands.Received recordFor(AuthorId caller, UploadStaging row, long storedBytes, int chunkBytes,
+            Sha256 chunkSha256) {
         Instant now = now();
         Instant expiresAt = now.plus(properties.uploadTtl());
         if (uploads.advance(row.id(), row.nextSequence(), storedBytes, row.receivedBytes() + chunkBytes,
@@ -452,8 +480,18 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public Status uploadStatus(String actor, String uploadId) {
-        AuthorId caller = optionalOwner(actor);
-        UploadStaging row = findOwnedUpload(caller, uploadId);
+        return uploadStatusFor(optionalOwner(actor), null, uploadId);
+    }
+
+    /** As {@link #uploadStatus}, for the author named by a signed upload ticket, who must still hold a live grant. */
+    @Transactional(readOnly = true)
+    public Status ticketUploadStatus(AuthorId owner, TicketBinding binding, String uploadId) {
+        gate.requireAnyLiveGrant(owner);
+        return uploadStatusFor(owner, binding, uploadId);
+    }
+
+    private Status uploadStatusFor(AuthorId caller, TicketBinding binding, String uploadId) {
+        UploadStaging row = findOwnedUpload(caller, binding, uploadId);
         return new Status(
                 "upload",
                 row.id(),
@@ -588,6 +626,11 @@ public class UploadService {
     }
 
     private UploadStaging findOwnedUpload(AuthorId caller, String uploadId) {
+        return findOwnedUpload(caller, null, uploadId);
+    }
+
+    /** As above; a ticket binding, when given, has to be what the upload row declares, or the upload is not found. */
+    private UploadStaging findOwnedUpload(AuthorId caller, TicketBinding binding, String uploadId) {
         if (!isUuid(uploadId)) {
             throw notFound(uploadId);
         }
@@ -595,6 +638,10 @@ public class UploadService {
         if (caller == null) {
             gate.requireAnyLiveGrant(row.owner());
         } else if (!Objects.equals(row.owner(), caller)) {
+            throw notFound(uploadId);
+        }
+        if (binding != null && !(Objects.equals(row.attachmentId(), binding.attachmentId())
+                && row.declaredSize() == binding.size() && Objects.equals(row.declaredSha256().hex(), binding.sha256()))) {
             throw notFound(uploadId);
         }
         return row;
@@ -633,9 +680,10 @@ public class UploadService {
                 throw new ConflictException(ConflictCode.ARTIFACT_OPERATION_CONFLICT, List.of(operationKey));
             }
         }
-        List<BegunFile> begunFiles = existing.stream().map(r -> new BegunFile(r.seq(), r.id())).toList();
+        List<BegunFile> begunFiles = existing.stream()
+                .map(r -> new BegunFile(r.seq(), r.id(), r.declaredSize(), r.declaredSha256().hex())).toList();
         return new Begun(existing.getFirst().attachmentId(), begunFiles, AttachmentProperties.CHUNK_BYTES,
-                existing.getFirst().expiresAt());
+                existing.getFirst().expiresAt(), existing.getFirst().owner().value());
     }
 
     private long totalDeclaredBytes(List<ValidatedFile> files) {

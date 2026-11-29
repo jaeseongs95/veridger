@@ -15,6 +15,7 @@ import org.springframework.util.IdGenerator;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -45,12 +46,15 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 .body(problem(status, McpHttpCode.PAYLOAD_TOO_LARGE));
     }
 
-    /** Standard Spring MVC errors (e.g. 415 from RequestSizeFilter) also render as {@code application/problem+json} even when the caller sent {@code Accept: text/event-stream}. */
+    /** Standard Spring MVC errors (e.g. 415 from RequestSizeFilter; 413 of a multipart body over the limit, which carries the code PAYLOAD_TOO_LARGE like the other 413) also render as {@code application/problem+json} even when the caller sent {@code Accept: text/event-stream}. */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception failure, Object body, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
         if (response != null && response.getBody() instanceof ProblemDetail problem) {
+            if (failure instanceof MaxUploadSizeExceededException) {
+                problem.setProperty("code", McpHttpCode.PAYLOAD_TOO_LARGE.name());
+            }
             HttpHeaders updated = new HttpHeaders();
             updated.putAll(response.getHeaders());
             updated.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
