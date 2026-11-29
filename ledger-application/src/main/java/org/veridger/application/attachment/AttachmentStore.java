@@ -34,6 +34,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -112,6 +113,7 @@ public class AttachmentStore {
     private final Path directory;
     private final boolean installationDefault;
 
+    @Autowired
     public AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher) {
         this(properties, files, keys, cipher, properties.directory(), true);
     }
