@@ -9,7 +9,7 @@
 - 새 동작을 추가하거나 기존 동작을 변경하기 전에 필요한 테스트를 정한다. 정상 흐름과 영향받는 경계·실패 조건의 테스트를 구현과 함께 추가한다. 결함 수정에는 기존 코드에서 실패하고 수정 후 통과하는 회귀 테스트를 넣는다.
 - 개발 SonarQube 분석은 로컬에서 기존 `veridger` 프로젝트로 실행한다. 전체 코드와 신규 코드 커버리지는 각각 90% 이상이어야 한다. 미해결 보안·신뢰성·유지관리성 이슈는 각 0건을 목표로 한다. 분석 커밋과 두 범위의 커버리지를 함께 기록한다.
 - 개발 분석은 분석할 커밋을 체크아웃하고 로컬 PostgreSQL 테스트 설정과 `SONAR_HOST_URL` 환경 변수를 준비한 뒤 실행한다. 로컬 SonarQube 인증은 `SONAR_TOKEN` 환경 변수 또는 저장소 밖 토큰 파일을 지정하는 Gradle 속성 `sonar.token-file`을 사용한다.
-- Python 가상 환경에 `python -m pip install --require-hashes -r .github/scripts/coverage-requirements.txt`를 한 번 실행한다. 분석 전에 Java와 Python 테스트 보고서를 함께 만든다.
+- `.python-version`에 지정한 버전으로 Python 가상 환경을 만들고 `python -m pip install --require-hashes -r .github/scripts/coverage-requirements.txt`를 한 번 실행한다. 분석 전에 Java와 Python 테스트 보고서를 함께 만든다.
 
   ```powershell
   .\gradlew.bat --no-daemon clean check jacocoAggregateReport
