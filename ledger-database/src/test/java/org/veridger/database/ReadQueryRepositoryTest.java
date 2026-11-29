@@ -287,10 +287,10 @@ class ReadQueryRepositoryTest {
         HistoryEntry h2 = history(HistoryEntity.DELIVERABLE, issue.id().value() + "@" + "b".repeat(40),
                 HistoryOp.CREATE, "claude:alice", T0.plusSeconds(10));
         HistoryEntry h3 = history(HistoryEntity.CRITERION_LINK, criterion.id().value() + "|" + issue.id().value(),
-                HistoryOp.LINK, "codex:bob", T0.plusSeconds(20));
+                HistoryOp.LINK, "antigravity:bob", T0.plusSeconds(20));
         HistoryEntry h4 = history(HistoryEntity.ISSUE, elsewhere.id().value(), HistoryOp.CREATE, "claude:alice",
                 T0.plusSeconds(30));
-        HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, "codex:bob",
+        HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, "antigravity:bob",
                 T0.plusSeconds(40));
         HistoryQueryRepository queries = ctx.bean(HistoryQueryRepository.class);
         HistoryQueryRepository.Filter none = HistoryQueryRepository.Filter.NONE;
@@ -304,7 +304,7 @@ class ReadQueryRepositoryTest {
                 null);
         assertThat(queries.page(range, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
         var edits = new HistoryQueryRepository.Filter(List.of(), null, null, null, null, null, HistoryOp.EDIT,
-                "codex:bob", null, null);
+                "antigravity:bob", null, null);
         assertThat(queries.page(edits, 0, MaxRows.DEFAULT).rows()).containsExactly(h5.id());
         var timed = new HistoryQueryRepository.Filter(List.of(), null, null, null, null, null, null, null,
                 T0.plusSeconds(10), T0.plusSeconds(30));

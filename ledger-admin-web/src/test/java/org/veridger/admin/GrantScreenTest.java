@@ -205,7 +205,7 @@ class GrantScreenTest {
         }
         List<String> authors = new ArrayList<>();
         authors.add(first);
-        IntStream.range(0, 499).mapToObj(i -> "codex:missing-alias-test-" + i).forEach(authors::add);
+        IntStream.range(0, 499).mapToObj(i -> "gemini:missing-alias-test-" + i).forEach(authors::add);
         authors.add(last);
 
         assertThat(aliases.sessionsFor(List.of())).isEmpty();

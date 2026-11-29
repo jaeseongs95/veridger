@@ -24,9 +24,9 @@ final class HostCommand {
 
     private HostCommand() {}
 
-    /** The JVM options of the command of the Codex plugin ({@code command}), between {@code java} and {@code -jar}. */
+    /** The JVM options of the command of the Claude Code plugin ({@code command}), between {@code java} and {@code -jar}. */
     static List<String> jvmOptions() {
-        return jvmOptions("codex/hooks/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
+        return jvmOptions("claude/hooks/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
     }
 
     /** The JVM options of the command at this pointer of this hooks file of the clients folder. */

@@ -135,9 +135,9 @@ dependencies {
     add("hookClientJar", project(mapOf("path" to ":ledger-hook-client", "configuration" to "hookClientJar")))
 }
 
-// Plugin directories for the three hosts: manifests and README of clients/<client> plus lib/<both jars>.
+// Plugin directories for the two hosts: manifests and README of clients/<client> plus lib/<both jars>.
 // build/client-plugins/<client> is what the installation copies to the host's plugin location.
-val stagedClients = listOf("claude", "codex", "antigravity")
+val stagedClients = listOf("claude", "antigravity")
 val stageTasks = stagedClients.map { client ->
     tasks.register<Copy>("stage${client.replaceFirstChar { it.uppercase() }}Plugin") {
         group = "distribution"
@@ -160,7 +160,7 @@ val stageHookRuntime = tasks.register<Copy>("stageHookRuntime") {
 }
 val stageClientPlugins = tasks.register("stageClientPlugins") {
     group = "distribution"
-    description = "Stages all three client plugin directories."
+    description = "Stages both client plugin directories."
     dependsOn(stageTasks)
 }
 tasks.assemble { dependsOn(stageClientPlugins) }
@@ -182,7 +182,7 @@ tasks.test {
     // The tests start the real jar and read the manifests; the paths are passed in, never guessed.
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
     // (the client finds the program beside itself); ledger.hook.resident.jar is the resident program (Spring Boot jar).
-    systemProperty("ledger.hook.jar", layout.buildDirectory.file("client-plugins/codex/lib/$clientJarName").get().asFile.absolutePath)
+    systemProperty("ledger.hook.jar", layout.buildDirectory.file("client-plugins/claude/lib/$clientJarName").get().asFile.absolutePath)
     systemProperty("ledger.hook.resident.jar", tasks.bootJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
     systemProperty("ledger.hook.metrics", layout.buildDirectory.dir("hook-metrics").get().asFile.absolutePath)

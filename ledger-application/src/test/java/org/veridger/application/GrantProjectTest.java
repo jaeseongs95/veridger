@@ -65,7 +65,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("direct grant works for any valid <vendor>:<session_id> without session key or session token prerequisites")
     void directGrantWorksWithoutKeyOrToken(Scenario s) {
-        String author = "codex:direct-session-1";
+        String author = "antigravity:direct-session-1";
         List<Long> ids = s.bean(GrantService.class).grant(
                 new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null), TestOwners.OWNER);
         assertThat(ids).hasSize(2);

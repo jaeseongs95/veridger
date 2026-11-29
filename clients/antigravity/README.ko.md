@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-이 디렉터리는 Antigravity 플러그인입니다. Antigravity 대화가 호출하는 장부 쓰기 도구에 호스트 세션 작성자를 각인합니다. 세 클라이언트(Claude Code, Codex, Antigravity)는 같은 실행 jar인 `ledger-client-hook.jar`를 사용하며, 첫 번째 인자로 클라이언트를 구분합니다. 이 플러그인에는 MCP 연결 설정과 인증 정보가 들어 있지 않습니다.
+이 디렉터리는 Antigravity 플러그인입니다. Antigravity 대화가 호출하는 장부 쓰기 도구에 호스트 세션 작성자를 각인합니다. 두 클라이언트(Claude Code, Antigravity)는 같은 실행 jar인 `ledger-client-hook.jar`를 사용하며, 첫 번째 인자로 클라이언트를 구분합니다. 이 플러그인에는 MCP 연결 설정과 인증 정보가 들어 있지 않습니다.
 
 ## 동작
 

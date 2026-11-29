@@ -119,7 +119,7 @@ class PerformanceOptimizationTest {
     @DisplayName("PERF-DB-02: GrantStateRepository active_key lookup ignores revoked grants and updates live grant")
     void grantStateUsesActiveKeyCorrectly() {
         Project project = seed.project();
-        AuthorId author = AuthorId.of("codex:perf-grant-author");
+        AuthorId author = AuthorId.of("antigravity:perf-grant-author");
         AuthorId owner = AuthorId.of("user:owner");
         SessionGrantRepository grants = ctx.bean(SessionGrantRepository.class);
         GrantStateRepository state = ctx.bean(GrantStateRepository.class);
@@ -166,11 +166,11 @@ class PerformanceOptimizationTest {
 
         ctx.tx(() -> {
             links.add(new IssueRelation(i1.id(), i2.id(), CodeValue.of("same_family"),
-                    AuthorId.of("codex:rel")));
+                    AuthorId.of("antigravity:rel")));
             links.add(new IssueRelation(i2.id(), i3.id(), CodeValue.of("same_family"),
-                    AuthorId.of("codex:rel")));
+                    AuthorId.of("antigravity:rel")));
             links.add(new IssueRelation(i1.id(), i3.id(), CodeValue.of("same_family"),
-                    AuthorId.of("codex:rel")));
+                    AuthorId.of("antigravity:rel")));
             return null;
         });
 
@@ -284,7 +284,7 @@ class PerformanceOptimizationTest {
     void receiptCompletionFinishAllBatchUpdates() {
         ReceiptRepository receipts = ctx.bean(ReceiptRepository.class);
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
-        AuthorId author = AuthorId.of("codex:batch-receipt");
+        AuthorId author = AuthorId.of("antigravity:batch-receipt");
         Sha256 hash = Sha256.ofText("perf-payload");
 
         List<ReceiptCompletionRepository.FinishedReceipt> items = new ArrayList<>();
@@ -314,7 +314,7 @@ class PerformanceOptimizationTest {
     @Test
     @DisplayName("PERF-DB-09: ReceiptCompletionRepository.finishAll fails closed if batch driver returns SUCCESS_NO_INFO")
     void receiptCompletionFinishAllFailsClosedOnSuccessNoInfo() {
-        AuthorId author = AuthorId.of("codex:no-info");
+        AuthorId author = AuthorId.of("antigravity:no-info");
         OperationKey key1 = new OperationKey("perf-noinfo-1-" + UUID.randomUUID());
         OperationKey key2 = new OperationKey("perf-noinfo-2-" + UUID.randomUUID());
         List<ReceiptCompletionRepository.FinishedReceipt> items = List.of(
@@ -361,7 +361,7 @@ class PerformanceOptimizationTest {
         var historyQueries = ctx.bean(org.veridger.database.repository.HistoryQueryRepository.class);
         var ids = ctx.bean(IdAllocator.class);
         String entityId = "spec-proj-" + UUID.randomUUID();
-        AuthorId author = AuthorId.of("codex:proj");
+        AuthorId author = AuthorId.of("antigravity:proj");
         Instant base = Instant.parse("2025-01-01T00:00:00Z");
 
         long h1 = ctx.tx(() -> {

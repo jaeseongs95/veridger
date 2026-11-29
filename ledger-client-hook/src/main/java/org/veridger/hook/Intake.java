@@ -48,7 +48,7 @@ sealed interface Intake {
             implements Intake {}
 
     /**
-     * Intake of the events shared by Claude and Codex: {@code tool_name}, {@code tool_input}, {@code session_id}.
+     * Intake of the Claude Code event: {@code tool_name}, {@code tool_input}, {@code session_id}.
      *
      * @param event     the bound event, or {@code null} if the JSON was not an object
      * @param toolNames how the dialect reads a host tool name

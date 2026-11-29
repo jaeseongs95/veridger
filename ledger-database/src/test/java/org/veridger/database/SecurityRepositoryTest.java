@@ -113,7 +113,7 @@ class SecurityRepositoryTest {
         Project project = seed.project();
         SessionGrantRepository grants = ctx.bean(SessionGrantRepository.class);
         GrantStateRepository repo = ctx.bean(GrantStateRepository.class);
-        AuthorId author = AuthorId.of("codex:CaseAuthor-" + UUID.randomUUID().toString().substring(0, 8));
+        AuthorId author = AuthorId.of("antigravity:CaseAuthor-" + UUID.randomUUID().toString().substring(0, 8));
         AuthorId lowerAuthor = AuthorId.of(author.value().toLowerCase(Locale.ROOT));
         Instant now = LedgerTestContext.START;
         String key = SessionGrant.liveKey(author, project.id(), Scope.ISSUE);

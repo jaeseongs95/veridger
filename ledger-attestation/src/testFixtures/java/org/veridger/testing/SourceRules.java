@@ -19,7 +19,7 @@ public final class SourceRules {
     private static final Pattern BROAD_CATCH = Pattern
             .compile("catch\\s*\\(\\s*(?:final\\s+)?(?:Exception|Throwable)\\s+\\w+\\s*\\)");
     private static final Pattern VENDOR = Pattern
-            .compile("(?i)\\b(google|cloudflare|claude|codex|gemini|antigravity)\\b");
+            .compile("(?i)\\b(google|cloudflare|claude|gemini|antigravity)\\b");
     private static final Pattern UTILITY_NAME = Pattern.compile(".*(Util|Utils|Helper|Manager)\\.java");
 
     private static final List<String> OS_TOKENS = List.of("os.name", "os.arch", "separatorChar", "File.separator",

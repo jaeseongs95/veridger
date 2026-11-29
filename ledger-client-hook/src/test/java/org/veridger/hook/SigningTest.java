@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.hook.AntigravityHost.Envelope;
 import tools.jackson.databind.JsonNode;
 
-/** HK-022, HK-023, OPK-009: tool naming recognition and operationKey preservation across all three hosts. */
+/** HK-022, HK-023, OPK-009: tool naming recognition and operationKey preservation across both hosts. */
 @ExtendWith(HookExtension.class)
 class SigningTest {
 
@@ -25,13 +25,9 @@ class SigningTest {
             Client.CLAUDE, List.of(new Naming("mcp__ledger__ledger_%s", "ledger"), new Naming("mcp__srv__ledger_%s", "srv"),
                     new Naming("mcp__ledger__ledger_ledger_%s", "ledger"), new Naming("mcp__srv-1__srv-1_ledger_%s", "srv-1"),
                     new Naming("mcp__veridger__ledger_ledger_%s", "veridger"),
-                    new Naming("mcp__ledger__veridger_ledger_%s", "ledger")),
-            Client.CODEX, List.of(new Naming("mcp__test__ledger_%s", "test"), new Naming("mcp__srv__ledger_%s", "srv"),
-                    new Naming("mcp__test__test_ledger_%s", "test"),
-                    new Naming("mcp__veridger__ledger_ledger_%s", "veridger"),
-                    new Naming("mcp__portal__veridger_ledger_%s", "portal"),
-                    new Naming("mcp__codex_apps__app_ledger_ledger_%s", "codex_apps.ledger"),
-                    new Naming("mcp__codex_apps__app_my-app_ledger_%s", "codex_apps.my-app")),
+                    new Naming("mcp__ledger__veridger_ledger_%s", "ledger"),
+                    new Naming("mcp__test__ledger_%s", "test"), new Naming("mcp__test__test_ledger_%s", "test"),
+                    new Naming("mcp__portal__veridger_ledger_%s", "portal")),
             Client.ANTIGRAVITY, List.of(new Naming("mcp:test:ledger_%s", "test"), new Naming("mcp:test/ledger_%s", "test"),
                     new Naming("mcp:test_ledger_%s", "test"), new Naming("mcp:ledger_ledger_%s", "ledger"),
                     new Naming("mcp:test:test_ledger_%s", "test"),
@@ -62,12 +58,9 @@ class SigningTest {
             Client.CLAUDE, List.of(new Naming("mcp__ledger__%s", "ledger"), new Naming("mcp__srv__%s", "srv"),
                     new Naming("mcp__ledger__ledger_%s", "ledger"), new Naming("mcp__ssh-test__ssh-test_%s", "ssh-test"),
                     new Naming("mcp__veridger__ledger_%s", "veridger"),
-                    new Naming("mcp__ledger__veridger_%s", "ledger")),
-            Client.CODEX, List.of(new Naming("mcp__test__%s", "test"), new Naming("mcp__test__test_%s", "test"),
-                    new Naming("mcp__veridger__ledger_%s", "veridger"),
-                    new Naming("mcp__portal__veridger_%s", "portal"),
-                    new Naming("mcp__codex_apps__app_ledger_%s", "codex_apps.ledger"),
-                    new Naming("mcp__codex_apps__app_my-app_%s", "codex_apps.my-app")),
+                    new Naming("mcp__ledger__veridger_%s", "ledger"),
+                    new Naming("mcp__test__%s", "test"), new Naming("mcp__test__test_%s", "test"),
+                    new Naming("mcp__portal__veridger_%s", "portal")),
             Client.ANTIGRAVITY, List.of(new Naming("mcp:test:%s", "test"), new Naming("mcp:test/%s", "test"),
                     new Naming("mcp:test_%s", "test"), new Naming("mcp:test:test_%s", "test"),
                     new Naming("mcp:ssh-test:ssh-test_%s", "ssh-test"),

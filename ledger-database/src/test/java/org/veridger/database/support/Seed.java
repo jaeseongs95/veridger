@@ -33,7 +33,7 @@ import org.springframework.context.ApplicationContext;
 public final class Seed {
 
     public static final AuthorId ALICE = AuthorId.of("claude:alice");
-    public static final AuthorId BOB = AuthorId.of("codex:bob");
+    public static final AuthorId BOB = AuthorId.of("antigravity:bob");
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 

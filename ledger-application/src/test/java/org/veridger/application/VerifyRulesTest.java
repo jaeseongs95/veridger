@@ -100,7 +100,7 @@ class VerifyRulesTest {
         SaveResult i = s.verifiedIssue("i");
         State before = state(s, i.id());
         for (Map<String, String> fields : List.of(Map.of("title", "changed"),
-                Map.of("owner_actor_id", "codex:someone"), Map.of("title", "i"))) {
+                Map.of("owner_actor_id", "antigravity:someone"), Map.of("title", "i"))) {
             LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                     s.edit("issue", i.id(), before.version(), fields)), TransitionCode.VERIFIED_ENTITY);
             assertThat(e.args()).containsExactly(i.id());

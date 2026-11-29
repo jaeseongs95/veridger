@@ -5,7 +5,6 @@ package org.veridger.hook;
 /** The vendor part of the author that the attestation is signed for: {@code <vendor>:<host id>} (see {@link Author}). */
 public enum Vendor {
     CLAUDE("claude"),
-    CODEX("codex"),
     GEMINI("gemini");
 
     private final String prefix;

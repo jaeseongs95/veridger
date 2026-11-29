@@ -5,7 +5,7 @@ package org.veridger.hook;
 import java.util.Optional;
 import tools.jackson.databind.JsonNode;
 
-/** Claude Code and Codex: the same event ({@code tool_name}, {@code tool_input}, {@code session_id}) and answer frame. */
+/** Claude Code: the event ({@code tool_name}, {@code tool_input}, {@code session_id}) and answer frame. */
 abstract class FlatHost implements HostScenario {
 
     /** The host event; a null {@code session_id} is left out, the sub-agent id is there to be ignored. */
