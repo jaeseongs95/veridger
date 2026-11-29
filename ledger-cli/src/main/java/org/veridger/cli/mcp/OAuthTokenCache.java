@@ -16,19 +16,21 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.secret.ProcessUser;
+import org.veridger.files.AclAccess;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.core.JacksonException;
@@ -223,13 +225,9 @@ public final class OAuthTokenCache {
         if (!OAuthCacheAncestors.trusted(pathOwner, current, accounts)) {
             throw new IOException("A directory above the OAuth cache is owned by another account: " + path);
         }
-        AclFileAttributeView view = java.nio.file.Files.getFileAttributeView(path, AclFileAttributeView.class,
-                LinkOption.NOFOLLOW_LINKS);
-        if (view == null) {
-            throw new IOException("The permissions of a directory above the OAuth cache cannot be read: " + path);
-        }
-        Optional<UserPrincipal> controlling = OAuthCacheAncestors.controllingPrincipal(view.getAcl(), current,
-                accounts);
+        // the ACL view is taken in ledger-files (a file system without ACLs is refused there); here only the entries are judged
+        List<AclEntry> acl = AclAccess.read(path);
+        Optional<UserPrincipal> controlling = OAuthCacheAncestors.controllingPrincipal(acl, current, accounts);
         if (controlling.isPresent()) {
             throw new IOException("A directory above the OAuth cache lets another account change it ("
                     + controlling.orElseThrow().getName() + "): " + path);

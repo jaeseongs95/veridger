@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,6 +33,7 @@ import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
@@ -153,6 +155,24 @@ class HostDatabaseUpdateTest {
         assertThat(provision(dump, OWNER, URL, APP, secret)).isOne();
         assertThat(output.getErr()).contains("mode 0700");
         assertThat(privateDirectory).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("R9-D0091 R9-D0092 the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
+    void storesTheOwnerPasswordWhereNoOtherAccountReachesIt() throws IOException {
+        writeSettings(settings.resolve(SETTINGS), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        // a second run replaces the files through temporary files and leaves the same protection
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+
+        assertThat(BroadAccess.supported(privateDirectory)).isTrue();
+        for (String name : new String[] {"", "owner-password", "settings.properties", "postgresql.jar"}) {
+            Path path = privateDirectory.resolve(name);
+            assertThat(BroadAccess.reachedByOthers(path)).as(path.toString()).isFalse();
+        }
+        assertNoTemporaryPassfiles();
     }
 
     @Test

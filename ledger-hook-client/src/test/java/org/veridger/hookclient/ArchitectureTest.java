@@ -121,9 +121,10 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-033 no operating system detection in main and test code")
+    @DisplayName("ARC-033 R9-D0091 R9-D0092 no operating system detection in main and test code; the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(classes);
+        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(classes);
         assertThat(SourceRules.operatingSystemDetection(Path.of("src", "main", "java"), Path.of("src", "test", "java")))
                 .isEmpty();
     }

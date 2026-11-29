@@ -9,18 +9,15 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.GroupPrincipal;
-import java.nio.file.attribute.PosixFileAttributeView;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.List;
-import java.util.Objects;
+import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.files.FileModes;
+import org.veridger.files.FileKind;
+import org.veridger.files.PosixAccess;
 import org.springframework.stereotype.Component;
 
 /**
@@ -40,21 +37,11 @@ final class HostFiles {
     /** Creates the directory when it is not there and gives it the owner and the mode, as {@code install -d -m -o -g} did. */
     void directory(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
         Files.createDirectories(path);
-        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (view.readAttributes().isSymbolicLink()) {
-            throw new FileSystemException(path.toString(), null, "symbolic link");
-        }
-        if (owner != null) {
-            view.setOwner(owner);
-        }
-        if (group != null) {
-            view.setGroup(group);
-        }
-        FileModes.apply(path, mode);
+        PosixAccess.give(path, mode, owner, group);
     }
 
     /** The owner, the group and the mode of a directory as they were before a run changed them (POSIX file systems). */
-    record Saved(Path path, UserPrincipal owner, GroupPrincipal group, Set<PosixFilePermission> mode) {
+    record Saved(Path path, PosixAccess.State state) {
     }
 
     /**
@@ -65,25 +52,12 @@ final class HostFiles {
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }
-        PosixFileAttributes attributes = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        return Optional.of(new Saved(path, attributes.owner(), attributes.group(), attributes.permissions()));
+        return Optional.of(new Saved(path, PosixAccess.read(path)));
     }
 
     /** Puts the owner, the group and the mode of a directory back as {@link #save} read them. */
     void restore(Saved saved) throws IOException {
-        PosixFileAttributeView view = Files.getFileAttributeView(saved.path(), PosixFileAttributeView.class,
-                LinkOption.NOFOLLOW_LINKS);
-        PosixFileAttributes now = view.readAttributes();
-        if (now.isSymbolicLink()) {
-            throw new FileSystemException(saved.path().toString(), null, "symbolic link");
-        }
-        if (!Objects.equals(now.owner(), saved.owner())) {
-            view.setOwner(saved.owner());
-        }
-        if (!Objects.equals(now.group(), saved.group())) {
-            view.setGroup(saved.group());
-        }
-        FileModes.apply(saved.path(), saved.mode());
+        PosixAccess.restore(saved.path(), saved.state());
     }
 
     /** The three jars of the product to {@code lib} and the JDBC driver jar to {@code drivers}. */
@@ -95,13 +69,13 @@ final class HostFiles {
     }
 
     /**
-     * The file system decides by the attribute views it supports, never by the name of the operating system.
+     * The file system decides by the attribute views it supports ({@link FileKind}), never by the name of the operating system.
      *
-     * @throws FailureException HOST_UNSUPPORTED naming the view
+     * @throws FailureException HOST_UNSUPPORTED naming the kind ({@code posix} or {@code acl})
      */
-    void requireView(FileSystem fileSystem, String view) {
-        if (!fileSystem.supportedFileAttributeViews().contains(view)) {
-            throw new FailureException(ErrorCode.HOST_UNSUPPORTED, view);
+    void requireKind(FileSystem fileSystem, FileKind kind) {
+        if (FileKind.of(fileSystem) != kind) {
+            throw new FailureException(ErrorCode.HOST_UNSUPPORTED, kind.name().toLowerCase(Locale.ROOT));
         }
     }
 

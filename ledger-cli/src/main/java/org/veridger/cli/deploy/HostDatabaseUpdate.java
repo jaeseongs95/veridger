@@ -11,8 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFileAttributeView;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -29,6 +27,8 @@ import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.files.PrivateFolder;
+import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.io.FileSystemResource;
@@ -173,16 +173,8 @@ public final class HostDatabaseUpdate {
         void write(OutputStream output) throws IOException;
     }
 
-    private static Path privateTempFile(Path directory) throws IOException {
-        if (hasPosixPermissions(directory)) {
-            return Files.createTempFile(directory, "private-", ".tmp",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        }
-        return Files.createTempFile(directory, "private-", ".tmp");
-    }
-
     private static void replacePrivateFile(Path target, FileContent content) throws IOException {
-        Path temporary = privateTempFile(target.getParent());
+        Path temporary = PrivateTemp.file(target.getParent(), "private-", ".tmp");
         try {
             try (var output = Files.newOutputStream(temporary)) {
                 content.write(output);
@@ -224,30 +216,18 @@ public final class HostDatabaseUpdate {
         if (Files.isSymbolicLink(directory)) {
             throw new IOException("Refused a link at the private update directory");
         }
-        if (hasPosixPermissions(directory)) {
-            var mode = PosixFilePermissions.fromString("rwx------");
-            if (!Files.exists(directory)) {
-                Files.createDirectory(directory, PosixFilePermissions.asFileAttribute(mode));
-            }
-            if (!Objects.equals(mode, Files.getPosixFilePermissions(directory, LinkOption.NOFOLLOW_LINKS))) {
-                throw new IOException("Private update directory must have mode 0700");
-            }
-        } else {
-            if (!Files.exists(directory)) {
-                Files.createDirectory(directory);
-            }
+        // POSIX: created rwx------ and refused when group or other reach it; ACLs: SYSTEM, the Administrators and this process
+        // account alone (the accounts are looked up only on such a file system)
+        if (PrivateFolder.ensure(directory, fileSystem -> {
             var accounts = new SystemHostAccounts();
-            var fs = directory.getFileSystem();
-            var system = accounts.wellKnown(fs, WellKnownAccount.SYSTEM);
-            var admins = accounts.wellKnown(fs, WellKnownAccount.ADMINISTRATORS);
-            var process = new SystemProcessUser().current(fs);
-            new WindowsAccess().set(directory, WindowsAccess.closedWith(system, admins, process, WindowsAccess.FULL));
+            var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+            var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
+            var process = new SystemProcessUser().current(fileSystem);
+            return WindowsAccess.closedWith(system, admins, process, WindowsAccess.FULL);
+        }).isPresent()) {
+            throw new IOException("Private update directory must have mode 0700");
         }
         return directory;
-    }
-
-    private static boolean hasPosixPermissions(Path path) {
-        return Files.getFileAttributeView(path, PosixFileAttributeView.class) != null;
     }
 
     private static Database readDatabase(Path settings) throws IOException {
@@ -309,7 +289,7 @@ public final class HostDatabaseUpdate {
         String host = db.getHost().replace("[", "").replace("]", "");
         String port = db.getPort() == -1 ? "5432" : Integer.toString(db.getPort());
         String name = db.getPath().substring(1);
-        Path passFile = privateTempFile(config.directory());
+        Path passFile = PrivateTemp.file(config.directory(), "private-", ".tmp");
         Path dump = backup.resolve("database.dump");
         try {
             String secret = Files.readString(config.secret());
