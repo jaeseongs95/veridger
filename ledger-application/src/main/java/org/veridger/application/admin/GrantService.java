@@ -42,7 +42,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * LedgerSession grants, used by the admin web and the CLI (never by the MCP tools). A grant is a row per scope; granting
+ * Session grants, used by the admin web and the CLI (never by the MCP tools). A grant is a row per scope; granting
  * closes the live grant of the same key first and rows are never deleted. Two grants of one key at the same time
  * end with exactly one live row. Grants apply directly to any valid {@code <vendor>:<session-id>} author without
  * requiring any separate session key or per-session token registration.

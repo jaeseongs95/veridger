@@ -221,4 +221,26 @@ class GrantLockOrderTest {
         running.get(60, TimeUnit.SECONDS);
         assertThat(running.isDone() && holder.isDone()).isTrue();
     }
+
+    @Test
+    void concurrentRegrantOnAnotherProjectStartsAfterTheRevokedGeneration(Scenario s) throws Exception {
+        List<String> projectIds = projects(s);
+        String author = "claude:regrant" + suffix();
+        GrantService grants = s.bean(GrantService.class);
+        grants.grant(new GrantCommand(author, projectIds.getFirst(), List.of("issue"), null, null), TestOwners.OWNER);
+        var closing = HeldTransaction.start(s.ctx(), () -> grants.revoke(new RevokeCommand(author, null, null), TestOwners.OWNER));
+        int holderPid = closing.awaitHeld();
+        Future<?> regrant = Parallel.start(() -> grants.grant(
+                new GrantCommand(author, projectIds.getLast(), List.of("task"), null, null), TestOwners.OWNER));
+        try {
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
+        } finally {
+            assertThat(closing.release()).isOne();
+        }
+        regrant.get(60, TimeUnit.SECONDS);
+        assertThat(grants.live(author)).singleElement().satisfies(row -> {
+            assertThat(row.projectId()).isEqualTo(ProjectId.of(projectIds.getLast()));
+            assertThat(row.sessionNo()).isEqualTo(2L);
+        });
+    }
 }
