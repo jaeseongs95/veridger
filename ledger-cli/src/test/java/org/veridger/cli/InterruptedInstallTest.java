@@ -88,12 +88,12 @@ class InterruptedInstallTest {
     }
 
     @Test
-    @DisplayName("INS-039 usesDatabase: secret-set, token-generate, mcp-check, render-deploy, prepare-host and install-default never use the ledger database, every other command does")
+    @DisplayName("INS-039 secret, attachment client, MCP check and host preparation commands do not use the local ledger database")
     void ins039_whichCommandsUseTheDatabase() {
         for (CliCommand command : CliCommand.values()) {
             boolean without = command == CliCommand.SECRET_SET || command == CliCommand.TOKEN_GENERATE
                     || command == CliCommand.ATTACHMENTS_PREPARE || command == CliCommand.ATTACHMENTS_SEND
-                    || command == CliCommand.MCP_CHECK
+                    || command == CliCommand.ATTACHMENTS_UPLOAD || command == CliCommand.MCP_CHECK
                     || command == CliCommand.RENDER_DEPLOY || command == CliCommand.PREPARE_HOST
                     || command == CliCommand.INSTALL_DEFAULT;
             assertThat(command.usesDatabase()).as(command.cliName()).isEqualTo(!without);

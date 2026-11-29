@@ -60,10 +60,13 @@ public class AttachmentsUploadCommand implements Command {
         if (operands.size() > 1) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        switch (operands.getFirst()) {
-            case "plan" -> plan(arguments);
-            case "send" -> send(arguments);
-            default -> throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        String mode = operands.getFirst();
+        if ("plan".equals(mode)) {
+            plan(arguments);
+        } else if ("send".equals(mode)) {
+            send(arguments);
+        } else {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
