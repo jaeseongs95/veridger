@@ -34,6 +34,7 @@
 | `artifact_finish` | 선언한 파일 크기와 SHA-256을 모두 대조하고 첨부 번들을 봉인합니다. `attachmentId`로 멱등입니다(`operationKey` 없음) |
 | `artifact_status` | `uploadId`나 `attachmentId`의 상태, 크기, SHA-256, 만료, 진행률을 조회합니다(경로나 저장 키는 노출하지 않음) |
 | `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비합니다 |
+| `artifact_download_chunk` | `artifact_read`가 준 `downloadTicket`으로 파일의 한 페이지(최대 262144바이트, base64 `data`)를 읽습니다. 티켓으로 인가하므로 클라이언트 훅이 서명하지 않습니다(`operationKey` 없음) |
 
 읽기 도구(증명과 부여가 필요하지 않습니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회입니다).
 
@@ -182,6 +183,10 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   같은 MCP 주소의 유효한 인증은 다음 실행에서도 재사용하고 만료되면 갱신 토큰으로 갱신합니다. 최초 로그인, 인증 폐기,
   갱신할 수 없는 인증에는 브라우저 승인이 필요합니다. 인증 파일을 장부 첨부나 작업 저장소에 넣지 마세요.
   OAuth 재사용과 별개로 다운로드 티켓 및 세션의 활성 권한은 계속 검사합니다.
+  `oauth` 폴더는 현재 계정 전용이어야 합니다. 그 위의 홈과 `.veridger`는 소유자가 시스템이나 관리자여도 되고 상속된 항목이 있어도 됩니다(Windows의
+  일반적인 구성). 다만 다른 일반 계정이 그 폴더에 추가·삭제·이름 변경·권한 변경을 할 수 있어서는 안 되며, 링크여서도 안 됩니다.
+  폴더를 전용으로 만들 수 없으면 아무것도 저장하지 않고, CLI가 표준 오류에 경고를 출력한 뒤 실행할 때마다 브라우저 로그인으로 계속합니다.
+  실패는 원인별로 구분합니다. 서버 메타데이터를 쓸 수 없는 경우와 브라우저 로그인이나 토큰 요청이 완료되지 않은 경우입니다.
 - **MCP 도구로 전송.** 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다.
 - **원본 다운로드.** `artifact_read`에 `attachmentId`와 `seq`(기본값 `0`)를 넣습니다. 응답의 `data` 객체를 `download.json`에 비공개로 저장합니다.
   `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`를 실행합니다.

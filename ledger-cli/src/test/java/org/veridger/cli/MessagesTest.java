@@ -58,6 +58,28 @@ class MessagesTest {
     }
 
     @Test
+    @DisplayName("I-0109 the OAuth refusals tell the failed server metadata and the failed browser sign-in apart in both languages, and the unusable private storage is a warning that names the folder and the reason ({0}, {1})")
+    void i0109_oauthFailureKindsAreToldApart() throws IOException {
+        for (String bundle : List.of("messages.properties", "messages_ko.properties")) {
+            Properties properties = load(bundle);
+            String metadata = properties.getProperty(ErrorCode.MCP_OAUTH_METADATA_FAILED.messageKey());
+            String signIn = properties.getProperty(ErrorCode.MCP_OAUTH_FAILED.messageKey());
+            assertThat(metadata).as(bundle).isNotBlank().isNotEqualTo(signIn);
+            assertThat(signIn).as(bundle).isNotBlank();
+            assertThat(properties.getProperty("mcp.oauth.cache.unavailable")).as(bundle).contains("{0}").contains("{1}");
+            assertThat(metadata + signIn).as(bundle).doesNotContain("{0}");
+        }
+        assertThat(load("messages.properties").getProperty(ErrorCode.MCP_OAUTH_METADATA_FAILED.messageKey()))
+                .contains("metadata");
+        assertThat(load("messages.properties").getProperty(ErrorCode.MCP_OAUTH_FAILED.messageKey())).contains("browser")
+                .doesNotContain("metadata");
+        assertThat(load("messages_ko.properties").getProperty(ErrorCode.MCP_OAUTH_METADATA_FAILED.messageKey()))
+                .contains("메타데이터");
+        assertThat(load("messages_ko.properties").getProperty(ErrorCode.MCP_OAUTH_FAILED.messageKey())).contains("브라우저")
+                .doesNotContain("메타데이터");
+    }
+
+    @Test
     @DisplayName("PCS-001 the removed commands leave no error code and no key in either bundle: no seal-host, tls-issue, tls-renew and no TLS error")
     void pcs001_noKeyOfTheRemovedCommands() throws IOException {
         assertThat(ErrorCode.values()).extracting(Enum::name).noneMatch(name -> name.startsWith("TLS_"));

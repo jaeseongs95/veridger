@@ -37,6 +37,7 @@ Attachment tools. Use a session with a live grant to start, seal, inspect a seal
 | `artifact_finish` | verify every declared file size and SHA-256 and seal the attachment bundle; idempotent by `attachmentId` (no `operationKey`) |
 | `artifact_status` | inspect the state, size, SHA-256, expiry and progress of an `uploadId` or `attachmentId` (never a path or storage key) |
 | `artifact_read` | prepare local download of file `seq` in a sealed attachment |
+| `artifact_download_chunk` | read one page (at most 262144 bytes, base64 `data`) of the file with the `downloadTicket` of `artifact_read`; the ticket authorizes it, so the client hook does not sign it (no `operationKey`) |
 
 Read tools (no attestation and no grant; structured queries that replace the raw SQL tools of 1.x):
 
@@ -192,6 +193,10 @@ The history and detail views retain source references on older records.
   Valid credentials for the same MCP endpoint are reused across executions; expired tokens are renewed with a refresh token.
   First login, revoked credentials, or authorization that cannot be renewed requires browser consent. Never add credential files to a ledger attachment or repository.
   Download tickets and the session's live grants are still checked independently of OAuth reuse.
+  The `oauth` folder must be private to your account. The home and `.veridger` above it may be owned by the system or the administrators
+  and may carry inherited entries (the usual Windows layout), but no other ordinary account may be able to add to, delete from, rename in
+  or re-permission them, and neither may be a link. When the folder cannot be made private, nothing is stored: the CLI warns on standard error
+  and continues with a browser sign-in on every run. A failure is told by cause: unusable server metadata, or a browser sign-in or token request that did not complete.
 - **MCP-only transfer.** Use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status` to resume.
 - **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
   `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`.

@@ -10,14 +10,21 @@ import org.springframework.stereotype.Component;
 public final class StreamCliOutput implements CliOutput {
 
     private final PrintStream info;
+    private final PrintStream warning;
 
     StreamCliOutput() {
         this.info = System.out;
+        this.warning = System.err;
     }
 
     @Override
     public void info(String text) {
         info.println(text);
+    }
+
+    @Override
+    public void warn(String text) {
+        warning.println(text);
     }
 
     public static void hostUpdatePlan(String text) {

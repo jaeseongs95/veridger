@@ -75,7 +75,8 @@ class McpCheckTest {
         assertThat(ToolContract.all()).hasSize(34).doesNotHaveDuplicates();
         assertThat(ToolContract.WRITE).hasSize(13);
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
-                "artifact_status", "artifact_read", "artifact_download_chunk");
+                "artifact_status", "artifact_read");
+        assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
         assertThat(ToolContract.READ).hasSize(15);
     }
 

@@ -11,10 +11,20 @@ import org.veridger.cli.CliOutput;
 public final class RecordingOutput implements CliOutput {
 
     private final List<String> info = new ArrayList<>();
+    private final List<String> warnings = new ArrayList<>();
 
     @Override
     public void info(String text) {
         info.add(text);
+    }
+
+    @Override
+    public void warn(String text) {
+        warnings.add(text);
+    }
+
+    public List<String> warnings() {
+        return List.copyOf(warnings);
     }
 
     public String info() {
