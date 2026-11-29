@@ -100,7 +100,7 @@ public class AttachmentLocations {
         }
         String id = Sha256.ofBytes(path.toString().getBytes(StandardCharsets.UTF_8)).hex();
         locations.select(id, directory);
-        audit.record(owner, OwnerAction.ATTACHMENT_LOCATION_CHANGED, "attachments", id);
+        audit.record(owner, OwnerAction.ATTACHMENT_LOCATION, "attachments", id);
         return Change.SAVED;
     }
 

@@ -191,8 +191,8 @@ public record LedgerAdminProperties(String token, String agentToken,
                     "release-assets.githubusercontent.com"}) @NotEmpty List<String> allowedDownloadHosts,
             @DefaultValue("/etc/veridger/update") Path directory,
             @DefaultValue("10s") Duration timeout,
-            @DefaultValue("9.0.1") String currentVersion,
-            @DefaultValue("20") @Min(1) int currentSchemaVersion,
+            @DefaultValue("9.0.2") String currentVersion,
+            @DefaultValue("21") @Min(1) int currentSchemaVersion,
             Path schemaMigrationMarker) {
 
         private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");

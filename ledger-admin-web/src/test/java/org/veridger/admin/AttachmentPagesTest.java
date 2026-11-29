@@ -104,6 +104,7 @@ class AttachmentPagesTest {
     @Test
     void storageSelectionKeepsEarlierAttachmentsReadable() throws Exception {
         Files.createDirectories(ALTERNATE);
+        seeds.project();
         byte[] before = {1, 2, 3};
         byte[] after = {4, 5, 6};
         String earlier = seeds.attachment("before.bin", "application/octet-stream", before);
