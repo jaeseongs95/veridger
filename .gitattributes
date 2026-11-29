@@ -1,3 +1,5 @@
 * text=auto eol=lf
 # cmd.exe reads labels and goto targets reliably only from files with CRLF line ends
 *.cmd text eol=crlf
+# release signature vectors: the signed bytes must never be re-encoded
+ledger-admin-web/src/test/resources/org/veridger/admin/update/sshsig/* -text
