@@ -72,17 +72,17 @@ public class McpCheckCommand implements Command {
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
-    private final OAuthAccessTokenProvider oauth;
+    private final OAuthAccessTokenProvider tokens;
 
     /** @param json the {@code JsonMapper} bean of Spring Boot, which the MCP client of this command writes its JSON with */
     McpCheckCommand(McpCheckProperties properties, InstallDefaults defaults, JsonMapper json, CliOutput output,
-            CliMessages messages, OAuthAccessTokenProvider oauth) {
+            CliMessages messages, OAuthAccessTokenProvider tokens) {
         this.properties = properties;
         this.defaults = defaults;
         this.json = json;
         this.output = output;
         this.messages = messages;
-        this.oauth = oauth;
+        this.tokens = tokens;
     }
 
     /** The address the MCP server binds to by default (the server listens on {@code 127.0.0.1} only, see {@code LoopbackOnly} of the MCP server): loopback, the MCP port of the install defaults. */
@@ -172,7 +172,7 @@ public class McpCheckCommand implements Command {
         if (!useOAuth) {
             return requireToken();
         }
-        return oauth.login(uri);
+        return tokens.login(uri);
     }
 
     /** Formats {@code uri} for log/error messages without query, fragment, or user info. */
