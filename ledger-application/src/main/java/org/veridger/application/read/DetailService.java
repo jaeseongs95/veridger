@@ -252,7 +252,7 @@ public class DetailService {
                 Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
                 digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
                 relatedVersions(c.projectId().value(), HistoryEntity.CRITERION, id.value()),
-                historyQueries.firstCreationAt(HistoryEntity.CRITERION, rawId).orElse(null));
+                historyQueries.firstCreationAt(HistoryEntity.CRITERION, rawId));
     }
 
     private List<VersionRef> relatedVersions(String project, HistoryEntity kind, String id) {

@@ -5,7 +5,7 @@ package org.veridger.application.admin;
 import java.util.List;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.database.repository.LedgerSessionRepository;
-import org.veridger.database.repository.LedgerSessionRepository.Session;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.rule.OwnerAction;
@@ -31,7 +31,7 @@ public class SessionAliasService {
     }
 
     @Transactional(readOnly = true)
-    public List<Session> sessions() {
+    public List<LedgerSession> sessions() {
         return sessions.all();
     }
 
@@ -47,7 +47,7 @@ public class SessionAliasService {
     }
 
     private void save(AuthorId author, String alias, OwnerIdentity owner) {
-        Session latest = sessions.lockLatest(author).orElse(null);
+        LedgerSession latest = sessions.lockLatest(author);
         if (latest == null) {
             sessions.insert(author, 1, alias, false, null);
         } else if (latest.deleted()) {

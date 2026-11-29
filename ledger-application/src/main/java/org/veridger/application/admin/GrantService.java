@@ -19,7 +19,7 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
-import org.veridger.database.repository.LedgerSessionRepository.Session;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -42,7 +42,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Session grants, used by the admin web and the CLI (never by the MCP tools). A grant is a row per scope; granting
+ * LedgerSession grants, used by the admin web and the CLI (never by the MCP tools). A grant is a row per scope; granting
  * closes the live grant of the same key first and rows are never deleted. Two grants of one key at the same time
  * end with exactly one live row. Grants apply directly to any valid {@code <vendor>:<session-id>} author without
  * requiring any separate session key or per-session token registration.
@@ -130,7 +130,7 @@ public class GrantService {
      */
     private List<Long> insertGrants(Plan plan) {
         projectPinner.pin(plan.project());
-        long sessionNo = activeSession(plan.author(), sessions.lockLatest(plan.author()).orElse(null));
+        long sessionNo = activeSession(plan.author(), sessions.lockLatest(plan.author()));
         for (Scope scope : plan.scopes().stream().sorted(LockOrder.SCOPE).toList()) {
             closeLive(plan.author(), plan.project(), scope, plan.now());
         }
@@ -155,7 +155,7 @@ public class GrantService {
                         + issued.stream().map(String::valueOf).collect(Collectors.joining(",")));
     }
 
-    private long activeSession(AuthorId author, Session latest) {
+    private long activeSession(AuthorId author, LedgerSession latest) {
         if (latest != null && latest.enabled()) {
             return latest.number();
         }
@@ -214,17 +214,15 @@ public class GrantService {
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         Instant now = clock.instant();
         projectPinner.pin(project);
-        Session session = sessions.lockLatest(author).orElse(null);
+        LedgerSession session = sessions.lockLatest(author);
         return syncProjectScopes(author, project, desired, expiresAt, command.note(), now, actor, session);
     }
 
     private SyncResult syncProjectScopes(AuthorId author, ProjectId project, Set<Scope> desired, Instant expiresAt,
-            String note, Instant now, OwnerIdentity actor, Session session) {
+            String note, Instant now, OwnerIdentity actor, LedgerSession session) {
         Map<Scope, SessionGrant> current = new LinkedHashMap<>();
-        for (SessionGrant liveGrant : state.findLive(author, now)) {
-            if (Objects.equals(project, liveGrant.projectId())) {
-                current.put(liveGrant.scope(), liveGrant);
-            }
+        for (SessionGrant liveGrant : state.findLive(author, project, now)) {
+            current.put(liveGrant.scope(), liveGrant);
         }
 
         Set<Scope> effective = new LinkedHashSet<>();
@@ -299,16 +297,17 @@ public class GrantService {
     /** Revokes every grant and removes the specified generation from the default management list. */
     public void deleteSession(String author, long sessionNo, OwnerIdentity actor) {
         AuthorId key = Authors.of(author);
-        Session session = sessions.lockLatest(key)
-                .filter(row -> row.number() == sessionNo && !row.deleted())
-                .orElseThrow(() -> new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("session", author)));
+        LedgerSession session = sessions.lockLatest(key);
+        if (session == null || session.number() != sessionNo || session.deleted()) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("session", author));
+        }
         int revoked = state.revokeLive(key, null, null, clock.instant());
         sessions.end(session, true);
         audit.record(actor, OwnerAction.GRANT_REVOKED, author,
                 "scope=all revoked=" + revoked + " session_no=" + sessionNo + " deleted=true");
     }
 
-    private void closeIfNoGrants(AuthorId author, Instant now, Session session) {
+    private void closeIfNoGrants(AuthorId author, Instant now, LedgerSession session) {
         if (session != null && session.enabled() && state.findLive(author, now).isEmpty()) {
             sessions.end(session, false);
         }
@@ -328,10 +327,9 @@ public class GrantService {
         if (maySplit) {
             projectPinner.pin(project);
         }
-        Session session = sessions.lockLatest(author).orElse(null);
+        LedgerSession session = sessions.lockLatest(author);
         if (maySplit) {
-            List<SessionGrant> live = state.findLive(author, now).stream()
-                    .filter(grant -> Objects.equals(project, grant.projectId())).toList();
+            List<SessionGrant> live = state.findLive(author, project, now);
             if (live.stream().anyMatch(grant -> grant.scope() == scope.bundledScope())) {
                 Set<Scope> desired = new LinkedHashSet<>();
                 live.forEach(grant -> desired.addAll(grant.scope().effectiveScopes()));

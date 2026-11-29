@@ -7,12 +7,13 @@ CREATE TABLE ledger_session (
   use_yn VARCHAR(1) NOT NULL,
   del_yn VARCHAR(1) NOT NULL,
   history_after_id BIGINT NOT NULL,
-  opened_at TIMESTAMP
+  opened_at TIMESTAMP,
+  admin_revision BIGINT DEFAULT 0 NOT NULL
 );
 
 CREATE UNIQUE INDEX ux_ledger_session_author_no ON ledger_session (author_id, session_no);
 
--- Legacy rows had no generation. Their original alias applies from the start of the record.
+-- Preserve each existing alias as the first generation.
 INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at)
 SELECT s.author_id, 1, a.alias,
   CASE WHEN MAX(CASE WHEN g.id IS NOT NULL AND g.revoked_at IS NULL THEN 1 ELSE 0 END) = 1

@@ -4,7 +4,6 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -448,11 +447,12 @@ public class HistoryQueryRepository {
             HistoryOp op, String reason) {
     }
 
-    public Optional<Instant> firstCreationAt(HistoryEntity entity, String entityId) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT occurred_at FROM history WHERE entity = :entity "
+    public Instant firstCreationAt(HistoryEntity entity, String entityId) {
+        List<Instant> matches = jdbc.sql(sqlBuilder.applyLimit("SELECT occurred_at FROM history WHERE entity = :entity "
                 + "AND entity_id = :entityId AND op IN ('CREATE', 'IMPORT') ORDER BY id", "1"))
                 .param("entity", entity.name()).param("entityId", entityId)
-                .query((rs, n) -> UtcTime.read(rs, "occurred_at")).optional();
+                .query((rs, n) -> UtcTime.read(rs, "occurred_at")).list();
+        return matches.isEmpty() ? null : matches.getFirst();
     }
 
     /**

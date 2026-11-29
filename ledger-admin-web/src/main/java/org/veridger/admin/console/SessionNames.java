@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.veridger.application.admin.SessionAliasService;
-import org.veridger.database.repository.LedgerSessionRepository.Session;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
@@ -19,14 +19,14 @@ import org.springframework.web.context.annotation.RequestScope;
 public class SessionNames {
 
     private final SessionAliasService service;
-    private Map<String, List<Session>> sessions;
+    private Map<String, List<LedgerSession>> sessions;
 
     public SessionNames(SessionAliasService service) {
         this.service = service;
     }
 
     public String alias(String author) {
-        Session session = current(author);
+        LedgerSession session = current(author);
         return session == null ? null : session.alias();
     }
 
@@ -39,24 +39,19 @@ public class SessionNames {
         if (at == null) {
             return label(author);
         }
-        Session session = generations(author).stream()
+        return generations(author).stream()
                 .filter(row -> row.openedAt() == null || !row.openedAt().isAfter(at))
-                .max(Comparator.comparingLong(Session::number)).orElse(null);
-        return namedAuthor(session, author);
+                .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
     }
 
     public String labelHistory(String author, long historyId) {
-        Session session = generations(author).stream().filter(row -> historyId > row.historyAfterId())
-                .max(Comparator.comparingLong(Session::number)).orElse(null);
-        return namedAuthor(session, author);
+        return generations(author).stream().filter(row -> historyId > row.historyAfterId())
+                .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
     }
 
-    private static String namedAuthor(Session session, String author) {
-        return session == null || session.alias() == null ? author : session.alias();
-    }
-
-    public Session current(String author) {
-        return generations(author).stream().max(Comparator.comparingLong(Session::number)).orElse(null);
+    public LedgerSession current(String author) {
+        List<LedgerSession> found = generations(author);
+        return found.isEmpty() ? null : found.getLast();
     }
 
     public List<String> visibleAuthors() {
@@ -64,13 +59,13 @@ public class SessionNames {
                 .filter(author -> !current(author).deleted()).toList();
     }
 
-    private List<Session> generations(String author) {
+    private List<LedgerSession> generations(String author) {
         return AuthorId.isSessionId(author) ? sessions().getOrDefault(author, List.of()) : List.of();
     }
 
-    private Map<String, List<Session>> sessions() {
+    private Map<String, List<LedgerSession>> sessions() {
         if (sessions == null) {
-            sessions = service.sessions().stream().collect(Collectors.groupingBy(Session::author));
+            sessions = service.sessions().stream().collect(Collectors.groupingBy(LedgerSession::author));
         }
         return sessions;
     }

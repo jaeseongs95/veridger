@@ -138,17 +138,25 @@ public class GrantStateRepository {
         return revoked;
     }
 
-    /** The live grants of an author at {@code now}, ordered by project and scope (exact author case verified in Java). */
+    /** The live grants of an author at {@code now}, ordered by project and scope. */
     public List<SessionGrant> findLive(AuthorId author, Instant now) {
-        return new ArrayList<>(jdbc.sql(LIVE_COLUMNS
-                + "WHERE author_id = :author AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > :now) "
-                + "ORDER BY project_id, grant_scope")
+        return findLive(author, null, now);
+    }
+
+    /** Narrows the read to the target project when supplied and verifies exact IDs in Java. */
+    public List<SessionGrant> findLive(AuthorId author, ProjectId project, Instant now) {
+        String projectPredicate = project == null ? "" : "AND project_id = :project ";
+        JdbcClient.StatementSpec query = jdbc.sql(LIVE_COLUMNS
+                + "WHERE author_id = :author AND revoked_at IS NULL " + projectPredicate
+                + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY project_id, grant_scope")
                 .param("author", author.value())
-                .param("now", UtcTime.toDb(now))
-                .query(GRANT_ROW)
-                .list()
-                .stream()
-                .filter(grant -> Objects.equals(author, grant.authorId()))
+                .param("now", UtcTime.toDb(now));
+        if (project != null) {
+            query.param("project", project.value());
+        }
+        return new ArrayList<>(query.query(GRANT_ROW).list().stream()
+                .filter(grant -> Objects.equals(author, grant.authorId())
+                        && (project == null || Objects.equals(project, grant.projectId())))
                 .toList());
     }
 

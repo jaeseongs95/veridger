@@ -113,6 +113,22 @@ class GrantStateTest {
                 .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE, Scope.TASK);
     }
 
+    @Test
+    void aProjectScopedReadReturnsOnlyLiveGrantsForTheExactAuthorAndProject() {
+        Project project = seed.project();
+        Project other = seed.project();
+        SessionGrant active = grant(project, Seed.ALICE, Scope.ISSUE, null);
+        SessionGrant revoked = grant(project, Seed.ALICE, Scope.SPEC, null);
+        ctx.tx(() -> grants.revoke(revoked.id(), NOW));
+        grant(project, Seed.ALICE, Scope.TASK, NOW);
+        grant(other, Seed.ALICE, Scope.ISSUE, null);
+        grant(project, Seed.BOB, Scope.VERIFY, null);
+
+        assertThat(grants.findLive(Seed.ALICE, project.id(), NOW)).extracting(SessionGrant::id)
+                .containsExactly(active.id());
+        assertThat(grants.findLive(AuthorId.of("claude:ALICE"), project.id(), NOW)).isEmpty();
+    }
+
     /** A grant that expires at {@code expiresAt}, asked at {@code now}. */
     private record Expiry(Instant expiresAt, Instant now, boolean admitted) {
     }
