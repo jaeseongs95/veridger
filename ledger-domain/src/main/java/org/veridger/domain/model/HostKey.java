@@ -29,8 +29,8 @@ public record HostKey(@Id Long id, String label, String publicKey, String finger
     /** The label of a host key as the owner gives it: a letter or digit first, then letters, digits, dot, underscore, hyphen. */
     public static final String LABEL_FORMAT = "[A-Za-z0-9][A-Za-z0-9._-]{0," + (LABEL_MAX - 1) + "}";
 
-    private static final Pattern LABEL = Pattern.compile(LABEL_FORMAT);
-    private static final Pattern FINGERPRINT = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern LABEL_PATTERN = Pattern.compile(LABEL_FORMAT);
+    private static final Pattern FINGERPRINT_PATTERN = Pattern.compile("[0-9a-f]{64}");
 
     /**
      * Whether the text can be the label of a host key. A label that looks like a fingerprint (64 hex characters) is not
@@ -38,7 +38,7 @@ public record HostKey(@Id Long id, String label, String publicKey, String finger
      * given.
      */
     public static boolean isLabel(String text) {
-        return text != null && LABEL.matcher(text).matches() && !FINGERPRINT.matcher(text.toLowerCase(java.util.Locale.ROOT)).matches();
+        return text != null && LABEL_PATTERN.matcher(text).matches() && !FINGERPRINT_PATTERN.matcher(text.toLowerCase(java.util.Locale.ROOT)).matches();
     }
 
     public static String closedKey(long id) {

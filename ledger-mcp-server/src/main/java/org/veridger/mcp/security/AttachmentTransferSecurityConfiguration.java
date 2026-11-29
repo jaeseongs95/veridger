@@ -37,6 +37,14 @@ public class AttachmentTransferSecurityConfiguration {
     static final String DOWNLOAD_PATH = "/attachments/download";
     static final String UPLOAD_PATH = "/attachments/upload-chunk";
 
+    // CSRF protection is switched off for the upload path on purpose (java:S4502), and it is safe to do so:
+    // - the chain is STATELESS and has no cookie, session or other credential that a browser attaches by itself; the only
+    //   credential is the signed ticket in the X-Veridger-Upload header, which a cross-origin page cannot add to a request
+    //   (a custom header makes the request subject to a CORS preflight), so a forged request carries no credential;
+    // - the Origin rule (TransportOriginAuthorization) is still in force;
+    // - the CSRF filter would read the multipart "_csrf" parameter and so parse the body before the ticket is checked,
+    //   which this chain exists to avoid: the ticket is checked first, then the controller reads the body.
+    @SuppressWarnings("java:S4502")
     @Bean
     @Order(1)
     SecurityFilterChain attachmentTransferSecurity(HttpSecurity http, TransportOriginAuthorization origin,

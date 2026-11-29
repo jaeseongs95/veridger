@@ -6,7 +6,6 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Locale;
-import java.util.regex.Pattern;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.seed.InstallDefaults;
@@ -22,9 +21,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class TransferEndpoint {
-
-    /** An IPv4 dotted quad or an IPv6 literal (hex digits and colons, maybe with an embedded IPv4): nothing that needs a lookup. */
-    private static final Pattern LITERAL = Pattern.compile("(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*");
 
     private final InstallDefaults defaults;
 
@@ -55,7 +51,7 @@ class TransferEndpoint {
         if ("localhost".equalsIgnoreCase(name)) {
             return true;
         }
-        if (!LITERAL.matcher(name).matches()) {
+        if (!isLiteral(name)) {
             return false;
         }
         try {
@@ -63,5 +59,48 @@ class TransferEndpoint {
         } catch (UnknownHostException notALiteral) {
             return false;
         }
+    }
+
+    /**
+     * An IPv4 dotted quad or an IPv6 literal (hex digits and colons, maybe with an embedded IPv4): nothing that needs a
+     * lookup. One pass over the characters, so no input can make it slow.
+     */
+    static boolean isLiteral(String name) {
+        return isDottedQuad(name) || isColonLiteral(name);
+    }
+
+    /** Four groups of one to three ASCII digits, separated by dots. */
+    private static boolean isDottedQuad(String name) {
+        int groups = 1;
+        int digits = 0;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c >= '0' && c <= '9') {
+                digits++;
+                if (digits > 3) {
+                    return false;
+                }
+            } else if (c == '.' && digits > 0) {
+                groups++;
+                digits = 0;
+            } else {
+                return false;
+            }
+        }
+        return groups == 4 && digits > 0;
+    }
+
+    /** Only hex digits, colons and dots, with at least one colon. */
+    private static boolean isColonLiteral(String name) {
+        boolean colon = false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == ':') {
+                colon = true;
+            } else if (!(c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F')) {
+                return false;
+            }
+        }
+        return colon;
     }
 }

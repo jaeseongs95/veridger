@@ -154,7 +154,10 @@ class HostKeyAuditTest {
         HostScenario claude = new ClaudeHost();
         JsonNode input = Json.of(json);
         Run run = fixture.runClean(claude, claude.event(claude.toolName("issue_save"), input));
-        fixture.stamp(claude, "issue_save", input, run);
+        Attestations.Stamp stamp = fixture.stamp(claude, "issue_save", input, run);
+        assertThat(stamp.token()).isNotBlank();
+        assertThat(stamp.claims().tool()).isEqualTo(Hosts.canonical("issue_save"));
+        assertThat(stamp.claims().argumentsDigest()).isNotBlank();
     }
 
     @ParameterizedTest
