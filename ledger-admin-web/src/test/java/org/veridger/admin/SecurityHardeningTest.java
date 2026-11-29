@@ -100,8 +100,8 @@ class SecurityHardeningTest {
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com", "objects.githubusercontent.com"), tempDir, Duration.ofSeconds(5),
-                        "4.3.1", 13));
-        GitHubReleaseClient client = new GitHubReleaseClient(p, RestClient.builder().build(), mapper);
+                        "4.3.1"));
+        GitHubReleaseClient client = new GitHubReleaseClient(p, () -> 13, RestClient.builder().build(), mapper);
 
         assertThatThrownBy(() -> client.downloadBytes(URI.create("https://github.com:8443/a/b"), 1024))
                 .isInstanceOf(IOException.class)

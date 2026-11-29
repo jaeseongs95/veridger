@@ -65,6 +65,7 @@ public final class UpdateService {
 
     private final LedgerAdminProperties.Update config;
     private final String currentVersion;
+    private final SchemaVersionSource schema;
     private final ReleaseClient releases;
     private final ChecksumVerifier verifier;
     private final UpdateQueue queue;
@@ -72,21 +73,22 @@ public final class UpdateService {
     private final ReentrantLock applyLock = new ReentrantLock();
     private final AtomicReference<CachedRelease> latestCache = new AtomicReference<>();
 
-    public UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
-            UpdateQueue queue, Clock clock) {
-        this(properties, releases, verifier, queue, clock, properties.update().currentVersion());
+    public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock) {
+        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion());
     }
 
     @Autowired
-    public UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
-            UpdateQueue queue, Clock clock, BuildProperties build) {
-        this(properties, releases, verifier, queue, clock, build.getVersion());
+    public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build) {
+        this(properties, schema, releases, verifier, queue, clock, build.getVersion());
     }
 
-    private UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
-            UpdateQueue queue, Clock clock, String currentVersion) {
+    private UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, String currentVersion) {
         this.config = properties.update();
         this.currentVersion = currentVersion;
+        this.schema = schema;
         this.releases = releases;
         this.verifier = verifier;
         this.queue = queue;
@@ -101,9 +103,10 @@ public final class UpdateService {
      */
     public UpdateView inspect() {
         UpdateStatus status = queue.readStatus();
+        int currentSchema = schema.current();
         if (!config.enabled()) {
-            return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
-                    Availability.DISABLED, "", "", config.currentSchemaVersion(), false, status);
+            return new UpdateView(currentVersion, currentSchema, config.repository(),
+                    Availability.DISABLED, "", "", currentSchema, false, status);
         }
         SemVer current = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
         ReleaseInfo latest;
@@ -111,13 +114,13 @@ public final class UpdateService {
             latest = latestCached();
         } catch (IOException e) {
             LOG.warn("could not check latest Veridger release for {}", config.repository(), e);
-            return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
-                    Availability.CHECK_FAILED, "", "", config.currentSchemaVersion(), false, status);
+            return new UpdateView(currentVersion, currentSchema, config.repository(),
+                    Availability.CHECK_FAILED, "", "", currentSchema, false, status);
         }
-        Availability availability = classify(current, latest);
+        Availability availability = classify(current, latest, currentSchema);
         boolean canApply = availability == Availability.UPDATE_AVAILABLE
                 && status.state() != UpdateStatus.State.PENDING && status.state() != UpdateStatus.State.RECOVERY_REQUIRED;
-        return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
+        return new UpdateView(currentVersion, currentSchema, config.repository(),
                 availability, latest.version().text(), latest.htmlUrl(), latest.requiredSchemaVersion(),
                 canApply, status);
     }
@@ -166,7 +169,7 @@ public final class UpdateService {
             LOG.warn("update aborted: could not fetch latest release", e);
             return new ApplyResult(false, "updates.error.checkFailed", "");
         }
-        Availability availability = classify(current, latest);
+        Availability availability = classify(current, latest, schema.current());
         if (availability == Availability.UP_TO_DATE) {
             return new ApplyResult(false, "updates.error.upToDate", latest.version().text());
         }
@@ -226,12 +229,12 @@ public final class UpdateService {
         }
     }
 
-    private Availability classify(SemVer current, ReleaseInfo latest) {
+    private Availability classify(SemVer current, ReleaseInfo latest, int currentSchema) {
         if (!latest.version().isNewerThan(current)) {
             return Availability.UP_TO_DATE;
         }
         if (latest.version().isMajorUpgradeFrom(current)
-                || (latest.requiredSchemaVersion() > config.currentSchemaVersion() && !canMigrateSchema())) {
+                || (latest.requiredSchemaVersion() > currentSchema && !canMigrateSchema())) {
             return Availability.SCHEMA_MIGRATION_REQUIRED;
         }
         return Availability.UPDATE_AVAILABLE;
