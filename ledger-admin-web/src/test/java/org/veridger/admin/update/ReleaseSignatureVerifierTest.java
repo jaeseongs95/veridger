@@ -52,12 +52,14 @@ class ReleaseSignatureVerifierTest {
     @DisplayName("SIG-01 a signature that ssh-keygen made with the pinned key, in the release namespace, verifies (SHA-512 and SHA-256)")
     void sig01_signaturesOfOpenSshVerify() throws IOException {
         byte[] sums = resource("SHA256SUMS");
-        assertThatCode(() -> verifierOfTestKey().verify(sums, resource("valid-sha512.sig"))).doesNotThrowAnyException();
-        assertThatCode(() -> verifierOfTestKey().verify(sums, resource("valid-sha256.sig"))).doesNotThrowAnyException();
+        ReleaseSignatureVerifier verifier = verifierOfTestKey();
+        byte[] sha512 = resource("valid-sha512.sig");
+        byte[] sha256 = resource("valid-sha256.sig");
+        assertThatCode(() -> verifier.verify(sums, sha512)).doesNotThrowAnyException();
+        assertThatCode(() -> verifier.verify(sums, sha256)).doesNotThrowAnyException();
         // the file of another platform may end its lines with CR LF and carry a blank line after the end marker
-        String crlf = ascii(resource("valid-sha512.sig")).replace("\n", "\r\n") + "\r\n\r\n";
-        assertThatCode(() -> verifierOfTestKey().verify(sums, crlf.getBytes(StandardCharsets.US_ASCII)))
-                .doesNotThrowAnyException();
+        byte[] crlf = (ascii(sha512).replace("\n", "\r\n") + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
+        assertThatCode(() -> verifier.verify(sums, crlf)).doesNotThrowAnyException();
     }
 
     @Test
@@ -68,8 +70,10 @@ class ReleaseSignatureVerifierTest {
         changed[0] = (byte) (changed[0] == '1' ? '2' : '1');
         byte[] withoutLastNewline = Arrays.copyOf(sums, sums.length - 1);
         byte[] withCr = ascii(sums).replace("\n", "\r\n").getBytes(StandardCharsets.US_ASCII);
+        ReleaseSignatureVerifier verifier = verifierOfTestKey();
+        byte[] signature = resource("valid-sha512.sig");
         for (byte[] manifest : new byte[][] { changed, withoutLastNewline, withCr, new byte[0] }) {
-            assertThatThrownBy(() -> verifierOfTestKey().verify(manifest, resource("valid-sha512.sig")))
+            assertThatThrownBy(() -> verifier.verify(manifest, signature))
                     .isInstanceOf(IOException.class).hasMessage("release signature does not match SHA256SUMS");
         }
     }
@@ -78,17 +82,21 @@ class ReleaseSignatureVerifierTest {
     @DisplayName("SIG-03 a signature of another key or of another namespace is refused, although it is a valid signature of the manifest")
     void sig03_anotherKeyOrNamespaceIsRefused() throws IOException {
         byte[] sums = resource("SHA256SUMS");
-        assertThatThrownBy(() -> verifierOfTestKey().verify(sums, resource("other-key.sig")))
+        ReleaseSignatureVerifier verifier = verifierOfTestKey();
+        byte[] otherKey = resource("other-key.sig");
+        byte[] otherNamespace = resource("other-namespace.sig");
+        byte[] validSignature = resource("valid-sha512.sig");
+        assertThatThrownBy(() -> verifier.verify(sums, otherKey))
                 .isInstanceOf(IOException.class).hasMessage("release signature is not from the release signing key");
-        assertThatThrownBy(() -> verifierOfTestKey().verify(sums, resource("other-namespace.sig")))
+        assertThatThrownBy(() -> verifier.verify(sums, otherNamespace))
                 .isInstanceOf(IOException.class).hasMessage("release signature is not in the release namespace");
         // the signature of the other key verifies for the other key: the refusal is the pinned key, not a broken vector
         ReleaseSignatureVerifier other = new ReleaseSignatureVerifier(
                 ascii(resource("other-signer.pub")));
-        assertThatCode(() -> other.verify(sums, resource("other-key.sig"))).doesNotThrowAnyException();
+        assertThatCode(() -> other.verify(sums, otherKey)).doesNotThrowAnyException();
         // and no vector of the test keys is a signature of the release key
         ReleaseSignatureVerifier release = new ReleaseSignatureVerifier();
-        assertThatThrownBy(() -> release.verify(sums, resource("valid-sha512.sig"))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> release.verify(sums, validSignature)).isInstanceOf(IOException.class);
     }
 
     @Test
@@ -209,10 +217,11 @@ class ReleaseSignatureVerifierTest {
         String[] lines = valid.strip().split("\\R");
         String spaced = String.join("\n", lines[0], "", "   " + lines[1], lines[2] + "   ", "", lines[3], lines[4], lines[5])
                 + "\n\n";
-        assertThatCode(() -> verifierOfTestKey().verify(sums, spaced.getBytes(StandardCharsets.US_ASCII)))
-                .doesNotThrowAnyException();
-        String inner = valid.replaceFirst("(?m)^(.{10})", "$1 ");
-        assertThatThrownBy(() -> verifierOfTestKey().verify(sums, inner.getBytes(StandardCharsets.US_ASCII)))
+        ReleaseSignatureVerifier testKey = verifierOfTestKey();
+        byte[] spacedBytes = spaced.getBytes(StandardCharsets.US_ASCII);
+        assertThatCode(() -> testKey.verify(sums, spacedBytes)).doesNotThrowAnyException();
+        byte[] inner = valid.replaceFirst("(?m)^(.{10})", "$1 ").getBytes(StandardCharsets.US_ASCII);
+        assertThatThrownBy(() -> testKey.verify(sums, inner))
                 .isInstanceOf(IOException.class);
 
         KeyPair key = TestSshSignatures.newKey();
