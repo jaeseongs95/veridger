@@ -198,7 +198,9 @@ public class HistoryQueryRepository {
     }
 
     // Direct rows match the linked id. Composite rows belong to the longest matching id,
-    // including when that owner is in a different project or has no version link.
+    // including when that owner is in a different project or has no version link. A deliverable row of a spec or task
+    // is read by its key prefix spec:<id>@ / task:<id>@ alone (never as the child of an id: a spec
+    // named spec:<id> would take it); an issue id has the fixed syntax without ':' or '@', so its child reading stays.
     private static final String VERSION_OWNER = """
             (
               (ref.item_kind = 'issue' AND (
@@ -218,39 +220,37 @@ public class HistoryQueryRepository {
               ))
               OR (ref.item_kind = 'spec' AND (
                 (h.entity = 'SPEC' AND h.entity_id = ref.item_id)
-                OR (h.entity IN ('SPEC_TASK', 'DELIVERABLE') AND EXISTS (
+                OR (h.entity = 'SPEC_TASK' AND EXISTS (
                   SELECT 1 FROM spec p WHERE p.project_id = ref.project_id AND p.id = ref.item_id
-                    AND ((SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                          AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|'))
-                      OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'
-                          AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id
-                          AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@'))
+                    AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                    AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
                     AND NOT EXISTS (
                       SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                        AND ((SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                              AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))
-                          OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'
-                              AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id
-                              AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@'))
+                        AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                    )
+                ))
+                OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' AND EXISTS (
+                  SELECT 1 FROM spec p WHERE p.project_id = ref.project_id AND p.id = ref.item_id
+                    AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id
+                    AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@'
+                    AND NOT EXISTS (
+                      SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                        AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id
+                        AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@'
                     )
                 ))
               ))
               OR (ref.item_kind = 'task' AND (
                 (h.entity = 'TASK' AND h.entity_id = ref.item_id)
-                OR (h.entity = 'DELIVERABLE' AND EXISTS (
+                OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' AND EXISTS (
                   SELECT 1 FROM task p WHERE p.project_id = ref.project_id AND p.id = ref.item_id
-                    AND ((SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                          AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|'))
-                      OR (SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:'
-                          AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id
-                          AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@'))
+                    AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id
+                    AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@'
                     AND NOT EXISTS (
                       SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                        AND ((SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                              AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))
-                          OR (SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:'
-                              AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id
-                              AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@'))
+                        AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id
+                        AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@'
                     )
                 ))
               ))
