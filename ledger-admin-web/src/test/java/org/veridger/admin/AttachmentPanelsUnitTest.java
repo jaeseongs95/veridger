@@ -66,7 +66,7 @@ class AttachmentPanelsUnitTest {
         AttachmentPanels textMixed = new AttachmentPanels(
                 stubRead(attachment, List.of(unavailableFirst, emptyTextSecond), Map.of(1, secondStorage)),
                 providerOf(store));
-        Panel textPanel = textMixed.panelsOf(Map.of(1L, "att-mixed")).get(1L);
+        Panel textPanel = textMixed.panel("att-mixed", true);
         assertThat(textPanel.state()).isEqualTo(State.TEXT);
         assertThat(textPanel.files()).extracting(AttachmentPanels.FilePanel::state)
                 .containsExactly(State.UNAVAILABLE, State.TEXT);
@@ -74,7 +74,7 @@ class AttachmentPanelsUnitTest {
         AttachmentPanels downloadMixed = new AttachmentPanels(
                 stubRead(attachment, List.of(unavailableFirst, binarySecond), Map.of(1, secondStorage)),
                 providerOf(store));
-        Panel downloadPanel = downloadMixed.panelsOf(Map.of(2L, "att-mixed")).get(2L);
+        Panel downloadPanel = downloadMixed.panel("att-mixed", true);
         assertThat(downloadPanel.state()).isEqualTo(State.DOWNLOAD);
         assertThat(downloadPanel.files()).extracting(AttachmentPanels.FilePanel::state)
                 .containsExactly(State.UNAVAILABLE, State.DOWNLOAD);
@@ -82,13 +82,13 @@ class AttachmentPanelsUnitTest {
         AttachmentPanels allUnavailable = new AttachmentPanels(
                 stubRead(attachment, List.of(unavailableFirst), Map.of()),
                 providerOf(store));
-        Panel unavailablePanel = allUnavailable.panelsOf(Map.of(3L, "att-mixed")).get(3L);
+        Panel unavailablePanel = allUnavailable.panel("att-mixed", true);
         assertThat(unavailablePanel.state()).isEqualTo(State.UNAVAILABLE);
 
         AttachmentPanels notConfigured = new AttachmentPanels(
                 stubRead(attachment, List.of(unavailableFirst), Map.of()),
                 providerOf(null));
-        Panel unconfiguredPanel = notConfigured.panelsOf(Map.of(4L, "att-mixed")).get(4L);
+        Panel unconfiguredPanel = notConfigured.panel("att-mixed", true);
         assertThat(unconfiguredPanel.state()).isEqualTo(State.NOT_CONFIGURED);
     }
 

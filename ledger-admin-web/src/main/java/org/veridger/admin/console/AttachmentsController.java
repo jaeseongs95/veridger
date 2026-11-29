@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.stream.Stream;
 import org.veridger.application.attachment.AttachmentLocations;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.domain.value.OwnerIdentity;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The download of an attachment through the application (read only). It is a page of the console like the others: the security
@@ -32,15 +36,18 @@ public class AttachmentsController {
 
     private final AttachmentPanels panels;
     private final AttachmentHealth health;
+    private final SessionNames sessionNames;
     private final ObjectProvider<AttachmentLocations> locations;
     private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
 
     public AttachmentsController(AttachmentPanels panels, AttachmentHealth health,
-            ObjectProvider<AttachmentLocations> locations, ObjectProvider<AttachmentUploadPolicy> uploadPolicy) {
+            ObjectProvider<AttachmentLocations> locations, ObjectProvider<AttachmentUploadPolicy> uploadPolicy,
+            SessionNames sessionNames) {
         this.panels = panels;
         this.health = health;
         this.locations = locations;
         this.uploadPolicy = uploadPolicy;
+        this.sessionNames = sessionNames;
     }
 
     /** The health of the attachments: the read-only result of the attachment check (nothing is moved). */
@@ -79,6 +86,23 @@ public class AttachmentsController {
         boolean saved = policy != null && policy.setManifestLimitKiB(manifestLimit, owner);
         flash.addFlashAttribute("uploadLimitSaved", saved);
         return "redirect:/attachments";
+    }
+
+    @GetMapping("/attachments/{id}/details")
+    String details(@PathVariable("id") String id,
+            @RequestParam(name = "preview", defaultValue = "true") boolean preview, Model model) {
+        try {
+            UUID.fromString(id);
+        } catch (IllegalArgumentException invalidId) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found", invalidId);
+        }
+        AttachmentPanels.Panel attachment = panels.panel(id, preview);
+        if (preview && attachment.state() != AttachmentPanels.State.NOT_FOUND) {
+            sessionNames.loadFor(Stream.of(attachment.uploadedBy()));
+        }
+        model.addAttribute("attachment", attachment);
+        model.addAttribute("preview", preview);
+        return "attachment-details";
     }
 
     @GetMapping("/attachments/{id}/download")

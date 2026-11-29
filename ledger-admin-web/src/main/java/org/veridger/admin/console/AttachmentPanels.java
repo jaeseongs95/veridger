@@ -11,10 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -32,7 +30,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
- * What the owner sees of an attachment: on the page of a history row the metadata and, for a text attachment, the first 256 KiB
+ * What the owner sees of an attachment: in the history attachment dialog the metadata and, for a text attachment, the first 256 KiB
  * as text (the page shows it escaped, read only); every other attachment is offered as a download that this class streams from
  * {@link AttachmentStore} page by page, decrypted, without holding the file in memory. The attachment beans exist only when
  * {@code ledger.attachments.directory} is set; without them every panel says so and the download is 404. Nothing here, and nothing
@@ -114,23 +112,13 @@ public class AttachmentPanels {
         return configured() ? read.filesOf(attachmentId) : List.of();
     }
 
-    /** The panels of the history rows that point to an attachment: the attachment id of each history id in, the panel out. */
-    public Map<Long, Panel> panelsOf(Map<Long, String> attachmentIdsByHistoryId) {
-        Map<Long, Panel> panels = new LinkedHashMap<>();
-        Map<String, Panel> byAttachmentId = new LinkedHashMap<>();
-        for (Map.Entry<Long, String> row : attachmentIdsByHistoryId.entrySet()) {
-            Panel resolved = byAttachmentId.computeIfAbsent(row.getValue(), this::panel);
-            panels.put(row.getKey(), resolved);
-        }
-        return panels;
-    }
-
-    private Panel panel(String attachmentId) {
-        return read.find(attachmentId).map(attachment -> panel(attachment, stores.getIfAvailable()))
+    /** Load one bundle. The download chooser needs only file metadata. */
+    public Panel panel(String attachmentId, boolean preview) {
+        return read.find(attachmentId).map(attachment -> panel(attachment, stores.getIfAvailable(), preview))
                 .orElseGet(() -> new Panel(attachmentId, State.NOT_FOUND, "", null, List.of()));
     }
 
-    private Panel panel(Attachment attachment, AttachmentStore store) {
+    private Panel panel(Attachment attachment, AttachmentStore store, boolean preview) {
         List<AttachmentFile> bundleFiles = read.filesOf(attachment.id());
         if (bundleFiles.isEmpty()) {
             State fallback = store == null ? State.NOT_CONFIGURED : State.UNAVAILABLE;
@@ -139,7 +127,7 @@ public class AttachmentPanels {
         }
         List<FilePanel> panels = new ArrayList<>(bundleFiles.size());
         for (AttachmentFile file : bundleFiles) {
-            panels.add(filePanel(attachment.id(), file, store));
+            panels.add(filePanel(attachment.id(), file, store, preview));
         }
         State overall = panels.stream()
                 .map(FilePanel::state)
@@ -150,12 +138,12 @@ public class AttachmentPanels {
                 List.copyOf(panels));
     }
 
-    private FilePanel filePanel(String attachmentId, AttachmentFile file, AttachmentStore store) {
+    private FilePanel filePanel(String attachmentId, AttachmentFile file, AttachmentStore store, boolean preview) {
         if (store == null) {
             return ofFile(file, State.NOT_CONFIGURED, "", false);
         }
         return read.currentStorage(attachmentId, file.seq())
-                .map(storage -> content(attachmentId, file, store, storage))
+                .map(storage -> preview ? content(attachmentId, file, store, storage) : ofFile(file, State.DOWNLOAD, "", false))
                 .orElseGet(() -> ofFile(file, State.UNAVAILABLE, "", false));
     }
 
