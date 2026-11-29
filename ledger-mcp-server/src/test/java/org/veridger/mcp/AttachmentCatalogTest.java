@@ -26,7 +26,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 
 /**
- * ATA-020 for the six snake_case attachment tools aligned with Sennard ArtifactTools and wrapped in ApiResult.v1.
+ * ATA-020 for the five snake_case attachment tools and the download tool aligned with Sennard ArtifactTools and wrapped in ApiResult.v1.
  */
 @McpServerTest
 class AttachmentCatalogTest {
@@ -67,11 +67,13 @@ class AttachmentCatalogTest {
     }
 
     @Test
-    @DisplayName("ATA-020: the catalog lists the six snake_case attachment tools of ToolContract once each")
+    @DisplayName("ATA-020: the catalog lists the five snake_case attachment tools and the ticket download tool of ToolContract once each")
     void theSixToolsAreListedOnce(McpSession session) {
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
-                "artifact_status", "artifact_read", "artifact_download_chunk");
-        assertThat(session.tools()).extracting(Tool::name).doesNotHaveDuplicates().containsAll(ToolContract.ATTACHMENT);
+                "artifact_status", "artifact_read");
+        assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
+        assertThat(session.tools()).extracting(Tool::name).doesNotHaveDuplicates().containsAll(ToolContract.ATTACHMENT)
+                .containsAll(ToolContract.DOWNLOAD);
     }
 
     @ParameterizedTest(name = "{0}")

@@ -16,10 +16,18 @@ public final class ToolContract {
             "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_link",
             "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_whoami");
 
-    /** Bundle attachment tools aligned 1:1 with Sennard {@code ArtifactTools}. */
+    /**
+     * Bundle attachment tools aligned 1:1 with Sennard {@code ArtifactTools}. The client hook signs exactly these with the
+     * host attestation.
+     */
     public static final List<String> ATTACHMENT = List.of(
-            "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read",
-            "artifact_download_chunk");
+            "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
+
+    /**
+     * Attachment download tools authorized by the ticket that {@code artifact_read} issues, not by a host attestation, so
+     * the client hook does not sign them.
+     */
+    public static final List<String> DOWNLOAD = List.of("artifact_download_chunk");
 
     public static final List<String> READ = List.of(
             "ledger_get", "ledger_issue", "ledger_spec", "ledger_task", "ledger_criterion",
@@ -29,8 +37,8 @@ public final class ToolContract {
     private ToolContract() {
     }
 
-    /** Every tool name: write tools, attachment tools, and read tools. */
+    /** Every tool name: write tools, attachment tools, download tools, and read tools. */
     public static List<String> all() {
-        return Stream.of(WRITE, ATTACHMENT, READ).flatMap(List::stream).toList();
+        return Stream.of(WRITE, ATTACHMENT, DOWNLOAD, READ).flatMap(List::stream).toList();
     }
 }

@@ -192,6 +192,16 @@ class ContractVectorsTest {
     }
 
     @Test
+    @DisplayName("HK-043 the download tool vectors are no write tools of the hook: the ticket of artifact_read authorizes them, so the hook never signs them")
+    void downloadToolsAreNotWriteTools() {
+        List<String> download = texts(vectors(ContractVectors.WRITE_TOOLS).path("download"));
+        assertThat(download).containsExactly("artifact_download_chunk");
+        for (String name : download) {
+            assertThat(WriteTool.ofName(name)).as(name).isEmpty();
+        }
+    }
+
+    @Test
     @DisplayName("HK-043 the vector files are UTF-8 JSON that the hook tests can read")
     void vectorFilesAreReadable() {
         assertThat(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(ContractVectors.read(ContractVectors.AUTHORS))).toString()).contains("claude:abc");

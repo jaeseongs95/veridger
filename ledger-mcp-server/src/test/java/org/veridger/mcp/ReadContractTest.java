@@ -480,7 +480,7 @@ class ReadContractTest {
 
     @Test
     void everyToolOffersResponseOptionsAndBatchRetriesKeepTheSameReceipt(McpSession session, Scenario scenario) {
-        assertThat(session.tools()).hasSize(33).allSatisfy(tool -> {
+        assertThat(session.tools()).hasSize(34).allSatisfy(tool -> {
             SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
             assertThat(input.properties().get("fields").type()).isEqualTo("array");
             assertThat(input.properties().get("structured_only").type()).isEqualTo("boolean");
