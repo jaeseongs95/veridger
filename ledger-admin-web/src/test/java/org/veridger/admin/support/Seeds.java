@@ -21,9 +21,11 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
+import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.ArchivedAttachment;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -61,9 +63,11 @@ public class Seeds {
     private final RecordCaseService cases;
     private final MutableClock clock;
     private final ObjectProvider<AttachmentFlow> uploads;
+    private final AttachmentRepository archived;
 
     public Seeds(ProjectService projects, GrantService grants, SaveService saves, TransitionService transitions,
-            RecordCaseService cases, MutableClock clock, ObjectProvider<AttachmentFlow> uploads) {
+            RecordCaseService cases, MutableClock clock, ObjectProvider<AttachmentFlow> uploads,
+            AttachmentRepository archived) {
         this.uploads = uploads;
         this.projects = projects;
         this.grants = grants;
@@ -71,6 +75,7 @@ public class Seeds {
         this.transitions = transitions;
         this.cases = cases;
         this.clock = clock;
+        this.archived = archived;
     }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */
@@ -186,7 +191,7 @@ public class Seeds {
     /** Moves an OPEN issue (version 1) to DISPUTED, with the given evidence text in the history row. */
     public void dispute(String issue, String evidence) {
         transitions.transition(AUTHOR, new TransitionCommand(UUID.randomUUID().toString(),
-                "issue", issue, 1L, "DISPUTED", REASON, evidence, null, null));
+                "issue", issue, 1L, "DISPUTED", REASON, evidence, null, null, archivedAttachment()));
     }
 
     /** One file in a bundle seed upload. */
@@ -233,6 +238,14 @@ public class Seeds {
     /** Records an observation of an issue with the given evidence text. */
     public void observe(String issue, String observation, String evidence) {
         cases.recordCase(AUTHOR, new RecordCaseCommand(UUID.randomUUID().toString(), issue, observation,
-                REASON, evidence, null, null));
+                REASON, evidence, null, null, evidence == null ? null : archivedAttachment()));
+    }
+
+    public String archivedAttachment() {
+        return archivedAttachment(AUTHOR);
+    }
+
+    public String archivedAttachment(String actor) {
+        return ArchivedAttachment.seed(archived, actor);
     }
 }

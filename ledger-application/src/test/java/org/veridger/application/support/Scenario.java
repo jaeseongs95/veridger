@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
@@ -14,6 +15,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -21,6 +23,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CriterionRepository;
+import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -31,11 +34,13 @@ import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.ArchivedAttachment;
 
 /**
  * Isolated project fixture with enrolled actors and universal 2.0 scopes ({@code issue}, {@code spec}, {@code task},
@@ -53,6 +58,7 @@ public final class Scenario {
     private final LedgerAppContext ctx;
     private final String projectId;
     private final String code;
+    private final Map<String, String> archivedAttachments = new ConcurrentHashMap<>();
 
     public Scenario(LedgerAppContext ctx) {
         this.ctx = ctx;
@@ -161,6 +167,41 @@ public final class Scenario {
         return new TransitionCommand(uuid(), entity, id, version, to, REASON, evidence, null, null);
     }
 
+    public String archivedAttachment(String actor) {
+        return archivedAttachments.computeIfAbsent(actor,
+                key -> ArchivedAttachment.seed(bean(AttachmentRepository.class), key));
+    }
+
+    public TransitionCommand withEvidence(String actor, TransitionCommand c) {
+        if (!AuthorId.matches(actor) || c.attachmentId() != null
+                || (missing(c.evidenceUri()) && missing(c.evidenceSha256()))) {
+            return c;
+        }
+        return new TransitionCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), c.to(), c.reason(),
+                c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor));
+    }
+
+    public RecordDeliverableCommand withEvidence(String actor, RecordDeliverableCommand c) {
+        if (!AuthorId.matches(actor) || c.attachmentId() != null) {
+            return c;
+        }
+        return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
+                c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
+                c.markDone(), archivedAttachment(actor));
+    }
+
+    public RecordCaseCommand withEvidence(String actor, RecordCaseCommand c) {
+        if (!AuthorId.matches(actor) || c.attachmentId() != null || missing(c.evidence())) {
+            return c;
+        }
+        return new RecordCaseCommand(c.operationKey(), c.issueId(), c.observation(), c.reason(), c.evidence(),
+                c.sourceQuote(), c.observedAt(), archivedAttachment(actor));
+    }
+
+    private static boolean missing(String text) {
+        return text == null || text.isBlank();
+    }
+
     public RecordDeliverableCommand deliverableCommand(String targetEntity, String targetId, String deliverableRef) {
         return new RecordDeliverableCommand(uuid(), targetEntity, targetId, "code_change", deliverableRef, REASON,
                 "repo/e2e", "Deliverable for " + targetId, null, null, null, null);
@@ -189,7 +230,7 @@ public final class Scenario {
 
     public RecordDeliverableResult deliver(String actor, String issueId, String deliverableRef) {
         return bean(RecordDeliverableService.class).recordDeliverable(actor,
-                deliverableCommand("issue", issueId, deliverableRef));
+                this.withEvidence(actor, deliverableCommand("issue", issueId, deliverableRef)));
     }
 
     public SaveResult resolvedIssue(String title) {
@@ -200,7 +241,7 @@ public final class Scenario {
 
     public SaveResult verifiedIssue(String title) {
         SaveResult issue = resolvedIssue(title);
-        bean(ReviewService.class).review(REVIEWER, move("issue", issue.id(), 2, "VERIFIED", EVIDENCE));
+        bean(ReviewService.class).review(REVIEWER, this.withEvidence(REVIEWER, move("issue", issue.id(), 2, "VERIFIED", EVIDENCE)));
         return issue;
     }
 

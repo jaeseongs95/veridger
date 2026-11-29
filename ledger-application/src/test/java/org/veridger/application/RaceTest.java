@@ -175,10 +175,10 @@ class RaceTest {
     void race02_transitions(Scenario s) {
         SaveResult i = s.newIssue("i");
         List<Callable<WriteResult>> calls = List.of(
-                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", i.id(), 1,
-                        "DISPUTED", Scenario.EVIDENCE)),
-                () -> s.bean(TransitionService.class).transition(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 1,
-                        "NOT_AN_ISSUE", Scenario.EVIDENCE)));
+                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 1,
+                        "DISPUTED", Scenario.EVIDENCE))),
+                () -> s.bean(TransitionService.class).transition(Scenario.ISSUE_ONLY, s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 1,
+                        "NOT_AN_ISSUE", Scenario.EVIDENCE))));
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
         assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
@@ -223,8 +223,8 @@ class RaceTest {
         SaveResult i = s.newIssue("i");
         List<Callable<WriteResult>> calls = List.of(
                 () -> s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('c')),
-                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", i.id(), 1,
-                        "DISPUTED", Scenario.EVIDENCE)));
+                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 1,
+                        "DISPUTED", Scenario.EVIDENCE))));
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
                 Optional.of(ConflictCode.VERSION_CONFLICT), Optional.of(TransitionCode.TRANSITION_INVALID)));
@@ -240,10 +240,10 @@ class RaceTest {
         String one = s.actorWith("verify");
         String two = s.actorWith("verify");
         List<Callable<WriteResult>> calls = List.of(
-                () -> s.bean(ReviewService.class).review(one, s.move("issue", i.id(), 2, "VERIFIED",
-                        Scenario.EVIDENCE)),
-                () -> s.bean(ReviewService.class).review(two, s.move("issue", i.id(), 2, "VERIFIED",
-                        Scenario.EVIDENCE)));
+                () -> s.bean(ReviewService.class).review(one, s.withEvidence(one, s.move("issue", i.id(), 2, "VERIFIED",
+                        Scenario.EVIDENCE))),
+                () -> s.bean(ReviewService.class).review(two, s.withEvidence(two, s.move("issue", i.id(), 2, "VERIFIED",
+                        Scenario.EVIDENCE))));
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
         assertThat(outcomes.stream().filter(o -> !o.succeeded()).map(o -> ((LedgerException) o.failure()).code()))
@@ -446,8 +446,8 @@ class RaceTest {
         AtomicInteger holderPid = new AtomicInteger();
         Future<?> verifying = holdingTransaction(s, () -> {
             holderPid.set(s.ctx().jdbc().sql("SELECT pg_backend_pid()").query(Integer.class).single());
-            return s.bean(ReviewService.class).review(reviewer, s.move("issue", b.id(), 2L, "VERIFIED",
-                    Scenario.EVIDENCE));
+            return s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer, s.move("issue", b.id(), 2L, "VERIFIED",
+                    Scenario.EVIDENCE)));
         }, pinned, release);
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
 
@@ -517,9 +517,9 @@ class RaceTest {
         }, specMoved, specRelease);
         assertThat(specMoved.await(60, TimeUnit.SECONDS)).isTrue();
         Future<Optional<ErrorCode>> deliveringSpec = Parallel.start(() -> Expect.outcome(() -> s
-                .bean(RecordDeliverableService.class).recordDeliverable(p1Only, new RecordDeliverableCommand(
+                .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only, new RecordDeliverableCommand(
                         Scenario.uuid(), "spec", spec.id(), "code_change", Scenario.ref('s'), Scenario.REASON,
-                        "repo/e2e", "summary", null, null, null, true))));
+                        "repo/e2e", "summary", null, null, null, true)))));
         org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
                 .pollInterval(java.time.Duration.ofMillis(10))
                 .until(() -> deliveringSpec.isDone()
@@ -539,9 +539,9 @@ class RaceTest {
         }, taskMoved, taskRelease);
         assertThat(taskMoved.await(60, TimeUnit.SECONDS)).isTrue();
         Future<Optional<ErrorCode>> deliveringTask = Parallel.start(() -> Expect.outcome(() -> s
-                .bean(RecordDeliverableService.class).recordDeliverable(p1Only, new RecordDeliverableCommand(
+                .bean(RecordDeliverableService.class).recordDeliverable(p1Only, s.withEvidence(p1Only, new RecordDeliverableCommand(
                         Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('t'), Scenario.REASON,
-                        "repo/e2e", "summary", null, null, null, true))));
+                        "repo/e2e", "summary", null, null, null, true)))));
         org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(15))
                 .pollInterval(java.time.Duration.ofMillis(10))
                 .until(() -> deliveringTask.isDone()
@@ -785,9 +785,9 @@ class RaceTest {
                     () -> link.link(sameAuthor, new LinkCommand(Scenario.uuid(), "spec_task", spec.id(), task.id(),
                             Scenario.REASON, null)),
                     // Concurrent same-author deliverable on spec
-                    () -> deliverables.recordDeliverable(sameAuthor, new RecordDeliverableCommand(
+                    () -> deliverables.recordDeliverable(sameAuthor, s.withEvidence(sameAuthor, new RecordDeliverableCommand(
                             Scenario.uuid(), "spec", spec.id(), "code_change", Scenario.ref('r'), Scenario.REASON,
-                            "repo/r5", "summary", null, null, null, false)),
+                            "repo/r5", "summary", null, null, null, false))),
                     // Concurrent same-author correct on spec create history
                     () -> correct.correct(sameAuthor, new CorrectCommand(Scenario.uuid(), spec.historyId(),
                             Scenario.REASON, null)),
@@ -854,7 +854,7 @@ class RaceTest {
                     new BatchOpInput.RecordCase(issueHigh.id(), "batch-case-" + idx, Scenario.REASON, null, null, null,
                             null),
                     new BatchOpInput.RecordDeliverable("issue", issueLow.id(), "code_change", Scenario.ref('a'),
-                            Scenario.REASON, "repo/r6", "batch deliv", null, null, null, false, null),
+                            Scenario.REASON, "repo/r6", "batch deliv", null, null, null, false, s.archivedAttachment(batchAuthor)),
                     new BatchOpInput.Link("spec_task", specHigh.id(), taskLow.id(), Scenario.REASON, false));
 
             List<BatchOpInput> revocableBatchOps = List.of(
@@ -872,9 +872,9 @@ class RaceTest {
                     },
                     () -> link.link(peerAuthor, new LinkCommand(Scenario.uuid(), "spec_task", specHigh.id(),
                             taskLow.id(), Scenario.REASON, null)),
-                    () -> deliverables.recordDeliverable(peerAuthor, new RecordDeliverableCommand(Scenario.uuid(),
+                    () -> deliverables.recordDeliverable(peerAuthor, s.withEvidence(peerAuthor, new RecordDeliverableCommand(Scenario.uuid(),
                             "issue", issueHigh.id(), "code_change", Scenario.ref('b'), Scenario.REASON, "repo/peer",
-                            "peer deliv", null, null, null, false)),
+                            "peer deliv", null, null, null, false))),
                     () -> cases.recordCase(peerAuthor, new RecordCaseCommand(Scenario.uuid(), issueLow.id(),
                             "peer-case-" + idx, Scenario.REASON, null, null, null, null))), 6);
 
@@ -971,7 +971,7 @@ class RaceTest {
                     new BatchOpInput.Save("task", Fields.of("title", "r7b1-t-ed-" + idx), Scenario.REASON, task.id(),
                             1L),
                     new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('d'),
-                            Scenario.REASON, "repo/r7b1", "r7b1 deliv", null, null, null, false, null));
+                            Scenario.REASON, "repo/r7b1", "r7b1 deliv", null, null, null, false, s.archivedAttachment(author)));
 
             List<Outcome<Object>> outcomes = Parallel.all(List.of(
                     () -> batch.batch(author, Scenario.uuid(), ops),

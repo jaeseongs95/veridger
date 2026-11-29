@@ -104,7 +104,7 @@ class AttestationGateTest {
                 TrustCode.SESSION_NOT_GRANTED);
 
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
-        Expect.failure(() -> s.bean(TransitionService.class).transition("garbage", verify),
+        Expect.failure(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
@@ -184,6 +184,6 @@ class AttestationGateTest {
         SaveResult issue = s.newIssue("to review");
         TransitionCommand move = new TransitionCommand(newOperationKey(), "issue", issue.id(), 1L, "DISPUTED",
                 Scenario.REASON, Scenario.EVIDENCE, null, null);
-        assertThat(s.bean(ReviewService.class).review(reviewer, move).author()).isEqualTo(reviewer);
+        assertThat(s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer, move)).author()).isEqualTo(reviewer);
     }
 }

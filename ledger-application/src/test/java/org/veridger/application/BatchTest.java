@@ -214,19 +214,19 @@ class BatchTest {
                 new BatchOpInput.Link("criterion_issue", c1, i.id(), Scenario.REASON, null)));
         assertThat(mixed.count()).isEqualTo(8);
 
-        List<BatchOpInput> gatedOps = List.of(
+        java.util.function.Function<String, List<BatchOpInput>> gatedOps = actor -> List.of(
                 new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
-                        "repo/e2e", "Deliverable summary", null, null, null, null, null),
+                        "repo/e2e", "Deliverable summary", null, null, null, null, s.archivedAttachment(actor)),
                 new BatchOpInput.RecordCase(i.id(), "seen", Scenario.REASON, null, null, null, null),
                 new BatchOpInput.Correct(i.historyId(), Scenario.REASON, null));
         String delivOnly = s.actorWith("deliverable");
-        LedgerException gateErr = Expect.failure(() -> batch(s, delivOnly, Scenario.uuid(), gatedOps),
+        LedgerException gateErr = Expect.failure(() -> batch(s, delivOnly, Scenario.uuid(), gatedOps.apply(delivOnly)),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(gateErr.details()).containsEntry("op_index", List.of("2")).containsEntry("scope", List.of("issue_update"));
         assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
                 .isZero();
         String enough = s.actorWith("deliverable", "issue");
-        assertThat(batch(s, enough, Scenario.uuid(), gatedOps).count()).isEqualTo(3);
+        assertThat(batch(s, enough, Scenario.uuid(), gatedOps.apply(enough)).count()).isEqualTo(3);
 
         SaveResult d2 = s.newIssue("d2");
         BatchResult chained = batch(s, Scenario.AUTHOR, Scenario.uuid(), List.of(
@@ -246,10 +246,11 @@ class BatchTest {
         SaveResult spec = s.newSpec("batch-spec");
         String batchId = Scenario.uuid();
         OperationKey batchKey = OperationKey.parse(batchId);
+        String evidence = s.archivedAttachment(Scenario.AUTHOR);
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.RecordCase(issue.id(), "first case", Scenario.REASON, "ev-1", null, null, null),
+                new BatchOpInput.RecordCase(issue.id(), "first case", Scenario.REASON, "ev-1", null, null, evidence),
                 new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('b'),
-                        Scenario.REASON, "repo/batch", "batch deliverable", null, null, null, false, null),
+                        Scenario.REASON, "repo/batch", "batch deliverable", null, null, null, false, evidence),
                 new BatchOpInput.Link("issue_spec", issue.id(), spec.id(), Scenario.REASON, false),
                 new BatchOpInput.Link("issue_spec", issue.id(), spec.id(), Scenario.REASON, true));
 
@@ -277,8 +278,8 @@ class BatchTest {
         // Batch replay and derived-key single replay both return the exact resolved IDs
         assertThat(batch(s, Scenario.AUTHOR, batchId, ops)).isEqualTo(first);
         RecordCaseResult byDerivedKey = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                new RecordCaseCommand(batchKey.derive(0).toString(), issue.id(), "first case", Scenario.REASON, "ev-1",
-                        null, null, null));
+                s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(batchKey.derive(0).toString(), issue.id(), "first case", Scenario.REASON, "ev-1",
+                        null, null, null)));
         assertThat(byDerivedKey).isEqualTo(caseRes);
     }
 }

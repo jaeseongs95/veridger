@@ -9,6 +9,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.ActorId;
@@ -111,6 +112,53 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
             + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + "))";
+
+    /** Checks project access for attachments linked through non-deliverable history. */
+    public boolean attachmentInProjects(String attachmentId, List<String> projectIds) {
+        if (projectIds.isEmpty()) {
+            return false;
+        }
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM history h WHERE h.attachment_id = :attachmentId "
+                + "AND h.entity <> 'DELIVERABLE' "
+                + "AND EXISTS (SELECT 1 FROM project access_project WHERE access_project.id IN (:projects) AND "
+                + IN_PROJECT.replace(":project", "access_project.id") + "))")
+                .param("attachmentId", attachmentId).param("projects", projectIds).query(Boolean.class).single();
+    }
+
+    public record DeliverableAttachmentOrigin(String changes, String beforeData) {}
+
+    /** Resolve deliverable history by its stored record data, since free-form IDs can resemble composite keys. */
+    public List<DeliverableAttachmentOrigin> deliverableAttachmentOrigins(String attachmentId) {
+        return jdbc.sql("""
+                SELECT original.changes, original.before_data
+                FROM history h
+                JOIN history original ON original.id = COALESCE(h.corrects_id, h.id)
+                WHERE h.attachment_id = :attachmentId AND h.entity = 'DELIVERABLE'
+                    AND original.op IN ('CREATE', 'EDIT')
+                """)
+                .param("attachmentId", attachmentId)
+                .query((rs, row) -> new DeliverableAttachmentOrigin(rs.getString(1), rs.getString(2))).list();
+    }
+
+    public boolean deliverableTargetInProjects(DeliverableTarget target, String id, List<String> projectIds) {
+        String table = switch (target) {
+            case ISSUE -> "issue";
+            case SPEC -> "spec";
+            case TASK -> "task";
+        };
+        return jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE id = :id AND project_id IN (:projects)")
+                .param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
+    }
+
+    public Map<String, String> caseAttachments(List<String> caseKeys) {
+        if (caseKeys.isEmpty()) {
+            return Map.of();
+        }
+        return jdbc.sql("SELECT entity_id, attachment_id FROM history WHERE entity = 'ISSUE_CASE' "
+                + "AND op = 'CREATE' AND attachment_id IS NOT NULL AND entity_id IN (:caseKeys)")
+                .param("caseKeys", caseKeys).query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
+                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
 
     // Direct rows match the linked id. Composite rows belong to the longest matching id,
     // including when that owner is in a different project or has no version link.

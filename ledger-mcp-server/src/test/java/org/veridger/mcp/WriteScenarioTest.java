@@ -47,6 +47,8 @@ class WriteScenarioTest {
     private McpSession session;
     private Scenario scenario;
     private String operationKey;
+    private String authorAttachment;
+    private String reviewerAttachment;
     private long lastHistoryId;
     private String issue;
     private String spec;
@@ -65,6 +67,8 @@ class WriteScenarioTest {
         this.criterion = scenario.criterionId("M1-A");
         this.secondIssue = scenario.issueId(2);
         this.operationKey = UUID.randomUUID().toString();
+        this.authorAttachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        this.reviewerAttachment = Ledger.uploadEvidence(session, Scenario.REVIEWER);
     }
 
     /** The history id of a step must be newer than that of the step before. */
@@ -128,7 +132,7 @@ class WriteScenarioTest {
         ToolError withoutDeliverable = session.failed("ledger_transition",
                 Calls.Transition.of("issue", issue, 2, "RESOLVED", Scenario.AUTHOR));
         DeliverableRecorded deliverable = session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofIssue(issue, "rev-doc-01", Scenario.AUTHOR),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofIssue(issue, "rev-doc-01", Scenario.AUTHOR), authorAttachment),
                 DeliverableRecorded.class);
 
         assertThat(withoutDeliverable.code()).isEqualTo("DELIVERABLE_REQUIRED");
@@ -156,7 +160,7 @@ class WriteScenarioTest {
     @DisplayName("MCW-025 step 06: the reviewer verifies the issue through ledger_review")
     void theReviewerVerifiesTheIssue() {
         Transitioned verified = session.ok("ledger_review",
-                Calls.Review.of("issue", issue, 3, "VERIFIED", Scenario.REVIEWER), Transitioned.class);
+                Ledger.withAttachment(session, Calls.Review.of("issue", issue, 3, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(verified).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "issue", issue, "RESOLVED", "VERIFIED", 4, 0,
@@ -174,12 +178,12 @@ class WriteScenarioTest {
         ToolError withoutEvidence = session.failed("ledger_transition",
                 Calls.Transition.of("spec", spec, 1, "COMPLETED", Scenario.AUTHOR));
         DeliverableRecorded completed = session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofSpec(spec, "cut-s03-v2", Scenario.AUTHOR),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(spec, "cut-s03-v2", Scenario.AUTHOR), authorAttachment),
                 DeliverableRecorded.class);
         ToolError selfReview = session.failed("ledger_review",
                 Calls.Review.of("spec", spec, 2, "VERIFIED", Scenario.AUTHOR));
         Transitioned verified = session.ok("ledger_review",
-                Calls.Review.of("spec", spec, 2, "VERIFIED", Scenario.REVIEWER), Transitioned.class);
+                Ledger.withAttachment(session, Calls.Review.of("spec", spec, 2, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(saved("spec", spec, 1, Scenario.AUTHOR));
@@ -202,10 +206,10 @@ class WriteScenarioTest {
         Transitioned active = session.ok("ledger_transition",
                 Calls.Transition.of("task", task, 1, "ACTIVE", Scenario.AUTHOR), Transitioned.class);
         Transitioned done = session.ok("ledger_transition",
-                Calls.Transition.of("task", task, 2, "COMPLETED", Scenario.AUTHOR)
-                        .withEvidence(Scenario.EVIDENCE), Transitioned.class);
+                Ledger.withAttachment(session, Calls.Transition.of("task", task, 2, "COMPLETED", Scenario.AUTHOR)
+                        .withEvidence(Scenario.EVIDENCE), authorAttachment), Transitioned.class);
         Transitioned verified = session.ok("ledger_review",
-                Calls.Review.of("task", task, 3, "VERIFIED", Scenario.REVIEWER), Transitioned.class);
+                Ledger.withAttachment(session, Calls.Review.of("task", task, 3, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(saved("task", task, 1, Scenario.AUTHOR));
@@ -228,7 +232,7 @@ class WriteScenarioTest {
                 Calls.CriterionSave.create(scenario.projectId(), criterion, "M1", "A", Scenario.AUTHOR),
                 Saved.class);
         Transitioned met = session.ok("ledger_review",
-                Calls.Review.of("criterion", criterion, 1, "MET", Scenario.REVIEWER), Transitioned.class);
+                Ledger.withAttachment(session, Calls.Review.of("criterion", criterion, 1, "MET", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(saved("criterion", criterion, 1, Scenario.AUTHOR));

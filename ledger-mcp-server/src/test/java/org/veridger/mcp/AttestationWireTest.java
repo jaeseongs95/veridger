@@ -32,7 +32,7 @@ class AttestationWireTest {
     private static final String WHOAMI = "ledger_whoami";
 
     private static Args argsOf(McpSession session, WriteCase write, Seed seed, String operationKey) {
-        Args call = Args.from(session.mapper(), write.call(seed));
+        Args call = write.call(session, seed);
         if (!WHOAMI.equals(write.tool())) {
             call = call.with("operationKey", operationKey);
         }

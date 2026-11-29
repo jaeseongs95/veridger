@@ -110,6 +110,10 @@ public class AttachmentPanels {
         return stores.getIfAvailable() != null;
     }
 
+    public List<AttachmentFile> downloadableFiles(String attachmentId) {
+        return configured() ? read.filesOf(attachmentId) : List.of();
+    }
+
     /** The panels of the history rows that point to an attachment: the attachment id of each history id in, the panel out. */
     public Map<Long, Panel> panelsOf(Map<Long, String> attachmentIdsByHistoryId) {
         Map<Long, Panel> panels = new LinkedHashMap<>();

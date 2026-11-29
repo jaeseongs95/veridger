@@ -40,12 +40,12 @@ class ReplayAfterChangeTest {
     private static Verified startedThenVerified(Scenario s, String starter, boolean viaReview) {
         SaveResult task = s.newTask("t");
         TransitionCommand started = s.move("task", task.id(), 1, "ACTIVE", null);
-        TransitionResult answered = viaReview ? s.bean(ReviewService.class).review(starter, started)
-                : s.bean(TransitionService.class).transition(starter, started);
+        TransitionResult answered = viaReview ? s.bean(ReviewService.class).review(starter, s.withEvidence(starter, started))
+                : s.bean(TransitionService.class).transition(starter, s.withEvidence(starter, started));
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.AUTHOR, s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                s.move("task", task.id(), 3, "VERIFIED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.REVIEWER, s.move("task", task.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
         assertThat(s.task(task.id()).state().name()).isEqualTo("VERIFIED");
         return new Verified(task.id(), started, answered);
     }
@@ -59,7 +59,7 @@ class ReplayAfterChangeTest {
     void replayOnTheAuthorChannelAfterTheTaskWasVerified(Scenario s) {
         Verified v = startedThenVerified(s, Scenario.AUTHOR, false);
         long rows = historyRows(s, v.taskId());
-        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, v.started())).isEqualTo(v.answered());
+        assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, v.started()))).isEqualTo(v.answered());
         assertThat(historyRows(s, v.taskId())).as("a replay writes nothing").isEqualTo(rows);
     }
 
@@ -69,7 +69,7 @@ class ReplayAfterChangeTest {
         String actor = s.actorWith("task");
         Verified v = startedThenVerified(s, actor, true);
         long rows = historyRows(s, v.taskId());
-        assertThat(s.bean(ReviewService.class).review(actor, v.started())).isEqualTo(v.answered());
+        assertThat(s.bean(ReviewService.class).review(actor, s.withEvidence(actor, v.started()))).isEqualTo(v.answered());
         assertThat(historyRows(s, v.taskId())).as("a replay writes nothing").isEqualTo(rows);
     }
 
@@ -79,7 +79,7 @@ class ReplayAfterChangeTest {
         String actor = s.actorWith("task");
         Verified v = startedThenVerified(s, actor, true);
         s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER);
-        LedgerException refused = Expect.failure(() -> s.bean(ReviewService.class).review(actor, v.started()),
+        LedgerException refused = Expect.failure(() -> s.bean(ReviewService.class).review(actor, s.withEvidence(actor, v.started())),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(refused.args()).as("the answered move from PLANNED to ACTIVE needs task_update")
                 .containsExactly(actor, "task_update", s.projectId());
@@ -94,9 +94,9 @@ class ReplayAfterChangeTest {
                 null, null, null, null));
         BatchResult answered = s.bean(BatchService.class).batch(Scenario.AUTHOR, batchKey, ops);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.AUTHOR, s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                s.move("task", task.id(), 3, "VERIFIED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.REVIEWER, s.move("task", task.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
         long rows = historyRows(s, task.id());
         assertThat(s.bean(BatchService.class).batch(Scenario.AUTHOR, batchKey, ops)).isEqualTo(answered);
         assertThat(historyRows(s, task.id())).as("a replay writes nothing").isEqualTo(rows);

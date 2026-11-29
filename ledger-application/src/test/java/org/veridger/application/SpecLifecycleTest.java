@@ -75,25 +75,25 @@ class SpecLifecycleTest {
         transition.transition(Scenario.AUTHOR, s.move("spec", child.id(), 1, "ACTIVE", null));
 
         RecordDeliverableResult recorded = deliverables.recordDeliverable(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(), "document", "docs/scene-1a-v1.pdf",
+                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(), "document", "docs/scene-1a-v1.pdf",
                         Scenario.REASON, "drive://films/scene1a", "Final shot list PDF", "review-check-1", "passed",
-                        null, true));
+                        null, true)));
         assertThat(recorded.targetState()).isEqualTo("COMPLETED");
 
         // Author who created & delivered cannot self-verify even if granted verify on reviewer channel
-        Expect.failure(() -> review.review(Scenario.AUTHOR, s.move("spec", child.id(), 3, "VERIFIED",
-                Scenario.EVIDENCE)), TransitionCode.SAME_SESSION);
+        Expect.failure(() -> review.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", child.id(), 3, "VERIFIED",
+                Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
 
         // Amend deliverable by a third actor -> that amender is also blocked from self-verifying (D-0029)
         String amender = s.actorWith("deliverable", "verify");
-        deliverables.recordDeliverable(amender, new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(),
+        deliverables.recordDeliverable(amender, s.withEvidence(amender, new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(),
                 "document", "docs/scene-1a-v1.pdf", Scenario.REASON, null, "Updated shot list PDF", "review-check-2",
-                "passed", null, false));
-        Expect.failure(() -> review.review(amender, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE)),
+                "passed", null, false)));
+        Expect.failure(() -> review.review(amender, s.withEvidence(amender, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE))),
                 TransitionCode.SAME_SESSION);
 
         // Independent reviewer verifies cleanly
-        review.review(Scenario.REVIEWER, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE));
+        review.review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE)));
         assertThat(s.spec(child.id()).status().name()).isEqualTo("VERIFIED");
 
         // F6: verified spec cannot be edited until reopened by reviewer

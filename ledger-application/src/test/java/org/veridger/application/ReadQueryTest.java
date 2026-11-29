@@ -115,8 +115,8 @@ class ReadQueryTest {
         SaveResult i = s.newIssue("i");
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1, Map.of("title", "two")));
         s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("issue", i.id(), 3, "VERIFIED",
-                Scenario.EVIDENCE));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 3, "VERIFIED",
+                Scenario.EVIDENCE)));
         var page = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
                 null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::op).containsExactly("CREATE", "EDIT", "TRANSITION",
@@ -228,8 +228,8 @@ class ReadQueryTest {
         SaveResult t = s.newTask("t");
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "two")));
-        var transitioned = s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", i.id(), 2,
-                "DISPUTED", Scenario.EVIDENCE));
+        var transitioned = s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 2,
+                "DISPUTED", Scenario.EVIDENCE)));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i.id(), t.id(),
                 Scenario.REASON, null));
         var unlinked = s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task",
@@ -536,19 +536,19 @@ class ReadQueryTest {
     void l04_attentionKinds(Scenario s) {
         SaveResult withDeliverable = s.newIssue("with deliverable");
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "issue", withDeliverable.id(), "code_change",
+                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", withDeliverable.id(), "code_change",
                         Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null,
-                        false));
+                        false)));
         SaveResult noDeliverable = s.newIssue("no deliverable");
         s.ctx().jdbc().sql("UPDATE issue SET status = 'RESOLVED' WHERE id = ?").param(noDeliverable.id()).update();
         SaveResult completedSpec = s.newSpec("completed spec");
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("spec", completedSpec.id(), 1, "COMPLETED",
-                Scenario.EVIDENCE));
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", completedSpec.id(), 1, "COMPLETED",
+                Scenario.EVIDENCE)));
         SaveResult unknownTask = s.newTask("unknown");
         s.ctx().jdbc().sql("UPDATE task SET state = 'UNKNOWN' WHERE id = ?").param(unknownTask.id()).update();
         SaveResult done = s.newTask("done");
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", done.id(), 1, "COMPLETED",
-                Scenario.EVIDENCE));
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("task", done.id(), 1, "COMPLETED",
+                Scenario.EVIDENCE)));
         AttentionService attention = s.bean(AttentionService.class);
         SaveResult bare = s.newIssue("bare");
         List<String> found = attention.attention(new AttentionQuery(s.projectId(), null, 1000, null)).items().stream()
@@ -561,10 +561,10 @@ class ReadQueryTest {
                 "DONE_NOT_VERIFIED:" + done.id(),
                 "OPEN_NO_OWNER:" + bare.id());
         assertThat(found).doesNotContain("OPEN_NO_OWNER:" + withDeliverable.id());
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("task", done.id(), 2, "VERIFIED",
-                Scenario.EVIDENCE));
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.move("spec", completedSpec.id(), 2, "VERIFIED",
-                Scenario.EVIDENCE));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("task", done.id(), 2, "VERIFIED",
+                Scenario.EVIDENCE)));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("spec", completedSpec.id(), 2, "VERIFIED",
+                Scenario.EVIDENCE)));
         assertThat(attention.attention(new AttentionQuery(s.projectId(), "DONE_NOT_VERIFIED", 1000, null)).items())
                 .isEmpty();
         assertThat(attention.attention(new AttentionQuery(s.projectId(), "SPEC_COMPLETED_NOT_VERIFIED", 1000, null))

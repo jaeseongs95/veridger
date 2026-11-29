@@ -271,7 +271,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.review_to", required = true)
             @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class}) String to,
             @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.review_evidence_uri", required = true) String evidence_uri,
+            @McpToolParam(description = "param.review_evidence_uri", required = false) String evidence_uri,
             @McpToolParam(description = "param.evidence_sha256", required = false) String evidence_sha256,
             @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,

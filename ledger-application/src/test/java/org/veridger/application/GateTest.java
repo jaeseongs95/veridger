@@ -102,29 +102,29 @@ class GateTest {
                 Named.of("issue to VERIFIED", s -> {
                     SaveResult i = s.resolvedIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
                 }),
                 Named.of("spec to VERIFIED", s -> {
                     SaveResult sp = s.newSpec("sp");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.move("spec", sp.id(), 1, "COMPLETED", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.AUTHOR, s.move("spec", sp.id(), 1, "COMPLETED", Scenario.EVIDENCE)));
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.move("spec", sp.id(), 2, "VERIFIED", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.AUTHOR, s.move("spec", sp.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
                 }),
                 Named.of("criterion to MET", s -> {
                     SaveResult c = s.newCriterion("1", "r1", "c1");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.move("criterion", c.id(), 1, "MET", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 1, "MET", Scenario.EVIDENCE)));
                 }),
                 Named.of("criterion to NOT_MET", s -> {
                     SaveResult c = s.newCriterion("2", "r1", "c2");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.move("criterion", c.id(), 1, "NOT_MET", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 1, "NOT_MET", Scenario.EVIDENCE)));
                 }),
                 Named.of("out of VERIFIED", s -> {
                     SaveResult i = s.verifiedIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.move("issue", i.id(), 3, "OPEN", Scenario.EVIDENCE));
+                            s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "OPEN", Scenario.EVIDENCE)));
                 }),
                 Named.of("a batch operation", s -> {
                     SaveResult i = s.resolvedIssue("i");
@@ -146,7 +146,7 @@ class GateTest {
     void gate05_reviewerChannelNeedsOnlyTheScopeOfTheMove(Scenario s) {
         SaveResult i = s.newIssue("i");
         var result = s.bean(ReviewService.class).review(Scenario.ISSUE_ONLY,
-                s.move("issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE));
+                s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE)));
         assertThat(result.login()).isEqualTo("ledger_reviewer");
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
     }
@@ -156,7 +156,7 @@ class GateTest {
     void gate05_verificationNeedsTheVerifyGrant(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.ISSUE_ONLY,
-                s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE)), TrustCode.SESSION_NOT_GRANTED);
+                s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE))), TrustCode.SESSION_NOT_GRANTED);
     }
 
     /** One write and the scope it needs; {@code prepare} builds what it works on and returns the call for an actor. */
@@ -200,7 +200,7 @@ class GateTest {
                 new Op("transition issue", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
                     return a -> s.bean(TransitionService.class).transition(a,
-                            s.move("issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE));
+                            s.withEvidence(a, s.move("issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE)));
                 }),
                 new Op("transition spec", Scope.SPEC_UPDATE, s -> {
                     SaveResult sp = s.newSpec("g");
@@ -215,7 +215,7 @@ class GateTest {
                 new Op("verify through review", Scope.VERIFY, s -> {
                     SaveResult i = s.resolvedIssue("g");
                     return a -> s.bean(ReviewService.class).review(a,
-                            s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE));
+                            s.withEvidence(a, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
                 }),
                 new Op("record_deliverable", Scope.DELIVERABLE_ADD, s -> {
                     SaveResult i = s.newIssue("g");
@@ -446,15 +446,15 @@ class GateTest {
         String reference = Scenario.ref('a');
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
         RecordDeliverableCommand create = s.deliverableCommand(issue, reference);
-        Expect.failure(() -> service.recordDeliverable(editor, create), TrustCode.SESSION_NOT_GRANTED);
-        var created = service.recordDeliverable(creator, create);
-        assertThat(service.recordDeliverable(creator, create)).isEqualTo(created);
+        Expect.failure(() -> service.recordDeliverable(editor, s.withEvidence(editor, create)), TrustCode.SESSION_NOT_GRANTED);
+        var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
+        assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
 
         var update = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
                 Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null);
-        Expect.failure(() -> service.recordDeliverable(creator, update), TrustCode.SESSION_NOT_GRANTED);
-        var amended = service.recordDeliverable(editor, update);
-        assertThat(service.recordDeliverable(editor, update)).isEqualTo(amended);
+        Expect.failure(() -> service.recordDeliverable(creator, s.withEvidence(creator, update)), TrustCode.SESSION_NOT_GRANTED);
+        var amended = service.recordDeliverable(editor, s.withEvidence(editor, update));
+        assertThat(service.recordDeliverable(editor, s.withEvidence(editor, update))).isEqualTo(amended);
     }
 
     @Test
@@ -541,26 +541,26 @@ class GateTest {
         Expect.failure(() -> s.bean(SaveService.class).save(null, s.create("issue", null, fields)),
                 TrustCode.HOST_ATTESTATION_REQUIRED);
         for (String malformed : List.of("no-such-id", "x", "")) {
-            Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.move("issue", malformed, 1,
-                    "DISPUTED", Scenario.EVIDENCE)), TrustCode.HOST_ATTESTATION_REQUIRED);
+            Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("issue", malformed, 1,
+                    "DISPUTED", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
             Expect.failure(() -> s.bean(ReviewService.class).review(null, s.move("task", malformed, 1, "ACTIVE", null)),
                     TrustCode.HOST_ATTESTATION_REQUIRED);
-            Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.move("criterion", malformed, 1,
-                    "MET", Scenario.EVIDENCE)), TrustCode.HOST_ATTESTATION_REQUIRED);
+            Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("criterion", malformed, 1,
+                    "MET", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
-        Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.move("nothing", s.issueId(1), 1,
-                "DISPUTED", Scenario.EVIDENCE)), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("nothing", s.issueId(1), 1,
+                "DISPUTED", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.move("issue", i.id(), 1, "NOWHERE",
-                Scenario.EVIDENCE)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> s.bean(TransitionService.class).transition("claude", s.move("issue", "no-such-id", 1,
-                "DISPUTED", Scenario.EVIDENCE)), TrustCode.AUTHOR_ID_FORMAT);
+        Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("issue", i.id(), 1, "NOWHERE",
+                Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.failure(() -> s.bean(TransitionService.class).transition("claude", s.withEvidence("claude", s.move("issue", "no-such-id", 1,
+                "DISPUTED", Scenario.EVIDENCE))), TrustCode.AUTHOR_ID_FORMAT);
         Expect.failure(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.failure(() -> s.bean(ReviewService.class).reviewCorrect(null, new CorrectCommand(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue",
-                "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE)), ValidationCode.VALIDATION_FAILED);
+        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
+                "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), ValidationCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -761,22 +761,22 @@ class GateTest {
         String firstOnly = newActor("mg");
         s.grant(firstOnly, s.projectId(), "issue");
         LedgerException e = Expect.failure(() -> s.bean(TransitionService.class).transition(firstOnly,
-                merge.apply(source.id(), target.id())), TrustCode.SESSION_NOT_GRANTED);
+                s.withEvidence(firstOnly, merge.apply(source.id(), target.id()))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(other)).containsEntry("scope", List.of("issue_update"));
         String secondOnly = newActor("mg");
         s.grant(secondOnly, other, "issue");
         e = Expect.failure(() -> s.bean(TransitionService.class).transition(secondOnly,
-                merge.apply(source.id(), target.id())), TrustCode.SESSION_NOT_GRANTED);
+                s.withEvidence(secondOnly, merge.apply(source.id(), target.id()))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(s.projectId()));
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
-        s.bean(TransitionService.class).transition(firstOnly, merge.apply(sameProject.id(), source.id()));
+        s.bean(TransitionService.class).transition(firstOnly, s.withEvidence(firstOnly, merge.apply(sameProject.id(), source.id())));
         assertThat(s.issue(sameProject.id()).mergedInto().value()).isEqualTo(source.id());
         String both = newActor("mg");
         s.grant(both, s.projectId(), "issue");
         s.grant(both, other, "issue");
-        Expect.failure(() -> s.bean(TransitionService.class).transition(both, merge.apply(source.id(), s.issueId(99))),
+        Expect.failure(() -> s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), s.issueId(99)))),
                 LookupCode.NOT_FOUND);
-        s.bean(TransitionService.class).transition(both, merge.apply(source.id(), target.id()));
+        s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), target.id())));
         assertThat(s.issue(source.id()).mergedInto().value()).isEqualTo(target.id());
     }
 

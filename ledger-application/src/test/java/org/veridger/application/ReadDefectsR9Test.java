@@ -142,7 +142,7 @@ class ReadDefectsR9Test {
         save(s, "spec", longId, s.specFields("long"), other);
         String ref = Scenario.ref('d');
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.deliverableCommand("spec", longId, ref));
+                s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", longId, ref)));
         String key = HistoryKey.deliverableEntityId("spec", longId, "code_change", ref);
 
         assertThat(entityIds(s, other)).contains(key);

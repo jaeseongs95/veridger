@@ -355,7 +355,7 @@ class WriteCallTest {
         Seed seed = Seed.create(session, scenario);
         io.modelcontextprotocol.spec.McpSchema.Tool tool = session.tool(write.tool());
 
-        CallToolResult result = session.call(write.tool(), write.call(seed));
+        CallToolResult result = session.call(write.tool(), write.call(session, seed));
 
         assertThat(result.isError()).isFalse();
         assertThat(io.modelcontextprotocol.json.McpJsonDefaults.getSchemaValidator()
@@ -420,15 +420,15 @@ class WriteCallTest {
     // ------------------------------------------------------------------------------------- MCW-015 .. MCW-019
 
     @Test
-    @DisplayName("MCW-015: ledger_review without evidence_uri is VALIDATION_FAILED at evidence_uri")
+    @DisplayName("MCW-015: ledger_review with only a source reference requires attachment_id")
     void reviewNeedsEvidence(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
 
         ToolError error = session.failed("ledger_review",
-                Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER).withoutEvidence());
+                Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER));
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(new ToolError.Issue("evidence_uri", "is required", List.of()));
+        assertThat(error.issues()).containsExactly(new ToolError.Issue("attachment_id", "is required", List.of()));
     }
 
     @Test
@@ -437,10 +437,10 @@ class WriteCallTest {
     void verifiedEntityRefusesDeliverableAndSave(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-1", Scenario.AUTHOR),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-1", Scenario.AUTHOR), seed.authorAttachment()),
                 WriteOutputs.DeliverableRecorded.class);
         session.ok("ledger_review",
-                Calls.Review.of("spec", seed.spec(), 2, "VERIFIED", Scenario.REVIEWER),
+                Ledger.withAttachment(session, Calls.Review.of("spec", seed.spec(), 2, "VERIFIED", Scenario.REVIEWER), seed.reviewerAttachment()),
                 WriteOutputs.Transitioned.class);
         int before = Ledger.history(session, seed.project()).size();
 
@@ -534,7 +534,7 @@ class WriteCallTest {
         Seed seed = Seed.create(session, scenario);
 
         WriteOutputs.Transitioned verifiedIssue = session.ok("ledger_review",
-                Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER),
+                Ledger.withAttachment(session, Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED", Scenario.REVIEWER), seed.reviewerAttachment()),
                 WriteOutputs.Transitioned.class);
 
         assertThat(verifiedIssue).usingRecursiveComparison().ignoringFields("historyId")
@@ -542,10 +542,10 @@ class WriteCallTest {
                         "RESOLVED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer"));
 
         session.ok("ledger_record_deliverable",
-                Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-verify", Scenario.AUTHOR),
+                Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-verify", Scenario.AUTHOR), seed.authorAttachment()),
                 WriteOutputs.DeliverableRecorded.class);
         WriteOutputs.Transitioned verifiedSpec = session.ok("ledger_review",
-                Calls.Review.of("spec", seed.spec(), 2, "VERIFIED", Scenario.REVIEWER),
+                Ledger.withAttachment(session, Calls.Review.of("spec", seed.spec(), 2, "VERIFIED", Scenario.REVIEWER), seed.reviewerAttachment()),
                 WriteOutputs.Transitioned.class);
         assertThat(verifiedSpec).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "spec", seed.spec(),
@@ -556,14 +556,14 @@ class WriteCallTest {
     void issueAndVerifyGrantsCanReturnACompletedTaskForRework(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         session.ok("ledger_transition",
-                Calls.Transition.of("task", seed.task(), 1, "COMPLETED", Scenario.AUTHOR)
-                        .withEvidence(Scenario.EVIDENCE),
+                Ledger.withAttachment(session, Calls.Transition.of("task", seed.task(), 1, "COMPLETED", Scenario.AUTHOR)
+                        .withEvidence(Scenario.EVIDENCE), seed.authorAttachment()),
                 WriteOutputs.Transitioned.class);
         String reviewer = scenario.actorWith("return-reviewer", "issue", "verify");
         assertThat(session.failed("ledger_transition",
                 Calls.Transition.of("task", seed.task(), 2, "ACTIVE", reviewer)).code())
                 .isEqualTo("SESSION_NOT_GRANTED");
-        var request = Calls.Review.of("task", seed.task(), 2, "ACTIVE", reviewer);
+        var request = Ledger.withAttachment(session, Calls.Review.of("task", seed.task(), 2, "ACTIVE", reviewer), Ledger.uploadEvidence(session, reviewer));
         var returned = session.ok("ledger_review", request, WriteOutputs.Transitioned.class);
         assertThat(returned.from()).isEqualTo("COMPLETED");
         assertThat(returned.to()).isEqualTo("ACTIVE");

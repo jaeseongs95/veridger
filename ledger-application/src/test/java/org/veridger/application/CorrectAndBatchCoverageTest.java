@@ -68,11 +68,11 @@ class CorrectAndBatchCoverageTest {
                         critA.id(), 1L),
                 new BatchOpInput.RecordCase(issueA.id(), "obs in batch", Scenario.REASON, null, null, null, null),
                 new BatchOpInput.RecordDeliverable("issue", issueA.id(), "code_change", Scenario.ref('1'),
-                        Scenario.REASON, "org/repo", "issue deliv", null, null, null, null, null),
+                        Scenario.REASON, "org/repo", "issue deliv", null, null, null, null, s.archivedAttachment(Scenario.AUTHOR)),
                 new BatchOpInput.RecordDeliverable("spec", specA.id(), "document", Scenario.ref('2'),
-                        Scenario.REASON, "org/repo", "spec deliv", null, null, null, null, null),
+                        Scenario.REASON, "org/repo", "spec deliv", null, null, null, null, s.archivedAttachment(Scenario.AUTHOR)),
                 new BatchOpInput.RecordDeliverable("task", taskA.id(), "code_change", Scenario.ref('3'),
-                        Scenario.REASON, "org/repo", "task deliv", null, null, null, null, null),
+                        Scenario.REASON, "org/repo", "task deliv", null, null, null, null, s.archivedAttachment(Scenario.AUTHOR)),
                 new BatchOpInput.Link("issue_task", issueA.id(), taskA.id(), Scenario.REASON, false),
                 new BatchOpInput.Link("issue_spec", issueA.id(), specA.id(), Scenario.REASON, false),
                 new BatchOpInput.Link("spec_task", specA.id(), taskA.id(), Scenario.REASON, false),
@@ -147,11 +147,11 @@ class CorrectAndBatchCoverageTest {
 
         // 3. Deliverables for spec and task (changes path)
         RecordDeliverableResult specDeliv = delivService.recordDeliverable(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "spec", specA.id(), "document", Scenario.ref('a'),
-                        Scenario.REASON, "org/repo", "spec doc", null, null, null, null, null));
+                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", specA.id(), "document", Scenario.ref('a'),
+                        Scenario.REASON, "org/repo", "spec doc", null, null, null, null, null)));
         RecordDeliverableResult taskDeliv = delivService.recordDeliverable(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "task", taskA.id(), "code_change", Scenario.ref('b'),
-                        Scenario.REASON, "org/repo", "task fix", null, null, null, null, null));
+                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "task", taskA.id(), "code_change", Scenario.ref('b'),
+                        Scenario.REASON, "org/repo", "task fix", null, null, null, null, null)));
         assertThat(correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), specDeliv.historyId(), Scenario.REASON)).corrects())
                 .isEqualTo(specDeliv.historyId());

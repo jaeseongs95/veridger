@@ -262,7 +262,7 @@ class VersionWorkspaceTest {
         versions.changeItemLink(project.project(), version.id(), kind, shorter, true);
         var result = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
                 UUID.randomUUID().toString(), kind.token(), longer, "code_change", "evidence-ref", Seeds.REASON,
-                "repo/evidence", "Release evidence", null, null, null, false));
+                "repo/evidence", "Release evidence", null, null, null, false, seeds.archivedAttachment()));
         var historyIds = List.of(result.historyId());
 
         assertThat(history.projectVersions(historyIds)).isEmpty();

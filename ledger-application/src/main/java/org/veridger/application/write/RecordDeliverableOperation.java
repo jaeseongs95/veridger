@@ -176,9 +176,9 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 checkResult, checkedAt);
 
         TargetUpdate targetUpdate = switch (target) {
-            case ISSUE -> updateIssue(ctx, IssueId.of(targetId), afterTheTarget, author, mark, now);
-            case SPEC -> updateSpec(ctx, SpecId.of(targetId), afterTheTarget, author, mark, now);
-            case TASK -> updateTask(ctx, TaskId.of(targetId), afterTheTarget, author, mark, now);
+            case ISSUE -> updateIssue(ctx, IssueId.of(targetId), afterTheTarget, author, mark, now, attachment);
+            case SPEC -> updateSpec(ctx, SpecId.of(targetId), afterTheTarget, author, mark, now, attachment);
+            case TASK -> updateTask(ctx, TaskId.of(targetId), afterTheTarget, author, mark, now, attachment);
         };
 
         String delivHistoryId = HistoryKey.deliverableEntityId(target.token(), targetId, kind.value(), deliverableRef);
@@ -262,12 +262,15 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateIssue(WriteContext ctx, IssueId id, Supplier<Known> afterTheTarget, AuthorId author,
-            boolean mark, Instant now) {
+            boolean mark, Instant now, String attachment) {
         ctx.requirePinnedIssue(id);
         Issue row = rows.issueForWrite(id, null);
         Known known = afterTheTarget.get();
         ctx.authorize(gate, List.of(new Target(row.projectId(), deliverableScope(known.exists()))));
         row.requireNotVerified();
+        if (!known.exists()) {
+            AttachmentLinks.requireId(attachment);
+        }
         ActorId nextOwner = known.exists() ? row.ownerActorId() : author;
         String oldOwner = row.ownerActorId() == null ? null : row.ownerActorId().value();
         String newOwner = nextOwner == null ? null : nextOwner.value();
@@ -286,12 +289,15 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateSpec(WriteContext ctx, SpecId id, Supplier<Known> afterTheTarget, AuthorId author,
-            boolean mark, Instant now) {
+            boolean mark, Instant now, String attachment) {
         ProjectId pinnedProject = ctx.pinSpec(rows, id);
         Spec row = rows.specForWrite(id, null);
         Known known = afterTheTarget.get();
         ctx.authorize(gate, List.of(new Target(pinnedProject, deliverableScope(known.exists()))));
         row.requireNotVerified();
+        if (!known.exists()) {
+            AttachmentLinks.requireId(attachment);
+        }
         ActorId nextOwner = known.exists() ? row.ownerActorId() : author;
         String oldOwner = row.ownerActorId() == null ? null : row.ownerActorId().value();
         String newOwner = nextOwner == null ? null : nextOwner.value();
@@ -312,12 +318,15 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateTask(WriteContext ctx, TaskId id, Supplier<Known> afterTheTarget, AuthorId author,
-            boolean mark, Instant now) {
+            boolean mark, Instant now, String attachment) {
         ProjectId pinnedProject = ctx.pinTask(rows, id);
         Task row = rows.taskForWrite(id, null);
         Known known = afterTheTarget.get();
         ctx.authorize(gate, List.of(new Target(pinnedProject, deliverableScope(known.exists()))));
         row.requireNotVerified();
+        if (!known.exists()) {
+            AttachmentLinks.requireId(attachment);
+        }
         ActorId nextOwner = known.exists() ? row.ownerActorId() : author;
         String oldOwner = row.ownerActorId() == null ? null : row.ownerActorId().value();
         String newOwner = nextOwner == null ? null : nextOwner.value();

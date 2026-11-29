@@ -55,7 +55,7 @@ class OperationKeyTest {
 
     /** The call of the case as a flat object (a fresh operationKey in it for every tool but whoami). */
     private static Args callOf(McpSession session, WriteCase write, Seed seed) {
-        return Args.from(session.mapper(), write.call(seed));
+        return write.call(session, seed);
     }
 
     /** What a call must leave as it was: the history rows of the project and the receipts of the author. */
