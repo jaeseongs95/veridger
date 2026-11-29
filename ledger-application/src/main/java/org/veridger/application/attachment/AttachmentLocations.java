@@ -16,15 +16,13 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Selects a host-provisioned directory for new uploads without moving earlier files. */
 @Service
 @ConditionalOnAttachments
+@Transactional(readOnly = true)
 public class AttachmentLocations {
 
     public enum Change {
@@ -35,16 +33,13 @@ public class AttachmentLocations {
     private final AttachmentLocationRepository locations;
     private final UploadStagingRepository uploads;
     private final OwnerAuditWriter audit;
-    private final List<Path> allowed;
 
     public AttachmentLocations(AttachmentProperties properties, AttachmentLocationRepository locations,
-            UploadStagingRepository uploads, OwnerAuditWriter audit, Environment environment) {
+            UploadStagingRepository uploads, OwnerAuditWriter audit) {
         this.properties = properties;
         this.locations = locations;
         this.uploads = uploads;
         this.audit = audit;
-        this.allowed = Binder.get(environment).bind("ledger.attachments.allowed-directories", Bindable.listOf(Path.class))
-                .orElse(List.of()).stream().filter(Path::isAbsolute).map(Path::normalize).distinct().toList();
     }
 
     public String activePath() {
@@ -52,7 +47,7 @@ public class AttachmentLocations {
     }
 
     public List<Path> availablePaths() {
-        return Stream.concat(Stream.of(properties.directory()), allowed.stream()).distinct().toList();
+        return Stream.concat(Stream.of(properties.directory()), properties.allowedDirectories().stream()).distinct().toList();
     }
 
     public List<AttachmentStore> stores(AttachmentStore defaultStore) {
@@ -74,12 +69,12 @@ public class AttachmentLocations {
             return Change.NOT_ALLOWED;
         }
         path = path.normalize();
-        boolean useDefault = path.equals(properties.directory());
+        boolean useDefault = Objects.equals(path, properties.directory());
         if (!useDefault && (overlaps(path, properties.directory()) || overlaps(path, properties.keyDirectory()))) {
             return Change.OVERLAPPING;
         }
         try {
-            if (!useDefault && (!path.equals(path.toRealPath()) || !Files.isWritable(path)
+            if (!useDefault && (!Objects.equals(path, path.toRealPath()) || !Files.isWritable(path)
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
             }
@@ -94,7 +89,7 @@ public class AttachmentLocations {
         if (!useDefault) {
             Path candidate = path;
             if (locations.registered().stream().map(Path::of)
-                    .anyMatch(other -> !candidate.equals(other) && overlaps(candidate, other))) {
+                    .anyMatch(other -> !Objects.equals(candidate, other) && overlaps(candidate, other))) {
                 return Change.OVERLAPPING;
             }
         }

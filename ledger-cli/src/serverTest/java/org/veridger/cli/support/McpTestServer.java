@@ -9,6 +9,8 @@ import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTrans
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import jakarta.servlet.Filter;
+import jakarta.servlet.MultipartConfigElement;
+import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -57,6 +59,12 @@ public final class McpTestServer implements AutoCloseable {
     /** Starts a server with caller-supplied tool handlers. */
     public static McpTestServer start(Path baseDirectory, String bearer,
             Consumer<McpServer.StreamableSyncSpecification> tools) {
+        return start(baseDirectory, bearer, tools, null);
+    }
+
+    /** Adds a multipart servlet next to the MCP transport for the upload client tests. */
+    public static McpTestServer start(Path baseDirectory, String bearer,
+            Consumer<McpServer.StreamableSyncSpecification> tools, HttpServlet multipartUpload) {
         HttpServletStreamableServerTransportProvider transport = HttpServletStreamableServerTransportProvider.builder()
                 .jsonMapper(new JacksonMcpJsonMapper(JsonMapper.builder().build())).mcpEndpoint(ENDPOINT).build();
         McpServer.StreamableSyncSpecification specification = McpServer.sync(transport);
@@ -72,6 +80,11 @@ public final class McpTestServer implements AutoCloseable {
         org.apache.catalina.Wrapper wrapper = Tomcat.addServlet(context, "mcp", transport);
         wrapper.setAsyncSupported(true);
         wrapper.addMapping("/*");
+        if (multipartUpload != null) {
+            var upload = Tomcat.addServlet(context, "upload", multipartUpload);
+            upload.addMapping("/attachments/upload-chunk");
+            upload.setMultipartConfigElement(new MultipartConfigElement(baseDirectory.toString()));
+        }
         addFilter(context, bearerFilter(bearer));
         try {
             tomcat.start();

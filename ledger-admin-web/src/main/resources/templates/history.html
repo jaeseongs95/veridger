@@ -100,13 +100,13 @@
               </span>
               <span th:unless="${h.fromState() != null or h.toState() != null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td class="cell-owner" th:text="${@sessionNames.label(h.authorId())}">author</td>
+            <td class="cell-owner" th:text="${@sessionNames.labelHistory(h.authorId(), h.id())}">author</td>
             <td class="cell-reason">
               <th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block>
               <th:block th:replace="~{fragments :: evidence(${h.evidenceUri()})}"></th:block>
             </td>
             <td class="cell-changes" data-changes-json
-                th:with="rowTarget=${@labels.entity(h.entity()) + ' ' + h.entityId()}, rowOp=${@labels.historyOp(h.op())}, rowAuthor=${@sessionNames.label(h.authorId())}"
+                th:with="rowTarget=${@labels.entity(h.entity()) + ' ' + h.entityId()}, rowOp=${@labels.historyOp(h.op())}, rowAuthor=${@sessionNames.labelHistory(h.authorId(), h.id())}"
                 th:attr="data-change-count=#{history.changes.count},
                          data-none-label=#{history.changes.none},
                          data-row-id='#' + ${h.id()},
@@ -122,7 +122,7 @@
                 <p th:if="${a.state().name() == 'NOT_FOUND'}" class="hint" th:text="#{history.attachment.notFound}">None</p>
                 <th:block th:if="${a.state().name() != 'NOT_FOUND'}">
                   <dl class="facts" th:if="${#lists.isEmpty(a.files())}">
-                    <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt><dd th:text="${@sessionNames.label(a.uploadedBy())}">author</dd>
+                    <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt><dd th:text="${@sessionNames.label(a.uploadedBy(), a.uploadedAt())}">author</dd>
                     <dt th:text="#{history.attachment.uploadedAt}">Uploaded at</dt><dd class="num"><time th:replace="~{fragments :: time(${a.uploadedAt()})}">t</time></dd>
                   </dl>
                   <p th:if="${#lists.isEmpty(a.files()) and a.state().name() == 'NOT_CONFIGURED'}" class="alert alert-warning" th:text="#{history.attachment.notConfigured}">Not configured</p>
@@ -139,7 +139,7 @@
                           <button type="button" class="ghost btn-sm" th:attr="data-copy=${f.sha256()}" th:text="#{common.copy}">Copy</button>
                         </span>
                       </dd>
-                      <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt><dd th:text="${@sessionNames.label(a.uploadedBy())}">author</dd>
+                      <dt th:text="#{history.attachment.uploadedBy}">Uploaded by</dt><dd th:text="${@sessionNames.label(a.uploadedBy(), a.uploadedAt())}">author</dd>
                       <dt th:text="#{history.attachment.uploadedAt}">Uploaded at</dt><dd class="num"><time th:replace="~{fragments :: time(${a.uploadedAt()})}">t</time></dd>
                     </dl>
                     <p th:if="${f.state().name() == 'NOT_CONFIGURED'}" class="alert alert-warning" th:text="#{history.attachment.notConfigured}">Not configured</p>

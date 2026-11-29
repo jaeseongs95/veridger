@@ -2,9 +2,12 @@
 
 package org.veridger.application.admin;
 
-import java.util.Map;
+import java.util.List;
 import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.database.repository.SessionAliasRepository;
+import org.veridger.database.repository.LedgerSessionRepository;
+import org.veridger.domain.model.LedgerSession;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
@@ -17,19 +20,24 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class SessionAliasService {
 
-    private final SessionAliasRepository aliases;
+    private final LedgerSessionRepository sessions;
     private final GrantService grants;
     private final OwnerAuditWriter audit;
 
-    public SessionAliasService(SessionAliasRepository aliases, GrantService grants, OwnerAuditWriter audit) {
-        this.aliases = aliases;
+    public SessionAliasService(LedgerSessionRepository sessions, GrantService grants, OwnerAuditWriter audit) {
+        this.sessions = sessions;
         this.grants = grants;
         this.audit = audit;
     }
 
     @Transactional(readOnly = true)
-    public Map<String, String> aliases() {
-        return aliases.aliases();
+    public List<LedgerSession> sessions() {
+        return sessions.all();
+    }
+
+    @Transactional(readOnly = true)
+    public List<LedgerSession> sessionsFor(List<String> authors) {
+        return sessions.findByAuthors(authors);
     }
 
     public void grant(GrantCommand command, String name, OwnerIdentity owner) {
@@ -44,8 +52,14 @@ public class SessionAliasService {
     }
 
     private void save(AuthorId author, String alias, OwnerIdentity owner) {
-        // Acquire the same last counter lock as grants before writing a session alias.
+        LedgerSession latest = sessions.lockLatest(author);
+        if (latest == null) {
+            sessions.insert(author, 1, alias, false, null);
+        } else if (latest.deleted()) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("session", author.value()));
+        } else {
+            sessions.rename(latest, alias);
+        }
         audit.record(owner, OwnerAction.SESSION_ALIAS_SET, author.value(), alias);
-        aliases.save(author, alias);
     }
 }

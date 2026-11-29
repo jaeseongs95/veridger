@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -17,6 +19,8 @@ import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.SessionAliasService;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -44,6 +48,9 @@ class GrantScreenTest {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private SessionAliasService aliases;
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
@@ -142,6 +149,77 @@ class GrantScreenTest {
         post(browser, "/grants/alias", rename).andExpect(status().is3xxRedirection());
         assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).contains(">Updated alias</td>");
+    }
+
+    @Test
+    void fullRevocationKeepsTheSessionAndRegrantUsesANewGeneration() throws Exception {
+        Seeded project = seeds.project();
+        String author = newAuthor();
+        Browser browser = Browser.signedIn(mvc);
+        String historyUrl = "/history?project=" + project.project();
+        post(browser, "/grants/author", Form.of("author", author, "alias", "Review team one", "project",
+                project.project(), "scopes", "issue", "scopes", "task")).andExpect(status().is3xxRedirection());
+        String oldIssue = seeds.issue(project, author, "Issue recorded by the first session generation");
+        post(browser, "/grants/revoke", Form.of("author", author, "project", project.project(), "scope", "task"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row).containsEntry("use_yn", "Y"));
+        post(browser, "/grants/revoke", Form.of("author", author)).andExpect(status().is3xxRedirection());
+        assertThat(grants.live(author)).isEmpty();
+        assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row)
+                .containsEntry("use_yn", "N").containsEntry("del_yn", "N"));
+        assertThat(grantsHtml(browser)).contains(">Review team one<");
+
+        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(grantsHtml(browser)).doesNotContain(">Review team one<");
+        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains(">Review team one</td>");
+
+        seeds.tick();
+        post(browser, "/grants/author", Form.of("author", author, "alias", "Review team two", "project",
+                project.project(), "scopes", "issue")).andExpect(status().is3xxRedirection());
+        seeds.issue(project, author, "Issue recorded after regrant");
+        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
+                .andExpect(status().isConflict());
+        assertThat(grants.live(author)).extracting(g -> g.sessionNo()).containsExactly(2L);
+        assertThat(sessionRows(author)).satisfiesExactly(
+                row -> assertThat(row).containsEntry("session_no", 1L).containsEntry("alias", "Review team one")
+                        .containsEntry("use_yn", "N").containsEntry("del_yn", "Y"),
+                row -> assertThat(row).containsEntry("session_no", 2L).containsEntry("alias", "Review team two")
+                        .containsEntry("use_yn", "Y").containsEntry("del_yn", "N"));
+        assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString()).contains(">Review team one</td>", ">Review team two</td>");
+        assertThat(browser.perform(browser.get("/issues/" + oldIssue)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString()).contains(">Review team one<").doesNotContain(">Review team two<");
+    }
+
+    @Test
+    void scopedAliasReadReturnsOnlyTheRequestedAuthorsAcrossBatches() {
+        Seeded project = seeds.project();
+        String first = newAuthor();
+        String last = newAuthor();
+        String unrelated = newAuthor();
+        for (String author : List.of(first, last, unrelated)) {
+            aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), author,
+                    TestOwners.OWNER);
+        }
+        List<String> authors = new ArrayList<>();
+        authors.add(first);
+        IntStream.range(0, 499).mapToObj(i -> "codex:missing-alias-test-" + i).forEach(authors::add);
+        authors.add(last);
+
+        assertThat(aliases.sessionsFor(List.of())).isEmpty();
+        assertThat(aliases.sessionsFor(authors)).extracting(LedgerSession::author).containsExactly(first, last);
+    }
+
+    private List<java.util.Map<String, Object>> sessionRows(String author) {
+        return jdbc.sql("SELECT session_no, alias, use_yn, del_yn FROM ledger_session "
+                + "WHERE author_id = :author ORDER BY session_no").param("author", author).query().listOfRows();
+    }
+
+    private String grantsHtml(Browser browser) throws Exception {
+        return browser.perform(browser.get("/grants")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
     }
 
     @Test

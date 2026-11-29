@@ -787,6 +787,11 @@ form.form-inline {
   margin: 0;
 }
 
+form.attachment-limit-form {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

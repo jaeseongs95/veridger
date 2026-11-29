@@ -447,6 +447,14 @@ public class HistoryQueryRepository {
             HistoryOp op, String reason) {
     }
 
+    public Instant firstCreationAt(HistoryEntity entity, String entityId) {
+        List<Instant> matches = jdbc.sql(sqlBuilder.applyLimit("SELECT occurred_at FROM history WHERE entity = :entity "
+                + "AND entity_id = :entityId AND op IN ('CREATE', 'IMPORT') ORDER BY id", "1"))
+                .param("entity", entity.name()).param("entityId", entityId)
+                .query((rs, n) -> UtcTime.read(rs, "occurred_at")).list();
+        return matches.isEmpty() ? null : matches.getFirst();
+    }
+
     /**
      * The newest history ids of one entity, newest first, without the rows imported from another ledger when
      * {@code withoutImport} is set; at most {@code count} ids.

@@ -25,7 +25,7 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * ATA-019: the settings of the attachments ({@code ledger.attachments.*}) bound from a map the way Spring Boot binds them from the
- * environment, without a context: the ten keys with their defaults, a key directory inside the attachment directory refused at start,
+ * environment, without a context: the keys with their defaults, a key directory inside the attachment directory refused at start,
  * and the chunk size that is a contract constant and no setting.
  */
 class AttachmentPropertiesTest {
@@ -78,6 +78,9 @@ class AttachmentPropertiesTest {
         values.put("ledger.attachments.upload-ttl", "30s");
         values.put("ledger.attachments.orphan-grace", "2h");
         values.put("ledger.attachments.reaper-interval", "5m");
+        values.put("ledger.attachments.allowed-directories[0]", BASE.resolve("other/../archive").toString());
+        values.put("ledger.attachments.allowed-directories[1]", "relative");
+        values.put("ledger.attachments.allowed-directories[2]", BASE.resolve("archive").toString());
 
         AttachmentProperties properties = bind(values);
 
@@ -88,6 +91,7 @@ class AttachmentPropertiesTest {
         assertThat(properties.uploadTtl()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.orphanGrace()).isEqualTo(Duration.ofHours(2));
         assertThat(properties.reaperInterval()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(properties.allowedDirectories()).containsExactly(BASE.resolve("archive"));
     }
 
     @Test
@@ -129,7 +133,7 @@ class AttachmentPropertiesTest {
                 .collect(Collectors.toSet());
         assertThat(keys).containsExactlyInAnyOrder("directory", "keyDirectory", "activeKeyId", "maxFileBytes",
                 "stagingBudgetBytes", "attachmentBudgetBytes", "maxOpenPerOwner", "diskMarginBytes", "uploadTtl",
-                "orphanGrace", "reaperInterval");
+                "orphanGrace", "reaperInterval", "allowedDirectories");
 
         Map<String, Object> values = required();
         values.put("ledger.attachments.chunk-bytes", "1024");

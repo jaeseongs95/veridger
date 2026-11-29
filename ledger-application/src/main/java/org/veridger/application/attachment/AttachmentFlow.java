@@ -2,6 +2,8 @@
 
 package org.veridger.application.attachment;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -10,6 +12,7 @@ import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Chunk;
 import org.veridger.application.attachment.UploadCommands.Finished;
+import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Page;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
@@ -25,6 +28,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.UploadStaging;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -74,22 +78,30 @@ public class AttachmentFlow {
         if (command == null) {
             throw ValidationException.invalid("chunk", ValidationReason.REQUIRED);
         }
-        byte[] plain = decodeChunk(command.data());
-        Sha256 declaredChunkSha = parseChunkSha(command.chunkSha256());
+        return chunkBytes(actor, command.uploadId(), command.sequence(), decodeChunk(command.data()), command.chunkSha256());
+    }
+
+    /** Receives one decoded chunk from a bearer-authenticated binary transfer or the MCP adapter. */
+    public Received chunkBytes(String actor, String uploadId, long sequence, byte[] plain, String chunkSha256) {
+        if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
+            throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
+                    Integer.toString(AttachmentProperties.CHUNK_BYTES));
+        }
+        Sha256 declaredChunkSha = parseChunkSha(chunkSha256);
         if (!Objects.equals(Sha256.ofBytes(plain), declaredChunkSha)) {
             throw new ConflictException(ConflictCode.CHUNK_HASH_MISMATCH, List.of());
         }
-        return switch (service.planChunk(actor, command.uploadId(), command.sequence(), plain.length, declaredChunkSha)) {
+        return switch (service.planChunk(actor, uploadId, sequence, plain.length, declaredChunkSha)) {
             case ChunkPlan.AlreadyApplied applied -> applied.received();
             case ChunkPlan.Append append -> {
                 UploadStaging row = append.row();
                 AttachmentStore target = store.at(row.storageDirectory());
                 long storedBytes = target.append(row.storageKey(), row.keyId(), row.storedBytes(),
-                        command.sequence(), plain, declaredChunkSha);
+                        sequence, plain, declaredChunkSha);
                 try {
                     yield service.recordChunk(actor, row, storedBytes, plain.length, declaredChunkSha);
                 } catch (LedgerException failed) {
-                    if (command.sequence() == 0L) {
+                    if (sequence == 0L) {
                         target.remove(row.storageKey());
                     }
                     throw failed;
@@ -135,6 +147,29 @@ public class AttachmentFlow {
         return hasUpload ? uploadStatus(actor, uploadId) : attachmentStatus(actor, attachmentId);
     }
 
+    /** Authorizes a download request without opening the file body. */
+    public DownloadMetadata downloadMetadata(String actor, String attachmentId, int seq) {
+        var authorized = service.authorizeFile(actor, attachmentId, seq);
+        var file = authorized.view().file();
+        return new DownloadMetadata(authorized.reader(), new KeptFile(file.seq(), file.fileName(), file.mediaType(),
+                file.sizeBytes(), file.contentSha256().hex()));
+    }
+
+    public record DownloadMetadata(AuthorId reader, KeptFile file) {
+    }
+
+    public FileView authorizeDownload(AuthorId reader, String attachmentId, int seq) {
+        return service.downloadView(reader, attachmentId, seq);
+    }
+
+    public void copyDownload(FileView view, OutputStream output) throws IOException {
+        long written = store.at(view.current().storageDirectory())
+                .stream(view.current().storageKey(), view.current().keyId(), output);
+        if (written != view.file().sizeBytes()) {
+            throw new IOException("Attachment length does not match the verified file");
+        }
+    }
+
     public Page read(String actor, String attachmentId, int seq, long offsetBytes, int maxBytes) {
         if (offsetBytes < 0) {
             throw ValidationException.invalid("offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE);
@@ -167,10 +202,6 @@ public class AttachmentFlow {
             decoded = Base64.getDecoder().decode(data);
         } catch (IllegalArgumentException invalidBase64) {
             throw ValidationException.invalid("data", ValidationReason.MUST_MATCH, invalidBase64, "base64");
-        }
-        if (decoded.length < 1 || decoded.length > AttachmentProperties.CHUNK_BYTES) {
-            throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
-                    Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
         return decoded;
     }

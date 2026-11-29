@@ -1,5 +1,10 @@
 # Veridger 작업 지침
 
+## 장부에 작업 등록
+
+- 대상 버전이 정해진 명세·이슈·작업·출시 기준은 등록할 때 버전을 연결한다. `ledger_projects`의 `include_versions=true`로 정확한 버전명을 확인하고 `ledger_batch`의 `save`에 `project_version`을 지정한다.
+- 버전 등록과 기존 항목 연결에는 `ledger_batch`의 `op=project_version`을 사용한다. 릴리스 후보를 확정하기 전에는 장부의 예정 버전과 공개 릴리스 태그를 구분한다.
+
 ## 브랜치와 개발
 
 - Gitflow를 사용한다. `main`과 `develop`을 상시 운영하고, 작업은 목적에 맞는 브랜치에서 진행한다. 작업이 통합되면 해당 작업 브랜치를 로컬과 원격에서 정리한다.

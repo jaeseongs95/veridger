@@ -51,7 +51,7 @@ class AttachmentGateTest {
             "artifact_chunk", author -> Chunk.of(ID, 0, BODY, author),
             "artifact_finish", author -> new Finish(ID, author),
             "artifact_status", author -> Status.ofUpload(ID, author),
-            "artifact_read", author -> Read.of(ID, 0L, 10L, author));
+            "artifact_read", author -> Read.of(ID, author));
 
     private static List<String> hostRequiredTools() {
         return List.of("artifact_begin", "artifact_finish", "artifact_read");

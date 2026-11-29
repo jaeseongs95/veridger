@@ -245,6 +245,9 @@ class HostDatabaseUpdateTest {
             assertThat(jdbc.sql("SELECT project_id, version_id, item_kind, item_id FROM project_version_item")
                     .query().singleRow()).containsEntry("project_id", "legacy").containsEntry("version_id", "version-1")
                     .containsEntry("item_kind", "issue").containsEntry("item_id", "LEGACY-I-0001");
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = :schema AND table_name = 'issue_project_version'")
+                    .param("schema", schema.name()).query(Long.class).single()).isZero();
             assertThat(output.getAll().contains(secret)).isFalse();
         }
     }

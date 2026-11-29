@@ -374,13 +374,12 @@ class AttachmentRaceTest {
         String sha = "a".repeat(64);
         long left = targetBundleBytes;
         int fileIdx = 0;
-        while (left > 0 && fileIdx < UploadService.MAX_FILES) {
+        while (left > 0) {
             long size = Math.min(maxFile, left);
             bundleFiles.add(new BeginFile("part-" + fileIdx + ".bin", "application/octet-stream", size, sha));
             left -= size;
             fileIdx++;
         }
-        assertThat(left).as("bundle fits within MAX_FILES").isZero();
         String ownerA = s.actorWith("issue");
         String ownerB = s.actorWith("issue");
         Begin beginA = new Begin("r4f3-stage-a-" + Scenario.uuid(), List.copyOf(bundleFiles), null);

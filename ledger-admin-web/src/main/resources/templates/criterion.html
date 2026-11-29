@@ -49,7 +49,7 @@
                 <td class="num cell-nowrap" th:text="${h.id()}">1</td>
                 <td class="cell-time"><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
                 <td class="cell-nowrap" th:text="${@labels.historyOp(h.op())}">Create</td>
-                <td class="cell-owner" th:text="${@sessionNames.label(h.author())}">author</td>
+                <td class="cell-owner" th:text="${@sessionNames.labelHistory(h.author(), h.id())}">author</td>
                 <td class="cell-reason"><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
               </tr>
             </tbody>
@@ -72,7 +72,7 @@
           <dt th:text="#{criteria.goal}">Goal</dt><dd th:text="${criterion.goalLabel() != null and !#strings.isEmpty(criterion.goalLabel())} ? ${criterion.goalLabel()} : #{common.noneValue}">—</dd>
           <dt th:text="#{criteria.code}">Code</dt><dd class="code" th:text="${criterion.code()}">C1</dd>
           <dt th:text="#{common.state}">State</dt><dd><span th:class="'badge badge-' + ${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span></dd>
-          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(criterion.createdBy())}">author</dd>
+          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(criterion.createdBy(), criterion.createdAt())}">author</dd>
           <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${criterion.version()}">1</dd>
         </dl>
       </section>

@@ -17,8 +17,10 @@ public class AttachmentLocationRepository {
     }
 
     public String active() {
-        return jdbc.sql("SELECT storage_directory FROM upload_quota_gate WHERE id = 1 AND storage_directory IS NOT NULL")
-                .query(String.class).optional().orElse(null);
+        List<String> selected = jdbc.sql(
+                "SELECT storage_directory FROM upload_quota_gate WHERE id = 1 AND storage_directory IS NOT NULL")
+                .query(String.class).list();
+        return selected.isEmpty() ? null : selected.getFirst();
     }
 
     public List<String> registered() {

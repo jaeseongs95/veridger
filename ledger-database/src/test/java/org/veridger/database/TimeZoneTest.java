@@ -34,6 +34,7 @@ import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.ReceiptRepository;
+import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.repository.SessionKeyRepository;
 import org.veridger.database.repository.SessionKeyStateRepository;
@@ -203,6 +204,7 @@ class TimeZoneTest {
             expected.put("deliverable.recorded_at", I);
             expected.put("issue_case.observed_at", I.plusSeconds(2));
             expected.put("issue_case.recorded_at", I);
+            expected.put("ledger_session.opened_at", I);
             expected.put("session_grant.granted_at", I);
             expected.put("session_grant.expires_at", I.plusSeconds(3600));
             expected.put("session_grant.revoked_at", I.plusSeconds(5));
@@ -255,6 +257,13 @@ class TimeZoneTest {
                 "deliverable", "ref", CheckResult.PASSED, I.plusSeconds(1), null, Seed.ALICE, I)));
         ctx.tx(() -> ctx.bean(IssueCaseRepository.class).insert(IssueCase.observe(ids.next(Counter.ISSUE_CASE),
                 issue.id(), "seen", null, null, I.plusSeconds(2), Seed.ALICE, I)));
+        LedgerSessionRepository sessions = ctx.bean(LedgerSessionRepository.class);
+        ctx.tx(() -> {
+            sessions.insert(Seed.ALICE, 1, "Alias", true, I);
+            return null;
+        });
+        assertThat(sessions.findByAuthors(List.of(Seed.ALICE.value())))
+                .singleElement().satisfies(session -> assertThat(session.openedAt()).isEqualTo(I));
         SessionGrant grant = ctx.tx(() -> ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(
                 ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE, AuthorId.OWNER, I,
                 I.plusSeconds(3600), null)));

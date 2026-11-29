@@ -433,6 +433,12 @@ function initializeAdminPage() {
       setText("session-alias-author-label", trigger.dataset.authorLabel);
     }
 
+    if (modalId === "modal-delete-session") {
+      setField("delete-session-author", trigger.dataset.author);
+      setField("delete-session-number", trigger.dataset.sessionNo);
+      setText("delete-session-author-label", trigger.dataset.authorLabel);
+    }
+
     // Grants: Edit project scopes matrix modal
     if (modalId === "modal-edit-scopes") {
       const form = document.getElementById("edit-scopes-form");
@@ -689,7 +695,7 @@ function initializeAdminPage() {
         : scopeFilter.dataset.countPattern.replace("{0}", String(scopes.length));
       let visible = 0;
       cards.forEach(({ element, projects }) => {
-        let matchingProject = false;
+        let matchingProject = projects.length === 0 && project === "" && scopes.length === 0;
         projects.forEach((row) => {
           const matches = row.dataset.projectName.toLowerCase().includes(project)
             && (scopes.length === 0 || row.dataset.scopes.split(",").some((scope) => scopes.includes(scope)));

@@ -89,12 +89,15 @@ public class GrantsController {
 
     private final GrantService grants;
     private final SessionAliasService aliases;
+    private final SessionNames sessionNames;
     private final Choices choices;
     private final GrantsUiProperties uiProperties;
 
-    public GrantsController(GrantService grants, SessionAliasService aliases, Choices choices, GrantsUiProperties uiProperties) {
+    public GrantsController(GrantService grants, SessionAliasService aliases, SessionNames sessionNames, Choices choices,
+            GrantsUiProperties uiProperties) {
         this.grants = grants;
         this.aliases = aliases;
+        this.sessionNames = sessionNames;
         this.choices = choices;
         this.uiProperties = uiProperties;
     }
@@ -146,6 +149,18 @@ public class GrantsController {
         return "redirect:/grants";
     }
 
+    public record DeleteSessionForm(String author, long sessionNo) {
+    }
+
+    @PostMapping("/grants/session/delete")
+    String deleteSession(@ModelAttribute DeleteSessionForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("deleteSessionForm", form));
+        grants.deleteSession(form.author(), form.sessionNo(), actor);
+        flash.addFlashAttribute("flashKey", "flash.sessionDeleted");
+        return "redirect:/grants";
+    }
+
     private void fill(Model model) {
         populateCommon(model.asMap());
     }
@@ -161,7 +176,8 @@ public class GrantsController {
         List<SessionGrant> liveGrants = grants.liveAll();
         Choices.ProjectChoice choice = choices.project(null);
         Map<String, String> projectNames = Choices.projectNames(choice.projects());
-        List<SessionAccessView.SessionCard> sessions = SessionAccessView.build(liveGrants, List.copyOf(projectNames.keySet()));
+        List<SessionAccessView.SessionCard> sessions = SessionAccessView.build(liveGrants,
+                List.copyOf(projectNames.keySet()), sessionNames.visibleAuthors());
 
         target.put("activeScopeCount", sessions.stream().mapToInt(SessionAccessView.SessionCard::totalGrantCount).sum());
         target.put("sessions", sessions);

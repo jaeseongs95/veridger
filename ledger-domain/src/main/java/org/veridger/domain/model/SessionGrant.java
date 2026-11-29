@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 import org.veridger.domain.error.ValidationException;
@@ -20,12 +21,19 @@ import org.veridger.domain.value.TextRule;
  */
 @Table("session_grant")
 public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, @Column("grant_scope") Scope scope, AuthorId grantedBy,
-        Instant grantedAt, Instant expiresAt, Instant revokedAt, Instant lastUsedAt, String note, String activeKey) {
+        Instant grantedAt, Instant expiresAt, Instant revokedAt, Instant lastUsedAt, String note, String activeKey,
+        long sessionNo) {
 
+    @PersistenceCreator
     public SessionGrant {
         if (expiresAt != null && !expiresAt.isAfter(grantedAt)) {
             throw ValidationException.invalid("expires_at", ValidationReason.MUST_BE_AFTER_GRANT_TIME);
         }
+    }
+
+    public SessionGrant(Long id, AuthorId authorId, ProjectId projectId, Scope scope, AuthorId grantedBy,
+            Instant grantedAt, Instant expiresAt, Instant revokedAt, Instant lastUsedAt, String note, String activeKey) {
+        this(id, authorId, projectId, scope, grantedBy, grantedAt, expiresAt, revokedAt, lastUsedAt, note, activeKey, 1);
     }
 
     public static String liveKey(AuthorId author, ProjectId project, Scope scope) {
@@ -39,7 +47,12 @@ public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, 
     /** A new live grant. */
     public static SessionGrant issue(long id, AuthorId author, ProjectId project, Scope scope, AuthorId by,
             Instant now, Instant expiresAt, String note) {
+        return issue(id, author, project, scope, by, now, expiresAt, note, 1);
+    }
+
+    public static SessionGrant issue(long id, AuthorId author, ProjectId project, Scope scope, AuthorId by,
+            Instant now, Instant expiresAt, String note, long sessionNo) {
         return new SessionGrant(id, author, project, scope, by, now, expiresAt, null, null,
-                TextRule.GRANT_NOTE.optional(note), liveKey(author, project, scope));
+                TextRule.GRANT_NOTE.optional(note), liveKey(author, project, scope), sessionNo);
     }
 }

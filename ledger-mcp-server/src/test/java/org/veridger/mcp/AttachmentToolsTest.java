@@ -5,14 +5,18 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +26,8 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.error.ToolError;
@@ -38,6 +44,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
+import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import tools.jackson.core.type.TypeReference;
@@ -81,9 +88,8 @@ class AttachmentToolsTest {
                 AttachmentOutputs.Finished.class).attachmentId();
     }
 
-    private static AttachmentOutputs.Page page(McpSession session, String author, String attachmentId, long offset) {
-        return session.ok("artifact_read", Read.of(attachmentId, offset, CHUNK, author),
-                AttachmentOutputs.Page.class);
+    private static AttachmentOutputs.Download plan(McpSession session, String author, String attachmentId) {
+        return session.ok("artifact_read", Read.of(attachmentId, author), AttachmentOutputs.Download.class);
     }
 
     private static Set<Path> filesOf(Path directory) {
@@ -162,26 +168,19 @@ class AttachmentToolsTest {
         assertThat(kept.state()).isEqualTo("COMPLETED");
         assertThat(kept.files()).isEqualTo(finished.files());
 
-        ByteArrayOutputStream joined = new ByteArrayOutputStream();
-        long offset = 0;
-        int pages = 0;
-        while (offset < body.length) {
-            AttachmentOutputs.Page page = page(session, author, finished.attachmentId(), offset);
-            byte[] bytes = java.util.Base64.getDecoder().decode(page.data());
-            assertThat(page.seq()).isZero();
-            assertThat(page.offsetBytes()).isEqualTo(offset);
-            assertThat(page.totalBytes()).isEqualTo(body.length);
-            assertThat(page.size()).isEqualTo(bytes.length);
-            assertThat(page.mediaType()).isEqualTo("text/markdown");
-            assertThat(page.fileName()).isEqualTo("review.md");
-            assertThat(page.text()).isEqualTo(ascii(bytes));
-            joined.writeBytes(bytes);
-            offset += bytes.length;
-            pages++;
-        }
-        assertThat(pages).isEqualTo(3);
-        assertThat(joined.toByteArray()).isEqualTo(body);
-        assertThat(AttachmentCalls.sha256(joined.toByteArray())).isEqualTo(AttachmentCalls.sha256(body));
+        CallToolResult download = session.call("artifact_read", Read.of(finished.attachmentId(), author));
+        var payload = session.mapper().valueToTree(download.structuredContent()).path("data");
+        assertThat(payload.has("data")).isFalse();
+        assertThat(payload.has("text")).isFalse();
+        assertThat(McpSession.text(download)).doesNotContain("evidence of the review");
+        AttachmentOutputs.Download plan = session.read(download, AttachmentOutputs.Download.class);
+        assertThat(plan.seq()).isZero();
+        assertThat(plan.size()).isEqualTo(body.length);
+        assertThat(plan.mediaType()).isEqualTo("text/markdown");
+        assertThat(plan.fileName()).isEqualTo("review.md");
+        assertThat(plan.sha256()).isEqualTo(AttachmentCalls.sha256(body));
+        assertThat(plan.expiresAt()).isAfter(clock.instant());
+        assertThat(plan.downloadTicket()).isNotBlank();
 
         Set<Path> added = filesOf(directory);
         added.removeAll(before);
@@ -218,26 +217,70 @@ class AttachmentToolsTest {
                 AttachmentOutputs.Finished.class);
         assertThat(finished.files()).hasSize(2);
 
-        AttachmentOutputs.Page p0 = session.ok("artifact_read",
-                new Read(begun.attachmentId(), null, 0L, 100L, author), AttachmentOutputs.Page.class);
-        AttachmentOutputs.Page p1 = session.ok("artifact_read",
-                new Read(begun.attachmentId(), 1, 0L, 100L, author), AttachmentOutputs.Page.class);
+        AttachmentOutputs.Download p0 = plan(session, author, begun.attachmentId());
+        AttachmentOutputs.Download p1 = session.ok("artifact_read",
+                new Read(begun.attachmentId(), 1, author), AttachmentOutputs.Download.class);
         assertThat(p0.fileName()).isEqualTo("review.md");
-        assertThat(p0.text()).isEqualTo("bundle primary review\n");
-        Args textOnly = Args.from(session.mapper(), new Read(begun.attachmentId(), null, 0L, 100L, author))
-                .with("fields", List.of("text")).with("structured_only", true);
-        CallToolResult textPage = session.call("artifact_read", textOnly);
-        assertThat(textPage.isError()).isFalse();
-        assertThat(McpSession.text(textPage)).isEqualTo("OK");
-        var projected = session.mapper().valueToTree(textPage.structuredContent()).path("data");
-        assertThat(projected.size()).isEqualTo(4);
-        assertThat(projected.path("text").asString()).isEqualTo(p0.text());
-        assertThat(projected.path("offsetBytes").asLong()).isZero();
-        assertThat(projected.path("size").asLong()).isEqualTo(doc.length);
-        assertThat(projected.path("totalBytes").asLong()).isEqualTo(doc.length);
+        assertThat(p0.sha256()).isEqualTo(AttachmentCalls.sha256(doc));
         assertThat(p1.fileName()).isEqualTo("trace.bin");
         assertThat(p1.seq()).isEqualTo(1);
-        assertThat(java.util.Base64.getDecoder().decode(p1.data())).isEqualTo(raw);
+        assertThat(p1.sha256()).isEqualTo(AttachmentCalls.sha256(raw));
+        assertThat(p0.downloadTicket()).isNotEqualTo(p1.downloadTicket());
+    }
+
+    @Test
+    void multipartTransferUsesTheSameStagingAndControlPlane(McpSession session, Scenario scenario,
+            @Autowired Environment environment) throws IOException, InterruptedException {
+        String author = scenario.actorWith("multipart", "issue");
+        byte[] body = new byte[] {0, 1, -1, 10};
+        String checksum = AttachmentCalls.sha256(body);
+        var begun = session.ok("artifact_begin",
+                Begin.of(UUID.randomUUID().toString(), "test.bin", "application/octet-stream", body, author),
+                AttachmentOutputs.Begun.class);
+        String uploadId = begun.files().getFirst().uploadId();
+        URI endpoint = URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port")
+                + "/attachments/upload-chunk");
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            assertThat(postChunk(http, endpoint, uploadId, checksum, body, false).statusCode()).isEqualTo(401);
+            assertThat(postChunk(http, endpoint, UUID.randomUUID().toString(), checksum, body, true).statusCode())
+                    .isEqualTo(404);
+            assertThat(postChunk(http, endpoint, uploadId, checksum, new byte[0], true).statusCode()).isEqualTo(400);
+            var conflict = postChunk(http, endpoint, uploadId, AttachmentCalls.sha256(new byte[] {2}), body, true);
+            assertThat(conflict.statusCode()).isEqualTo(409);
+            assertThat(session.mapper().readTree(conflict.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
+            var accepted = postChunk(http, endpoint, uploadId, checksum, body, true);
+            assertThat(accepted.statusCode()).isEqualTo(200);
+            assertThat(session.mapper().readTree(accepted.body()).path("received").asInt()).isEqualTo(body.length);
+            assertThat(postChunk(http, endpoint, uploadId, checksum, body, true).body()).isEqualTo(accepted.body());
+        }
+        var finished = session.ok("artifact_finish", new Finish(begun.attachmentId(), author),
+                AttachmentOutputs.Finished.class);
+        assertThat(finished.files()).containsExactly(
+                new AttachmentOutputs.KeptFile(0, "test.bin", "application/octet-stream", body.length, checksum));
+    }
+
+    private static HttpResponse<String> postChunk(HttpClient http, URI endpoint, String uploadId, String sha256,
+            byte[] body, boolean authenticated) throws IOException, InterruptedException {
+        String boundary = UUID.randomUUID().toString();
+        String form = multipartField(boundary, "uploadId", uploadId)
+                + multipartField(boundary, "sequence", "0")
+                + multipartField(boundary, "chunkSha256", sha256)
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(form),
+                        HttpRequest.BodyPublishers.ofByteArray(body),
+                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
+        if (authenticated) {
+            request.header("Authorization", "Bearer " + McpTestSettings.TOKEN);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String multipartField(String boundary, String name, String value) {
+        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n"
+                + value + "\r\n";
     }
 
     private static byte[] read(Path file) {
@@ -246,25 +289,6 @@ class AttachmentToolsTest {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
-    }
-
-    @Test
-    @DisplayName("ATA-001: the page is also given as text for a text or JSON type whose bytes are valid UTF-8, and as null otherwise")
-    void thePageIsTextOnlyForTextTypesWithValidBytes(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("ata1t", "issue");
-        byte[] json = "{\"verdict\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
-        byte[] cut = {(byte) 0xC3, 0x28};
-
-        AttachmentOutputs.Page asJson = page(session, author, upload(session, author, "application/json", json), 0);
-        AttachmentOutputs.Page asBinary = page(session, author,
-                upload(session, author, "application/octet-stream", json), 0);
-        AttachmentOutputs.Page notUtf8 = page(session, author, upload(session, author, "text/plain", cut), 0);
-
-        assertThat(asJson.text()).isEqualTo("{\"verdict\":\"ok\"}");
-        assertThat(asBinary.text()).isNull();
-        assertThat(asBinary.data()).isEqualTo(asJson.data());
-        assertThat(notUtf8.text()).isNull();
-        assertThat(notUtf8.size()).isEqualTo(2);
     }
 
     @Test
@@ -277,7 +301,7 @@ class AttachmentToolsTest {
         assertThat(full.data()).hasSize(FULL_CHUNK_TEXT);
         assertThat(properties.maxRequestSize().toBytes()).isGreaterThan(FULL_CHUNK_TEXT + 4096L);
         String attachmentId = upload(session, author, "text/plain", body);
-        assertThat(page(session, author, attachmentId, 0).size()).isEqualTo(CHUNK);
+        assertThat(plan(session, author, attachmentId).size()).isEqualTo(CHUNK);
     }
 
     @Test
@@ -343,20 +367,49 @@ class AttachmentToolsTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-2: artifact_read allows maxBytes up to 262144 and refuses 262145 and Integer.MAX_VALUE with VALIDATION_FAILED")
-    void r2Blocking2_artifactReadEnforcesMaxBytesUpperBound(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("r2b2", "issue");
-        byte[] body = textBody(64);
+    void downloadRequiresTicketAndBearerAndRechecksLiveAccess(McpSession session, Scenario scenario,
+            @Autowired Environment environment) throws Exception {
+        String author = scenario.actorWith("download-authorization", "issue");
+        byte[] body = textBody(128);
         String attachmentId = upload(session, author, "text/plain", body);
-
-        AttachmentOutputs.Page ok = session.ok("artifact_read",
-                new Read(attachmentId, 0, 0L, 262_144L, author), AttachmentOutputs.Page.class);
-        assertThat(ok.size()).isEqualTo(body.length);
-
-        for (long tooLarge : List.of(262_145L, (long) Integer.MAX_VALUE)) {
-            ToolError refused = session.failed("artifact_read", new Read(attachmentId, 0, 0L, tooLarge, author));
-            assertThat(refused.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(refused.issues()).extracting(ToolError.Issue::path).containsExactly("maxBytes");
+        var plan = plan(session, author, attachmentId);
+        int port = environment.getRequiredProperty("local.server.port", Integer.class);
+        URI endpoint = URI.create("http://localhost:" + port + "/attachments/download");
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            assertThat(get(http, endpoint, plan.downloadTicket(), false).statusCode()).isEqualTo(401);
+            assertThat(get(http, endpoint, null, true).statusCode()).isEqualTo(403);
+            assertThat(get(http, endpoint, "tampered." + plan.downloadTicket(), true).statusCode()).isEqualTo(403);
+            var response = get(http, endpoint, plan.downloadTicket(), true);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+            assertThat(response.body()).isEqualTo(body);
+            scenario.bean(GrantService.class).revoke(new RevokeCommand(author, scenario.projectId(), null), TestOwners.OWNER);
+            assertThat(get(http, endpoint, plan.downloadTicket(), true).statusCode()).isEqualTo(403);
         }
+    }
+
+    private static HttpResponse<byte[]> get(HttpClient http, URI endpoint, String ticket, boolean authenticated)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).GET();
+        if (ticket != null) {
+            request.header("X-Veridger-Download", ticket);
+        }
+        if (authenticated) {
+            request.header("Authorization", "Bearer " + McpTestSettings.TOKEN);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    @Test
+    void artifactReadRejectsInlineContentFields(McpSession session, Scenario scenario) {
+        String author = scenario.actorWith("read-plan", "issue");
+        String attachmentId = upload(session, author, "text/plain", textBody(64));
+        ToolError legacyPage = session.failed("artifact_read",
+                Args.from(session.mapper(), Read.of(attachmentId, author)).with("maxBytes", 64));
+        assertThat(legacyPage.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(legacyPage.issues()).extracting(ToolError.Issue::path).containsExactly("maxBytes");
+        ToolError inlineText = session.failed("artifact_read",
+                Args.from(session.mapper(), Read.of(attachmentId, author)).with("fields", List.of("text")));
+        assertThat(inlineText.code()).isEqualTo("VALIDATION_FAILED");
     }
 }
