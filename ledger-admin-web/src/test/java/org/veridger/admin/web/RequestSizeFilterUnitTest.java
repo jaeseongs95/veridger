@@ -43,7 +43,7 @@ class RequestSizeFilterUnitTest {
                 SignInMethod.TOKEN,
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/tmp/u"), Duration.ofSeconds(10), "4.3.1", 13));
+                        List.of("github.com"), Path.of("/tmp/u"), Duration.ofSeconds(10), "4.3.1"));
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
             resolved.set(ex);
             return null;

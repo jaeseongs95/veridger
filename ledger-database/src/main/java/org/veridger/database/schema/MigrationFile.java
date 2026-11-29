@@ -56,6 +56,17 @@ public record MigrationFile(int version, String fileName, String text, Sha256 di
     }
 
     /**
+     * The highest version among the files at {@code location}, or 0 when there is none: the schema version this build
+     * carries (the startup guard has the database at the same version).
+     *
+     * @throws InfrastructureException SCHEMA_FILE_NAME_INVALID, SCHEMA_VERSION_DUPLICATE or SCHEMA_FILES_UNREADABLE
+     */
+    public static int latestVersion(ResourcePatternResolver resolver, String location) {
+        List<MigrationFile> files = load(resolver, location);
+        return files.isEmpty() ? 0 : files.get(files.size() - 1).version();
+    }
+
+    /**
      * The versions must run 1, 2, 3 ... without a gap.
      *
      * @throws InfrastructureException SCHEMA_VERSION_GAP

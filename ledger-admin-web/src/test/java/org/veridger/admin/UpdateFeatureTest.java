@@ -42,6 +42,7 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.update.ChecksumVerifier;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.SchemaVersionSource;
 import org.veridger.admin.update.SemVer;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
@@ -75,8 +76,11 @@ class UpdateFeatureTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private static LedgerAdminProperties props(String apiBaseUrl, Path updateDir, String currentVersion,
-            int schemaVersion) {
+    private static SchemaVersionSource schema(int version) {
+        return () -> version;
+    }
+
+    private static LedgerAdminProperties props(String apiBaseUrl, Path updateDir, String currentVersion) {
         return new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
                 List.of("127.0.0.1", "localhost"),
                 org.springframework.util.unit.DataSize.ofKilobytes(64),
@@ -88,7 +92,7 @@ class UpdateFeatureTest {
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", apiBaseUrl,
                         List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5),
-                        currentVersion, schemaVersion, updateDir.resolve(".schema-updates")));
+                        currentVersion, updateDir.resolve(".schema-updates")));
     }
 
     private static RestClient testRestClient() {
@@ -164,9 +168,9 @@ class UpdateFeatureTest {
                 """.formatted(base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
-        LedgerAdminProperties p = props(base, updateDir, "4.1.0", 11);
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
-        UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
                 new ChecksumVerifier(), new FileUpdateQueue(p), fixed);
 
         UpdateService.UpdateView before = service.inspect();
@@ -233,8 +237,8 @@ class UpdateFeatureTest {
                 """.formatted(base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
-        LedgerAdminProperties p = props(base, updateDir, "4.1.0", 11);
-        UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
                 new ChecksumVerifier(), new FileUpdateQueue(p), Clock.systemUTC());
 
         UpdateService.ApplyResult result = service.applyLatest(TestOwners.OWNER);
@@ -259,8 +263,8 @@ class UpdateFeatureTest {
         HttpServer http = startReleaseServer(json, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         Path updateDir = tempDir.resolve("update");
-        LedgerAdminProperties p = props(base, updateDir, "4.1.0", 11);
-        UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
                 new ChecksumVerifier(), new FileUpdateQueue(p), Clock.systemUTC());
 
         UpdateService.UpdateView view = service.inspect();
@@ -288,8 +292,8 @@ class UpdateFeatureTest {
                 """);
         HttpServer http = startReleaseServer(json, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
-        var properties = props(base, tempDir, "4.1.0", 11);
-        var service = new UpdateService(properties, new GitHubReleaseClient(properties, testRestClient(), mapper),
+        var properties = props(base, tempDir, "4.1.0");
+        var service = new UpdateService(properties, schema(11), new GitHubReleaseClient(properties, schema(11), testRestClient(), mapper),
                 new ChecksumVerifier(), new FileUpdateQueue(properties), Clock.systemUTC());
 
         Files.createFile(properties.update().schemaMigrationMarker());
@@ -304,8 +308,8 @@ class UpdateFeatureTest {
     @Test
     @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, schema overflow, and malformed asset URLs")
     void upd04_ssrfDownloadHostRejected(@TempDir Path tempDir) throws Exception {
-        LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0", 11);
-        GitHubReleaseClient client = new GitHubReleaseClient(p, testRestClient(), mapper);
+        LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0");
+        GitHubReleaseClient client = new GitHubReleaseClient(p, schema(11), testRestClient(), mapper);
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> client.downloadBytes(URI.create("https://169.254.169.254/latest/meta-data/"), 1024))
                 .isInstanceOf(IOException.class)
@@ -331,8 +335,8 @@ class UpdateFeatureTest {
                 """);
         HttpServer http = startReleaseServer(overflowJson, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
-        LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0", 11);
-        UpdateService service = new UpdateService(localProps, new GitHubReleaseClient(localProps, testRestClient(), mapper),
+        LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0");
+        UpdateService service = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, schema(11), testRestClient(), mapper),
                 new ChecksumVerifier(), new FileUpdateQueue(localProps), Clock.systemUTC());
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
 
@@ -347,7 +351,7 @@ class UpdateFeatureTest {
                   "assets": [{"name":"ledger-cli.jar","browser_download_url":"http://[::1","size":10}]
                 }
                 """);
-        UpdateService freshService = new UpdateService(localProps, new GitHubReleaseClient(localProps, testRestClient(), mapper),
+        UpdateService freshService = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, schema(11), testRestClient(), mapper),
                 new ChecksumVerifier(), new FileUpdateQueue(localProps), Clock.systemUTC());
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
@@ -378,7 +382,7 @@ class UpdateFeatureTest {
         http.start();
         try {
             String base = "http://127.0.0.1:" + http.getAddress().getPort();
-            LedgerAdminProperties p = props(base, tempDir.resolve("cache"), "4.2.0", 12);
+            LedgerAdminProperties p = props(base, tempDir.resolve("cache"), "4.2.0");
 
             AtomicReference<java.time.Instant> now = new AtomicReference<>(java.time.Instant.parse("2026-11-26T00:00:00Z"));
             Clock mutableClock = new Clock() {
@@ -397,7 +401,7 @@ class UpdateFeatureTest {
                     return now.get();
                 }
             };
-            UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
+            UpdateService service = new UpdateService(p, schema(12), new GitHubReleaseClient(p, schema(12), testRestClient(), mapper),
                     new ChecksumVerifier(), new FileUpdateQueue(p), mutableClock);
 
             // First inspect fetches once; second inspect within 5 minutes hits cache
@@ -445,7 +449,7 @@ class UpdateFeatureTest {
             Files.writeString(statusDir.resolve("status.properties"),
                     "\uFEFFstate=ROLLED_BACK\ntargetVersion=4.1.2\nupdatedAt=2026-11-26T12:05:00Z\ndetail=healthz timeout\n",
                     StandardCharsets.UTF_8);
-            UpdateStatus read = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0", 11))
+            UpdateStatus read = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0"))
                     .readStatus();
             assertThat(read.state()).isEqualTo(UpdateStatus.State.ROLLED_BACK);
             assertThat(read.targetVersion()).isEqualTo("4.1.2");
@@ -454,7 +458,7 @@ class UpdateFeatureTest {
             Files.writeString(statusDir.resolve("status.properties"),
                     "state=FAILED\ndetail=C:\\ProgramData\\veridger\\etc\\update\\bad\n",
                     StandardCharsets.UTF_8);
-            UpdateStatus malformed = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0", 11))
+            UpdateStatus malformed = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0"))
                     .readStatus();
             assertThat(malformed.state()).isEqualTo(UpdateStatus.State.IDLE);
         } finally {
@@ -467,7 +471,7 @@ class UpdateFeatureTest {
     @DisplayName("UPD-07: FileUpdateQueue creates verification directories inside its private update dir (never /tmp) and GitHubReleaseClient.downloadBytes enforces maxBytes in memory")
     void upd07_privateVerificationDirectoryAndBoundedMemoryDownload(@TempDir Path workDir) throws Exception {
         Path updateDir = workDir.resolve("update");
-        FileUpdateQueue queue = new FileUpdateQueue(props("https://api.github.com", updateDir, "4.3.1", 13));
+        FileUpdateQueue queue = new FileUpdateQueue(props("https://api.github.com", updateDir, "4.3.1"));
         Path verifyDir = queue.createVerificationDirectory();
         try {
             assertThat(verifyDir.getParent()).isEqualTo(updateDir.toAbsolutePath().normalize());
@@ -495,8 +499,8 @@ class UpdateFeatureTest {
             });
             http.start();
             String base = "http://127.0.0.1:" + http.getAddress().getPort();
-            LedgerAdminProperties localProps = props(base, updateDir, "4.3.1", 13);
-            GitHubReleaseClient client = new GitHubReleaseClient(localProps, testRestClient(), mapper);
+            LedgerAdminProperties localProps = props(base, updateDir, "4.3.1");
+            GitHubReleaseClient client = new GitHubReleaseClient(localProps, schema(13), testRestClient(), mapper);
             assertThat(client.downloadBytes(URI.create(base + "/small"), 64)).isEqualTo(small);
             assertThatThrownBy(() -> client.downloadBytes(URI.create(base + "/huge"), 64))
                     .isInstanceOf(IOException.class)

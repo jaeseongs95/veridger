@@ -38,6 +38,39 @@ class InstalledVersionTest {
         });
     }
 
+    @Test
+    void releaseNeedsAMigrationOnlyWhenItRequiresMoreThanTheInstalledSchema() throws Exception {
+        for (int required : new int[] {24, 25, 26}) {
+            var releases = mock(ReleaseClient.class);
+            when(releases.fetchLatest()).thenReturn(new ReleaseInfo("v10.0.4", new SemVer(10, 0, 4),
+                    "https://example.test/release", List.of(), required));
+            context(true, releases).run(application -> {
+                var view = application.getBean(UpdateService.class).inspect();
+                assertThat(view.currentSchemaVersion()).isEqualTo(25);
+                assertThat(view.availability()).isEqualTo(required > 25
+                        ? UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED
+                        : UpdateService.Availability.UPDATE_AVAILABLE);
+            });
+        }
+    }
+
+    @Test
+    void disabledAndFailedChecksStillShowTheInstalledSchema() throws Exception {
+        context(false, null).run(application -> {
+            var view = application.getBean(UpdateService.class).inspect();
+            assertThat(view.availability()).isEqualTo(UpdateService.Availability.DISABLED);
+            assertThat(view.currentSchemaVersion()).isEqualTo(25);
+            assertThat(view.requiredSchemaVersion()).isEqualTo(25);
+        });
+        var releases = mock(ReleaseClient.class);
+        when(releases.fetchLatest()).thenThrow(new java.io.IOException("offline"));
+        context(true, releases).run(application -> {
+            var view = application.getBean(UpdateService.class).inspect();
+            assertThat(view.availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
+            assertThat(view.currentSchemaVersion()).isEqualTo(25);
+        });
+    }
+
     private ApplicationContextRunner context(boolean enabled, ReleaseClient releases) {
         var properties = mock(LedgerAdminProperties.class);
         var update = mock(LedgerAdminProperties.Update.class);
@@ -51,6 +84,7 @@ class InstalledVersionTest {
         return new ApplicationContextRunner()
                 .withUserConfiguration(UpdateService.class)
                 .withBean(LedgerAdminProperties.class, () -> properties)
+                .withBean(SchemaVersionSource.class, () -> () -> 25)
                 .withBean(BuildProperties.class, () -> new BuildProperties(build))
                 .withBean(ReleaseClient.class, () -> releases == null ? mock(ReleaseClient.class) : releases)
                 .withBean(ChecksumVerifier.class, () -> mock(ChecksumVerifier.class))
