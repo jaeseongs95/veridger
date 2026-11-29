@@ -37,6 +37,7 @@ GRANT SELECT, INSERT, UPDATE ON owner_passkey_counter TO ${dml_account};
 GRANT SELECT, INSERT ON attachment TO ${dml_account};
 GRANT SELECT, INSERT ON attachment_file TO ${dml_account};
 GRANT SELECT, INSERT ON attachment_storage TO ${dml_account};
+GRANT SELECT, INSERT ON attachment_location TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON upload_staging TO ${dml_account};
 GRANT SELECT, UPDATE ON upload_quota_gate TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON request_receipt TO ${dml_account};

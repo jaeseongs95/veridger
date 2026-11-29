@@ -168,7 +168,7 @@ public class AttachmentPanels {
         }
         boolean cut = file.sizeBytes() > TEXT_BYTES;
         try {
-            AttachmentStore.Page page = store.read(storage.storageKey(), storage.keyId(), 0,
+            AttachmentStore.Page page = store.at(storage.storageDirectory()).read(storage.storageKey(), storage.keyId(), 0,
                     (int) Math.min(file.sizeBytes(), TEXT_BYTES));
             return decode(page.data(), cut).map(text -> ofFile(file, State.TEXT, text, cut))
                     .orElseGet(() -> ofFile(file, State.DOWNLOAD, "", false));
@@ -239,7 +239,8 @@ public class AttachmentPanels {
             throw notFound(download.file.attachmentId());
         }
         long size = download.file.sizeBytes();
-        long written = store.stream(download.storage.storageKey(), download.storage.keyId(), out);
+        long written = store.at(download.storage.storageDirectory())
+                .stream(download.storage.storageKey(), download.storage.keyId(), out);
         if (written != size) {
             throw new IOException("the attachment " + download.file.attachmentId() + " ended early");
         }

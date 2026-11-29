@@ -34,7 +34,7 @@ public class AttachmentReaper {
         }
         for (UploadStaging expired : maintenance.expiredUploads(now, BATCH_SIZE)) {
             if (maintenance.removeExpired(expired.id(), now)) {
-                store.remove(expired.storageKey());
+                store.at(expired.storageDirectory()).remove(expired.storageKey());
                 removed++;
             }
         }
