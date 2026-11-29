@@ -695,7 +695,7 @@ function initializeAdminPage() {
         : scopeFilter.dataset.countPattern.replace("{0}", String(scopes.length));
       let visible = 0;
       cards.forEach(({ element, projects }) => {
-        let matchingProject = false;
+        let matchingProject = projects.length === 0 && project === "" && scopes.length === 0;
         projects.forEach((row) => {
           const matches = row.dataset.projectName.toLowerCase().includes(project)
             && (scopes.length === 0 || row.dataset.scopes.split(",").some((scope) => scopes.includes(scope)));
