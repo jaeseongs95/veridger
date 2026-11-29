@@ -42,12 +42,10 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 /**
  * INS-007 .. INS-010: the grant template of the application account read as text (ANSI GRANT statements and nothing else,
- * every table of the schema files, never a write on the history), the account name (the one value that enters the SQL) and
+ * every table in the current schema, never a write on the history), the account name (the one value that enters the SQL) and
  * the application of the template through {@link GrantApplier} on the application account of the tests
  * ({@code ledger.test.app-user}) in a schema of its own. That the account runs every path of the applications and cannot
  * change the history is {@code DmlAccountTest}.
@@ -57,7 +55,6 @@ class GrantTemplateTest {
 
     private static final Pattern STATEMENT = Pattern.compile(
             "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account\\}");
-    private static final Pattern CREATE_TABLE = Pattern.compile("(?m)^CREATE TABLE ([a-z_]+) \\(");
 
     private static String template() {
         try {
@@ -97,20 +94,6 @@ class GrantTemplateTest {
         return rights;
     }
 
-    /** Every table of the schema files {@code db/V*.sql}. */
-    private static Set<String> schemaTables() throws IOException {
-        Set<String> tables = new TreeSet<>();
-        for (Resource file : new PathMatchingResourcePatternResolver().getResources("classpath:db/V*.sql")) {
-            Matcher matcher = CREATE_TABLE.matcher(file.getContentAsString(StandardCharsets.UTF_8));
-            while (matcher.find()) {
-                tables.add(matcher.group(1));
-            }
-        }
-        // the history of the schema runner is created by the runner itself (SchemaMigrator), not by a schema file
-        tables.add("schema_history");
-        return tables;
-    }
-
     @Test
     @DisplayName("INS-007 the template holds only GRANT statements of SELECT, INSERT, UPDATE and DELETE on tables to the placeholder account")
     void ins007_theTemplateHoldsOnlyPlainGrants() {
@@ -123,11 +106,11 @@ class GrantTemplateTest {
     }
 
     @Test
-    @DisplayName("INS-008 every table of the schema files is granted by the template, it names no other table, and nobody can update or delete the history")
-    void ins008_everyTableIsConsciouslyGranted() throws IOException {
+    @DisplayName("INS-008 every table in the current schema is granted by the template, it names no other table, and nobody can update or delete the history")
+    void ins008_everyTableIsConsciouslyGranted() {
         Map<String, Set<String>> rights = rights();
 
-        assertThat(rights.keySet()).containsExactlyInAnyOrderElementsOf(schemaTables());
+        assertThat(rights.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TABLES);
         assertThat(rights.get("history")).doesNotContain("UPDATE", "DELETE");
         assertThat(rights.get("schema_history")).containsExactly("SELECT");
     }

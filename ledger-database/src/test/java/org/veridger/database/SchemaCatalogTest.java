@@ -44,17 +44,17 @@ class SchemaCatalogTest {
 
     static final Set<String> TABLES = Set.of("project", "task", "spec", "issue", "deliverable", "issue_case",
             "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
-            "session_alias", "session_grant", "session_key", "session_token", "owner_audit", "history", "request_receipt", "common_code",
+            "ledger_session", "session_grant", "session_key", "session_token", "owner_audit", "history", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
-            "project_version", "issue_project_version", "project_version_item", "milestone_archive");
+            "project_version", "project_version_item", "milestone_archive");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
             "spec.updated_at", "task.created_at", "task.updated_at", "deliverable.checked_at",
             "deliverable.recorded_at", "issue_case.observed_at", "issue_case.recorded_at",
-            "session_grant.granted_at", "session_grant.expires_at", "session_grant.revoked_at",
+            "ledger_session.opened_at", "session_grant.granted_at", "session_grant.expires_at", "session_grant.revoked_at",
             "session_grant.last_used_at", "session_key.registered_at", "session_key.revoked_at",
             "session_token.issued_at", "session_token.expires_at", "session_token.revoked_at",
             "session_token.last_used_at", "owner_audit.occurred_at", "history.occurred_at",

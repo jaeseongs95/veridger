@@ -30,6 +30,25 @@
     <p id="attachment-storage-help" class="hint" th:text="#{attachments.storage.help}">Choose a directory prepared on the server.</p>
   </section>
 
+  <p th:if="${uploadLimitSaved != null}" class="alert" role="status"
+     th:classappend="${uploadLimitSaved} ? 'alert-success' : 'alert-warning'"
+     th:text="${uploadLimitSaved} ? #{attachments.limit.saved} : #{attachments.limit.invalid}">Upload limit saved.</p>
+  <section class="card" th:if="${manifestLimit != null}" aria-labelledby="attachment-limit-heading">
+    <div class="card-header">
+      <h2 id="attachment-limit-heading" th:text="#{attachments.limit.title}">Upload limit</h2>
+    </div>
+    <form method="post" th:action="@{/attachments/upload-limit}" class="form-inline attachment-limit-form">
+      <div class="form-field">
+        <label for="attachment-manifest-limit" th:text="#{attachments.limit.manifest}">File list size (KiB)</label>
+        <input id="attachment-manifest-limit" name="manifestLimit" type="number" required step="1"
+               th:min="${minManifestLimit}" th:max="${maxManifestLimit}" th:value="${manifestLimit}"
+               aria-describedby="attachment-limit-help">
+      </div>
+      <button type="submit" th:text="#{attachments.limit.save}">Save</button>
+    </form>
+    <p id="attachment-limit-help" class="hint" th:text="#{attachments.limit.help}">Applies to new uploads.</p>
+  </section>
+
   <p id="attachments-not-configured" class="alert alert-warning" role="status"
      th:if="${health.state().name() == 'NOT_CONFIGURED'}" th:text="#{attachments.notConfigured}">Not configured</p>
   <p id="attachments-failed" class="alert alert-danger notice" role="status"

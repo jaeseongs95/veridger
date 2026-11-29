@@ -222,16 +222,16 @@ class AttachmentRecordWireTest {
         var call = Args.from(session.mapper(), Calls.RecordCase.of(seed.issue(), "observed", Scenario.AUTHOR))
                 .with("evidence", "D:/reports/trace.txt");
         assertThat(session.failed("ledger_record_case", call).code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, 0, 64, reader)).code())
+        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, reader)).code())
                 .isEqualTo(NOT_FOUND);
 
         session.ok("ledger_record_case", call.with("attachment_id", attachment), WriteOutputs.CaseRecorded.class);
         var issue = session.ok("ledger_issue", Args.of().with("id", seed.issue()), ReadOutputs.Issue.class);
         assertThat(issue.cases()).singleElement().extracting(ReadOutputs.Case::attachmentId).isEqualTo(attachment);
-        var contents = session.ok("artifact_read", AttachmentCalls.Read.of(attachment, 0, 64, reader),
-                AttachmentOutputs.Page.class);
-        assertThat(contents.text()).isEqualTo("Integration test evidence");
-        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, 0, 64, outsider)).code())
+        var contents = session.ok("artifact_read", AttachmentCalls.Read.of(attachment, reader),
+                AttachmentOutputs.Download.class);
+        assertThat(contents.fileName()).isEqualTo("evidence.txt");
+        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, outsider)).code())
                 .isEqualTo(NOT_FOUND);
         assertThat(session.failed("artifact_status", AttachmentCalls.Status.ofAttachment(attachment, outsider)).code())
                 .isEqualTo(NOT_FOUND);
@@ -265,11 +265,11 @@ class AttachmentRecordWireTest {
                 WriteOutputs.DeliverableRecorded.class);
 
         for (String id : List.of(archived, report)) {
-            assertThat(session.ok("artifact_read", AttachmentCalls.Read.of(id, 0, 64, reader),
-                    AttachmentOutputs.Page.class).text()).isEqualTo("Integration test evidence");
+            assertThat(session.ok("artifact_read", AttachmentCalls.Read.of(id, reader),
+                    AttachmentOutputs.Download.class).fileName()).isEqualTo("evidence.txt");
             assertThat(session.ok("artifact_status", AttachmentCalls.Status.ofAttachment(id, reader),
                     AttachmentOutputs.Status.class).attachmentId()).isEqualTo(id);
-            assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(id, 0, 64, outsider)).code())
+            assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(id, outsider)).code())
                     .isEqualTo(NOT_FOUND);
         }
     }

@@ -5,7 +5,6 @@
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON project_version TO ${dml_account};
-GRANT SELECT ON issue_project_version TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON project_version_item TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON common_code TO ${dml_account};
 GRANT SELECT, UPDATE ON code_revision TO ${dml_account};
@@ -23,7 +22,7 @@ GRANT SELECT, INSERT, UPDATE ON milestone_archive TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_grant TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE ON session_alias TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE ON ledger_session TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_key TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_token TO ${dml_account};
 GRANT SELECT, INSERT ON history TO ${dml_account};

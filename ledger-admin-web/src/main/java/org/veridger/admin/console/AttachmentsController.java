@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import org.veridger.application.attachment.AttachmentLocations;
+import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ContentDisposition;
@@ -32,12 +33,14 @@ public class AttachmentsController {
     private final AttachmentPanels panels;
     private final AttachmentHealth health;
     private final ObjectProvider<AttachmentLocations> locations;
+    private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
 
     public AttachmentsController(AttachmentPanels panels, AttachmentHealth health,
-            ObjectProvider<AttachmentLocations> locations) {
+            ObjectProvider<AttachmentLocations> locations, ObjectProvider<AttachmentUploadPolicy> uploadPolicy) {
         this.panels = panels;
         this.health = health;
         this.locations = locations;
+        this.uploadPolicy = uploadPolicy;
     }
 
     /** The health of the attachments: the read-only result of the attachment check (nothing is moved). */
@@ -48,6 +51,12 @@ public class AttachmentsController {
         if (storage != null) {
             model.addAttribute("storagePath", storage.activePath());
             model.addAttribute("storagePaths", storage.availablePaths());
+        }
+        AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
+        if (policy != null) {
+            model.addAttribute("manifestLimit", policy.manifestLimitKiB());
+            model.addAttribute("minManifestLimit", AttachmentUploadPolicy.MIN_MANIFEST_KIB);
+            model.addAttribute("maxManifestLimit", AttachmentUploadPolicy.MAX_MANIFEST_KIB);
         }
         return "attachments";
     }
@@ -60,6 +69,15 @@ public class AttachmentsController {
         flash.addFlashAttribute("storageMessage", "attachments.storage." + result.name().toLowerCase(Locale.ROOT));
         flash.addFlashAttribute("storageSaved", result == AttachmentLocations.Change.SAVED
                 || result == AttachmentLocations.Change.UNCHANGED);
+        return "redirect:/attachments";
+    }
+
+    @PostMapping("/attachments/upload-limit")
+    String setUploadLimit(@RequestParam(name = "manifestLimit", required = false) Integer manifestLimit,
+            OwnerIdentity owner, RedirectAttributes flash) {
+        AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
+        boolean saved = policy != null && policy.setManifestLimitKiB(manifestLimit, owner);
+        flash.addFlashAttribute("uploadLimitSaved", saved);
         return "redirect:/attachments";
     }
 

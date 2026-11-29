@@ -33,11 +33,13 @@ class LegacyTableTest {
      * listed here, with the file that adds each, so that a new column of a migrated table is a decision and not an accident:
      * {@code common_code.direction} (V4, default CANONICAL; the relations whose direction the import cannot restore are
      * reported, see ImportReport), {@code common_code.version} (V5, default 0; the version that the update of a code checks) and
-     * {@code history.attachment_id} (V8, nullable, no default: 1.x had no attachments, so every imported row has none).
+     * {@code history.attachment_id} (V8, nullable, no default: 1.x had no attachments), and
+     * {@code session_grant.session_no} (V23, default 1: imported grants belong to the initial session).
      */
     private static final Map<LegacyTable, List<String>> SCHEMA_ONLY = Map.of(
             LegacyTable.HISTORY, List.of("attachment_id"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
+            LegacyTable.SESSION_GRANT, List.of("session_no"),
             LegacyTable.COMMON_CODE, List.of("direction", "version"));
 
     private static List<String> names(List<LegacyColumn> columns) {

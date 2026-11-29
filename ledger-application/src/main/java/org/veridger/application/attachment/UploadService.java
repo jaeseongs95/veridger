@@ -2,6 +2,7 @@
 
 package org.veridger.application.attachment;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -60,8 +61,6 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnAttachments
 public class UploadService {
 
-    /** Contract cap on the number of files in one bundle attachment. */
-    public static final int MAX_FILES = 64;
     static final String PURPOSE_EVIDENCE = "evidence";
 
     private static final int MAX_OPERATION_KEY = 128;
@@ -164,6 +163,7 @@ public class UploadService {
         if (!existing.isEmpty()) {
             return new BeginPlan.Replay(replayOrConflict(existing, checkedFiles, command.operationKey()));
         }
+        checkManifestLimit(command.files());
         long totalDeclared = totalDeclaredBytes(checkedFiles);
         checkQuotas(owner, totalDeclared);
         return new BeginPlan.Create(totalDeclared);
@@ -182,6 +182,7 @@ public class UploadService {
         if (!existing.isEmpty()) {
             return replayOrConflict(existing, checkedFiles, operationKey);
         }
+        checkManifestLimit(command.files());
         long totalDeclared = totalDeclaredBytes(checkedFiles);
         checkQuotas(owner, totalDeclared);
         Instant now = now();
@@ -233,10 +234,7 @@ public class UploadService {
         }
         List<BeginFile> declared = command.files();
         if (declared == null || declared.isEmpty()) {
-            issues.add(new ValidationIssue("files", ValidationReason.MUST_HOLD_ITEMS,
-                    List.of("1", Integer.toString(MAX_FILES))));
-        } else if (declared.size() > MAX_FILES) {
-            throw limitConflict("file-count", "Too many files in one bundle: " + declared.size() + " (max " + MAX_FILES + ")");
+            issues.add(new ValidationIssue("files", ValidationReason.REQUIRED, List.of()));
         } else {
             for (int seq = 0; seq < declared.size(); seq++) {
                 validateFile("files[" + seq + "]", declared.get(seq), issues);
@@ -253,6 +251,15 @@ public class UploadService {
                     Map.of());
         }
         return declared.stream().map(UploadService::toValidated).toList();
+    }
+
+    private void checkManifestLimit(List<BeginFile> declared) {
+        int limit = uploads.manifestLimitKiB();
+        int bytes = json.write(declared).text().getBytes(StandardCharsets.UTF_8).length;
+        if (bytes > limit * 1024) {
+            throw limitConflict("manifest-size",
+                    "Normalized file list exceeds the configured " + limit + " KiB limit (" + bytes + " bytes)");
+        }
     }
 
     private void checkQuotas(AuthorId owner, long totalDeclared) {
@@ -495,8 +502,27 @@ public class UploadService {
         return fileView(requireReader(actor, attachmentId), seq);
     }
 
-    private Attachment requireReader(String actor, String attachmentId) {
+    @Transactional(readOnly = true)
+    public AuthorizedFile authorizeFile(String actor, String attachmentId, int seq) {
         AuthorId reader = requireOwner(actor);
+        return new AuthorizedFile(reader, fileView(requireReader(reader, attachmentId), seq));
+    }
+
+    public record AuthorizedFile(AuthorId reader, FileView view) {
+    }
+
+    /** Read side of an authenticated download ticket. Recheck the grants on every transfer. */
+    @Transactional(readOnly = true)
+    public FileView downloadView(AuthorId reader, String attachmentId, int seq) {
+        gate.requireAnyLiveGrant(reader);
+        return fileView(requireReader(reader, attachmentId), seq);
+    }
+
+    private Attachment requireReader(String actor, String attachmentId) {
+        return requireReader(requireOwner(actor), attachmentId);
+    }
+
+    private Attachment requireReader(AuthorId reader, String attachmentId) {
         Attachment attachment = findAttachment(attachmentId);
         if (!Objects.equals(reader, attachment.createdBy())
                 && !linkedInProjects(attachmentId, gate.liveProjects(reader))) {

@@ -62,9 +62,12 @@ public final class SessionAccessView {
     }
 
     /** Aggregates active grants by author id into sorted session cards. */
-    public static List<SessionCard> build(List<SessionGrant> grants, List<String> allProjectIds) {
+    public static List<SessionCard> build(List<SessionGrant> grants, List<String> allProjectIds, List<String> visibleAuthors) {
         Map<String, Map<String, List<SessionGrant>>> grantsByAuthor = new TreeMap<>(
                 String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder()));
+        for (String author : visibleAuthors) {
+            grantsByAuthor.put(author, new TreeMap<>());
+        }
         for (SessionGrant grant : grants) {
             grantsByAuthor.computeIfAbsent(grant.authorId().value(), ignored -> new TreeMap<>())
                     .computeIfAbsent(grant.projectId().value(), ignored -> new ArrayList<>())

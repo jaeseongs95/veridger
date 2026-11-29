@@ -133,11 +133,11 @@ class StandardBearerAuthTest {
                 AttachmentOutputs.Finished.class);
         assertThat(finished.files()).hasSize(1);
 
-        AttachmentOutputs.Page page = session.ok("artifact_read",
+        AttachmentOutputs.Download plan = session.ok("artifact_read",
                 Map.of("_hostAttestation", author, "attachmentId", begun.attachmentId(),
-                        "seq", 0, "offsetBytes", 0L, "maxBytes", 1024L),
-                AttachmentOutputs.Page.class);
-        assertThat(page.text()).isEqualTo("independent review transcript");
+                        "seq", 0),
+                AttachmentOutputs.Download.class);
+        assertThat(plan.sha256()).isEqualTo(sha);
 
         // Reviewer independently verifies both issue and spec
         WriteOutputs.Transitioned verifiedIssue = session.ok("ledger_review",

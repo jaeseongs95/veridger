@@ -4,8 +4,10 @@ package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
+import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.springframework.stereotype.Controller;
@@ -26,11 +28,14 @@ public class HistoryController {
     private final Choices choices;
     private final HistoryService history;
     private final AttachmentPanels attachments;
+    private final SessionNames sessionNames;
 
-    public HistoryController(Choices choices, HistoryService history, AttachmentPanels attachments) {
+    public HistoryController(Choices choices, HistoryService history, AttachmentPanels attachments,
+            SessionNames sessionNames) {
         this.choices = choices;
         this.history = history;
         this.attachments = attachments;
+        this.sessionNames = sessionNames;
     }
 
     @GetMapping("/history")
@@ -65,7 +70,10 @@ public class HistoryController {
                 pointing.put(row.id(), row.attachmentId());
             }
         }
-        model.addAttribute("attachments", attachments.panelsOf(pointing));
+        var panels = attachments.panelsOf(pointing);
+        sessionNames.loadFor(Stream.concat(page.items().stream().map(HistoryView::authorId),
+                panels.values().stream().map(AttachmentPanels.Panel::uploadedBy)));
+        model.addAttribute("attachments", panels);
         model.addAttribute("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
                 page.nextCursor()));
         return "history";

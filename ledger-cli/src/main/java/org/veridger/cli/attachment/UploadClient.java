@@ -16,12 +16,18 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Objects;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.attachment.AttachmentsUploadCommand.BundleSent;
+import org.veridger.cli.attachment.AttachmentsUploadCommand.FileSent;
+import org.veridger.cli.attachment.AttachmentsUploadCommand.StagedFile;
+import org.veridger.cli.attachment.AttachmentsUploadCommand.Staging;
 import org.veridger.cli.mcp.McpCheckCommand;
 import org.veridger.domain.value.Sha256;
 import org.slf4j.Logger;
@@ -65,7 +71,7 @@ public class UploadClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record UploadStatusPayload(String kind, String attachmentId, Integer seq, String state, Long size,
-            String sha256, Long received, Long sequence) {
+            String sha256, Long received, Long sequence, String fileName) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -113,14 +119,61 @@ public class UploadClient {
         }
     }
 
+    /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
+    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption) {
+        URI uri = mcp.resolveEndpoint(urlOption);
+        String token = mcp.requireToken();
+        String shown = mcp.shown(uri);
+        List<PendingFile> pending = new ArrayList<>(paths.size());
+        try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT);
+                MultipartChunkSender sender = new MultipartChunkSender(uri, token, json)) {
+            for (int index = 0; index < paths.size(); index++) {
+                Path file = paths.get(index);
+                StagedFile entry = staging.files().get(index);
+                UploadStatusPayload status = readStatus(client, shown, entry.uploadId());
+                PreparedFile.Measure local = PreparedFile.measure(file);
+                pending.add(checkStagedFile(staging, index, file, entry.uploadId(), status, local));
+            }
+            List<FileSent> sent = new ArrayList<>(pending.size());
+            for (PendingFile item : pending) {
+                sendChunks(item.path(), item.result().size(), item.received(), item.sequence(), false,
+                        (sequence, received, data) -> sender.send(item.uploadId(), sequence, received,
+                                Sha256.ofBytes(data).hex(), data));
+                requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
+                sent.add(item.result());
+            }
+            return new BundleSent(staging.attachmentId(), List.copyOf(sent));
+        }
+    }
+
+    private static PendingFile checkStagedFile(Staging staging, int index, Path file, String uploadId,
+            UploadStatusPayload status, PreparedFile.Measure local) {
+        String fileName = file.getFileName().toString();
+        if (!Objects.equals(staging.attachmentId(), status.attachmentId())
+                || !Objects.equals(index, status.seq()) || !Objects.equals(fileName, status.fileName())
+                || !Objects.equals(local.size(), status.size()) || !Objects.equals(local.sha256(), status.sha256())) {
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
+                    "does not match the staged attachment, name, size or SHA-256");
+        }
+        if (status.received() == null || status.received() < 0 || status.received() > local.size()
+                || status.sequence() == null || status.sequence() < 0) {
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
+                    "server returned an invalid upload position");
+        }
+        return new PendingFile(file, uploadId, status.received(), status.sequence(),
+                new FileSent(index, fileName, local.size(), local.sha256()));
+    }
+
+    private record PendingFile(Path path, String uploadId, long received, long sequence, FileSent result) {
+    }
+
     private Outcome sendAndVerify(McpSyncClient client, URI uri, String token, String shown, Path file,
             String uploadId, String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
         try {
-            sendChunks(client, shown, file, uploadId, local.size(), offset, sequence);
-            if (!Objects.equals(local, PreparedFile.measure(file))) {
-                throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
-                        "changed while being sent");
-            }
+            sendChunks(file, local.size(), offset, sequence, true,
+                    (seqNo, received, data) -> sendChunk(client, shown, new ChunkRequest(uploadId, seqNo,
+                            Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex())));
+            requireUnchanged(file, local);
             return new Sent(uploadId, attachmentId, seq, local.size());
         } catch (FailureException interrupted) {
             if (interrupted.code() == ErrorCode.ATTACHMENTS_TOOL_REFUSED
@@ -132,18 +185,27 @@ public class UploadClient {
         }
     }
 
-    private void sendChunks(McpSyncClient client, String shown, Path file, String uploadId, long size,
-            long startOffset, long firstSequence) {
+    private static void requireUnchanged(Path file, PreparedFile.Measure local) {
+        if (!Objects.equals(local, PreparedFile.measure(file))) {
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(), "changed while being sent");
+        }
+    }
+
+    @FunctionalInterface
+    private interface ChunkSender {
+        void send(long sequence, long received, byte[] data);
+    }
+
+    private static void sendChunks(Path file, long size, long startOffset, long firstSequence,
+            boolean sendEmptyChunk, ChunkSender sender) {
         long offset = startOffset;
         long sequence = firstSequence;
-        boolean more = offset < size || (size == 0L && sequence == 0L);
+        boolean more = offset < size || (sendEmptyChunk && size == 0L && sequence == 0L);
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
             while (more) {
                 int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, size - offset);
                 byte[] data = readAt(file, channel, offset, length);
-                ChunkRequest request = new ChunkRequest(uploadId, sequence,
-                        Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex());
-                sendChunk(client, shown, request);
+                sender.send(sequence, offset + data.length, data);
                 offset += data.length;
                 sequence++;
                 more = offset < size;

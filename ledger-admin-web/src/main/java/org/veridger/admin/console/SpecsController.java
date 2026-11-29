@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.SpecsQuery;
@@ -30,12 +31,15 @@ public class SpecsController {
     private final ListService lists;
     private final DetailService details;
     private final Links links;
+    private final SessionNames sessionNames;
 
-    public SpecsController(Choices choices, ListService lists, DetailService details, Links links) {
+    public SpecsController(Choices choices, ListService lists, DetailService details, Links links,
+            SessionNames sessionNames) {
         this.choices = choices;
         this.lists = lists;
         this.details = details;
         this.links = links;
+        this.sessionNames = sessionNames;
     }
 
     @GetMapping("/specs")
@@ -79,6 +83,9 @@ public class SpecsController {
     @GetMapping("/specs/detail")
     String detail(@RequestParam("id") String id, Model model) {
         var spec = details.spec(id);
+        sessionNames.loadFor(Stream.of(Stream.of(spec.ownerActorId(), spec.createdBy(), spec.completedBy()),
+                spec.deliverables().stream().map(DetailService.DeliverableView::by),
+                spec.recentChanges().stream().map(DetailService.ChangeSummary::author)).flatMap(authors -> authors));
         model.addAttribute("spec", spec);
         model.addAttribute("relatedVersions", spec.relatedVersions());
         return "spec";

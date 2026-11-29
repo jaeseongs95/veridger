@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.read.DetailService;
@@ -37,14 +38,16 @@ public class IssuesController {
     private final DetailService details;
     private final Links links;
     private final ProjectVersionService versions;
+    private final SessionNames sessionNames;
 
     public IssuesController(Choices choices, ListService lists, DetailService details,
-            Links links, ProjectVersionService versions) {
+            Links links, ProjectVersionService versions, SessionNames sessionNames) {
         this.choices = choices;
         this.lists = lists;
         this.details = details;
         this.links = links;
         this.versions = versions;
+        this.sessionNames = sessionNames;
     }
 
     @GetMapping("/issues")
@@ -104,6 +107,10 @@ public class IssuesController {
 
     private Map<String, Object> issueModel(String id) {
         var issue = details.issue(id);
+        sessionNames.loadFor(Stream.of(Stream.of(issue.ownerActorId(), issue.createdBy()),
+                issue.deliverables().stream().map(DetailService.DeliverableView::by),
+                issue.cases().stream().map(DetailService.CaseView::by),
+                issue.recentChanges().stream().map(DetailService.ChangeSummary::author)).flatMap(authors -> authors));
         var projectVersions = versions.list(issue.projectId());
         return Map.of("issue", issue,
                 "linkedVersions", projectVersions.stream().filter(v -> issue.projectVersions().contains(v.name())).toList(),

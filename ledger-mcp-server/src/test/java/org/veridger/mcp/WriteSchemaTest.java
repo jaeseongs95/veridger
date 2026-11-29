@@ -190,6 +190,14 @@ class WriteSchemaTest {
     }
 
     @Test
+    void versionAssociationIsDiscoverableFromTheCreationTools(McpSession session) {
+        assertThat(List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save"))
+                .allSatisfy(tool -> assertThat(session.tool(tool).description()).as(tool)
+                        .contains("ledger_projects(include_versions=true)", "ledger_batch", "project_version"));
+        assertThat(session.tool("ledger_batch").description()).contains("register a version", "link existing records");
+    }
+
+    @Test
     @DisplayName("MCW-017: the description of ledger_review states domain-neutral review rules: automated checks are "
             + "optional metadata, the reviewer inspects the actual deliverable, and rework goes to resolved_by / completed_by")
     void reviewDescriptionStatesTheReviewRules(McpSession session) {

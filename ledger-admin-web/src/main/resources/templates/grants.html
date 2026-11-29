@@ -97,7 +97,7 @@
       <article th:each="s : ${sessions}"
                class="session-card"
                data-session-card
-               th:with="sessionAlias=${@sessionNames.alias(s.author())},sessionLabel=${sessionAlias != null ? sessionAlias : s.author()}"
+               th:with="registration=${@sessionNames.current(s.author())},sessionAlias=${registration != null ? registration.alias() : null},sessionLabel=${sessionAlias != null ? sessionAlias : s.author()}"
                th:attr="data-session-id=${s.author()},data-session-alias=${sessionAlias ?: ''},data-host=${s.host()}">
 
         <!-- Session Card Header -->
@@ -109,7 +109,9 @@
               <button type="button" class="ghost btn-sm" th:attr="data-copy=${s.author()}" th:text="#{common.copy}">Copy</button>
             </div>
             <div class="session-badges">
-              <span class="badge badge-neutral"
+              <span th:if="${s.totalGrantCount() == 0}" class="badge badge-neutral"
+                    th:text="#{grants.session.noScopes}">No permissions</span>
+              <span th:if="${s.totalGrantCount() > 0}" class="badge badge-neutral"
                     th:text="#{grants.badge.scopeTotal(${s.totalGrantCount()})}">0 scopes</span>
             </div>
           </div>
@@ -130,6 +132,10 @@
                     data-revoke-mode="session"
                     th:attr="data-author=${s.author()},data-author-label=${sessionLabel},data-grant-count=${s.totalGrantCount()}"
                     th:text="#{grants.session.revokeAll}">Revoke all permissions</button>
+            <button th:if="${registration != null}" type="button" class="ghost danger-text btn-sm"
+                    data-modal-open="modal-delete-session"
+                    th:attr="data-author=${s.author()},data-session-no=${registration.number()},data-author-label=${sessionLabel}"
+                    th:text="#{grants.session.delete}">Delete session</button>
           </div>
         </div>
 
@@ -510,6 +516,30 @@
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
             <button type="submit" th:text="#{common.save}">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="modal-delete-session" class="modal-dialog modal-dialog-sm"
+          th:attr="data-open-on-load=${deleteSessionForm != null}" aria-labelledby="delete-session-title">
+    <div class="modal-header">
+      <h2 id="delete-session-title" th:text="#{grants.session.delete}">Delete session</h2>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">×</button>
+    </div>
+    <div class="modal-body">
+      <p th:if="${deleteSessionForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
+         th:text="${formErrorDetail}">Validation failed.</p>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+      <p id="delete-session-author-label" th:text="${deleteSessionForm != null ? @sessionNames.label(deleteSessionForm.author()) : ''}"></p>
+      <p th:text="#{grants.session.deleteHelp}">Revoke permissions and remove this session from the list. Ledger history keeps its alias.</p>
+      <form method="post" th:action="@{/grants/session/delete}">
+        <input type="hidden" id="delete-session-author" name="author" th:value="${deleteSessionForm?.author()}">
+        <input type="hidden" id="delete-session-number" name="sessionNo" th:value="${deleteSessionForm?.sessionNo()}">
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" th:text="#{grants.session.delete}">Delete session</button>
           </div>
         </div>
       </form>

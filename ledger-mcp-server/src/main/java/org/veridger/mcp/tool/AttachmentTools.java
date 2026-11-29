@@ -6,11 +6,11 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import java.util.List;
 import org.veridger.application.attachment.AttachmentFlow;
-import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -33,8 +33,11 @@ public class AttachmentTools implements ToolAdapter {
 
     private final AttachmentFlow flow;
 
-    public AttachmentTools(AttachmentFlow flow) {
+    private final AttachmentDownloadTickets downloads;
+
+    public AttachmentTools(AttachmentFlow flow, AttachmentDownloadTickets downloads) {
         this.flow = flow;
+        this.downloads = downloads;
     }
 
     @McpTool(name = "artifact_begin", description = "tool.artifact_begin", generateOutputSchema = true)
@@ -84,21 +87,15 @@ public class AttachmentTools implements ToolAdapter {
     }
 
     @McpTool(name = "artifact_read", description = "tool.artifact_read", generateOutputSchema = true)
-    public AttachmentOutputs.Page read(
+    public AttachmentOutputs.Download read(
             @McpToolParam(description = "param.artifact_attachment_id", required = true) String attachmentId,
             @McpToolParam(description = "param.artifact_seq", required = false) Integer seq,
-            @McpToolParam(description = "param.artifact_offset_bytes", required = true) Long offsetBytes,
-            @McpToolParam(description = "param.artifact_max_bytes", required = true) Long maxBytes,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         int fileSeq = seq == null ? 0 : seq;
-        if (offsetBytes == null || offsetBytes < 0) {
-            throw ValidationException.invalid("offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE);
-        }
-        if (maxBytes == null || maxBytes < 1 || maxBytes > AttachmentProperties.CHUNK_BYTES) {
-            throw ValidationException.invalid("maxBytes", ValidationReason.OUT_OF_RANGE, "1",
-                    Integer.toString(AttachmentProperties.CHUNK_BYTES));
-        }
-        return AttachmentOutputs.of(flow.read(_hostAttestation, attachmentId, fileSeq, offsetBytes,
-                maxBytes.intValue()));
+        var metadata = flow.downloadMetadata(_hostAttestation, attachmentId, fileSeq);
+        var file = metadata.file();
+        var ticket = downloads.issue(metadata.reader().value(), attachmentId, fileSeq);
+        return new AttachmentOutputs.Download(attachmentId, file.seq(), file.fileName(), file.mediaType(),
+                file.size(), file.sha256(), ticket.value(), ticket.expiresAt());
     }
 }
