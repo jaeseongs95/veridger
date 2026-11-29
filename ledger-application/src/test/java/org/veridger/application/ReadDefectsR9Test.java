@@ -12,6 +12,8 @@ import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.HistoryKey;
@@ -147,6 +149,26 @@ class ReadDefectsR9Test {
 
         assertThat(entityIds(s, other)).contains(key);
         assertThat(entityIds(s, s.projectId())).doesNotContain(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
+    @DisplayName("R9-D0080: the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
+    void aDeliverableKeyIsNotTheChildOfASpecNamedLikeItsPrefix(String refKind, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-sk";
+        String prefixedId = "spec:" + plainId;
+        String ref = "LONG".equals(refKind) ? "x".repeat(300) : refKind;
+        save(s, "spec", plainId, s.specFields("plain"), s.projectId());
+        save(s, "spec", prefixedId, s.specFields("prefixed"), other);
+        var service = s.bean(RecordDeliverableService.class);
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
+        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
+        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+
+        assertThat(entityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
+        assertThat(entityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
     }
 
     @Test

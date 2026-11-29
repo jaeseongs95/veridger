@@ -83,12 +83,6 @@ public class HistoryQueryRepository {
                 + "AND SUBSTRING(h.entity_id FROM " + from + " + CHAR_LENGTH(" + alias + ".id) FOR 1) = '@')";
     }
 
-    private static String childOrDeliverableOf(String alias, String prefixLiteral) {
-        int length = prefixLiteral.length() - 2;
-        return "(" + childOf(alias) + " OR (SUBSTRING(h.entity_id FROM 1 FOR " + length + ") = " + prefixLiteral
-                + " AND " + deliverableMatch(alias, prefixLiteral) + "))";
-    }
-
     private static final String ISSUE_DIRECT = "h.entity_id IN (SELECT i.id FROM issue i WHERE i.project_id = :project)";
     private static final String SPEC_DIRECT = "h.entity_id IN (SELECT s.id FROM spec s WHERE s.project_id = :project)";
     private static final String TASK_DIRECT = "h.entity_id IN (SELECT t.id FROM task t WHERE t.project_id = :project)";
@@ -97,11 +91,22 @@ public class HistoryQueryRepository {
     private static final String ISSUE_CHILD = ownedIssueInProject(HistoryQueryRepository::childOf);
     private static final String SPEC_CHILD = ownedInProject("spec", HistoryQueryRepository::childOf);
     private static final String CRITERION_CHILD = ownedInProject("milestone_criterion", HistoryQueryRepository::childOf);
+    /**
+     * A deliverable row of a spec or task is owned by its key {@code <target>:<id>@<kind>:<ref>} alone, never by the
+     * {@code childOf} reading of a link or case row: the id of a spec or task is free text, so a spec of another project
+     * whose id is {@code spec:<id>} would otherwise take the key {@code spec:<id>@...} of the deliverable of the spec
+     * {@code <id>} as its own child. The
+     * prefix {@code <target>:<id>@} is kept by the digest form of a long key ({@code HistoryKey.deliverableEntityId}), so
+     * the match does not read the reference. An issue id has the fixed {@code <CODE>-<TYPE>-<NUM>} syntax without {@code :},
+     * so the {@code childOf} reading of an issue (a row {@code <issue id>@...} without the prefix) cannot take the key of
+     * a deliverable of another entity and stays.
+     */
     private static final String DELIVERABLE_IN_PROJECT = "("
             + deliverableOf("'issue:'", ownedIssueInProject(alias -> deliverableMatch(alias, "'issue:'"))) + " "
             + "OR " + ownedIssueInProject(HistoryQueryRepository::childOf) + " "
-            + "OR " + ownedInProject("spec", alias -> childOrDeliverableOf(alias, "'spec:'")) + " "
-            + "OR " + ownedInProject("task", alias -> childOrDeliverableOf(alias, "'task:'")) + ")";
+            + "OR " + deliverableOf("'spec:'", ownedInProject("spec", alias -> deliverableMatch(alias, "'spec:'"))) + " "
+            + "OR " + deliverableOf("'task:'", ownedInProject("task", alias -> deliverableMatch(alias, "'task:'")))
+            + ")";
 
     private static final String IN_PROJECT = "("
             + "(h.entity = 'ISSUE' AND " + ISSUE_DIRECT + ") "
