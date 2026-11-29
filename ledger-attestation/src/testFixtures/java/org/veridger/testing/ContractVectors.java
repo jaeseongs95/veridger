@@ -25,6 +25,15 @@ public final class ContractVectors {
      */
     public static final String WRITE_TOOLS = "/contract/write-tool-vectors.json";
 
+    /**
+     * The digest of the arguments of a call that the attestation signs: {@code vectors}, a list of entries with a
+     * {@code name}, the expected {@code digest} and either {@code arguments} (the JSON text of the arguments object) or
+     * {@code chunk} (the arguments of an attachment chunk, whose {@code data} is {@code unit} repeated {@code units} times).
+     * The hook computes the digest it signs and the server computes the one it checks with the same
+     * {@code ArgumentsDigest}; both are tested against this file.
+     */
+    public static final String ARGUMENTS_DIGESTS = "/contract/arguments-digest-vectors.json";
+
     private ContractVectors() {
     }
 
