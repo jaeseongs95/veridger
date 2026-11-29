@@ -273,8 +273,10 @@ try {
   }
 
   function Test-HookClient($client, $eventJson, $expected) {
+    # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the author is the second part in unpadded base64url
+    $expectedPart = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expected)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
     $smoke = $eventJson | & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath $client
-    if ($LASTEXITCODE -ne 0 -or $smoke -notlike ('*"_hostAttestation":"' + $expected + '"*')) {
+    if ($LASTEXITCODE -ne 0 -or $smoke -notlike ('*"_hostAttestation":"ala4.' + $expectedPart + '.*')) {
       throw ($client + ' smoke test failed: ' + $smoke)
     }
   }
@@ -285,6 +287,8 @@ try {
     Test-HookClient 'antigravity' '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke'
   }
   Write-Host ('install-hook.cmd: verified (' + $jarPath + ').')
+  Write-Host 'install-hook.cmd: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,'
+  Write-Host ('  who registers it with host-key-register: "' + $java + '" -jar "' + $jarPath + '" host-key <server>')
 } finally {
   if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -Recurse -Force -LiteralPath $tmp }
 }

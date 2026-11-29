@@ -27,6 +27,8 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.HostKeyRepository;
+import org.veridger.database.repository.HostKeyStateRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
@@ -65,6 +67,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.model.HostKey;
 import org.veridger.domain.model.SessionPublicKey;
 import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
@@ -211,6 +214,8 @@ class TimeZoneTest {
             expected.put("session_grant.last_used_at", I.plusSeconds(4));
             expected.put("session_key.registered_at", I);
             expected.put("session_key.revoked_at", I.plusSeconds(6));
+            expected.put("host_key.registered_at", I);
+            expected.put("host_key.revoked_at", I.plusSeconds(13));
             expected.put("session_token.issued_at", I);
             expected.put("session_token.expires_at", I.plusSeconds(3600));
             expected.put("session_token.revoked_at", I.plusSeconds(7));
@@ -274,6 +279,10 @@ class TimeZoneTest {
                 ids.next(Counter.SESSION_KEY), Seed.ALICE, "MCowBQYDK2VwAyEA" + "A".repeat(43), "c".repeat(64),
                 AuthorId.OWNER, I, null)));
         ctx.tx(() -> ctx.bean(SessionKeyStateRepository.class).close(key.id(), I.plusSeconds(6)));
+        HostKey hostKey = ctx.tx(() -> ctx.bean(HostKeyRepository.class).insert(HostKey.register(
+                ids.next(Counter.HOST_KEY), "tz-host", "MCowBQYDK2VwAyEA" + "B".repeat(43), "e".repeat(64), "cli:tz", I,
+                null)));
+        ctx.tx(() -> ctx.bean(HostKeyStateRepository.class).close(hostKey.id(), I.plusSeconds(13)));
         SessionToken token = ctx.tx(() -> ctx.bean(SessionTokenRepository.class).insert(SessionToken.issue(
                 ids.next(Counter.SESSION_TOKEN), Seed.ALICE, "d".repeat(64), "pgtk_tz", AuthorId.OWNER, I,
                 I.plusSeconds(3600), null)));

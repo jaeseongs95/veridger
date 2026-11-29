@@ -43,6 +43,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.session-idle-timeout` | MCP server | how long an inactive Streamable HTTP MCP session stays in memory before eviction, default 30m |
 | `ledger.mcp.max-sessions` | MCP server | maximum concurrent Streamable HTTP MCP sessions held in memory, default 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP server | Streamable HTTP SSE keep-alive ping interval (`0s` disables pings for POST-only clients), default 30s |
+| `ledger.attestation.window` | MCP server | how far the issue time of a host attestation may be from the server time, in either direction (an ISO-8601 duration of at least one second), default PT5M |
 | `ledger.admin.token` | admin web | the admin token, at least 16 characters (secret): the bearer of the read-only JSON endpoints under `/api`; with `ledger.admin.sign-in=token` it is also the password of the login page |
 | `ledger.admin.agent-token` | admin web | required: the agents' bearer token, equal to `ledger.mcp.token`, and distinct from `ledger.admin.token`; the admin web refuses it with `AGENT_TOKEN_FORBIDDEN` (secret) |
 | `ledger.admin.allowed-hosts` | admin web | accepted `Host` values (DNS rebinding guard), default `127.0.0.1` and `localhost` |
@@ -290,7 +291,10 @@ and the ports from it when an option is not given, and the installers ask for th
    (without a database there is no passkey to sign in with, so the driver page of the admin web is a console page).
 2. Set up the owner side: `project-add` and `code-set`; when you come from 1.x, see Upgrading from 1.x instead of creating projects by hand. On Linux run
    `ledger-cli` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
-3. Install the client hooks (see Client hooks) and issue session grants directly with `grant` or on the grants page of the admin web.
+3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
+4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
+
+When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first (`migrate` applies the schema that holds the host keys), then the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
 
 `migrate` applies the files `V{n}__*.sql` in order and records every attempt, with the SHA-256 of the file, in the table
 `schema_history`: one row for each attempt of a version, with the columns `version`, `attempt`, `script`, `digest`, `applied_at` and

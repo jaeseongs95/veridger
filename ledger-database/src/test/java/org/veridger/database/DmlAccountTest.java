@@ -267,7 +267,7 @@ class DmlAccountTest {
             });
             assertThat(ctx.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, code.code()))
                     .hasValueSatisfying(c -> assertThat(c.state()).isEqualTo(CodeState.INACTIVE));
-            assertThat(List.of(Counter.values())).hasSize(7);
+            assertThat(List.of(Counter.values())).hasSize(8);
         }
     }
 

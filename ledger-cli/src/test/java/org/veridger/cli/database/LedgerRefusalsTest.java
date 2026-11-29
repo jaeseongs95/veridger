@@ -89,9 +89,41 @@ class LedgerRefusalsTest {
             assertRefusedAs(new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("spec", "SP-1")),
                     context, ErrorCode.LEDGER_REFUSED, "CONCURRENT_MODIFICATION");
             for (ConflictCode code : ConflictCode.values()) {
+                if (context == Context.HOST_KEY_REGISTER && code == ConflictCode.DUPLICATE_KEY) {
+                    continue;
+                }
                 assertRefusedAs(new ConflictException(code, List.of("a", "b", "c", "d")), context,
                         ErrorCode.LEDGER_REFUSED, code.token());
             }
         }
+    }
+
+    @Test
+    @DisplayName("CLI-HK-13 host-key-register: DUPLICATE_KEY is HOST_KEY_IN_USE and a validation failure of the label is INVALID_HOST_LABEL, without an argument (no value the owner typed is echoed); every other refusal is LEDGER_REFUSED")
+    void hostKeyRegister() {
+        assertRefusedAs(new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host key label work-pc")),
+                Context.HOST_KEY_REGISTER, ErrorCode.HOST_KEY_IN_USE);
+        assertRefusedAs(ValidationException.invalid("label", ValidationReason.MUST_MATCH, "[A-Z]"),
+                Context.HOST_KEY_REGISTER, ErrorCode.INVALID_HOST_LABEL);
+        assertRefusedAs(ValidationException.invalid("public_key", ValidationReason.REQUIRED),
+                Context.HOST_KEY_REGISTER, ErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: public_key REQUIRED");
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("host key", "x")), Context.HOST_KEY_REGISTER,
+                ErrorCode.LEDGER_REFUSED, "NOT_FOUND");
+        // the same refusals in the other contexts are not translated for the registration
+        assertRefusedAs(new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("x")), Context.GENERIC,
+                ErrorCode.LEDGER_REFUSED, "DUPLICATE_KEY");
+        assertRefusedAs(ValidationException.invalid("label", ValidationReason.MUST_MATCH, "[A-Z]"), Context.HOST_KEY_REVOKE,
+                ErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: label MUST_MATCH");
+    }
+
+    @Test
+    @DisplayName("CLI-HK-13 host-key-revoke: NOT_FOUND is NO_LIVE_HOST_KEY without an argument; every other refusal is LEDGER_REFUSED")
+    void hostKeyRevoke() {
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("host key", "x")), Context.HOST_KEY_REVOKE,
+                ErrorCode.NO_LIVE_HOST_KEY);
+        assertRefusedAs(new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of("x")), Context.HOST_KEY_REVOKE,
+                ErrorCode.LEDGER_REFUSED, "ARTIFACT_NOT_FOUND");
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("project", "x")), Context.GENERIC,
+                ErrorCode.LEDGER_REFUSED, "NOT_FOUND");
     }
 }

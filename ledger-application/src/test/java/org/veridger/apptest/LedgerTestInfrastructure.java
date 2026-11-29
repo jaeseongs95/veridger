@@ -5,6 +5,8 @@ package org.veridger.apptest;
 import java.time.Clock;
 import java.util.List;
 import javax.sql.DataSource;
+import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerTestFixtures;
 import org.veridger.application.support.RecordingDataSource;
 import org.veridger.application.support.TestClock;
@@ -16,7 +18,9 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * What the service tests add to the application under test: the injected UTC clock, the recording of the SQL
@@ -50,6 +54,24 @@ public class LedgerTestInfrastructure {
     @Bean
     LedgerTestFixtures ledgerTestFixtures() {
         return new LedgerTestFixtures();
+    }
+
+    /** The host key pair of the test PC; the hook of the service tests (see {@link SigningAttestationVerifier}). */
+    @Bean
+    TestKeyRing testKeyRing() {
+        return new TestKeyRing();
+    }
+
+    /**
+     * Signs the plain authors of the service tests with the host key of the context and hands the signed attestation to
+     * the real verifier. It is the primary {@link org.veridger.application.gate.AttestationVerifier} of the context; the
+     * real one stays a bean of its own type for the tests of the verification.
+     */
+    @Bean
+    @Primary
+    SigningAttestationVerifier signingAttestationVerifier(SignedAttestationVerifier real, TestKeyRing keys, Clock clock,
+            HostKeyService hostKeys, PlatformTransactionManager transactions) {
+        return new SigningAttestationVerifier(real, keys, clock, hostKeys, transactions);
     }
 
     @Bean

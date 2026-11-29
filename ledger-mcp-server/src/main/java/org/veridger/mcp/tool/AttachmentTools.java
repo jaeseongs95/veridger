@@ -11,6 +11,7 @@ import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -113,7 +114,7 @@ public class AttachmentTools implements ToolAdapter {
                 .orElseThrow(() -> ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH,
                         "a live download ticket"));
         int pageBytes = maxBytes == null ? 262_144 : maxBytes;
-        var page = flow.read(claims.author(), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
+        var page = flow.read(AuthorId.of(claims.author()), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
         return new AttachmentOutputs.DownloadChunk(page.attachmentId(), page.seq(), page.offsetBytes(), page.totalBytes(),
                 page.size(), Base64.getEncoder().encodeToString(page.data()), page.mediaType(), page.fileName());
     }

@@ -8,14 +8,14 @@ public enum TrustCode implements ErrorCode {
     AUTHOR_ID_FORMAT,
     SESSION_NOT_GRANTED,
     VERIFY_NEEDS_REVIEWER_LOGIN,
-    /** The attestation is a bare {@code <vendor>:<session-id>} (the format before signatures): nothing proves it. */
+    /** The attestation is a bare {@code <vendor>:<session-id>} (the format of the versions 4 to 10, before the host key): nothing proves it. */
     ATTESTATION_UNSIGNED,
     /** The attestation has the prefix of a signed token but is not a canonical token. */
     ATTESTATION_MALFORMED,
     /**
-     * The attestation cannot be verified: the signature does not match the claims under the live key of the author,
-     * or the author has no live key on this server. One code for both, with no author in it: until a signature is
-     * proven, a caller must not learn which authors have a key.
+     * The attestation cannot be verified: the signature does not match the claims under the live host key that the
+     * token names, or no host key with that id is live on this server. One code for both, with no key id in it: until a
+     * signature is proven, a caller must not learn which keys are registered.
      */
     ATTESTATION_SIGNATURE_INVALID,
     /** The token was signed for another tool, operation key or arguments than the call it came with. */

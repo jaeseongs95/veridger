@@ -205,10 +205,12 @@ class InstallScriptsTest {
         assertThat(lines(HOOK_SH).getFirst()).isEqualTo("#!/bin/sh");
         assertThat(sh).contains("set -eu", "SHA256SUMS", "verify_sha256_entry", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "unknown host").doesNotContain("--ignore-missing");
+                "mcp__veridger__ledger_ledger_whoami", "unknown host", "ala4.", "host-key-register")
+                .doesNotContain("--ignore-missing");
         assertThat(cmd).contains("SHA256SUMS", "Get-FileHash", "UTF8Encoding", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "Unknown host").doesNotContain("-AsHashtable");
+                "mcp__veridger__ledger_ledger_whoami", "Unknown host", "ala4.", "host-key-register")
+                .doesNotContain("-AsHashtable");
     }
 
     @Test
@@ -255,7 +257,10 @@ class InstallScriptsTest {
         java.nio.file.Files.writeString(fakeJava,
                 "@echo off\r\nset \"client=\"\r\nfor %%A in (%*) do set \"client=%%~A\"\r\n"
                 + "if /I \"%client%\"==\"antigravity\" set \"client=gemini\"\r\n"
-                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"%client%:install-smoke\"}}}\r\n",
+                // the hook signs: the token is ala4.<author as unpadded base64url>.<tool>...; the author of the smoke test is
+                // <vendor>:install-smoke, and the two vendors give two second parts
+                + "if /I \"%client%\"==\"gemini\" (set \"part=Z2VtaW5pOmluc3RhbGwtc21va2U\") else set \"part=Y2xhdWRlOmluc3RhbGwtc21va2U\"\r\n"
+                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala4.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
                 StandardCharsets.US_ASCII);
 
         // Case 1: unquoted --flag=value and comma-separated --hosts=claude,antigravity with spaces/&/() in --jars
@@ -297,7 +302,7 @@ class InstallScriptsTest {
         assertThat(installedHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String hookResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(installedHook.exitValue()).as(hookResult).isZero();
-        assertThat(hookResult).contains("\"_hostAttestation\":\"claude:install-smoke\"");
+        assertThat(hookResult).contains("\"_hostAttestation\":\"ala4.Y2xhdWRlOmluc3RhbGwtc21va2U.");
         String agy = java.nio.file.Files.readString(homeDir.resolve(".gemini/config/hooks.json"), StandardCharsets.UTF_8);
         assertThat(agy).contains("keep-me", "veridger-host-attestation", "ledger-client-hook.jar\\\" antigravity");
 

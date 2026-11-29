@@ -18,6 +18,7 @@ import tools.jackson.databind.JsonNode;
 @ExtendWith(HookExtension.class)
 class JsonFidelityTest {
 
+    /** JSON texts whose literal form is the case (exponents, trailing zeros, duplicate keys): they are sent as they are. */
     private static final String NUMBERS =
             "{\"huge\":1e300,\"neg\":-0,\"dec\":0.10,\"tiny\":0.000000000000000000000000001,"
                     + "\"exp\":1.5E+3,\"precise\":3.141592653589793238462643383279}";
@@ -30,7 +31,7 @@ class JsonFidelityTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-014 decimals keep their exact value (no double), and 0.10 keeps its trailing zero")
+    @DisplayName("HK-014 (changed by audit2 N2: no integer beyond 2**53-1) decimals keep their exact value (no double), and 0.10 keeps its trailing zero")
     void numbersAreExact(HostScenario host, HookFixture fixture) {
         Run run = fixture.runClean(host, host.echoEvent("issue_save", Json.raw(NUMBERS)));
         assertThat(run.out()).contains("\"dec\":0.10");
@@ -50,7 +51,7 @@ class JsonFidelityTest {
         JsonNode args = host.echoed(run);
         assertThat(args.path("esc").stringValue()).isEqualTo("\"\\/\b\f\n\r\tA");
         assertThat(args.path("pair").stringValue()).isEqualTo("😀");
-        Attestations.Stamp stamp = fixture.stampCarrier(host.author(HookFixture.HOST_ID), "issue_save", Json.of(ESCAPES), args);
+        Attestations.Stamp stamp = fixture.stampCarrier(host.server(), host.author(HookFixture.HOST_ID), "issue_save", Json.of(ESCAPES), args);
         assertThat(args).isEqualTo(Json.stamped(Json.of(ESCAPES), stamp.token()));
         assertThat(run.stdout()).contains("한글".getBytes(StandardCharsets.UTF_8));
     }
@@ -64,7 +65,7 @@ class JsonFidelityTest {
         JsonNode args = host.echoed(run);
         assertThat(args.path("deep")).isEqualTo(Json.of(DEPTH_100));
         assertThat(args.path("dup").intValue()).isEqualTo(2);
-        fixture.stampCarrier(host.author(HookFixture.HOST_ID), "issue_save", Json.of(sent), args);
+        fixture.stampCarrier(host.server(), host.author(HookFixture.HOST_ID), "issue_save", Json.of(sent), args);
     }
 
     @ParameterizedTest
@@ -80,7 +81,7 @@ class JsonFidelityTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-014 a 1 MB body is handled in process well inside the time budget")
     void oneMegabyteBody(HostScenario host, HookFixture fixture) {
-        String text = "한글abc".repeat(120_000);
+        String text = "한글abc".repeat(120_000); // 9 bytes per unit: about 1.08 MB of UTF-8
         JsonNode input = Json.tree(Map.of("body", text, "n", 9007199254740991L));
         byte[] event = host.echoEvent("issue_save", input);
         assertThat(event.length).isGreaterThan(1_000_000);
@@ -88,7 +89,7 @@ class JsonFidelityTest {
         Run run = fixture.runClean(host, event);
         long millis = (System.nanoTime() - start) / 1_000_000;
         JsonNode args = host.echoed(run);
-        Attestations.Stamp stamp = fixture.stampCarrier(host.author(HookFixture.HOST_ID), "issue_save", input, args);
+        Attestations.Stamp stamp = fixture.stampCarrier(host.server(), host.author(HookFixture.HOST_ID), "issue_save", input, args);
         assertThat(args).isEqualTo(Json.stamped(input, stamp.token()));
         assertThat(millis).as("in-process milliseconds").isLessThan(3_000);
     }
@@ -103,15 +104,37 @@ class JsonFidelityTest {
     }
 
     @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"{\"big\":12345678901234567890}", "{\"n\":9007199254740992}",
+        "{\"n\":9007199254740993}", "{\"n\":-9007199254740992}", "{\"long\":9223372036854775807}",
+        "{\"a\":[1,{\"b\":-9223372036854775808}]}"})
+    @DisplayName("HK-014 (changed by audit2 N2) an integer beyond 2**53-1 in magnitude has no exact canonical form (RFC 7493 section 2.2): denied ARGUMENTS_NOT_SIGNABLE on every host, nothing signed, no key created")
+    void integersBeyondTheExactRangeAreDenied(String json, HookFixture fixture) {
+        for (HostScenario host : Hosts.ALL) {
+            Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), Json.raw(json)));
+            assertThat(run.document()).as(host.toString()).isEqualTo(host.denied(Refusal.ARGUMENTS_NOT_SIGNABLE));
+        }
+        assertThat(fixture.keyDirectory()).doesNotExist();
+    }
+
+    @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-014 large integers and decimals pass through untouched")
-    void largeNumbersPassThrough(HostScenario host, HookFixture fixture) {
+    @DisplayName("HK-014 (changed by audit2 N2) the largest exact integers (+-9007199254740991) and decimals that RFC 8785 canonicalises by their double (0.10, 1e300, 12345678901234567890.0) are still signed and passed on as sent")
+    void theExactRangeIsSigned(HostScenario host, HookFixture fixture) {
         String sent = "{\"max\":9007199254740991,\"min\":-9007199254740991,\"dec\":0.10,\"huge\":1e300,\"float\":12345678901234567890.0}";
         Run run = fixture.runClean(host, host.echoEvent("issue_save", Json.raw(sent)));
         JsonNode args = host.echoed(run);
         assertThat(args.path("max").longValue()).isEqualTo(9007199254740991L);
         assertThat(args.path("min").longValue()).isEqualTo(-9007199254740991L);
         assertThat(run.out()).contains("\"dec\":0.10");
-        fixture.stampCarrier(host.author(HookFixture.HOST_ID), "issue_save", Json.of(sent), args);
+        fixture.stampCarrier(host.server(), host.author(HookFixture.HOST_ID), "issue_save", Json.of(sent), args);
+    }
+
+    @ParameterizedTest
+    @MethodSource("org.veridger.hook.Hosts#all")
+    @DisplayName("HK-014 (changed by attest-fix) a lone surrogate escape has no UTF-8 form, so it has no canonical form to sign: denied ARGUMENTS_NOT_SIGNABLE, nothing signed, no key created")
+    void loneSurrogate(HostScenario host, HookFixture fixture) {
+        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), Json.raw("{\"lone\":\"\\ud800x\"}")));
+        assertThat(run.document()).isEqualTo(host.denied(Refusal.ARGUMENTS_NOT_SIGNABLE));
+        assertThat(fixture.keyDirectory()).doesNotExist();
     }
 }

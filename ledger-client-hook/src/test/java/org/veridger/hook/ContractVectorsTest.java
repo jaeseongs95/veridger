@@ -19,9 +19,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.testing.ContractVectors;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
- * HK-042, HK-043: the contract vectors of the author format and of the ledger tool names. The hook (its own
+ * HK-042, HK-043, HK-056: the contract vectors of the author format, of the ledger tool names and of the arguments digest. The hook (its own
  * program, which shares only the attestation module with the server) and the server are two programs that each define these; the vector files of the test fixture
  * of {@code ledger-attestation} are what both are tested against (the server side runs the same files).
  */
@@ -198,6 +199,62 @@ class ContractVectorsTest {
         for (String name : download) {
             assertThat(WriteTool.ofName(name)).as(name).isEmpty();
         }
+    }
+
+    // ---------------------------------------------------------------- HK-056 arguments digest
+
+    /** One entry of the digest vector file: the arguments of a call as a tree (a chunk is built from its unit) and the digest. */
+    private record DigestVector(String name, JsonNode arguments, String digest) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private record ChunkArguments(String uploadId, int sequence, String data) {}
+
+    private static List<DigestVector> digestVectors() {
+        List<DigestVector> all = new ArrayList<>();
+        vectors(ContractVectors.ARGUMENTS_DIGESTS).path("vectors").forEach(node -> {
+            JsonNode arguments;
+            if (node.has("chunk")) {
+                JsonNode chunk = node.path("chunk");
+                String data = chunk.path("unit").stringValue().repeat(chunk.path("units").intValue());
+                arguments = Json.tree(new ChunkArguments(chunk.path("uploadId").stringValue(),
+                        chunk.path("sequence").intValue(), data));
+            } else {
+                arguments = Json.of(node.path("arguments").stringValue());
+            }
+            all.add(new DigestVector(node.path("name").stringValue(), arguments, node.path("digest").stringValue()));
+        });
+        return all;
+    }
+
+    static Stream<Arguments> digestVectorCases() {
+        return Hosts.cross(digestVectors());
+    }
+
+    @ParameterizedTest
+    @MethodSource("digestVectorCases")
+    @DisplayName("HK-056 the arguments digest of the token that the hook signs is the digest of the contract vector, the one the server computes from the same arguments (an attachment chunk of 349504 characters included; the vector that holds the reserved member is sent without it, the hook refuses a call that carries it)")
+    void tokenDigestIsTheVectorDigest(HostScenario host, DigestVector vector, HookFixture fixture) {
+        ObjectNode sent = ((ObjectNode) vector.arguments()).deepCopy();
+        sent.remove(Json.RESERVED_KEY);
+        String op = sent.has("uploadId") ? "artifact_chunk" : "issue_save";
+        Run run = fixture.runClean(host, host.event(host.toolName(op), sent));
+        Attestations.Stamp stamp = fixture.stamp(host, op, sent, run);
+        assertThat(stamp.claims().argumentsDigest()).isEqualTo(vector.digest());
+    }
+
+    @ParameterizedTest
+    @MethodSource("org.veridger.hook.Hosts#all")
+    @DisplayName("HK-056 the vector file holds the reserved member in one vector: sent as it is, the hook refuses it and signs nothing")
+    void theVectorWithTheReservedMemberIsRefused(HostScenario host, HookFixture fixture) {
+        DigestVector reserved = digestVectors().stream().filter(vector -> vector.arguments().has(Json.RESERVED_KEY))
+                .findFirst().orElseThrow();
+        Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), reserved.arguments()));
+        assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
+        assertThat(fixture.keyDirectory()).doesNotExist();
     }
 
     @Test

@@ -8,8 +8,8 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * Vendor-neutral port that resolves the {@link AuthorId} of an MCP tool invocation from the host-stamped
- * {@code _hostAttestation} value after transport perimeter authentication.
+ * Vendor-neutral port that resolves the {@link AuthorId} of an MCP tool invocation from the {@code _hostAttestation}
+ * token that the client hook signed with the host key, after transport perimeter authentication.
  */
 public interface McpCallerResolver {
 
@@ -48,7 +48,7 @@ public interface McpCallerResolver {
     /**
      * Resolves the caller for a read or diagnostic check such as {@code ledger_whoami}.
      *
-     * @param presented    host-stamped {@code <vendor>:<session-id>} author identifier
+     * @param presented    the signed {@code _hostAttestation} token (author {@code <vendor>:<session-id>})
      * @param call         current tool call metadata
      * @param operationKey operation key bound to the call, or empty when none applies
      */

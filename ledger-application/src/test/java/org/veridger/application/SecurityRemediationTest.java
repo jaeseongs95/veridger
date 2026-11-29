@@ -13,7 +13,8 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands.Begun;
-import org.veridger.application.gate.AuthorAttestationVerifier;
+import org.veridger.application.gate.AttestationVerifier;
+import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
@@ -87,13 +88,13 @@ class SecurityRemediationTest {
     }
 
     @Test
-    @DisplayName("SEC-MCP-06: user:owner and user:* are rejected by AuthorAttestationVerifier and GrantService")
+    @DisplayName("SEC-MCP-06: user:owner and user:* are rejected by the attestation verifier and GrantService")
     void mcp06_reservedOwnerIdentityIsRejectedForSessionsAndGrants(Scenario s) {
-        AuthorAttestationVerifier verifier = s.bean(AuthorAttestationVerifier.class);
+        AttestationVerifier verifier = s.bean(AttestationVerifier.class);
         GrantService grants = s.bean(GrantService.class);
 
         for (String reserved : List.of("user:owner", "user:admin", "USER:owner")) {
-            Expect.failure(() -> verifier.verifyForWrite(reserved, null, null), TrustCode.AUTHOR_ID_FORMAT);
+            Expect.failure(() -> verifier.verifyForWrite(reserved, new ToolCall.Named("ledger_issue_save"), ""), TrustCode.AUTHOR_ID_FORMAT);
             Expect.failure(() -> grants.grant(new GrantCommand(reserved, s.projectId(), List.of("issue"), null, null),
                     TestOwners.OWNER), TrustCode.AUTHOR_ID_FORMAT);
         }
