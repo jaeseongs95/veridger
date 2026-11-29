@@ -108,6 +108,8 @@
   `UPDATE`와 `DELETE` 없음). DDL 계정은 `migrate`와 `setup`에만 쓰며, 비밀번호는 숨김 입력으로 받고 저장하지 않습니다. 데이터베이스의 세션 시간대는
   UTC여야 하고, 앱 계정이 스키마를 쓸 수 있도록 허용되어 있어야 합니다. 이는 DBMS의 단계이며 제품 SQL에 포함되지 않습니다. `setup`이 이를 확인하고 빠져 있으면
   알려 줍니다(첫 설정 참조).
+- **PostgreSQL 버전.** 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 모듈 시험에는 18 이상이 필요합니다. 제품은 실행 시 최소 버전을 검사하지 않으므로
+  그보다 낮은 버전은 거부하지도 시험하지도 않습니다. 18 이상을 사용합니다.
 - **jar와 드라이버.** `./gradlew assemble`로 jar를 빌드하고(jar만 만듭니다. `./gradlew build`는 시험까지 실행하며 시험에는 별도의 PostgreSQL이 필요합니다. 빌드와 시험 참조), jar를 한 디렉터리에 모읍니다. 호스트에 필요한 jar 세 개와, 1.x 설치를 옮기는 도구인
   `ledger-migrate-1x.jar`입니다(1.x에서 업그레이드 참조). 설치 프로그램은 호스트의 jar 세 개만 사용합니다. 이 도구는 서비스에 속하지 않으므로 설치 프로그램은 도구를 알지 못하고 복사하지도 않습니다.
   데이터베이스의 JDBC 드라이버는 직접 구하며 그 클래스를 지정합니다. 제품에 동봉되어 있지 않습니다.
@@ -246,7 +248,8 @@ MCP 서버로 전달해야 합니다. `/mcp`를 포함한 다른 모든 경로�
 
 | 인자 | 뜻 |
 |---|---|
-| `[--stdin]` | 선택이며 첫 번째 인자로만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
+| `[--java <java-exe>]` | 선택이며 맨 처음 인자로만 줄 수 있음(`--stdin`, `--download`보다 앞). `PATH`의 첫 `java.exe` 대신 설치기를 실행하고 서비스를 등록할 `java.exe`입니다. 공백이 있는 경로는 따옴표로 감쌉니다(거부되는 경로 참조) |
+| `[--stdin]` | 선택이며 첫 번째 인자(`--java <java-exe>`를 주었다면 그 다음 인자)로만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
 | `<jars-dir>` | jar 세 개가 있는 디렉터리 |
 | `<winsw-exe>` | WinSW 2.x 실행 파일 |
 | `<driver-jar>` | JDBC 드라이버 jar |
@@ -267,7 +270,19 @@ deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <a
 deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
 ```
 
+`PATH`의 첫 번째 Java가 아닌 Java를 쓰려면 `--java`를 맨 앞에 줍니다. 설치기는 모든 단계를 그 Java로 실행하고 서비스도 그 Java로 등록합니다.
+
+```bat
+deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
+```
+
+경로는 실제로 있는 `java.exe` 파일이어야 합니다. 스크립트는 다른 어떤 일보다 먼저 이를 확인하고, 파일이 없거나 디렉터리이거나 이름이 다르거나 거부되는 문자가 있으면 메시지를 내고 멈춥니다.
+
 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows가 선택 기능으로 제공하는 OpenSSH 클라이언트의 `ssh-keygen.exe`가 필요합니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+
+#### 거부되는 경로
+
+설치 홈(`render-deploy`와 `prepare-host`의 `--home`이며 `install.cmd`는 `C:\ProgramData\<name>`으로 정합니다)과 Java 경로(`--java`)는 서비스 정의에 기록되므로 허용 문자가 좁습니다. 드라이브 문자 다음에 영문자 `A-Z`, `a-z`, 숫자, `. _ + -`로 이루어진 이름만 올 수 있고, Java 경로의 이름에는 공백도 올 수 있습니다(`Program Files`처럼). 허용 문자를 더 넓히지 않는 것은 허용한 모든 문자를 서비스 등록에 안전하게 써야 하기 때문입니다. 괄호나 ASCII 밖의 글자가 든 경로(예: 한글 폴더, `C:\Program Files (x86)\...`)는 설치기가 가장 먼저 실행하는 `render-deploy --check`가 아무것도 바꾸기 전에 거부합니다. 계속하려면 위 문자가 없는 폴더(예: `C:\Java\jdk-25`)에 JDK 25를 두고 그 `java.exe`를 위처럼 `--java`로 줍니다. 다른 설치의 홈에도 같은 규칙이 `--home` 경로에 적용되므로 그런 문자가 없는 폴더를 고릅니다.
 
 #### PostgreSQL 스키마 자동 업데이트
 
@@ -317,6 +332,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
    `ledger-cli`를 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
 3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
 4. `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다. 호스트 키는 PC를 증명하고, 각 세션이 무엇을 할 수 있는지는 부여가 정합니다.
+5. 1.x에서 온 경우 `import-1x`는 옛 1.x 스키마를 데이터베이스에 그대로 둡니다. 2.0을 받아들인 뒤 [마이그레이션 가이드](migration.ko.md)의 10단계대로 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다.
 
 클라이언트가 아직 평문 `<vendor>:<session-id>`를 보내는 서버(서명 형식 이전의 훅)를 업그레이드할 때는 서버를 먼저 갱신하고(`migrate`가 호스트 키를 담는 스키마를 적용합니다), 이어서 훅 JAR를 갱신한 다음, 위와 같이 PC마다 호스트 키를 등록합니다. 그 전까지 옛 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 기존 이력과 부여는 바뀌지 않습니다. PC와 서버 사이 시계 차이의 허용 범위는 `ledger.attestation.window`(기본 5분)입니다.
 

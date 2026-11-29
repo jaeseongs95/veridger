@@ -121,6 +121,8 @@ What every target has in common:
   DDL account is used only by `migrate` and `setup`; its password is typed with hidden input and is never stored. The
   session time zone of the database must be UTC, and the application account must be allowed to use the schema, a step of your DBMS
   that is not part of the product SQL: `setup` checks it and says so when it is missing (see First setup).
+- **PostgreSQL version.** The CI of this repository verifies PostgreSQL 18, and the module tests need 18 or later. The product has no check of a minimum
+  version at run time, so an earlier version is neither refused nor tested: use 18 or later.
 - **Jars and the driver.** Build the jars with `./gradlew assemble` (the jars only; `./gradlew build` also runs the tests, which need a PostgreSQL of their own, see Build and test) and collect the jars in one directory: the three jars of the host, and
   `ledger-migrate-1x.jar`, the tool that moves a 1.x installation (see Upgrading from 1.x). The installers use the three jars of the host only; they do not know the
   tool and do not copy it, because it is no part of the services. The JDBC driver of your database is obtained by you, and you name its class; it is not bundled.
@@ -278,7 +280,8 @@ and the installer neither bundles nor downloads it.
 
 | Argument | Meaning |
 |---|---|
-| `[--stdin]` | optional, and only as the first argument: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
+| `[--java <java-exe>]` | optional, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered, instead of the first `java.exe` of the `PATH`; a path with a space is put in quotes (see Paths that are refused) |
+| `[--stdin]` | optional, and only as the first argument (after `--java <java-exe>` when that is given): read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
 | `<jars-dir>` | the directory that holds the three jars |
 | `<winsw-exe>` | the WinSW 2.x executable |
 | `<driver-jar>` | the JDBC driver jar |
@@ -300,7 +303,19 @@ two loopback ports (see Reaching the servers from outside):
 deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
 ```
 
+To use a Java that is not the first one of the `PATH`, give `--java` first. The installer runs that Java for every step and registers the services with it:
+
+```bat
+deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
+```
+
+The path has to be an existing `java.exe` file; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused).
+
 For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+
+#### Paths that are refused
+
+The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services, so they are held to a small set of characters: a drive letter, then names made of the letters `A-Z` and `a-z`, the digits and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files`). The set is not wider, because every character that is allowed has to be written safely into the service registration. A path with parentheses or with letters outside ASCII (for example a folder of Korean letters, or `C:\Program Files (x86)\...`) is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed. To go on, use a JDK 25 in a folder whose names have none of those characters, for example `C:\Java\jdk-25`, and give its `java.exe` with `--java`, as above; for a home of another installation the same rule applies to the `--home` path, so choose a folder without such characters.
 
 #### Automatic PostgreSQL schema updates
 
@@ -360,6 +375,7 @@ and the ports from it when an option is not given, and the installers ask for th
    `ledger-cli` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
 3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
 4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
+5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first.
 
 When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first (`migrate` applies the schema that holds the host keys), then the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
 
