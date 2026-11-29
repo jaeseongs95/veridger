@@ -25,6 +25,8 @@ public final class FileModes {
 
     /** A file only its owner can read and write. */
     public static final String PRIVATE = "rw-------";
+    /** A folder only its owner can use. */
+    public static final String PRIVATE_DIRECTORY = "rwx------";
     /** A file only its owner can read: the form of a file that is finished and never changed again. */
     public static final String PRIVATE_READ_ONLY = "r--------";
     /** A file that its owner and its group can read. */
@@ -36,8 +38,8 @@ public final class FileModes {
     }
 
     /**
-     * The attribute that makes a file or a temporary file {@code mode} from its first moment, so that it never exists with wider
-     * permissions; none where the file system has no POSIX permissions.
+     * The attribute that makes a file, a folder or a temporary file or folder {@code mode} from its first moment, so that it never
+     * exists with wider permissions; none where the file system has no POSIX permissions.
      */
     public static FileAttribute<?>[] creation(FileSystem fileSystem, String mode) {
         return FileKind.of(fileSystem) == FileKind.POSIX

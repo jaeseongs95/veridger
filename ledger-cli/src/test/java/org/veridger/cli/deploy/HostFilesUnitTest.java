@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.files.FileKind;
 
 /**
  * Unit tests for {@link HostFiles} covering view checks, missing-path save, product jar copying, and failure formatting.
@@ -26,16 +27,18 @@ class HostFilesUnitTest {
     Path tempDir;
 
     @Test
-    @DisplayName("HFL-01 requireView, save(missing), copyProduct, and failure formatting cover all host-file helper paths")
+    @DisplayName("HFL-01 requireKind, save(missing), copyProduct, and failure formatting cover all host-file helper paths")
     void hostFilesHelpersAndFailureFormatting() throws IOException {
         HostFiles hostFiles = new HostFiles(new DeployFiles());
 
-        // requireView succeeds for basic view and fails with HOST_UNSUPPORTED for nonexistent view
-        hostFiles.requireView(FileSystems.getDefault(), "basic");
-        assertThatThrownBy(() -> hostFiles.requireView(FileSystems.getDefault(), "nonexistent-view"))
+        // requireKind succeeds for the kind of the file system of the host and fails with HOST_UNSUPPORTED, naming the kind, for the other
+        FileKind kind = FileKind.of(FileSystems.getDefault());
+        hostFiles.requireKind(FileSystems.getDefault(), kind);
+        FileKind other = kind == FileKind.POSIX ? FileKind.ACL : FileKind.POSIX;
+        assertThatThrownBy(() -> hostFiles.requireKind(FileSystems.getDefault(), other))
                 .isInstanceOfSatisfying(FailureException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.HOST_UNSUPPORTED);
-                    assertThat(e.arguments()).containsExactly("nonexistent-view");
+                    assertThat(e.arguments()).containsExactly(other.name().toLowerCase(java.util.Locale.ROOT));
                 });
 
         // save(missing) returns Optional.empty()
