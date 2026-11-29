@@ -18,7 +18,8 @@ public final class ToolContract {
 
     /** Bundle attachment tools aligned 1:1 with Sennard {@code ArtifactTools}. */
     public static final List<String> ATTACHMENT = List.of(
-            "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
+            "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read",
+            "artifact_download_chunk");
 
     public static final List<String> READ = List.of(
             "ledger_get", "ledger_issue", "ledger_spec", "ledger_task", "ledger_criterion",

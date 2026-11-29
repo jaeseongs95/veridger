@@ -26,7 +26,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 
 /**
- * ATA-020 for the five snake_case attachment tools aligned with Sennard ArtifactTools and wrapped in ApiResult.v1.
+ * ATA-020 for the six snake_case attachment tools aligned with Sennard ArtifactTools and wrapped in ApiResult.v1.
  */
 @McpServerTest
 class AttachmentCatalogTest {
@@ -55,7 +55,11 @@ class AttachmentCatalogTest {
                                 "sha256", "expiresAt", "received", "sequence", "files")),
                 new Expected("artifact_read", List.of("attachmentId", "seq"), List.of("attachmentId"),
                         List.of("attachmentId", "seq", "fileName", "mediaType", "size", "sha256",
-                                "downloadTicket", "expiresAt")));
+                                "downloadTicket", "expiresAt")),
+                new Expected("artifact_download_chunk", List.of("downloadTicket", "offsetBytes", "maxBytes"),
+                        List.of("downloadTicket", "offsetBytes"),
+                        List.of("attachmentId", "seq", "offsetBytes", "totalBytes", "size", "data", "mediaType",
+                                "fileName")));
     }
 
     private static List<String> withSharedOptions(List<String> keys) {
@@ -63,10 +67,10 @@ class AttachmentCatalogTest {
     }
 
     @Test
-    @DisplayName("ATA-020: the catalog lists the five snake_case attachment tools of ToolContract once each")
-    void theFiveToolsAreListedOnce(McpSession session) {
+    @DisplayName("ATA-020: the catalog lists the six snake_case attachment tools of ToolContract once each")
+    void theSixToolsAreListedOnce(McpSession session) {
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
-                "artifact_status", "artifact_read");
+                "artifact_status", "artifact_read", "artifact_download_chunk");
         assertThat(session.tools()).extracting(Tool::name).doesNotHaveDuplicates().containsAll(ToolContract.ATTACHMENT);
     }
 

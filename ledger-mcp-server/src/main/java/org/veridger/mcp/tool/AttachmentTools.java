@@ -16,8 +16,7 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
 /**
- * The five bundle attachment MCP tools: {@code artifact_begin}, {@code artifact_chunk}, {@code artifact_finish},
- * {@code artifact_status}, and {@code artifact_read}.
+ * Bundle attachment MCP tools, including capability-based upload and download chunks for local clients.
  */
 @Component
 @ConditionalOnAttachments
@@ -97,5 +96,24 @@ public class AttachmentTools implements ToolAdapter {
         var ticket = downloads.issue(metadata.reader().value(), attachmentId, fileSeq);
         return new AttachmentOutputs.Download(attachmentId, file.seq(), file.fileName(), file.mediaType(),
                 file.size(), file.sha256(), ticket.value(), ticket.expiresAt());
+    }
+
+    @McpTool(name = "artifact_download_chunk", description = "tool.artifact_download_chunk",
+            generateOutputSchema = true)
+    public AttachmentOutputs.DownloadChunk downloadChunk(
+            @McpToolParam(description = "param.artifact_download_ticket", required = true) String downloadTicket,
+            @McpToolParam(description = "param.artifact_offset_bytes", required = true) Long offsetBytes,
+            @McpToolParam(description = "param.artifact_max_bytes", required = false) Integer maxBytes,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        if (offsetBytes == null) {
+            throw ValidationException.invalid("offsetBytes", ValidationReason.REQUIRED);
+        }
+        var claims = downloads.verify(downloadTicket)
+                .orElseThrow(() -> ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH,
+                        "a live download ticket"));
+        int pageBytes = maxBytes == null ? 262_144 : maxBytes;
+        var page = flow.read(claims.author(), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
+        return new AttachmentOutputs.DownloadChunk(page.attachmentId(), page.seq(), page.offsetBytes(), page.totalBytes(),
+                page.size(), page.data(), page.mediaType(), page.fileName());
     }
 }

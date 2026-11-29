@@ -30,7 +30,7 @@ class McpCheckCommandUnitTest {
 
     private static McpCheckCommand command(String token, List<String> lines) {
         return new McpCheckCommand(new McpCheckProperties(token), new InstallDefaults(new PackagedSeed()),
-                JsonMapper.builder().build(), lines::add, null);
+                JsonMapper.builder().build(), lines::add, null, null);
     }
 
     @Test
@@ -42,7 +42,7 @@ class McpCheckCommandUnitTest {
         List<String> lines = new ArrayList<>();
         McpCheckCommand missingToken = command("   ", lines);
         assertThat(missingToken.name()).isEqualTo(CliCommand.MCP_CHECK);
-        assertThat(missingToken.options()).containsExactly("url");
+        assertThat(missingToken.options()).containsExactlyInAnyOrder("url", "oauth");
 
         assertThatThrownBy(() -> missingToken.run(List.of("extra"), new DefaultApplicationArguments()))
                 .isInstanceOfSatisfying(UsageException.class,
