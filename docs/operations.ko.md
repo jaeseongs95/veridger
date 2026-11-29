@@ -37,6 +37,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 | 업데이트가 `RECOVERY_REQUIRED`로 표시 | `.schema-update-in-progress`에서 백업 위치와 대상 버전을 확인합니다. 백업 폴더의 `backup.log`와 `migration.log`를 확인한 뒤 마이그레이션을 완료하거나 서로 맞는 데이터베이스와 JAR로 복구합니다. 서비스와 스키마 버전이 일치할 때 표식을 정리합니다. |
 | 서비스가 `SCHEMA_PENDING`을 보고 | 설치한 실행 파일 버전과 마이그레이션 이력을 확인합니다. 해당 릴리스의 문서에 따라 스키마 소유자 계정으로 마이그레이션하고 앱 계정 권한을 적용합니다. 적용된 스크립트와 체크섬은 보존합니다. |
 | 조회는 되지만 쓰기가 `HOST_ATTESTATION_REQUIRED`로 거절됨 | [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계에 따라 훅 동작과 세션 식별을 확인합니다. |
+| 쓰기나 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID` 또는 `ATTESTATION_UNSIGNED`로 거절됨 | 클라이언트 PC의 호스트 키가 이 서버에 등록되지 않았거나, 폐기되었거나, 다른 서버 이름으로 만든 키이거나, 옛 훅이 평문 작성자를 보낸 경우입니다. `host-key-list`를 훅 명령 `host-key <server>`의 출력과 비교하고 [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계를 따릅니다. |
 | 쓰기가 `SESSION_NOT_GRANTED`로 거절됨 | **세션 권한**에서 실제 호스트·세션 ID, 대상 프로젝트, 필요한 권한과 만료를 확인합니다. |
 
 Linux에서는 `journalctl -u veridger.service -u veridger-admin.service -u veridger-updater.service -n 100`과 `df -h /run /opt/veridger`로 로그와 여유 공간을 확인합니다. Windows에서는 인스턴스 `logs` 폴더의 WinSW 로그를 확인합니다. 공유하는 장애 기록에서는 비밀 값과 세션 ID를 제외합니다.

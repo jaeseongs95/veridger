@@ -186,20 +186,20 @@ class JarProcessTest {
                 Arguments.argumentSet("codex (no longer a client)", List.of("codex")),
                 Arguments.argumentSet("CODEX", List.of("CODEX")),
                 Arguments.argumentSet("leading space", List.of(" claude")),
-                Arguments.argumentSet("session-key without operands", List.of("session-key")),
-                Arguments.argumentSet("session-key with an author only", List.of("session-key", "claude:a")),
-                Arguments.argumentSet("session-key with three operands",
-                        List.of("session-key", "ledger", "claude:a", "claude:b")),
-                Arguments.argumentSet("client with an author", List.of("claude", "claude:abc")),
-                Arguments.argumentSet("Session-Key", List.of("Session-Key", "ledger", "claude:abc")));
+                Arguments.argumentSet("host-key without operands", List.of("host-key")),
+                Arguments.argumentSet("host-key with two operands", List.of("host-key", "ledger", "claude:a")),
+                Arguments.argumentSet("host-key with three operands", List.of("host-key", "ledger", "claude:a", "claude:b")),
+                Arguments.argumentSet("the retired session-key command", List.of("session-key", "ledger", "claude:abc")),
+                Arguments.argumentSet("client with an operand", List.of("claude", "claude:abc")),
+                Arguments.argumentSet("Host-Key", List.of("Host-Key", "ledger")));
     }
 
     static final String USAGE =
-            "usage: java -jar ledger-client-hook.jar <claude|antigravity>";
+            "usage: java -jar ledger-client-hook.jar <claude|antigravity> | host-key <server>";
 
     @ParameterizedTest
     @MethodSource("invalidArguments")
-    @DisplayName("HK-020 the argument must be exactly claude or antigravity (or session-key with a server and an author): anything else exits 2 with the usage on stderr and nothing on stdout")
+    @DisplayName("HK-020 the argument must be exactly claude or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
     void argumentIsAnEnum(List<String> arguments, HookJar jar, HookFixture fixture) throws IOException {
         ClaudeHost claude = new ClaudeHost();
         byte[] stdin = claude.event(claude.toolName("issue_save"), Json.of("{}"));

@@ -2,6 +2,8 @@
 
 package org.veridger.hook;
 
+import org.veridger.hook.keys.HostKeyStore;
+import org.veridger.hook.keys.KeyStoreProperties;
 import org.veridger.hook.resident.HookService;
 import org.veridger.hook.resident.ResidentAccountProperties;
 import org.veridger.hook.resident.ResidentRunner;
@@ -38,8 +40,9 @@ import org.springframework.context.annotation.Import;
     HookMessagesConfiguration.class,
     HostDialects.class,
     JsonCodec.class,
-    LedgerHook.class
+    LedgerHook.class,
+    HostKeyStore.class
 })
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
-@EnableConfigurationProperties({ResidentAccountProperties.class, ResidentSettings.class})
+@EnableConfigurationProperties({KeyStoreProperties.class, ResidentAccountProperties.class, ResidentSettings.class})
 public class HookApplication {}

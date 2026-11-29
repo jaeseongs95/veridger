@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.keys;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
+import java.util.HexFormat;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.attestation.AttestationToken;
+import org.veridger.attestation.PublicKeys;
+import org.veridger.hook.keys.HostKeyException.Reason;
+
+/**
+ * HK-044 (file format part): what {@link HostKeyFile} writes and reads, without a file system. The key store tests of
+ * HK-024 .. HK-040 cover the same behaviour through real files; this class pins each refusal reason of the format. The key
+ * file belongs to a server of the PC account: there is no author in its name or its content.
+ */
+class HostKeyFileTest {
+
+    private static final String SERVER = "ledger";
+    private static final HostKeyFile FILE = new HostKeyFile(SERVER);
+
+    private static String text(byte[] content) {
+        return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(content)).toString();
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String base64(byte[] value) {
+        return Base64.getEncoder().encodeToString(value);
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes(value)));
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private static String content(String server, String privateKey, String publicKey) {
+        return "server=" + server + "\nprivate-key=" + privateKey + "\npublic-key=" + publicKey + "\n";
+    }
+
+    /** The refusal of an action that must be refused by the key file format. */
+    private static HostKeyException refusal(Runnable action) {
+        try {
+            action.run();
+        } catch (HostKeyException refused) {
+            return refused;
+        }
+        throw new AssertionError("the key file was accepted");
+    }
+
+    private static Reason parseReason(byte[] content) {
+        return refusal(() -> FILE.parse(content)).reason();
+    }
+
+    @Test
+    @DisplayName("HK-044 the file name is the lower-case hex SHA-256 of the server plus .key: one file per server, whatever the author")
+    void fileName() {
+        assertThat(FILE.fileName()).isEqualTo(sha256Hex(SERVER) + ".key").matches("[0-9a-f]{64}\\.key");
+        assertThat(new HostKeyFile("other").fileName()).isNotEqualTo(FILE.fileName());
+        assertThat(new HostKeyFile(SERVER).fileName()).isEqualTo(FILE.fileName());
+    }
+
+    @Test
+    @DisplayName("HK-044 the content is three UTF-8 lines in this order: server=, private-key= (PKCS#8 base64), public-key= (X.509 base64)")
+    void encodedContent() {
+        KeyPair pair = FILE.newKeyPair();
+        String[] lines = text(FILE.encode(pair)).split("\n", -1);
+        assertThat(lines).hasSize(4);
+        assertThat(lines[0]).isEqualTo("server=" + SERVER);
+        assertThat(lines[1]).isEqualTo("private-key=" + base64(pair.getPrivate().getEncoded()));
+        assertThat(lines[2]).isEqualTo("public-key=" + base64(pair.getPublic().getEncoded()));
+        assertThat(lines[3]).as("ends with a line feed").isEmpty();
+    }
+
+    @Test
+    @DisplayName("HK-044 encode then parse gives the same key: same public key and server, the same fingerprint as the key id of its tokens")
+    void roundTrip() {
+        KeyPair pair = FILE.newKeyPair();
+        HostKey key = FILE.parse(FILE.encode(pair));
+        assertThat(key.server()).isEqualTo(SERVER);
+        assertThat(PublicKeys.encode(key.publicKey())).isEqualTo(PublicKeys.encode(pair.getPublic()));
+        assertThat(PublicKeys.encode(FILE.key(pair).publicKey())).isEqualTo(PublicKeys.encode(pair.getPublic()));
+        assertThat(key.keyId()).isEqualTo(PublicKeys.fingerprint(pair.getPublic()));
+        assertThat(key.info().server()).isEqualTo(SERVER);
+        assertThat(key.info().publicKey()).isEqualTo(PublicKeys.encode(pair.getPublic()));
+        assertThat(key.info().fingerprint()).isEqualTo(key.keyId());
+    }
+
+    @Test
+    @DisplayName("HK-044 a key signs an attestation for an author of any session with its key id in the claims, and only its public key verifies it")
+    void keySignsAndNamesItself() {
+        HostKey key = FILE.key(FILE.newKeyPair());
+        HostKey other = FILE.key(FILE.newKeyPair());
+        String digest = "0".repeat(64);
+        AttestationToken token = key.sign("claude:s-1", "ledger_issue_save", "k-1", digest, 1_794_387_600L);
+        assertThat(token.claims().author()).isEqualTo("claude:s-1");
+        assertThat(token.claims().keyId()).isEqualTo(key.keyId());
+        token.verify(key.publicKey());
+        assertThatThrownBy(() -> token.verify(other.publicKey())).isInstanceOf(org.veridger.attestation.AttestationException.class);
+        // another session of the same host key: the same key id, the same public key
+        assertThat(key.sign("gemini:s-2", "ledger_issue_save", "k-2", digest, 1_794_387_601L).claims().keyId())
+                .isEqualTo(token.claims().keyId());
+    }
+
+    @Test
+    @DisplayName("HK-044 a server that is empty or holds a line break is SERVER_INVALID, before any file is touched")
+    void serverInvalid() {
+        for (String bad : new String[] {"", "a\nb", "a\rb"}) {
+            assertThat(refusal(() -> new HostKeyFile(bad)).reason()).as("server " + bad).isEqualTo(Reason.SERVER_INVALID);
+        }
+        assertThatThrownBy(() -> new HostKeyFile(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    @DisplayName("HK-044 a file of the wrong shape is CORRUPT: another number of lines, a wrong prefix, text that is not UTF-8, an empty file")
+    void corruptShapes() {
+        String good = text(FILE.encode(FILE.newKeyPair()));
+        assertThat(parseReason(bytes(good + "extra=1\n"))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(good.substring(0, good.lastIndexOf("public-key="))))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(good.replace("server=", "srv=")))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(good.replace("private-key=", "secret=")))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(good.replace("public-key=", "key=")))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(new byte[0])).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(new byte[] {(byte) 0xC3, (byte) 0x28, '\n', '\n', '\n'})).isEqualTo(Reason.CORRUPT);
+    }
+
+    @Test
+    @DisplayName("HK-044 a file of another server (a copied key file) is SERVER_MISMATCH")
+    void mismatch() {
+        byte[] content = FILE.encode(FILE.newKeyPair());
+        assertThat(refusal(() -> new HostKeyFile("other").parse(content)).reason()).isEqualTo(Reason.SERVER_MISMATCH);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not base64 !!", "AAAA"})
+    @DisplayName("HK-044 a private key text that is not base64 or not a key is CORRUPT; for the bad base64 the cause is dropped (its message names a character of the key text)")
+    void badPrivateKey(String privateText) {
+        String file = content(SERVER, privateText, base64(FILE.newKeyPair().getPublic().getEncoded()));
+        HostKeyException refused = refusal(() -> FILE.parse(bytes(file)));
+        assertThat(refused.reason()).isEqualTo(Reason.CORRUPT);
+        if (privateText.contains("!")) {
+            assertThat(refused.getCause()).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("HK-044 a public key that is not a key is CORRUPT; a private and a public key of two pairs are KEY_MISMATCH")
+    void badPublicKeyAndPairs() {
+        KeyPair pair = FILE.newKeyPair();
+        KeyPair another = FILE.newKeyPair();
+        String privateText = base64(pair.getPrivate().getEncoded());
+        assertThat(parseReason(bytes(content(SERVER, privateText, "AAAA")))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(content(SERVER, privateText, base64(another.getPublic().getEncoded())))))
+                .isEqualTo(Reason.KEY_MISMATCH);
+    }
+
+    @Test
+    @DisplayName("HK-044 the private key never appears in the text of the key, nor in the exception of a refused file")
+    void privateKeyStaysInside() {
+        KeyPair pair = FILE.newKeyPair();
+        String privateText = base64(pair.getPrivate().getEncoded());
+        assertThat(FILE.key(pair).toString()).doesNotContain(privateText).isEqualTo("HostKey[server=ledger]");
+        HostKeyException refused = refusal(() -> FILE.parse(bytes(content(SERVER, privateText, "AAAA"))));
+        assertThat(refused.getMessage()).doesNotContain(privateText);
+    }
+
+    @Test
+    @DisplayName("HK-044 the exception names the reason and nothing else: no key material, no file name")
+    void exceptionIsTheReason() {
+        HostKeyException withCause = new HostKeyException(Reason.IO_FAILED, new java.io.IOException("disk"));
+        assertThat(withCause.getMessage()).isEqualTo("IO_FAILED");
+        assertThat(withCause.reason()).isEqualTo(Reason.IO_FAILED);
+        assertThat(new HostKeyException(Reason.CORRUPT).getCause()).isNull();
+    }
+}

@@ -4,9 +4,11 @@
 
 ## 개념
 
-- **작성자 신원은 모델의 주장이 아니라 호스트 훅의 각인으로 확인합니다.** 모든 MCP 요청은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`으로 인증하며,
-  모든 쓰기와 `ledger_whoami` 호출에는 클라이언트의 호스트 훅이 `<vendor>:<session-id>`로 채우는 예약 키 `_hostAttestation`이 붙고 모델은 이를 생략해야 합니다.
-  작성자는 예를 들어 `claude:1f2e3d4c` 또는 `gemini:9a8b7c6d`이고 장부 소유자는 `user:owner`입니다. 도구에는 `author_id` 인자가 없습니다.
+- **작성자 신원은 모델의 주장이 아니라 호스트 훅의 서명으로 확인합니다.** 모든 MCP 요청은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`으로 인증하며,
+  모든 쓰기와 `ledger_whoami` 호출에는 예약 키 `_hostAttestation`이 붙습니다. 이 값은 클라이언트의 호스트 훅이 PC의 호스트 키로 서명한 토큰이며 모델은 이를 생략해야 합니다.
+  토큰은 작성자 `<vendor>:<session-id>`를 담고 호출의 도구, `operationKey`, 인자에 묶여 있습니다.
+  작성자는 예를 들어 `claude:1f2e3d4c` 또는 `gemini:9a8b7c6d`이고 장부 소유자는 `user:owner`입니다. 도구에는 `author_id` 인자가 없습니다. 서버는 소유자가
+  `host-key-register`로 등록한 호스트 키의 서명만 받아들이며, 평문 `<vendor>:<session-id>`는 거절합니다(`ATTESTATION_UNSIGNED`).
 - **쓰기에는 유효한 부여가 필요합니다.** 소유자는 `ledger-cli grant`(또는 관리 웹의 부여 화면)로 작성자에게 프로젝트의 범위를 부여합니다.
   `issue_create`와 `issue_update`처럼 생성과 수정에 각각 권한을 부여합니다. 명세, 작업, 출시 기준, 산출물, 프로젝트 버전도 같은 방식입니다.
   작성자 상태 전이와 항목 연결에는 해당 항목의 수정 권한이 필요하며 독립 검수에는 `verify`가 필요합니다. 프로젝트 간 이동·연결·병합은 두 프로젝트의 권한을 확인합니다.
@@ -51,4 +53,4 @@
   MySQL이 그렇습니다)에서는 셋 모두 utf8mb4여야 합니다. 검사 대상 스키마인 JDBC URL의 데이터베이스의 기본 문자 집합, 변수
   character_set_server, 연결의 문자 집합입니다. 앞의 둘이 아니면 `migrate`는 아무것도 바꾸기 전에 진행을 거부합니다.
 
-MCP를 직접 호출하는 쪽은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`과 호스트가 각인한 `_hostAttestation`의 조합으로 인증됩니다.
+MCP를 직접 호출하는 쪽은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`과 호스트가 서명한 `_hostAttestation`의 조합으로 인증됩니다.

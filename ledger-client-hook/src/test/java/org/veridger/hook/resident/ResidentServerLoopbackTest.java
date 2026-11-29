@@ -52,7 +52,7 @@ class ResidentServerLoopbackTest {
     @DisplayName("HKS-SRV-01 ResidentServer enforces auth, 405/411/413/400/200 on /call, lock exclusivity, and clean /stop")
     void residentServerHandlesAllHttpBranchesAndCleanShutdown(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
-        HookCli cli = new HookCli(null, null);
+        HookCli cli = new HookCli(null, null, null);
         HookService service = new HookService(cli);
         ResidentServer server = new ResidentServer(service, new ResidentSettings(Duration.ofSeconds(15)),
                 new ResidentAccountProperties(""), Clock.systemUTC());

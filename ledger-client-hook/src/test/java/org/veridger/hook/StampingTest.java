@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 
-/** HK-001..HK-006, HK-009, HK-020: the stamping rules (a token signed with the author's key), identical for the three clients. */
+/** HK-001..HK-006, HK-009, HK-020: the stamping rules (a token signed with the host key of the PC for the server), identical for the two clients. */
 @ExtendWith(HookExtension.class)
 class StampingTest {
 
@@ -35,11 +35,15 @@ class StampingTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withWriteOps")
-    @DisplayName("HK-001 each write tool: _hostAttestation is stamped with <vendor>:<host id>, every other field unchanged, exactly the host's answer shape")
+    @DisplayName("HK-001 each write tool: _hostAttestation is an ala4 token signed by the host key of the server (author <vendor>:<host id>, tool ledger_<op>, operation key = the operationKey argument (empty for whoami), keyId = the key's fingerprint, fixed issue time), every other field unchanged, exactly the host's answer shape")
     void stampsWriteTool(HostScenario host, String op, HookFixture fixture) {
         Run run = fixture.runClean(host, host.event(host.toolName(op), NESTED_INPUT));
         Attestations.Stamp stamp = fixture.stamp(host, op, NESTED_INPUT, run);
-        assertThat(stamp.author()).isEqualTo(host.author(HookFixture.HOST_ID));
+        assertThat(stamp.claims().author()).isEqualTo(host.author(HookFixture.HOST_ID));
+        assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
+        assertThat(stamp.claims().operationKey()).isEqualTo("whoami".equals(op) ? "" : KEY);
+        assertThat(stamp.claims().issuedAt()).isEqualTo(HookFixture.NOW.getEpochSecond());
+        assertThat(stamp.token()).startsWith("ala4.");
         assertThat(run.document()).isEqualTo(host.allowed(NESTED_INPUT, stamp.token()));
     }
 
@@ -55,18 +59,19 @@ class StampingTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withWriteOps")
-    @DisplayName("HK-003 an existing author_id (cached connector schema) is kept and never copied into _hostAttestation (no operationKey added, OPK-009)")
+    @DisplayName("HK-003 an existing author_id (cached connector schema) is kept and never copied into _hostAttestation (no operationKey in it: the claim's key is empty and none is added, OPK-009)")
     void keepsExistingAuthorId(HostScenario host, String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("author_id", "other:declared", "marker", "cached-schema"));
         Run run = fixture.runClean(host, host.event(host.toolName(op), input));
         Attestations.Stamp stamp = fixture.stamp(host, op, input, run);
-        assertThat(stamp.author()).isEqualTo(host.author(HookFixture.HOST_ID));
+        assertThat(stamp.claims().author()).isEqualTo(host.author(HookFixture.HOST_ID));
+        assertThat(stamp.claims().operationKey()).isEmpty();
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
-    /** A text in the form of a token (six parts, the format prefix); it is a forgery attempt like any other value. */
-    private static final String TOKEN_LOOKALIKE =
-            "ala3.Y2xhdWRlOnBhcmVudA.bGVkZ2VyX3NhdmU.cmVxLTE.1794387600.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    /** A text in the form of a token (eight parts, the format prefix); it is a forgery attempt like any other value. */
+    private static final String TOKEN_LOOKALIKE = "ala4.Y2xhdWRlOnBhcmVudA.bGVkZ2VyX3NhdmU.cmVxLTE."
+            + "0".repeat(64) + ".1794387600." + "1".repeat(64) + "." + "A".repeat(86);
 
     /** Reserved values: every JSON type, the value the hook would write itself, a token-like text and another id. */
     static Stream<Arguments> reservedValues() {
@@ -85,7 +90,7 @@ class StampingTest {
         Run run = fixture.runClean(host, host.event(host.toolName(op), input));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
         assertThat(run.out()).contains("reserved").doesNotContain("updatedInput").doesNotContain("overwrite")
-                .doesNotContain("ala3");
+                .doesNotContain("ala4");
         assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
     }
 
@@ -106,6 +111,7 @@ class StampingTest {
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input, hostId));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.HOST_ID_INVALID));
         assertThat(run.out()).doesNotContain("fallback").doesNotContain("child-");
+        assertThat(fixture.keyDirectory()).as("nothing was signed, so no key was created").doesNotExist();
     }
 
     @ParameterizedTest
@@ -115,6 +121,7 @@ class StampingTest {
         Run run = fixture.runClean(host, host.event(host.toolName("whoami"), Json.of("{}"), null));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.HOST_ID_INVALID));
         assertThat(run.out()).doesNotContain("child-");
+        assertThat(fixture.keyDirectory()).as("nothing was signed, so no key was created").doesNotExist();
     }
 
     static Stream<Arguments> validIds() {
@@ -128,7 +135,7 @@ class StampingTest {
         JsonNode input = Json.of("{}");
         Run run = fixture.runClean(host, host.event(host.toolName("whoami"), input, Json.text(id)));
         Attestations.Stamp stamp = fixture.stamp(host, id, "whoami", input, run);
-        assertThat(stamp.author()).isEqualTo(host.author(id));
+        assertThat(stamp.claims().author()).isEqualTo(host.author(id));
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
@@ -148,7 +155,7 @@ class StampingTest {
         fixture.runClean(host, host.event(host.toolName("issue_save"), input, Json.text(first)));
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input, Json.text(second)));
         Attestations.Stamp stamp = fixture.stamp(host, second, "issue_save", input, run);
-        assertThat(stamp.author()).isEqualTo(host.author(second));
+        assertThat(stamp.claims().author()).isEqualTo(host.author(second));
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
@@ -165,7 +172,7 @@ class StampingTest {
         JsonNode input = Json.of("{}");
         Run run = fixture.runClean(host, host.event(host.toolName("whoami"), input));
         Attestations.Stamp stamp = fixture.stamp(host, "whoami", input, run);
-        assertThat(stamp.author()).isEqualTo(prefix + ":" + HookFixture.HOST_ID);
+        assertThat(stamp.claims().author()).isEqualTo(prefix + ":" + HookFixture.HOST_ID);
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
