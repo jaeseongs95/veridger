@@ -27,6 +27,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.UploadClient;
@@ -120,6 +122,106 @@ class AttachmentsUploadCommandsTest {
             assertThat(run(authed, new RecordingOutput(), send).exitCode()).isZero();
             assertThat(posts.get()).isEqualTo(1);
         }
+    }
+
+    @Test
+    void rejectsInconsistentBundleInputsBeforeConnecting(Cli cli) throws Exception {
+        Path file = Files.writeString(tmp.resolve("content.txt"), "evidence");
+        Path list = Files.writeString(tmp.resolve("files.txt"), "\uFEFF\n" + file.getFileName() + "\n");
+        String listOption = "--file-list=" + list;
+        String keyOption = "--operation-key=test";
+        Path staging = tmp.resolve("staging.json");
+        String stagingOption = "--staging=" + staging;
+        String attachment = UUID.randomUUID().toString();
+        String upload = UUID.randomUUID().toString();
+        String[][] invalidCommands = {
+                {"attachments-upload"},
+                {"attachments-upload", "plan", "extra"},
+                {"attachments-upload", "upload"},
+                {"attachments-upload", "plan", listOption, keyOption, stagingOption},
+                {"attachments-upload", "plan", listOption, "--operation-key=" + "k".repeat(129)},
+                {"attachments-upload", "send", listOption, stagingOption, keyOption}
+        };
+        for (String[] command : invalidCommands) {
+            assertThat(run(cli, new RecordingOutput(), command).exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        }
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", listOption, keyOption).exitCode())
+                .isZero();
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan",
+                "--file-list=" + tmp.resolve("missing"), keyOption).code())
+                .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+
+        Files.writeString(list, "\n  \n");
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", listOption, keyOption).code())
+                .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        Files.writeString(list, file.getFileName() + "\n" + file.getFileName());
+        String[] invalidDocuments = {
+                "not JSON",
+                "null",
+                mapper.writeValueAsString(Map.of("attachmentId", attachment)),
+                mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of())),
+                mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", Arrays.asList(null, null))),
+                staging(attachment, Map.of("uploadId", upload), Map.of("seq", 1, "uploadId", upload)),
+                staging(attachment, Map.of("seq", 1, "uploadId", upload), Map.of("seq", 1, "uploadId", upload)),
+                staging(attachment, Map.of("seq", 0, "uploadId", "bad-id"), Map.of("seq", 1, "uploadId", upload)),
+                staging(attachment, Map.of("seq", 0, "uploadId", upload), Map.of("seq", 1, "uploadId", upload))
+        };
+        for (String document : invalidDocuments) {
+            Files.writeString(staging, "\uFEFF" + document);
+            assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", listOption, stagingOption).code())
+                    .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            403 | access denied | MCP_AUTHORIZATION_REFUSED | 0 | 0
+            409 | {"code":"ARTIFACT_BUSY"} | ATTACHMENTS_TOOL_REFUSED | 0 | 0
+            503 | {"code":"invalid code"} | ATTACHMENTS_TOOL_REFUSED | 0 | 0
+            503 | unavailable | ATTACHMENTS_TOOL_REFUSED | 0 | 0
+            200 | not json | MCP_FAILED | 0 | 0
+            200 | {"sequence":9,"received":5} | MCP_FAILED | 0 | 0
+            200 | {"sequence":0,"received":4} | MCP_FAILED | 0 | 0
+            200 | {} | ATTACHMENTS_FILE_INVALID | -1 | 0
+            200 | {} | ATTACHMENTS_FILE_INVALID | 6 | 0
+            200 | {} | ATTACHMENTS_FILE_INVALID | 0 | -1
+            """)
+    void refusesIncompleteAcknowledgementsAndInvalidResumePositions(int status, String response, ErrorCode error,
+            long offset, long sequence, Cli cli) throws Exception {
+        Path file = Files.writeString(tmp.resolve("original.txt"), "proof");
+        Path list = Files.writeString(tmp.resolve("paths.txt"), file.getFileName().toString());
+        String attachment = UUID.randomUUID().toString();
+        String upload = UUID.randomUUID().toString();
+        Path staging = Files.writeString(tmp.resolve("staging.json"), mapper.writeValueAsString(Map.of(
+                "attachmentId", attachment, "files", List.of(Map.of("seq", 0, "uploadId", upload)))));
+        AtomicInteger posts = new AtomicInteger();
+        HttpServlet multipart = new HttpServlet() {
+            @Override
+            protected void doPost(HttpServletRequest request, HttpServletResponse reply) throws IOException {
+                posts.incrementAndGet();
+                reply.setStatus(status);
+                reply.getWriter().write(response);
+            }
+        };
+        try (McpTestServer server = McpTestServer.start(Files.createDirectories(tmp.resolve("multipart-reply")), TOKEN,
+                spec -> spec.toolCall(Tool.builder("artifact_status", Map.of("type", "object")).build(),
+                        (exchange, request) -> CallToolResult.builder()
+                                .structuredContent(Map.of("ok", true, "data", Map.of("attachmentId", attachment,
+                                        "seq", 0, "size", 5, "fileName", file.getFileName().toString(),
+                                        "sha256", Sha256.ofBytes("proof".getBytes(StandardCharsets.UTF_8)).hex(),
+                                        "received", offset, "sequence", sequence)))
+                                .build()), multipart)) {
+            RecordingOutput output = new RecordingOutput();
+            Outcome failure = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output,
+                    "attachments-upload", "send", "--file-list=" + list, "--staging=" + staging, "--url=" + server.url());
+            assertThat(failure.code()).contains(error);
+            assertThat(output.info()).doesNotContain(upload, TOKEN, "proof");
+            assertThat(posts.get()).isEqualTo(error == ErrorCode.ATTACHMENTS_FILE_INVALID ? 0 : 1);
+        }
+    }
+
+    private String staging(String attachment, Map<String, ?> first, Map<String, ?> second) {
+        return mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of(first, second)));
     }
 
     @Test

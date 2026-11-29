@@ -64,11 +64,16 @@ class AttachmentsDownloadCommandTest {
             case CORRUPT -> new byte[ORIGINAL.length];
             case SHORT -> new byte[1];
             case LONG -> new byte[ORIGINAL.length + 1];
-            case DENIED -> ORIGINAL;
+            case DENIED, MISSING -> ORIGINAL;
         };
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        HttpServer server = server(mode == FailureMode.DENIED ? 403 : 200, response, new AtomicInteger());
+        int status = switch (mode) {
+            case DENIED -> 403;
+            case MISSING -> 404;
+            default -> 200;
+        };
+        HttpServer server = server(status, response, new AtomicInteger());
         try {
             RecordingOutput failed = new RecordingOutput();
             assertThat(run(cli, failed, plan, target, server).exitCode()).isNotZero();
@@ -80,6 +85,35 @@ class AttachmentsDownloadCommandTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void rejectsMalformedPlansAndUnexpectedOperands(Cli cli) throws Exception {
+        Path target = directory.resolve("original.txt");
+        Path plan = directory.resolve("download.json");
+        assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(),
+                "attachments-download", "unexpected", "--plan=" + plan, "--out=" + target).code())
+                .contains(ErrorCode.TOO_MANY_ARGUMENTS);
+        assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        String sha = Sha256.ofBytes(ORIGINAL).hex();
+        String[] invalid = {
+                "null", "{", "{}", "{\"size\":-1}",
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length)),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", "invalid")),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha)),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha, "downloadTicket", "a")),
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha, "downloadTicket", "a".repeat(2049)))
+        };
+        for (String body : invalid) {
+            Files.writeString(plan, "\uFEFF" + body);
+            assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        }
+        assertThat(target).doesNotExist();
+    }
+
+    private CliExtension.Outcome withoutServer(Cli cli, Path plan, Path target) {
+        return cli.run(directory.resolve("secrets"), null, new RecordingOutput(),
+                "attachments-download", "--plan=" + plan, "--out=" + target);
     }
 
     private Path plan() throws Exception {
@@ -114,6 +148,6 @@ class AttachmentsDownloadCommandTest {
     }
 
     private enum FailureMode {
-        CORRUPT, SHORT, LONG, DENIED
+        CORRUPT, SHORT, LONG, DENIED, MISSING
     }
 }

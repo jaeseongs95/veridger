@@ -228,6 +228,61 @@ class AttachmentToolsTest {
         assertThat(p0.downloadTicket()).isNotEqualTo(p1.downloadTicket());
     }
 
+    @Test
+    void multipartTransferUsesTheSameStagingAndControlPlane(McpSession session, Scenario scenario,
+            @Autowired Environment environment) throws IOException, InterruptedException {
+        String author = scenario.actorWith("multipart", "issue");
+        byte[] body = new byte[] {0, 1, -1, 10};
+        String checksum = AttachmentCalls.sha256(body);
+        var begun = session.ok("artifact_begin",
+                Begin.of(UUID.randomUUID().toString(), "test.bin", "application/octet-stream", body, author),
+                AttachmentOutputs.Begun.class);
+        String uploadId = begun.files().getFirst().uploadId();
+        URI endpoint = URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port")
+                + "/attachments/upload-chunk");
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            assertThat(postChunk(http, endpoint, uploadId, checksum, body, false).statusCode()).isEqualTo(401);
+            assertThat(postChunk(http, endpoint, UUID.randomUUID().toString(), checksum, body, true).statusCode())
+                    .isEqualTo(404);
+            assertThat(postChunk(http, endpoint, uploadId, checksum, new byte[0], true).statusCode()).isEqualTo(400);
+            var conflict = postChunk(http, endpoint, uploadId, AttachmentCalls.sha256(new byte[] {2}), body, true);
+            assertThat(conflict.statusCode()).isEqualTo(409);
+            assertThat(session.mapper().readTree(conflict.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
+            var accepted = postChunk(http, endpoint, uploadId, checksum, body, true);
+            assertThat(accepted.statusCode()).isEqualTo(200);
+            assertThat(session.mapper().readTree(accepted.body()).path("received").asInt()).isEqualTo(body.length);
+            assertThat(postChunk(http, endpoint, uploadId, checksum, body, true).body()).isEqualTo(accepted.body());
+        }
+        var finished = session.ok("artifact_finish", new Finish(begun.attachmentId(), author),
+                AttachmentOutputs.Finished.class);
+        assertThat(finished.files()).containsExactly(
+                new AttachmentOutputs.KeptFile(0, "test.bin", "application/octet-stream", body.length, checksum));
+    }
+
+    private static HttpResponse<String> postChunk(HttpClient http, URI endpoint, String uploadId, String sha256,
+            byte[] body, boolean authenticated) throws IOException, InterruptedException {
+        String boundary = UUID.randomUUID().toString();
+        String form = multipartField(boundary, "uploadId", uploadId)
+                + multipartField(boundary, "sequence", "0")
+                + multipartField(boundary, "chunkSha256", sha256)
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(form),
+                        HttpRequest.BodyPublishers.ofByteArray(body),
+                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
+        if (authenticated) {
+            request.header("Authorization", "Bearer " + McpTestSettings.TOKEN);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String multipartField(String boundary, String name, String value) {
+        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n"
+                + value + "\r\n";
+    }
+
     private static byte[] read(Path file) {
         try {
             return Files.readAllBytes(file);
