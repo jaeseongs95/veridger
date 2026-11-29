@@ -30,6 +30,7 @@ spring:
           When your client reads structuredContent, set structured_only=true. Use ledger_batch for author changes and
           ledger_review for independent decisions. For local evidence, use attachments-upload plan, artifact_begin,
           attachments-upload send and artifact_finish. Record the sealed attachment_id on ledger writes.
+          To download an original, use artifact_read and attachments-download, then read the saved local file.
         streamable-http:
           mcp-endpoint: /mcp
         # The catalog (ToolCatalog) is the only one that registers the tools, with the definitions built for this server. With the

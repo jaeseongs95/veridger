@@ -502,8 +502,27 @@ public class UploadService {
         return fileView(requireReader(actor, attachmentId), seq);
     }
 
-    private Attachment requireReader(String actor, String attachmentId) {
+    @Transactional(readOnly = true)
+    public AuthorizedFile authorizeFile(String actor, String attachmentId, int seq) {
         AuthorId reader = requireOwner(actor);
+        return new AuthorizedFile(reader, fileView(requireReader(reader, attachmentId), seq));
+    }
+
+    public record AuthorizedFile(AuthorId reader, FileView view) {
+    }
+
+    /** Read side of an authenticated download ticket. Recheck the grants on every transfer. */
+    @Transactional(readOnly = true)
+    public FileView downloadView(AuthorId reader, String attachmentId, int seq) {
+        gate.requireAnyLiveGrant(reader);
+        return fileView(requireReader(reader, attachmentId), seq);
+    }
+
+    private Attachment requireReader(String actor, String attachmentId) {
+        return requireReader(requireOwner(actor), attachmentId);
+    }
+
+    private Attachment requireReader(AuthorId reader, String attachmentId) {
         Attachment attachment = findAttachment(attachmentId);
         if (!Objects.equals(reader, attachment.createdBy())
                 && !linkedInProjects(attachmentId, gate.liveProjects(reader))) {

@@ -4,14 +4,8 @@ package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.List;
-import java.util.Locale;
 import org.veridger.application.attachment.UploadCommands;
 
 /** Wire output records returned by the five {@link AttachmentTools}. */
@@ -77,22 +71,21 @@ public final class AttachmentOutputs {
             @JsonProperty("files") List<KeptFile> files) {
     }
 
-    /**
-     * One page of a bundle file body: {@code size} is the number of bytes of the page, {@code data} is the page in
-     * base64, and {@code text} is the page as text when the media type is a text or JSON type and the bytes are valid
-     * UTF-8 (otherwise null).
-     */
+    /** A single-file plan for the local client. It carries no content or server path. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record Page(
+    public record Download(
             @JsonProperty("attachmentId") String attachmentId,
             @JsonProperty("seq") int seq,
-            @JsonProperty("offsetBytes") long offsetBytes,
-            @JsonProperty("totalBytes") long totalBytes,
-            @JsonProperty("size") int size,
-            @JsonProperty("data") String data,
-            @JsonProperty("mediaType") String mediaType,
             @JsonProperty("fileName") String fileName,
-            @JsonProperty("text") String text) {
+            @JsonProperty("mediaType") String mediaType,
+            @JsonProperty("size") long size,
+            @JsonProperty("sha256") String sha256,
+            @JsonProperty("downloadTicket") String downloadTicket,
+            @JsonProperty("expiresAt") Instant expiresAt) {
+        @Override
+        public String toString() {
+            return "Download[attachmentId=" + attachmentId + ", seq=" + seq + ", expiresAt=" + expiresAt + "]";
+        }
     }
 
     public static Begun of(UploadCommands.Begun begun) {
@@ -128,39 +121,10 @@ public final class AttachmentOutputs {
                 status.files() == null ? null : keptFiles(status.files()));
     }
 
-    public static Page of(UploadCommands.Page page) {
-        return new Page(
-                page.attachmentId(),
-                page.seq(),
-                page.offsetBytes(),
-                page.totalBytes(),
-                page.data().length,
-                Base64.getEncoder().encodeToString(page.data()),
-                page.mediaType(),
-                page.fileName(),
-                isTextual(page.mediaType()) ? utf8(page.data()) : null);
-    }
-
     private static List<KeptFile> keptFiles(List<UploadCommands.KeptFile> files) {
         return files.stream()
                 .map(f -> new KeptFile(f.seq(), f.fileName(), f.mediaType(), f.size(), f.sha256()))
                 .toList();
     }
 
-    private static boolean isTextual(String mediaType) {
-        String type = mediaType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
-        return type.startsWith("text/") || "application/json".equals(type) || type.endsWith("+json");
-    }
-
-    private static String utf8(byte[] bytes) {
-        try {
-            return StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString();
-        } catch (CharacterCodingException notText) {
-            return null;
-        }
-    }
 }

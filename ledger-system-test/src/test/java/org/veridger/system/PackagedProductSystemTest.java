@@ -353,9 +353,9 @@ class PackagedProductSystemTest {
         JsonNode files = call(client, "artifact_status", hooked("artifact_status",
                 Map.of("attachmentId", cueSheetAttachment))).path("files");
         assertThat(files).hasSize(1);
-        JsonNode page = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", cueSheetAttachment,
-                "seq", files.get(0).path("seq").asInt(), "offsetBytes", 0, "maxBytes", 1024)));
-        assertThat(page.path("text").asString()).isEqualTo(cueSheet);
+        Path savedCue = work.resolve("downloaded-cues.txt");
+        download(cueSheetAttachment, files.get(0).path("seq").asInt(), savedCue);
+        assertThat(Files.readString(savedCue)).isEqualTo(cueSheet);
         String reviewAttachment = archiveEvidence("claude", hostId, author, "review.txt", "The cue sheet was checked.");
         JsonNode verifiedSpec = write("ledger_review", Map.of("entity", "spec", "id", specId, "expected_version", 2,
                 "to", "VERIFIED", "attachment_id", reviewAttachment, "reason", REASON));
@@ -408,7 +408,6 @@ class PackagedProductSystemTest {
 
         String attachmentId = begun.path("attachmentId").asString();
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
-        int chunkSize = begun.path("maxChunkBytes").asInt();
         byte[] first = Arrays.copyOf(bytes.getFirst(), 2);
         assertMultipartGuards(uploadId, first);
         call(client, "artifact_chunk", Map.of("uploadId", uploadId, "sequence", 0,
@@ -437,18 +436,29 @@ class PackagedProductSystemTest {
             assertThat(file.path("size").asLong()).isEqualTo(bytes.get(seq).length);
         }
         for (int seq : List.of(0, 1, 94)) {
-            Map<String, Object> read = hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq,
-                    "offsetBytes", 0, "maxBytes", chunkSize));
-            JsonNode page = call(client, "artifact_read", read);
-            byte[] received = Base64.getDecoder().decode(page.path("data").asString());
-            assertThat(received).isEqualTo(Arrays.copyOf(bytes.get(seq), Math.min(chunkSize, bytes.get(seq).length)));
+            Path saved = work.resolve("downloaded-" + seq + ".bin");
+            download(attachmentId, seq, saved);
+            assertThat(Files.readAllBytes(saved)).isEqualTo(bytes.get(seq));
         }
-        JsonNode tail = call(client, "artifact_read", hooked("artifact_read",
-                Map.of("attachmentId", attachmentId, "seq", 0, "offsetBytes", chunkSize, "maxBytes", chunkSize)));
-        assertThat(Base64.getDecoder().decode(tail.path("data").asString()))
-                .isEqualTo(Arrays.copyOfRange(bytes.getFirst(), chunkSize, bytes.getFirst().length));
     }
 
+    private void download(String attachmentId, int seq, Path target) throws IOException {
+        JsonNode plan = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq)));
+        assertThat(plan.has("text")).isFalse();
+        assertThat(plan.has("data")).isFalse();
+        Path serialized = Files.writeString(work.resolve("download-plan.json"), mapper.writeValueAsString(plan));
+        try {
+            JavaProcess.Result result = cli(false, null, "attachments-download", "--plan=" + serialized, "--out=" + target,
+                    "--url=http://127.0.0.1:" + port + "/mcp");
+            assertThat(result.exit()).as(result.streams()).isZero();
+            assertThat(result.out()).doesNotContain(plan.path("downloadTicket").asString());
+            JsonNode receipt = mapper.readTree(result.out());
+            assertThat(receipt.path("path").asString()).isEqualTo(target.toString());
+            assertThat(receipt.path("sha256").asString()).isEqualTo(plan.path("sha256").asString());
+        } finally {
+            Files.deleteIfExists(serialized);
+        }
+    }
 
     private void assertMultipartGuards(String uploadId, byte[] part) throws Exception {
         String boundary = "test-" + UUID.randomUUID();

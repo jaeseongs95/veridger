@@ -33,7 +33,7 @@
 | `artifact_chunk` | 다음 청크(최대 262144바이트, base64)를 `chunkSha256`과 함께 보냅니다. `uploadId`, `sequence`, `chunkSha256`으로 멱등입니다(`operationKey` 없음) |
 | `artifact_finish` | 선언한 파일 크기와 SHA-256을 모두 대조하고 첨부 번들을 봉인합니다. `attachmentId`로 멱등입니다(`operationKey` 없음) |
 | `artifact_status` | `uploadId`나 `attachmentId`의 상태, 크기, SHA-256, 만료, 진행률을 조회합니다(경로나 저장 키는 노출하지 않음) |
-| `artifact_read` | 봉인된 첨부에서 파일 `seq`의 한 페이지를 복호화·검증해 읽습니다 |
+| `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비합니다 |
 
 읽기 도구(증명과 부여가 필요하지 않습니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회입니다).
 
@@ -166,7 +166,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 새 산출물, 독립 검수와 반려, 근거가 필요한 상태 변경은 서버에서 확정한 `attachment_id`로 기록합니다. 상태 변경의 `evidence_uri`·`evidence_sha256`과 사례 기록의 `evidence`는 해당 첨부의 참고 정보입니다. 파일 없이 사례의 관찰 내용이나 정정 이유만 기록할 수 있습니다. `ledger_batch`의 작성자 연산에도 같은 규칙이 적용됩니다. 기록 작성자가 업로드를 완료한 첨부만 연결할 수 있습니다.
 
-산출물과 관측 사례의 상세 또는 `ledger_history`에서 `attachment_id`를 확인합니다. `artifact_status`로 파일 목록과 순번을 확인한 뒤 `artifact_read`로 읽습니다. 활성 권한을 가진 업로더와 연결된 프로젝트의 활성 권한을 가진 세션이 파일을 조회할 수 있습니다. 기존 로컬 참조는 이력과 상세에서 확인할 수 있습니다.
+산출물과 관측 사례의 상세 또는 `ledger_history`에서 `attachment_id`를 확인합니다. `artifact_status`로 파일 목록과 순번을 확인한 뒤 `artifact_read`로 로컬 다운로드를 준비합니다. 활성 권한을 가진 업로더와 연결된 프로젝트의 활성 권한을 가진 세션이 파일을 조회할 수 있습니다. 기존 로컬 참조는 이력과 상세에서 확인할 수 있습니다.
 
 - **로컬 파일 업로드.** UTF-8 목록 파일에 한 줄당 경로 하나를 적습니다. 상대 경로는 목록 파일이 있는 폴더 기준입니다.
   `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`를 실행하고 출력 JSON을
@@ -179,7 +179,11 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   전송에 쓰는 `staging.json`은 비공개로 보관합니다. MCP 앞에 프록시가 있다면 같은 주소와 경로 접두사에서
   `/attachments/upload-chunk`도 전달해야 합니다.
 - **MCP 도구로 전송.** 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다.
-  확정 후 `artifact_status`로 파일 순번을 확인하고 `artifact_read`의 `seq`로 읽습니다. 기본 순번은 `0`입니다.
+- **원본 다운로드.** `artifact_read`에 `attachmentId`와 `seq`(기본값 `0`)를 넣습니다. 응답의 `data` 객체를 `download.json`에 비공개로 저장합니다.
+  `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>]`를 실행합니다.
+  CLI는 크기와 SHA-256을 검증하고 원본을 저장한 절대 경로를 반환합니다. 그 파일에서 필요한 부분을 읽습니다.
+  티켓의 유효 기간은 5분입니다. 서버는 전송 전에 세션의 활성 권한을 다시 확인합니다. 만료되거나 서버가 재시작되면 새 티켓을 요청하세요.
+  프록시를 사용한다면 `/attachments/download` 경로와 Bearer 인증 및 `X-Veridger-Download` 헤더를 전달합니다.
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
 - **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-cli attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-cli attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
 - **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).

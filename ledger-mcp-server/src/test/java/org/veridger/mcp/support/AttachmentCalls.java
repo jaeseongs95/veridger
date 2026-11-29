@@ -78,11 +78,11 @@ public final class AttachmentCalls {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Read(String attachmentId, Integer seq, Long offsetBytes, Long maxBytes,
+    public record Read(String attachmentId, Integer seq,
             @JsonProperty("_hostAttestation") String hostAttestation) {
 
-        public static Read of(String attachmentId, long offsetBytes, long maxBytes, String author) {
-            return new Read(attachmentId, null, offsetBytes, maxBytes, author);
+        public static Read of(String attachmentId, String author) {
+            return new Read(attachmentId, null, author);
         }
     }
 }

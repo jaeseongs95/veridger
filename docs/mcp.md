@@ -36,7 +36,7 @@ Attachment tools. Use a session with a live grant to start, seal, inspect a seal
 | `artifact_chunk` | send the next chunk (at most 262144 bytes, base64) with `chunkSha256`; idempotent by `uploadId`, `sequence` and `chunkSha256` (no `operationKey`) |
 | `artifact_finish` | verify every declared file size and SHA-256 and seal the attachment bundle; idempotent by `attachmentId` (no `operationKey`) |
 | `artifact_status` | inspect the state, size, SHA-256, expiry and progress of an `uploadId` or `attachmentId` (never a path or storage key) |
-| `artifact_read` | read one decrypted, integrity-checked page of file `seq` in a sealed attachment |
+| `artifact_read` | prepare local download of file `seq` in a sealed attachment |
 
 Read tools (no attestation and no grant; structured queries that replace the raw SQL tools of 1.x):
 
@@ -175,7 +175,7 @@ A case observation or correction may consist of text alone. Author operations in
 The session that writes the record must have finalized the attachment it links.
 
 Find `attachment_id` in deliverable or case details or in `ledger_history`. Use `artifact_status` for the file list and sequence
-numbers, then `artifact_read` for file contents. The uploader and sessions with a live grant on a linked project can read the files.
+numbers, then `artifact_read` to prepare a local download. The uploader and sessions with a live grant on a linked project can read the files.
 The history and detail views retain source references on older records.
 
 - **Upload local files.** Write one path per line in a UTF-8 file. Relative paths resolve from the list's directory.
@@ -189,7 +189,11 @@ The history and detail views retain source references on older records.
   Keep the staging JSON private until the transfer is complete. If the MCP endpoint is proxied, forward
   `/attachments/upload-chunk` on the same host and path prefix.
 - **MCP-only transfer.** Use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status` to resume.
-  After sealing, `artifact_status` lists sequence numbers and `artifact_read` reads a file by `seq` (default `0`).
+- **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
+  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>]`.
+  The CLI saves the original after verifying size and SHA-256 and prints its local path. Read the necessary parts of the saved file.
+  The ticket expires after five minutes and the server checks the session's live grants again before transfer. Request a new ticket after expiry
+  or server restart. If using a proxy, forward `/attachments/download` with the bearer and `X-Veridger-Download` headers.
 - **Storage.** The database holds only bundle/file metadata and storage copy revisions (`upload_staging`, `attachment`,
   `attachment_file`, `attachment_storage`; no body column, no foreign key). Each file copy is under `ledger.attachments.directory`,
   named by 128 random bits, with no extension and no original name, encrypted with AES-256-GCM in segments (one per chunk, the

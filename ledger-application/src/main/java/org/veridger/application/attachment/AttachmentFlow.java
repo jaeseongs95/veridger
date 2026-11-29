@@ -2,6 +2,8 @@
 
 package org.veridger.application.attachment;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -10,6 +12,7 @@ import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Chunk;
 import org.veridger.application.attachment.UploadCommands.Finished;
+import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Page;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
@@ -25,6 +28,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.UploadStaging;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -141,6 +145,29 @@ public class AttachmentFlow {
                     "attachmentId");
         }
         return hasUpload ? uploadStatus(actor, uploadId) : attachmentStatus(actor, attachmentId);
+    }
+
+    /** Authorizes a download request without opening the file body. */
+    public DownloadMetadata downloadMetadata(String actor, String attachmentId, int seq) {
+        var authorized = service.authorizeFile(actor, attachmentId, seq);
+        var file = authorized.view().file();
+        return new DownloadMetadata(authorized.reader(), new KeptFile(file.seq(), file.fileName(), file.mediaType(),
+                file.sizeBytes(), file.contentSha256().hex()));
+    }
+
+    public record DownloadMetadata(AuthorId reader, KeptFile file) {
+    }
+
+    public FileView authorizeDownload(AuthorId reader, String attachmentId, int seq) {
+        return service.downloadView(reader, attachmentId, seq);
+    }
+
+    public void copyDownload(FileView view, OutputStream output) throws IOException {
+        long written = store.at(view.current().storageDirectory())
+                .stream(view.current().storageKey(), view.current().keyId(), output);
+        if (written != view.file().sizeBytes()) {
+            throw new IOException("Attachment length does not match the verified file");
+        }
     }
 
     public Page read(String actor, String attachmentId, int seq, long offsetBytes, int maxBytes) {

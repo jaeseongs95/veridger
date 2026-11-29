@@ -53,10 +53,9 @@ class AttachmentCatalogTest {
                 new Expected("artifact_status", List.of("uploadId", "attachmentId"), List.of(),
                         List.of("kind", "uploadId", "attachmentId", "seq", "state", "fileName", "mediaType", "size",
                                 "sha256", "expiresAt", "received", "sequence", "files")),
-                new Expected("artifact_read", List.of("attachmentId", "seq", "offsetBytes", "maxBytes"),
-                        List.of("attachmentId", "offsetBytes", "maxBytes"),
-                        List.of("attachmentId", "seq", "offsetBytes", "totalBytes", "size", "data", "mediaType",
-                                "fileName", "text")));
+                new Expected("artifact_read", List.of("attachmentId", "seq"), List.of("attachmentId"),
+                        List.of("attachmentId", "seq", "fileName", "mediaType", "size", "sha256",
+                                "downloadTicket", "expiresAt")));
     }
 
     private static List<String> withSharedOptions(List<String> keys) {
@@ -110,8 +109,6 @@ class AttachmentCatalogTest {
         assertThat(chunk.get("sequence").type()).isEqualTo("integer");
         assertThat(chunk.get("data").type()).isEqualTo("string");
         assertThat(read.get("seq").type()).isEqualTo("integer");
-        assertThat(read.get("offsetBytes").type()).isEqualTo("integer");
-        assertThat(read.get("maxBytes").type()).isEqualTo("integer");
     }
 
     @ParameterizedTest(name = "{0}")
