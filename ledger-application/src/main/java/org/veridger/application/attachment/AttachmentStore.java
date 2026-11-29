@@ -128,7 +128,7 @@ public class AttachmentStore {
         this.installationDefault = installationDefault;
     }
 
-    /** Legacy rows use the installation directory. New rows can name a provisioned directory. */
+    /** Rows without a selected directory use the installation directory. */
     public AttachmentStore at(String storageDirectory) {
         return storageDirectory == null ? this
                 : new AttachmentStore(properties, files, keys, cipher, Path.of(storageDirectory), false);

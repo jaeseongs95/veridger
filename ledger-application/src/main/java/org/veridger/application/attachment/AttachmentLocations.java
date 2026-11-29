@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Selects a host-provisioned directory for new uploads without moving earlier files. */
 @Service
 @ConditionalOnAttachments
+@Transactional(readOnly = true)
 public class AttachmentLocations {
 
     public enum Change {
@@ -74,12 +75,12 @@ public class AttachmentLocations {
             return Change.NOT_ALLOWED;
         }
         path = path.normalize();
-        boolean useDefault = path.equals(properties.directory());
+        boolean useDefault = Objects.equals(path, properties.directory());
         if (!useDefault && (overlaps(path, properties.directory()) || overlaps(path, properties.keyDirectory()))) {
             return Change.OVERLAPPING;
         }
         try {
-            if (!useDefault && (!path.equals(path.toRealPath()) || !Files.isWritable(path)
+            if (!useDefault && (!Objects.equals(path, path.toRealPath()) || !Files.isWritable(path)
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
             }
@@ -94,7 +95,7 @@ public class AttachmentLocations {
         if (!useDefault) {
             Path candidate = path;
             if (locations.registered().stream().map(Path::of)
-                    .anyMatch(other -> !candidate.equals(other) && overlaps(candidate, other))) {
+                    .anyMatch(other -> !Objects.equals(candidate, other) && overlaps(candidate, other))) {
                 return Change.OVERLAPPING;
             }
         }
