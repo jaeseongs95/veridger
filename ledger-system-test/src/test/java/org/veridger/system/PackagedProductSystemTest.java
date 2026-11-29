@@ -336,15 +336,25 @@ class PackagedProductSystemTest {
         assertThat(spec.path("author").asString()).isEqualTo(secondAuthor);
         specBeforeComplete = row("SELECT title, status, version FROM " + schema + ".spec WHERE id = '" + specId + "'");
 
+        String cueSheet = "Cue sheet for the final scene.";
+        String cueSheetAttachment = archiveEvidence("codex", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
         JsonNode deliverable = writeAs("codex", secondHostId, secondAuthor, "ledger_record_deliverable", Map.of("target_entity", "spec",
                 "target_id", specId, "kind", "document", "deliverable_ref", "doc:lighting-sheet-v1",
-                "summary", "final lighting cue sheet", "mark_done", true, "reason", REASON));
+                "summary", "final lighting cue sheet", "mark_done", true, "reason", REASON,
+                "attachment_id", cueSheetAttachment));
         assertThat(deliverable.path("target_state").asString()).isEqualTo("COMPLETED");
         assertThat(deliverable.path("version").asLong()).isEqualTo(2);
         specBeforeVerify = row("SELECT title, status, version FROM " + schema + ".spec WHERE id = '" + specId + "'");
 
+        JsonNode files = call(client, "artifact_status", hooked("artifact_status",
+                Map.of("attachmentId", cueSheetAttachment))).path("files");
+        assertThat(files).hasSize(1);
+        JsonNode page = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", cueSheetAttachment,
+                "seq", files.get(0).path("seq").asInt(), "offsetBytes", 0, "maxBytes", 1024)));
+        assertThat(page.path("text").asString()).isEqualTo(cueSheet);
+        String reviewAttachment = archiveEvidence("claude", hostId, author, "review.txt", "The cue sheet was checked.");
         JsonNode verifiedSpec = write("ledger_review", Map.of("entity", "spec", "id", specId, "expected_version", 2,
-                "to", "VERIFIED", "evidence_uri", "evidence://lighting-review-1", "reason", REASON));
+                "to", "VERIFIED", "attachment_id", reviewAttachment, "reason", REASON));
         assertThat(verifiedSpec.path("to").asString()).isEqualTo("VERIFIED");
         assertThat(verifiedSpec.path("version").asLong()).isEqualTo(3);
 
@@ -355,6 +365,7 @@ class PackagedProductSystemTest {
         JsonNode specDetail = call(client, "ledger_spec", Map.of("id", specId));
         assertThat(specDetail.path("status").asString()).isEqualTo("VERIFIED");
         assertThat(specDetail.path("deliverables")).hasSize(1);
+        assertThat(specDetail.path("deliverables").get(0).path("attachment_id").asString()).isEqualTo(cueSheetAttachment);
 
         JsonNode history = call(client, "ledger_history", Map.of("project", projectId, "include_before", true));
         List<String> ops = new ArrayList<>();
@@ -362,6 +373,7 @@ class PackagedProductSystemTest {
         assertThat(ops).containsExactly("CREATE", "EDIT", "CREATE", "TRANSITION", "CREATE", "CREATE",
                 "TRANSITION", "TRANSITION");
         assertThat(history.path("items").get(1).path("before_data").path("title").asString()).isEqualTo("first title");
+        assertThat(history.path("items").get(7).path("attachment_id").asString()).isEqualTo(reviewAttachment);
         assertThat(call(client, "ledger_projects", Map.of()).path("items").toString()).contains(projectId);
     }
 
@@ -542,6 +554,25 @@ class PackagedProductSystemTest {
 
     private JsonNode write(String tool, Map<String, Object> input) throws IOException {
         return writeAs("claude", hostId, author, tool, input);
+    }
+
+    private String archiveEvidence(String hookClient, String sessionId, String expectedAuthor, String filename,
+            String text) throws IOException {
+        Path file = Files.writeString(work.resolve(filename), text, StandardCharsets.UTF_8);
+        JavaProcess.Result prepared = cli(false, null, "attachments-prepare", file.toString());
+        assertThat(prepared.exit()).as(prepared.streams()).isZero();
+        JsonNode begun = call(client, "artifact_begin", hookedAs(hookClient, sessionId, expectedAuthor,
+                "artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
+                        "files", List.of(mapper.readTree(prepared.out())))));
+        String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        JavaProcess.Result sent = cli(false, null, "attachments-send", file.toString(), "--upload-id=" + uploadId,
+                "--url=http://127.0.0.1:" + port + "/mcp");
+        assertThat(sent.exit()).as(sent.streams()).isZero();
+        String attachmentId = begun.path("attachmentId").asString();
+        JsonNode finished = call(client, "artifact_finish", hookedAs(hookClient, sessionId, expectedAuthor,
+                "artifact_finish", Map.of("attachmentId", attachmentId)));
+        assertThat(finished.path("attachmentId").asString()).isEqualTo(attachmentId);
+        return attachmentId;
     }
 
     private JsonNode writeAs(String hookClient, String sessionId, String expectedAuthor, String tool,
