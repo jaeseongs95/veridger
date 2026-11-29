@@ -21,7 +21,7 @@ class ClientCommandStdinLimitTest {
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
 
-        int exit = command.run(new String[] {"codex"},
+        int exit = command.run(new String[] {"claude"},
                 new ByteArrayInputStream(new byte[65]),
                 new PrintStream(stdout, true, StandardCharsets.UTF_8),
                 new PrintStream(stderr, true, StandardCharsets.UTF_8));

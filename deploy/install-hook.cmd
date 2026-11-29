@@ -1,5 +1,5 @@
 @echo off
-rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Codex, Claude Code, and Gemini/Antigravity on
+rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Claude Code and Gemini/Antigravity on
 rem Windows. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
 rem verifies every artifact explicitly against SHA256SUMS, stops any running resident hook before copying into a
 rem versioned directory under %LOCALAPPDATA%\Programs\veridger-hook (preserving prior versions as rollback backup),
@@ -7,12 +7,12 @@ rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>]
+rem   deploy\install-hook.cmd [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=claude,antigravity] [--java=<path>]
 setlocal EnableExtensions DisableDelayedExpansion
 set "VH_VER=latest"
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
-set "VH_HOSTS=codex,claude,antigravity"
+set "VH_HOSTS=claude,antigravity"
 set "VH_JAVA="
 set "VH_SELF=%~f0"
 
@@ -122,6 +122,9 @@ if (-not $java) {
   $cmd = Get-Command java.exe -ErrorAction SilentlyContinue
   if (-not $cmd) { throw 'Java 25 is required (pass --java=<path>)' }
   $java = $cmd.Source
+}
+foreach ($requested in ($hostsCsv.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })) {
+  if (@('claude', 'antigravity', 'gemini') -notcontains $requested) { throw ('Unknown host: ' + $requested + ' (expected claude, antigravity or gemini)') }
 }
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tmp = $null
@@ -248,12 +251,6 @@ try {
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
-  if ($hosts -contains 'codex') {
-    # Codex uses the session shell on Windows. Encode an explicit invocation so both cmd and PowerShell preserve paths.
-    $codexScript = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' codex; exit `$LASTEXITCODE"
-    $codexCommand = 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codexScript))
-    Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' $codexCommand
-  }
   if ($hosts -contains 'claude') { Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" claude') }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
@@ -281,9 +278,6 @@ try {
       throw ($client + ' smoke test failed: ' + $smoke)
     }
   }
-  if ($hosts -contains 'codex') {
-    Test-HookClient 'codex' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
-  }
   if ($hosts -contains 'claude') {
     Test-HookClient 'claude' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke'
   }
@@ -291,7 +285,6 @@ try {
     Test-HookClient 'antigravity' '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke'
   }
   Write-Host ('install-hook.cmd: verified (' + $jarPath + ').')
-  Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
 } finally {
   if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -Recurse -Force -LiteralPath $tmp }
 }

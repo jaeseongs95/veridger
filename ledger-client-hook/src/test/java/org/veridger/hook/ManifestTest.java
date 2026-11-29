@@ -35,7 +35,7 @@ class ManifestTest {
     /** The JVM options of the command of the light client: a cheap, quiet JVM (R9-D0096-V, the choice is measured in the release notes). */
     private static final List<String> CLIENT_JVM_OPTIONS = List.of(
             "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xlog:disable");
-    private static final List<String> SERVERS = List.of("ledger", "test", "t0001sink", "t0001sink_isolated-01", "codex_apps");
+    private static final List<String> SERVERS = List.of("ledger", "test", "t0001sink", "t0001sink_isolated-01");
     private static final List<String> READ_OPS = List.of("get", "history", "list", "search", "issues", "specs", "issue_save_extra");
 
     /** Where each client keeps its PreToolUse entries: the hooks file and the JSON pointer inside it. */
@@ -43,7 +43,6 @@ class ManifestTest {
 
     private static final Map<Client, HooksFile> HOOKS = Map.of(
             Client.CLAUDE, new HooksFile("claude/hooks/hooks.json", "/hooks/PreToolUse"),
-            Client.CODEX, new HooksFile("codex/hooks/hooks.json", "/hooks/PreToolUse"),
             Client.ANTIGRAVITY, new HooksFile("antigravity/hooks.json", "/veridger-host-attestation/PreToolUse"));
 
     private static JsonNode read(String relative) throws IOException {
@@ -75,13 +74,6 @@ class ManifestTest {
                             "mcp__" + server + "__" + server + "_" + Hosts.canonical(op))),
                     Stream.of("mcp__veridger__ledger_" + Hosts.canonical(op),
                             "mcp__ledger__veridger_" + Hosts.canonical(op)));
-            case CODEX -> Stream.concat(
-                    SERVERS.stream().flatMap(server -> Stream.of(
-                            "mcp__" + server + "__" + Hosts.canonical(op),
-                            "mcp__" + server + "__" + server + "_" + Hosts.canonical(op))),
-                    Stream.of("mcp__veridger__ledger_" + Hosts.canonical(op),
-                            "mcp__ledger__veridger_" + Hosts.canonical(op),
-                            "mcp__codex_apps__app_ledger_" + Hosts.canonical(op)));
             case ANTIGRAVITY -> Stream.of("mcp:test:" + Hosts.canonical(op), "mcp:test/" + Hosts.canonical(op),
                     "mcp:test_" + Hosts.canonical(op), "mcp:ledger_" + Hosts.canonical(op),
                     "mcp:veridger:ledger_" + Hosts.canonical(op), "mcp:ledger:veridger_" + Hosts.canonical(op),
@@ -122,12 +114,10 @@ class ManifestTest {
         assertThat(matcher.matcher("call_mcp_tool").find()).isTrue();
     }
 
-    /** (client, name of the command field): Codex has a separate Windows command. */
+    /** (client, name of the command field). */
     static Stream<Arguments> commandFields() {
         return Stream.of(
                 Arguments.of(Client.CLAUDE, "command"),
-                Arguments.of(Client.CODEX, "command"),
-                Arguments.of(Client.CODEX, "commandWindows"),
                 Arguments.of(Client.ANTIGRAVITY, "command"));
     }
 
@@ -141,8 +131,7 @@ class ManifestTest {
         assertThat(m.group(4)).as("argument of " + text).isEqualTo(client.argument());
         Path root = STAGING.resolve(client.argument());
         String path = m.group(2) != null ? m.group(2) : m.group(3);
-        String resolved = path.replace("${CLAUDE_PLUGIN_ROOT}", root.toString()).replace("${PLUGIN_ROOT}", root.toString())
-                .replace("%PLUGIN_ROOT%", root.toString());
+        String resolved = path.replace("${CLAUDE_PLUGIN_ROOT}", root.toString());
         Path jar = resolved.startsWith("./") ? root.resolve(resolved.substring(2)) : Path.of(resolved);
         assertThat(jar.getFileName().toString()).isEqualTo("ledger-client-hook.jar");
         assertThat(jar).as(text).isRegularFile();
@@ -171,28 +160,19 @@ class ManifestTest {
     static Stream<Arguments> pathVariables() {
         return Stream.of(
                 Arguments.of(Client.CLAUDE, "command", "${CLAUDE_PLUGIN_ROOT}/lib/ledger-client-hook.jar"),
-                Arguments.of(Client.CODEX, "command", "${PLUGIN_ROOT}/lib/ledger-client-hook.jar"),
-                Arguments.of(Client.CODEX, "commandWindows", "%PLUGIN_ROOT%/lib/ledger-client-hook.jar"),
                 Arguments.of(Client.ANTIGRAVITY, "command", "./lib/ledger-client-hook.jar"));
     }
 
     @ParameterizedTest
     @MethodSource("pathVariables")
-    @DisplayName("HK-010 the path variables are each host's own: CLAUDE_PLUGIN_ROOT, PLUGIN_ROOT / %PLUGIN_ROOT%, relative for Antigravity")
+    @DisplayName("HK-010 the path variables are each host's own: CLAUDE_PLUGIN_ROOT, relative for Antigravity")
     void pathVariablesAreTheHostsOwn(Client client, String field, String expected) throws IOException {
         assertThat(command(client).path(field).stringValue()).contains(expected);
-    }
-
-    @Test
-    @DisplayName("HK-010 Codex on Windows starts java through cmd.exe /d /c")
-    void codexWindowsCommandUsesCmd() throws IOException {
-        assertThat(command(Client.CODEX).path("commandWindows").stringValue()).startsWith("cmd.exe /d /c java ").contains(" -jar ");
     }
 
     static Stream<Arguments> pluginNames() {
         return Stream.of(
                 Arguments.of("claude/.claude-plugin/plugin.json", "veridger"),
-                Arguments.of("codex/plugin.json", "veridger-host-attestation"),
                 Arguments.of("antigravity/plugin.json", "veridger-host-attestation"));
     }
 
@@ -206,7 +186,6 @@ class ManifestTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "claude/hooks/hooks.json", "claude/.claude-plugin/plugin.json", "claude/README.md", "claude/README.ko.md",
-            "codex/hooks/hooks.json", "codex/plugin.json", "codex/README.md", "codex/README.ko.md",
             "antigravity/hooks.json", "antigravity/plugin.json", "antigravity/README.md", "antigravity/README.ko.md"})
     @DisplayName("HK-010 the manifests and READMEs no longer mention Node or .mjs")
     void noNode(String file) throws IOException {
@@ -279,7 +258,7 @@ class ManifestTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "claude/.claude-plugin/plugin.json", "codex/plugin.json", "antigravity/plugin.json" })
+    @ValueSource(strings = { "claude/.claude-plugin/plugin.json", "antigravity/plugin.json" })
     @DisplayName("FUP-CLI-03 the version of every plugin is the version of the release")
     void pluginVersionIsTheRelease(String file) throws IOException {
         assertThat(read(file).path("version").stringValue())
@@ -300,7 +279,7 @@ class ManifestTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "claude/hooks/hooks.json", "claude/.claude-plugin/plugin.json", "codex/hooks/hooks.json", "antigravity/hooks.json"})
+            "claude/hooks/hooks.json", "claude/.claude-plugin/plugin.json", "antigravity/hooks.json"})
     @DisplayName("HK-010 the staged plugin directories carry the manifests")
     void stagedDirectoryHasTheManifests(String file) {
         assertThat(STAGING.resolve(file)).isRegularFile();

@@ -8,11 +8,10 @@ In the host's MCP settings, register a Streamable HTTP server with the instance'
 
 ## Install or update the hook
 
-Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=codex,claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=codex,claude,antigravity` on Windows. Keep only the host names you use. `--version=vX.Y.Z` selects a specific release.
+Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=claude,antigravity` on Windows. Keep only the host names you use. `--version=vX.Y.Z` selects a specific release.
 
 | Host | Hook configuration and session identity |
 |---|---|
-| [Codex](../clients/codex/README.md) | Review and trust the installed hook in `/hooks`. Grants use `codex:<session_id>`. |
 | [Claude Code](../clients/claude/README.md) | Load the hook in Claude Code's `PreToolUse` configuration. Grants use `claude:<session_id>`. |
 | [Antigravity](../clients/antigravity/README.md) | Load the Antigravity hook. The installer uses `antigravity` and grants use `gemini:<conversationId>`. |
 
@@ -28,17 +27,17 @@ The vendor pages describe plugin and manual installation. Keep `ledger-client-ho
 
 The hook is two programs that lie next to each other in the plugin folder. The hosts run the **light client**,
 `ledger-client-hook.jar`, which serves all clients; the first argument selects the client:
-`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
+`java -jar ledger-client-hook.jar claude` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
 logging library) and, for every call, carries the input of the host over the loopback to the **resident program**,
 `ledger-hook-resident.jar` (a Spring Boot application), and prints what that answers. What the host sees did not change: the host
 JSON on the standard input, only the answer on the standard output (no JVM line, no log line), the exit codes and what a failure
-means. The plugin directories are in `clients/claude`, `clients/codex` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download and verify `SHA256SUMS` for both hook JARs, safely merge Codex, Claude, and Antigravity hook configurations with backups, and run a live smoke test. The hook
+means. The plugin directories are in `clients/claude` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download and verify `SHA256SUMS` for both hook JARs, safely merge Claude and Antigravity hook configurations with backups, and run a live smoke test. The hook
 needs a Java 25 runtime on the `PATH` of the client host; with no hook, or a failing hook, a write is refused with
 `HOST_ATTESTATION_REQUIRED`.
 
 The hook stamps only the thirteen write tools and five attachment tools, named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>`
-(Codex Apps: `mcp__codex_apps__app_<app>_ledger_<op>`). The value of `_hostAttestation` is `<vendor>:<session-id>` (for example
-`claude:1f2e3d4c` or `codex:9a8b7c6d`). If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`).
+The value of `_hostAttestation` is `<vendor>:<session-id>` (for example
+`claude:1f2e3d4c` or `gemini:9a8b7c6d`). If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`).
 
 - The resident program is started by the first call and needs no installation step: when the address file is missing, names a process
   that is gone (the process id and the start time must both match, so a reused id is not taken for it) or does not answer, the client

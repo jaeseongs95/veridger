@@ -7,7 +7,7 @@
 - **Author identity is stamped by the host hook, not claimed by the model.** Every MCP request authenticates over HTTP with the
   configured `Bearer` token `ledger.mcp.token`, and every write call and `ledger_whoami` carries the reserved key `_hostAttestation`
   set to `<vendor>:<session-id>`, which the client host hook stamps and models must omit. For example, the author is `claude:1f2e3d4c`
-  or `codex:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument.
+  or `gemini:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument.
 - **Writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
   the admin web). Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and project versions have corresponding scopes. Author-side state changes and relationships require

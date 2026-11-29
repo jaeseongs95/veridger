@@ -41,7 +41,7 @@ class LegacyRemovalTest {
             "sql/16_common_code.sql", "sql/17_created_by.sql", "sql/20_api.sql", "tests/admin-ui.mjs",
             "tests/claude-hook.mjs", "tests/e2e.mjs", "tests/e2e.sh", "tests/host-attestation.mjs",
             "tests/upgrade-atomicity.sh", "tests/category-legacy-fixture.json",
-            "clients/claude/hooks/host-attestation.mjs", "clients/codex/scripts/ledger-host-attestation.mjs",
+            "clients/claude/hooks/host-attestation.mjs",
             "clients/antigravity/scripts/ledger-host-attestation.mjs", "bin", "web", "mcp", "sql", "tests" })
     @DisplayName("FUP-1X-01 no file of the 1.x implementation and none of its five directories is in the tree")
     void theOneXFilesAreGone(String path) {

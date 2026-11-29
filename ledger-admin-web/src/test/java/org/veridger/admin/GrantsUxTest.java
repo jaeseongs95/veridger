@@ -217,12 +217,18 @@ class GrantsUxTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).contains("id=\"enrolled-host\"", "id=\"enrolled-session-id\"",
                 "id=\"revoke-host\"", "id=\"revoke-session-id\"");
+        // the hosts of the grant form are the two clients that exist; the first one is selected for a new grant
+        String enrolledSelect = page.substring(page.indexOf("id=\"enrolled-host\""));
+        enrolledSelect = enrolledSelect.substring(0, enrolledSelect.indexOf("</select>"));
+        List<String> hostOptions = java.util.regex.Pattern.compile("<option value=\"([^\"]*)\"").matcher(enrolledSelect)
+                .results().map(match -> match.group(1)).toList();
+        assertThat(hostOptions).startsWith("claude", "gemini");
 
         // Grant using split host + sessionId (with redundant host prefix pasted in sessionId)
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "codex", "sessionId", "codex:" + sid,
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "gemini", "sessionId", "gemini:" + sid,
                 "project", project.project(), "scopes", "issue", "scopes", "task"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grants.live("codex:" + sid)).extracting(g -> g.scope().token())
+        assertThat(grants.live("gemini:" + sid)).extracting(g -> g.scope().token())
                 .containsExactlyInAnyOrder("issue", "task");
 
         // Grant using custom host
@@ -234,23 +240,23 @@ class GrantsUxTest {
         // Session card renders host badge and session id cleanly
         String withCards = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(withCards).contains("badge-host", "codex", sid, "data-author=\"codex:" + sid + "\"");
+        assertThat(withCards).contains("badge-host", "gemini", sid, "data-author=\"gemini:" + sid + "\"");
 
         // Revoke using split host + sessionId
-        browser.perform(browser.form("/grants/revoke", Form.of("host", "codex", "sessionId", sid,
+        browser.perform(browser.form("/grants/revoke", Form.of("host", "gemini", "sessionId", sid,
                 "project", project.project()), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grants.live("codex:" + sid)).isEmpty();
+        assertThat(grants.live("gemini:" + sid)).isEmpty();
 
         // Locked session-card submission (host disabled/omitted, combined hidden author preserved) works for grant & revoke
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", "codex:" + sid, "sessionId", sid,
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", "gemini:" + sid, "sessionId", sid,
                 "project", project.project(), "scopes", "deliverable"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grants.live("codex:" + sid)).extracting(g -> g.scope().token()).containsExactly("deliverable");
-        browser.perform(browser.form("/grants/revoke", Form.of("author", "codex:" + sid, "sessionId", sid,
+        assertThat(grants.live("gemini:" + sid)).extracting(g -> g.scope().token()).containsExactly("deliverable");
+        browser.perform(browser.form("/grants/revoke", Form.of("author", "gemini:" + sid, "sessionId", sid,
                 "project", project.project()), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grants.live("codex:" + sid)).isEmpty();
+        assertThat(grants.live("gemini:" + sid)).isEmpty();
 
         // HTML 4xx preserves custom host and sessionId in recovery modal
         String recovery = browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "custom",

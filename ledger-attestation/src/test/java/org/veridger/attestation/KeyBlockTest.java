@@ -37,11 +37,11 @@ class KeyBlockTest {
     @Test
     @DisplayName("ATT-040 the four lines as the hook prints them are a block: server, author, canonical public key, fingerprint; the lines may come in any order, blank lines, CRLF and white space are ignored, the fingerprint in upper case is the same")
     void aBlockIsRead() {
-        KeyBlock expected = new KeyBlock("codex_apps.ledger", "codex:s-1", KEY, FINGERPRINT);
+        KeyBlock expected = new KeyBlock("test.ledger", "gemini:s-1", KEY, FINGERPRINT);
 
-        assertThat(KeyBlock.parse(block("codex_apps.ledger", "codex:s-1", KEY, FINGERPRINT))).isEqualTo(expected);
+        assertThat(KeyBlock.parse(block("test.ledger", "gemini:s-1", KEY, FINGERPRINT))).isEqualTo(expected);
         assertThat(KeyBlock.parse("\r\n  fingerprint:   " + FINGERPRINT.toUpperCase(java.util.Locale.ROOT)
-                + "  \r\n\r\npublic-key:" + KEY + "\r\nauthor: codex:s-1\r\nserver:\tcodex_apps.ledger\r\n\r\n"))
+                + "  \r\n\r\npublic-key:" + KEY + "\r\nauthor: gemini:s-1\r\nserver:\ttest.ledger\r\n\r\n"))
                 .isEqualTo(expected);
         assertThat(KeyBlock.isBlock(block("ledger", "claude:a", KEY, FINGERPRINT))).isTrue();
         assertThat(KeyBlock.isBlock("  public-key: " + KEY)).isTrue();

@@ -7,7 +7,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
- * The PreToolUse event of Claude Code and Codex, bound by Jackson. Fields of the wrong type are {@code null};
+ * The PreToolUse event of Claude Code, bound by Jackson. Fields of the wrong type are {@code null};
  * unknown fields are ignored.
  *
  * @param toolInput the model's tool arguments. Arbitrary JSON the hook must give back unchanged except for the

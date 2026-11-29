@@ -307,7 +307,7 @@ class ReadDetailTest {
     @DisplayName("MCR-T01: a task names the session that completed it, not the one that sent it back")
     void t01_taskDetail(Scenario s) {
         var fields = s.taskFields("t");
-        fields.put("owner_actor_id", "codex:owner1");
+        fields.put("owner_actor_id", "antigravity:owner1");
         fields.put("origin_ref", "ref-1");
         SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
         SaveResult i = s.newIssue("i");
@@ -330,7 +330,7 @@ class ReadDetailTest {
         assertThat(detail.purpose()).isEqualTo("purpose of t");
         assertThat(detail.successCondition()).isEqualTo("success of t");
         assertThat(detail.originRef()).isEqualTo("ref-1");
-        assertThat(detail.ownerActorId()).isEqualTo("codex:owner1");
+        assertThat(detail.ownerActorId()).isEqualTo("antigravity:owner1");
         assertThat(detail.state()).isEqualTo("COMPLETED");
         assertThat(detail.version()).isEqualTo(4);
         assertThat(detail.completedBy()).isEqualTo(Scenario.AUTHOR);

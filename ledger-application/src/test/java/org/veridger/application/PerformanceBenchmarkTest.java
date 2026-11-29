@@ -137,7 +137,7 @@ class PerformanceBenchmarkTest {
         nested.put("list", List.of(1, 2L, -3, "txt", Map.of("k2", true, "k1", false)));
 
         Map<String, Object> argsWithReserved = new LinkedHashMap<>();
-        argsWithReserved.put("_hostAttestation", "codex:ignored-in-digest");
+        argsWithReserved.put("_hostAttestation", "antigravity:ignored-in-digest");
         argsWithReserved.put("operationKey", "op-1234567890123456");
         argsWithReserved.put("payload", nested);
 

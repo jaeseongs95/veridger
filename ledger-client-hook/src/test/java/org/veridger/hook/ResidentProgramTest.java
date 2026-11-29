@@ -64,16 +64,16 @@ class ResidentProgramTest {
     private static final JsonNode INPUT = Json.tree(Map.of("note", "한글 😀 é"));
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
-    private final CodexHost codex = new CodexHost();
-    private final byte[] stdin = codex.event(codex.toolName("issue_save"), INPUT);
+    private final ClaudeHost claude = new ClaudeHost();
+    private final byte[] stdin = claude.event(claude.toolName("issue_save"), INPUT);
 
     /** One call, which must be answered with a valid attestation; returns the answer. */
     private Run answered(HookJar jar) throws IOException {
-        Run run = jar.run(stdin, "codex");
+        Run run = jar.run(stdin, "claude");
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
-        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", INPUT, run);
-        assertThat(run.document()).isEqualTo(codex.allowed(INPUT, stamp.token()));
+        Attestations.Stamp stamp = jar.stamp(claude, "issue_save", INPUT, run);
+        assertThat(run.document()).isEqualTo(claude.allowed(INPUT, stamp.token()));
         return run;
     }
 
@@ -114,7 +114,7 @@ class ResidentProgramTest {
         answered(jar);
         Path classLog = workspace.work().resolve("client-class-load.log");
         // -Xshare:off: every class names the module it comes from (jrt:/java.base), where the shared archive would hide it
-        Run run = jar.start(HookJar.JAVA, List.of("-Xshare:off", "-Xlog:class+load:file=" + classLog), Map.of(), stdin, "codex")
+        Run run = jar.start(HookJar.JAVA, List.of("-Xshare:off", "-Xlog:class+load:file=" + classLog), Map.of(), stdin, "claude")
                 .run();
         assertThat(run.exit()).isZero();
         assertThat(run.err()).isEmpty();
@@ -158,7 +158,7 @@ class ResidentProgramTest {
     void theResidentProgramOutlivesTheCallAndDoesNotHoldItsPipes(HookJar jar, TestWorkspace workspace) throws Exception {
         // real pipes, not files: a program that kept a handle of the pipe would keep the host waiting for the end of the stream
         Path cwd = Files.createTempDirectory(workspace.work(), "pipes");
-        ProcessBuilder builder = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "codex");
+        ProcessBuilder builder = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "claude");
         Process client = builder.start();
         client.getOutputStream().write(stdin);
         client.getOutputStream().close();
@@ -187,7 +187,7 @@ class ResidentProgramTest {
     @DisplayName("R9-D0096-I when an enclosing caller invokes the light client via pipes, the started resident program does not inherit and hold the enclosing caller's stdout/stderr pipes open")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");
-        ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "codex");
+        ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "claude");
         List<String> command = enclosingCommand(target.command());
         ProcessBuilder relayBuilder = new ProcessBuilder(command).directory(cwd.toFile());
         relayBuilder.environment().clear();
@@ -427,11 +427,11 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-M a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and reaches the hook (no key is made, the program keeps running); the secret never appears in the log file or in any output")
     void onlyTheOwnerCanCallTheProgram(HookJar jar) throws Exception {
-        Run first = jar.run(new byte[0], "codex");
+        Run first = jar.run(new byte[0], "claude");
         assertThat(first.exit()).isZero();
         ResidentAddress resident = theResident(jar);
         byte[] body = new org.veridger.hookclient.Wire().encode(
-                new org.veridger.hookclient.HookCall(List.of("codex"), stdin));
+                new org.veridger.hookclient.HookCall(List.of("claude"), stdin));
         String sameLength = "x".repeat(resident.secret().length());
         String almost = resident.secret().substring(0, resident.secret().length() - 1) + (resident.secret().endsWith("A") ? "B" : "A");
 
@@ -453,7 +453,7 @@ class ResidentProgramTest {
                 .decodeAnswer(new java.io.ByteArrayInputStream(accepted.body()));
         assertThat(decoded.exit()).isZero();
         assertThat(new Run(decoded.exit(), decoded.stdout(), decoded.stderr()).out())
-                .contains(codex.author(HookFixture.HOST_ID));
+                .contains(claude.author(HookFixture.HOST_ID));
         assertThat(HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + resident.port() + "/call"))
                 .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8)))
                 .GET().build(), HttpResponse.BodyHandlers.ofByteArray()).statusCode()).as("GET").isEqualTo(405);
@@ -468,7 +468,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-M a request that declares a body beyond the limit is refused with 413 before the body is read, and a call with a body that is no call is refused with 400; the program goes on")
     void oversizedAndMalformedRequestsAreRefused(HookJar jar) throws Exception {
-        jar.run(new byte[0], "codex");
+        jar.run(new byte[0], "claude");
         ResidentAddress resident = theResident(jar);
         String credentials = Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8));
 
@@ -558,12 +558,12 @@ class ResidentProgramTest {
     @DisplayName("R9-D0096-O a resident program that nobody calls for the idle timeout ends by itself and removes its address file, and the next call starts a new one that answers; a program that is called more often than the timeout keeps running")
     void anIdleResidentProgramEnds(HookJar jar) throws Exception {
         Map<String, String> shortIdle = Map.of("LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT", "PT3S");
-        assertThat(jar.start(HookJar.JAVA, List.of(), shortIdle, stdin, "codex").run().exit()).isZero();
+        assertThat(jar.start(HookJar.JAVA, List.of(), shortIdle, stdin, "claude").run().exit()).isZero();
         ResidentAddress first = theResident(jar);
 
         for (int i = 0; i < 4; i++) {
             Thread.sleep(1_500);
-            assertThat(jar.start(HookJar.JAVA, List.of(), shortIdle, stdin, "codex").run().exit()).isZero();
+            assertThat(jar.start(HookJar.JAVA, List.of(), shortIdle, stdin, "claude").run().exit()).isZero();
         }
         assertThat(theResident(jar)).as("calls more often than the timeout keep it running").isEqualTo(first);
 
@@ -582,7 +582,7 @@ class ResidentProgramTest {
     void noProgramFileIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         Files.delete(lib.resolve("ledger-hook-resident.jar"));
-        Run run = original.using(lib.resolve("ledger-client-hook.jar")).run(stdin, "codex");
+        Run run = original.using(lib.resolve("ledger-client-hook.jar")).run(stdin, "claude");
 
         assertThat(run.exit()).isEqualTo(2);
         assertThat(run.stdout()).isEmpty();
@@ -595,7 +595,7 @@ class ResidentProgramTest {
     void aProgramThatCannotRunIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         Files.writeString(lib.resolve("ledger-hook-resident.jar"), "this is not a jar");
-        HookJar.Timed timed = original.using(lib.resolve("ledger-client-hook.jar")).start(stdin, "codex");
+        HookJar.Timed timed = original.using(lib.resolve("ledger-client-hook.jar")).start(stdin, "claude");
 
         assertThat(timed.run().exit()).isEqualTo(2);
         assertThat(timed.run().stdout()).isEmpty();
@@ -649,7 +649,7 @@ class ResidentProgramTest {
     @DisplayName("R9-D0096-S a JVM that would print a log line of its own (a shared archive that cannot be used) prints none with the options of the host command: stdout holds only the answer; without -Xlog:disable the same JVM puts that line on stdout, which is why the option is there")
     void jvmLogLinesNeverReachStdout(HookJar jar, TestWorkspace workspace) throws Exception {
         Path missingArchive = workspace.root().resolve("no-such-archive.jsa");
-        Run run = jar.start(HookJar.JAVA, List.of("-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto"), Map.of(), stdin, "codex")
+        Run run = jar.start(HookJar.JAVA, List.of("-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto"), Map.of(), stdin, "claude")
                 .run();
         assertThat(run.exit()).isZero();
         assertThat(run.err()).isEmpty();
@@ -670,7 +670,7 @@ class ResidentProgramTest {
     void oneResidentProgramPerKeyFolder(HookJar jar, TestWorkspace workspace) throws Exception {
         answered(jar);
         Path elsewhere = workspace.root().resolve("elsewhere");
-        Run other = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()), stdin, "codex").run();
+        Run other = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()), stdin, "claude").run();
         assertThat(other.exit()).isZero();
 
         assertThat(Residents.running(jar.home())).hasSize(2);

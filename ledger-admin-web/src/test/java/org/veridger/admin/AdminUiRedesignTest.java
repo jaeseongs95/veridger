@@ -46,7 +46,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AdminTest
 class AdminUiRedesignTest {
 
-    private static final String REVIEWER = "codex:admin-ui-reviewer";
+    private static final String REVIEWER = "gemini:admin-ui-reviewer";
 
     @Autowired
     private MockMvc mvc;

@@ -51,7 +51,7 @@ interface HostScenario {
 
     /**
      * The object of the answer to a direct call that carries {@code _hostAttestation}: the whole stamped arguments
-     * (Claude, Codex) or the overwrite that is merged into the host's arguments (Antigravity).
+     * (Claude) or the overwrite that is merged into the host's arguments (Antigravity).
      */
     JsonNode stampedPart(Run run);
 

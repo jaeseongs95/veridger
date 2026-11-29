@@ -49,8 +49,8 @@ import org.veridger.testing.database.ArchivedAttachment;
 public final class Scenario {
 
     public static final String AUTHOR = "claude:e2e-author";
-    public static final String REVIEWER = "codex:e2e-reviewer";
-    public static final String ISSUE_ONLY = "codex:issue-only";
+    public static final String REVIEWER = "antigravity:e2e-reviewer";
+    public static final String ISSUE_ONLY = "antigravity:issue-only";
     public static final String NOGRANT = "gemini:e2e-nogrant";
     public static final String REASON = "a reason that is long enough";
     public static final String EVIDENCE = "https://evidence.example/1";
