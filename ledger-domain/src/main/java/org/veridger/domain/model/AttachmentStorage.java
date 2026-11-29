@@ -15,5 +15,11 @@ public record AttachmentStorage(
         int rev,
         StorageKey storageKey,
         String keyId,
-        Instant createdAt) {
+        Instant createdAt,
+        String storageDirectory) {
+
+    public AttachmentStorage(String attachmentId, int seq, int rev, StorageKey storageKey, String keyId,
+            Instant createdAt) {
+        this(attachmentId, seq, rev, storageKey, keyId, createdAt, null);
+    }
 }

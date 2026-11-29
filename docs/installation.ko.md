@@ -60,6 +60,7 @@
 | `ledger.admin.update.directory` | 관리 웹 | 검증된 업데이트 JAR와 `request.properties`를 호스트 업데이터용으로 스테이징하는 디렉터리, 기본 `/etc/veridger/update` |
 | `ledger.admin.update.schema-migration-marker` | 관리 웹 | 설치기가 설정하는 PostgreSQL 스키마 자동 마이그레이션 확인 파일 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
+| `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
 | `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory` 밖이어야 합니다(안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |
@@ -80,6 +81,12 @@
 공개하려면 운영자가 고른 역방향 프록시(HTTPS를 종단함)를 같은 호스트에 두고, 그 프록시가 넘기는 호스트 이름 하나를 서비스의 허용 호스트에
 적습니다(`--mcp-host`, `--admin-host`). 관리 웹은 루프백 주소에서 온 `X-Forwarded-For`와 `X-Forwarded-Proto`만 신뢰합니다.
 서버는 드라이버 등록 파일과 비밀 디렉터리를 `spring.config.import`로 읽으며 설치기가 이를 서비스 정의에 넣습니다(설치 참조). `ledger-cli`는 기본으로 읽습니다.
+
+### 첨부 저장 경로 선택
+
+서버에 첨부 전용 디렉터리를 준비하고 서비스 계정에 읽기와 쓰기 권한을 줍니다. Linux에서는 새 경로를 두 systemd 서비스의 `ReadWritePaths`에도 추가합니다. 별도 볼륨을 쓸 때는 볼륨 아래에 첨부 전용 디렉터리를 두고 서비스가 시작되기 전에 마운트되도록 설정합니다.
+
+그 경로를 `local.yaml`의 `ledger.attachments.allowed-directories` 목록에 넣고 두 서비스를 다시 시작합니다. 관리자 페이지의 **첨부**에서 새 경로를 선택하고 저장하면 그 뒤에 시작하는 업로드부터 적용됩니다. 이미 시작한 업로드와 기존 파일은 원래 경로를 사용합니다. 기존 경로도 마운트와 백업을 유지합니다.
 
 ## 설치
 

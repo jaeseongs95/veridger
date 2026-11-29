@@ -25,7 +25,7 @@ public class UploadStagingRepository {
 
     private static final String COLUMNS = "id, attachment_id, seq, owner, operation_key, file_name, media_type, "
             + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, last_chunk_sha256, "
-            + "storage_key, key_id, state, expires_at, created_at, updated_at";
+            + "storage_key, key_id, state, expires_at, created_at, updated_at, storage_directory";
 
     private static final RowMapper<UploadStaging> MAPPER = (rs, rowNum) -> new UploadStaging(
             rs.getString("id"),
@@ -46,7 +46,8 @@ public class UploadStagingRepository {
             UploadState.valueOf(rs.getString("state")),
             UtcTime.read(rs, "expires_at"),
             UtcTime.read(rs, "created_at"),
-            UtcTime.read(rs, "updated_at"));
+            UtcTime.read(rs, "updated_at"),
+            rs.getString("storage_directory"));
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
@@ -72,8 +73,8 @@ public class UploadStagingRepository {
     public void insert(UploadStaging row) {
         jdbc.sql("INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, "
                 + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, last_chunk_sha256, "
-                + "storage_key, key_id, state, expires_at, created_at, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                + "storage_key, key_id, state, expires_at, created_at, updated_at, storage_directory) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .param(row.id())
                 .param(row.attachmentId())
                 .param(row.seq())
@@ -93,6 +94,7 @@ public class UploadStagingRepository {
                 .param(UtcTime.toDb(row.expiresAt()))
                 .param(UtcTime.toDb(row.createdAt()))
                 .param(UtcTime.toDb(row.updatedAt()))
+                .param(row.storageDirectory())
                 .update();
     }
 

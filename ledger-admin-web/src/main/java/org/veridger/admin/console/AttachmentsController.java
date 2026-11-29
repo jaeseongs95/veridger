@@ -5,6 +5,10 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import org.veridger.application.attachment.AttachmentLocations;
+import org.veridger.domain.value.OwnerIdentity;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -12,7 +16,9 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * The download of an attachment through the application (read only). It is a page of the console like the others: the security
@@ -25,17 +31,36 @@ public class AttachmentsController {
 
     private final AttachmentPanels panels;
     private final AttachmentHealth health;
+    private final ObjectProvider<AttachmentLocations> locations;
 
-    public AttachmentsController(AttachmentPanels panels, AttachmentHealth health) {
+    public AttachmentsController(AttachmentPanels panels, AttachmentHealth health,
+            ObjectProvider<AttachmentLocations> locations) {
         this.panels = panels;
         this.health = health;
+        this.locations = locations;
     }
 
     /** The health of the attachments: the read-only result of the attachment check (nothing is moved). */
     @GetMapping("/attachments")
     String health(Model model) {
         model.addAttribute("health", health.health());
+        AttachmentLocations storage = locations.getIfAvailable();
+        if (storage != null) {
+            model.addAttribute("storagePath", storage.activePath());
+            model.addAttribute("storagePaths", storage.availablePaths());
+        }
         return "attachments";
+    }
+
+    @PostMapping("/attachments/storage")
+    String selectStorage(@RequestParam("directory") String directory, OwnerIdentity owner, RedirectAttributes flash) {
+        AttachmentLocations storage = locations.getIfAvailable();
+        AttachmentLocations.Change result = storage == null
+                ? AttachmentLocations.Change.UNAVAILABLE : storage.select(directory, owner);
+        flash.addFlashAttribute("storageMessage", "attachments.storage." + result.name().toLowerCase(Locale.ROOT));
+        flash.addFlashAttribute("storageSaved", result == AttachmentLocations.Change.SAVED
+                || result == AttachmentLocations.Change.UNCHANGED);
+        return "redirect:/attachments";
     }
 
     @GetMapping("/attachments/{id}/download")

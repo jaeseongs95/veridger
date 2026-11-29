@@ -14,6 +14,7 @@ import org.veridger.application.attachment.AttachmentCheck;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentMaintenanceService;
+import org.veridger.application.attachment.AttachmentLocations;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.PrivateFiles;
@@ -85,7 +86,7 @@ class AttachmentCheckReportTest {
             AttachmentStore withoutKeys = new AttachmentStore(lost, files, new AttachmentKeys(lost, files, random),
                     new SegmentCipher(random));
             AttachmentCheck check = new AttachmentCheck(s.bean(AttachmentMaintenanceService.class), withoutKeys, lost,
-                    ctx.bean(Clock.class));
+                    ctx.bean(Clock.class), s.bean(AttachmentLocations.class));
 
             assertThatThrownBy(() -> check.run(false)).isInstanceOfSatisfying(InfrastructureException.class,
                     failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING));

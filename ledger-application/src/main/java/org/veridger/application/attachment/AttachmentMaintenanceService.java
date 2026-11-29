@@ -185,7 +185,8 @@ public class AttachmentMaintenanceService {
                 .filter(current -> Objects.equals(current.storageKey(), expectedCurrent))
                 .map(current -> {
                     Instant now = now();
-                    storages.insert(new AttachmentStorage(attachmentId, seq, current.rev() + 1, storageKey, keyId, now));
+                    storages.insert(new AttachmentStorage(attachmentId, seq, current.rev() + 1, storageKey, keyId, now,
+                            current.storageDirectory()));
                     audit.insert(new OwnerAuditEntry(ids.next(Counter.OWNER_AUDIT), now, actor.value(),
                             OwnerAction.ATTACHMENT_REKEY, attachmentId, "key " + keyId));
                     return true;

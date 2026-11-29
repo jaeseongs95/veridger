@@ -109,20 +109,43 @@ public class AttachmentStore {
     private final PrivateFiles files;
     private final AttachmentKeys keys;
     private final SegmentCipher cipher;
+    private final Path directory;
+    private final boolean installationDefault;
 
     public AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher) {
+        this(properties, files, keys, cipher, properties.directory(), true);
+    }
+
+    private AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher,
+            Path directory, boolean installationDefault) {
         this.properties = properties;
         this.files = files;
         this.keys = keys;
         this.cipher = cipher;
+        this.directory = directory;
+        this.installationDefault = installationDefault;
+    }
+
+    /** Legacy rows use the installation directory. New rows can name a provisioned directory. */
+    public AttachmentStore at(String storageDirectory) {
+        return storageDirectory == null ? this
+                : new AttachmentStore(properties, files, keys, cipher, Path.of(storageDirectory), false);
+    }
+
+    private void prepareRoot() {
+        if (installationDefault) {
+            files.ensureDirectory(directory);
+        } else {
+            files.requireDirectory(directory);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ start
 
     /** Makes the attachment directory and the quarantine folder, owner-only, when they are missing and requires both to be directories. */
     public void prepare() {
-        files.ensureDirectory(properties.directory());
-        files.ensureDirectory(properties.directory().resolve(QUARANTINE));
+        prepareRoot();
+        files.ensureDirectory(directory.resolve(QUARANTINE));
     }
 
     // ------------------------------------------------------------------------------------------------ disk space
@@ -140,10 +163,10 @@ public class AttachmentStore {
      * existing folder is not looked at.
      */
     public void requireDiskSpace(long requestedBytes) {
-        files.ensureDirectory(properties.directory());
+        prepareRoot();
         long usable;
         try {
-            usable = Files.getFileStore(properties.directory()).getUsableSpace();
+            usable = Files.getFileStore(directory).getUsableSpace();
         } catch (IOException failure) {
             throw failed(failure);
         }
@@ -660,7 +683,7 @@ public class AttachmentStore {
     /** Every file of the attachment folders (the quarantine is not listed) with its time of last write. */
     public List<StoredFile> list() {
         List<StoredFile> found = new ArrayList<>();
-        Path root = properties.directory();
+        Path root = directory;
         try (Stream<Path> folders = Files.list(root)) {
             for (Path folder : folders.filter(p -> Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
                 if (QUARANTINE.equals(folder.getFileName().toString())) {
@@ -677,7 +700,7 @@ public class AttachmentStore {
     /** Every file of the quarantine with its time of last write. */
     public List<StoredFile> listQuarantined() {
         try {
-            return filesOf(properties.directory().resolve(QUARANTINE));
+            return filesOf(directory.resolve(QUARANTINE));
         } catch (IOException failure) {
             throw failed(failure);
         }
@@ -773,16 +796,16 @@ public class AttachmentStore {
     }
 
     private Path pathOf(StorageKey key) {
-        return properties.directory().resolve(key.folder()).resolve(key.hex());
+        return directory.resolve(key.folder()).resolve(key.hex());
     }
 
     private Path quarantined(StorageKey key) {
-        return properties.directory().resolve(QUARANTINE).resolve(key.hex());
+        return directory.resolve(QUARANTINE).resolve(key.hex());
     }
 
     private void prepareFolder(StorageKey key) throws IOException {
-        files.ensureDirectory(properties.directory());
-        files.ensureDirectory(properties.directory().resolve(key.folder()));
+        prepareRoot();
+        files.ensureDirectory(directory.resolve(key.folder()));
     }
 
     /** The bytes after the length of the segment that starts at {@code position}; the segment has to end inside {@code limit}. */

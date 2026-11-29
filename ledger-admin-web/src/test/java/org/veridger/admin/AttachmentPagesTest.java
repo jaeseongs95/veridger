@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.BundleFile;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -50,12 +51,14 @@ class AttachmentPagesTest {
 
     private static final Path BASE = base();
     private static final Path DIRECTORY = BASE.resolve("attachments");
+    private static final Path ALTERNATE = BASE.resolve("alternate");
     private static final Path KEY_DIRECTORY = BASE.resolve("keys");
     private static final String KEY_ID = newKey();
 
     @DynamicPropertySource
     static void attachments(DynamicPropertyRegistry registry) {
         registry.add("ledger.attachments.directory", DIRECTORY::toString);
+        registry.add("ledger.attachments.allowed-directories[0]", ALTERNATE::toString);
         registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
         registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
     }
@@ -96,6 +99,36 @@ class AttachmentPagesTest {
     @BeforeEach
     void folders() {
         store.prepare();
+    }
+
+    @Test
+    void storageSelectionKeepsEarlierAttachmentsReadable() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        byte[] before = {1, 2, 3};
+        byte[] after = {4, 5, 6};
+        String earlier = seeds.attachment("before.bin", "application/octet-stream", before);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), null))
+                .andExpect(status().isForbidden());
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(storages.current(earlier, 0).orElseThrow().storageDirectory()).isNull();
+        try {
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            String recent = seeds.attachment("after.bin", "application/octet-stream", after);
+            var storage = storages.current(recent, 0).orElseThrow();
+            assertThat(storage.storageDirectory()).isEqualTo(ALTERNATE.toString());
+            assertThat(store.at(storage.storageDirectory()).exists(storage.storageKey())).isTrue();
+            assertThat(browser.perform(browser.get("/attachments/{id}/download", earlier)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray()).isEqualTo(before);
+            assertThat(browser.perform(browser.get("/attachments/{id}/download", recent)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
+        } finally {
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+        }
     }
 
     private String history(Browser browser, Seeded project) throws Exception {

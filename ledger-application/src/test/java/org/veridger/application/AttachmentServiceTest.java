@@ -40,6 +40,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.support.Uploads;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
@@ -276,7 +277,7 @@ class AttachmentServiceTest {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentFlow failing = new AttachmentFlow(new FailingUploadService(ctx, Step.RECORD_CHUNK),
-                s.bean(AttachmentStore.class));
+                s.bean(AttachmentStore.class), s.bean(AttachmentLocationRepository.class));
         byte[] body = Uploads.body(500, 41);
         List<byte[]> parts = Uploads.parts(body, 300);
         Begun begun = flow.begin(actor, Uploads.begin(body));
@@ -312,7 +313,7 @@ class AttachmentServiceTest {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentFlow failing = new AttachmentFlow(new FailingUploadService(ctx, Step.RECORD_CHUNK),
-                s.bean(AttachmentStore.class));
+                s.bean(AttachmentStore.class), s.bean(AttachmentLocationRepository.class));
         byte[] body = Uploads.body(400, 42);
         List<byte[]> parts = Uploads.parts(body, 200);
         Begun begun = flow.begin(actor, Uploads.begin(body));
@@ -337,7 +338,7 @@ class AttachmentServiceTest {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentFlow failing = new AttachmentFlow(new FailingUploadService(ctx, Step.COMPLETE_UPLOAD),
-                s.bean(AttachmentStore.class));
+                s.bean(AttachmentStore.class), s.bean(AttachmentLocationRepository.class));
         byte[] body = Uploads.body(700, 51);
         Begun begun = Uploads.sendAll(flow, actor, body, 300, 300);
         String id = begun.files().getFirst().uploadId();

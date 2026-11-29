@@ -138,7 +138,7 @@ class AttachmentHealthPageTest {
         for (StorageKey key : new StorageKey[] {goodKey, goneKey, alteredKey, orphan}) {
             assertThat(page).doesNotContain(key.hex());
         }
-        assertThat(page).doesNotContain(DIRECTORY.toString()).doesNotContain(KEY_DIRECTORY.toString()).doesNotContain(KEY_ID);
+        assertThat(page).contains(DIRECTORY.toString()).doesNotContain(KEY_DIRECTORY.toString()).doesNotContain(KEY_ID);
 
         String korean = browser.perform(browser.get("/attachments").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

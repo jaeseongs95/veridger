@@ -18,6 +18,7 @@ import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.ClosedFile;
 import org.veridger.application.attachment.UploadService.FileView;
 import org.veridger.application.attachment.UploadService.FinishPlan;
+import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LedgerException;
@@ -40,10 +41,13 @@ public class AttachmentFlow {
 
     private final UploadService service;
     private final AttachmentStore store;
+    private final AttachmentLocationRepository locations;
 
-    public AttachmentFlow(UploadService service, AttachmentStore store) {
+    public AttachmentFlow(UploadService service, AttachmentStore store,
+            AttachmentLocationRepository locations) {
         this.service = service;
         this.store = store;
+        this.locations = locations;
     }
 
     public Begun begin(String actor, Begin command) {
@@ -51,9 +55,10 @@ public class AttachmentFlow {
             case BeginPlan.Replay replay -> replay.begun();
             case BeginPlan.Create create -> {
                 int fileCount = command != null && command.files() != null ? command.files().size() : 1;
-                store.requireDiskSpace(AttachmentStore.encryptedBytesUpperBound(create.totalDeclaredBytes(), fileCount));
+                String directory = locations.active();
+                store.at(directory).requireDiskSpace(AttachmentStore.encryptedBytesUpperBound(create.totalDeclaredBytes(), fileCount));
                 try {
-                    yield service.begin(actor, command);
+                    yield service.begin(actor, command, directory);
                 } catch (DuplicateKeyException race) {
                     yield service.resolveDuplicateBegin(actor, command);
                 }
@@ -78,13 +83,14 @@ public class AttachmentFlow {
             case ChunkPlan.AlreadyApplied applied -> applied.received();
             case ChunkPlan.Append append -> {
                 UploadStaging row = append.row();
-                long storedBytes = store.append(row.storageKey(), row.keyId(), row.storedBytes(),
+                AttachmentStore target = store.at(row.storageDirectory());
+                long storedBytes = target.append(row.storageKey(), row.keyId(), row.storedBytes(),
                         command.sequence(), plain, declaredChunkSha);
                 try {
                     yield service.recordChunk(actor, row, storedBytes, plain.length, declaredChunkSha);
                 } catch (LedgerException failed) {
                     if (command.sequence() == 0L) {
-                        store.remove(row.storageKey());
+                        target.remove(row.storageKey());
                     }
                     throw failed;
                 }
@@ -99,7 +105,7 @@ public class AttachmentFlow {
             case FinishPlan.Close close -> {
                 List<ClosedFile> closed = new ArrayList<>(close.rows().size());
                 for (UploadStaging row : close.rows()) {
-                    long storedBytes = store.finish(row.storageKey(), row.keyId(), row.storedBytes(),
+                    long storedBytes = store.at(row.storageDirectory()).finish(row.storageKey(), row.keyId(), row.storedBytes(),
                             row.nextSequence(), row.declaredSize(), row.declaredSha256());
                     closed.add(new ClosedFile(row.id(), storedBytes));
                 }
@@ -138,7 +144,8 @@ public class AttachmentFlow {
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
         FileView view = service.fileView(actor, attachmentId, seq);
-        AttachmentStore.Page page = store.read(view.current().storageKey(), view.current().keyId(), offsetBytes, maxBytes);
+        AttachmentStore.Page page = store.at(view.current().storageDirectory())
+                .read(view.current().storageKey(), view.current().keyId(), offsetBytes, maxBytes);
         return new Page(
                 view.attachment().id(),
                 view.file().seq(),

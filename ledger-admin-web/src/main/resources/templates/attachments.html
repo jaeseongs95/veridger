@@ -11,6 +11,25 @@
     </div>
   </div>
 
+  <p th:if="${storageMessage != null}" class="alert" role="status"
+     th:classappend="${storageSaved} ? 'alert-success' : 'alert-warning'"
+     th:text="#{${storageMessage}}">Storage settings updated.</p>
+  <section class="card" th:if="${storagePath != null}" aria-labelledby="attachment-storage-heading">
+    <div class="card-header">
+      <h2 id="attachment-storage-heading" th:text="#{attachments.storage.title}">Attachment storage</h2>
+    </div>
+    <form method="post" th:action="@{/attachments/storage}">
+      <label for="attachment-storage-path" th:text="#{attachments.storage.path}">Storage directory</label>
+      <input id="attachment-storage-path" name="directory" type="text" required maxlength="1000"
+             list="attachment-storage-paths" aria-describedby="attachment-storage-help" th:value="${storagePath}">
+      <datalist id="attachment-storage-paths">
+        <option th:each="path : ${storagePaths}" th:value="${path}"></option>
+      </datalist>
+      <button type="submit" th:text="#{attachments.storage.save}">Save storage path</button>
+    </form>
+    <p id="attachment-storage-help" class="hint" th:text="#{attachments.storage.help}">Choose a directory prepared on the server.</p>
+  </section>
+
   <p id="attachments-not-configured" class="alert alert-warning" role="status"
      th:if="${health.state().name() == 'NOT_CONFIGURED'}" th:text="#{attachments.notConfigured}">Not configured</p>
   <p id="attachments-failed" class="alert alert-danger notice" role="status"
