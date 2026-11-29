@@ -204,7 +204,7 @@ class ConfigBindingTest {
             LedgerAdminProperties.Update update = context.getBean(LedgerAdminProperties.class).update();
             assertThat(update.enabled()).isTrue();
             assertThat(update.repository()).isEqualTo("jaeseongs95/veridger");
-            assertThat(update.currentVersion()).isEqualTo("10.0.0");
+            assertThat(update.currentVersion()).isEqualTo("0.0.0");
             assertThat(update.currentSchemaVersion()).isEqualTo(24);
         });
         secrets().withPropertyValues("ledger.admin.update.repository=bad repo name").run(context -> {
@@ -216,5 +216,17 @@ class ConfigBindingTest {
             assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.update.api-base-url")
                     .doesNotContain("pass");
         });
+    }
+
+    @Test
+    @DisplayName("UPD-CFG-02: the packaged application properties carry the Gradle project version")
+    void updateVersionResourceMatchesProjectVersion() throws Exception {
+        java.util.Properties packaged = new java.util.Properties();
+        try (java.io.InputStream input = getClass().getClassLoader().getResourceAsStream("application.properties")) {
+            assertThat(input).isNotNull();
+            packaged.load(input);
+        }
+        assertThat(packaged.getProperty("ledger.admin.update.current-version"))
+                .isEqualTo(System.getProperty("ledger.test.project-version"));
     }
 }

@@ -280,9 +280,10 @@ class ManifestTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "claude/.claude-plugin/plugin.json", "codex/plugin.json", "antigravity/plugin.json" })
-    @DisplayName("FUP-CLI-03 the version of every plugin is the version of the release, 10.0.0")
+    @DisplayName("FUP-CLI-03 the version of every plugin is the version of the release")
     void pluginVersionIsTheRelease(String file) throws IOException {
-        assertThat(read(file).path("version").stringValue()).isEqualTo("10.0.0");
+        assertThat(read(file).path("version").stringValue())
+                .isEqualTo(System.getProperty("ledger.test.project-version"));
     }
 
     @ParameterizedTest

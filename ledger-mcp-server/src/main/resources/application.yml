@@ -19,7 +19,7 @@ spring:
     mcp:
       server:
         name: ledger
-        version: 10.0.0
+        version: 0.0.0
         type: SYNC
         protocol: STREAMABLE
         instructions: >-

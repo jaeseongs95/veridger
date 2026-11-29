@@ -40,6 +40,16 @@ dependencies {
     testImplementation(testFixtures(project(":ledger-database")))
 }
 
+val veridgerVersion = project.version.toString()
+val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
+    property("spring.ai.mcp.server.version", veridgerVersion)
+}
+
+tasks.processResources {
+    from(generateVersionProperties)
+}
+
 tasks.test {
     // The tests reach the Windows boundary (the names of the well-known accounts, R9-D0095-A) with the foreign function API, which
     // Java 25 restricts; the executable jar allows it with its manifest, a test JVM is given the option.
@@ -50,6 +60,7 @@ tasks.test {
     // The JDK HttpClient refuses to send a Host header unless the property allows it. The Host allow list test
     // (MCC-016) must send a Host that differs from the address it connects to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
+    systemProperty("ledger.test.project-version", veridgerVersion)
 }
 
 tasks.bootJar {

@@ -64,18 +64,18 @@ class McpCheckTest {
 
             assertThat(result.exitCode()).isZero();
             assertThat(result.failure()).isNull();
-            assertThat(output.info()).contains("33 tools listed").contains("all 33 expected tools").contains(server.url());
+            assertThat(output.info()).contains("34 tools listed").contains("all 34 expected tools").contains(server.url());
         }
         assertNoSecret(captured, output);
     }
 
     @Test
-    @DisplayName("CLI-010 the list the command expects is the 33 names of the contract: thirteen write tools, five attachment tools and fifteen read tools")
+    @DisplayName("CLI-010 the list the command expects is the 34 names of the contract")
     void theExpectedListIsTheContract() {
-        assertThat(ToolContract.all()).hasSize(33).doesNotHaveDuplicates();
+        assertThat(ToolContract.all()).hasSize(34).doesNotHaveDuplicates();
         assertThat(ToolContract.WRITE).hasSize(13);
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
-                "artifact_status", "artifact_read");
+                "artifact_status", "artifact_read", "artifact_download_chunk");
         assertThat(ToolContract.READ).hasSize(15);
     }
 
@@ -89,8 +89,36 @@ class McpCheckTest {
             Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("34 tools listed").contains("all 33 expected tools");
+            assertThat(output.info()).contains("35 tools listed").contains("all 34 expected tools");
         }
+    }
+
+    @Test
+    @DisplayName("CLI-010 a portal-added common prefix is resolved for the complete contract")
+    void portalNamespaceIsAccepted(Cli cli) {
+        List<String> tools = ToolContract.all().stream().map(name -> "ledger_" + name).toList();
+        RecordingOutput output = new RecordingOutput();
+        try (McpTestServer server = server(tools)) {
+            Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output,
+                    "mcp-check", "--url=" + server.url());
+
+            assertThat(result.exitCode()).isZero();
+            assertThat(output.info()).contains("34 tools listed").contains("all 34 expected tools");
+        }
+    }
+
+    @Test
+    @DisplayName("CLI-010 two complete portal namespaces are refused rather than mixed or chosen arbitrarily")
+    void ambiguousPortalNamespacesAreRefused(Cli cli) {
+        List<String> tools = ToolContract.all().stream()
+                .flatMap(name -> java.util.stream.Stream.of("ledger_" + name, "other_" + name)).toList();
+        Outcome result;
+        try (McpTestServer server = server(tools)) {
+            result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), new RecordingOutput(),
+                    "mcp-check", "--url=" + server.url());
+        }
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.MCP_TOOL_AMBIGUOUS);
     }
 
     @Test
@@ -104,7 +132,7 @@ class McpCheckTest {
             Outcome result = run(cli, output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("33 tools listed");
+            assertThat(output.info()).contains("34 tools listed");
         }
         assertNoSecret(captured, output);
     }

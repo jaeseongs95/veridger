@@ -191,7 +191,7 @@ public record LedgerAdminProperties(String token, String agentToken,
                     "release-assets.githubusercontent.com"}) @NotEmpty List<String> allowedDownloadHosts,
             @DefaultValue("/etc/veridger/update") Path directory,
             @DefaultValue("10s") Duration timeout,
-            @DefaultValue("10.0.0") String currentVersion,
+            @DefaultValue("0.0.0") String currentVersion,
             @DefaultValue("24") @Min(1) int currentSchemaVersion,
             Path schemaMigrationMarker) {
 
