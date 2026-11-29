@@ -385,8 +385,9 @@ class OperationKeyTest {
 
     @Test
     @DisplayName("OPK-022 (server): the vectors name the twelve keyed ledger write tools and artifact_begin as the tools "
-            + "with an operationKey argument, and ledger_whoami, artifact_chunk, artifact_finish, artifact_status and "
-            + "artifact_read as the ones without; the claim list is the twelve without artifact_begin")
+            + "with an operationKey argument, and ledger_whoami, artifact_chunk, artifact_finish, artifact_status, "
+            + "artifact_read and artifact_download_chunk as the ones without; the claim list is the twelve without "
+            + "artifact_begin")
     void theVectorListsNameTheTools() {
         List<String> argument = vector("operationKeyArgument");
         List<String> without = writeAndAttachmentTools().filter(tool -> !argument.contains(tool)).toList();
@@ -396,7 +397,7 @@ class OperationKeyTest {
                 "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct",
                 "artifact_begin");
         assertThat(without).containsExactlyInAnyOrder("ledger_whoami", "artifact_chunk", "artifact_finish",
-                "artifact_status", "artifact_read");
+                "artifact_status", "artifact_read", "artifact_download_chunk");
         assertThat(vector("operationKeyClaim")).containsExactlyInAnyOrderElementsOf(
                 argument.stream().filter(tool -> !"artifact_begin".equals(tool)).toList());
     }

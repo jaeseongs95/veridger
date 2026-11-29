@@ -186,14 +186,13 @@ The history and detail views retain source references on older records.
   multipart HTTP. It reads each file's server position on retry and returns the attachment ID and file SHA-256 digests.
   Call `artifact_finish` in the same MCP session, then use its `attachmentId` as `attachment_id` on the ledger write.
   The owner can adjust the normalized JSON file list limit under **Attachments → Upload limit**. The default is 256 KiB.
-  Keep the staging JSON private until the transfer is complete. If the MCP endpoint is proxied, forward
-  `/attachments/upload-chunk` on the same host and path prefix.
+  Keep the staging JSON private until the transfer is complete. The CLI sends every chunk through the MCP endpoint, so a reverse proxy needs no separate attachment upload route.
 - **MCP-only transfer.** Use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status` to resume.
 - **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
-  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>]`.
+  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`.
   The CLI saves the original after verifying size and SHA-256 and prints its local path. Read the necessary parts of the saved file.
   The ticket expires after five minutes and the server checks the session's live grants again before transfer. Request a new ticket after expiry
-  or server restart. If using a proxy, forward `/attachments/download` with the bearer and `X-Veridger-Download` headers.
+  or server restart. The CLI reads pages with `artifact_download_chunk` through the MCP endpoint, so no separate download route is required.
 - **Storage.** The database holds only bundle/file metadata and storage copy revisions (`upload_staging`, `attachment`,
   `attachment_file`, `attachment_storage`; no body column, no foreign key). Each file copy is under `ledger.attachments.directory`,
   named by 128 random bits, with no extension and no original name, encrypted with AES-256-GCM in segments (one per chunk, the

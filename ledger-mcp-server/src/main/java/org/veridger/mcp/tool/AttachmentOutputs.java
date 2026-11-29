@@ -8,7 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import org.veridger.application.attachment.UploadCommands;
 
-/** Wire output records returned by the five {@link AttachmentTools}. */
+/** Wire output records returned by {@link AttachmentTools}. */
 public final class AttachmentOutputs {
 
     private AttachmentOutputs() {
@@ -86,6 +86,19 @@ public final class AttachmentOutputs {
         public String toString() {
             return "Download[attachmentId=" + attachmentId + ", seq=" + seq + ", expiresAt=" + expiresAt + "]";
         }
+    }
+
+    /** One verified page returned to the standalone local download client. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record DownloadChunk(
+            @JsonProperty("attachmentId") String attachmentId,
+            @JsonProperty("seq") int seq,
+            @JsonProperty("offsetBytes") long offsetBytes,
+            @JsonProperty("totalBytes") long totalBytes,
+            @JsonProperty("size") int size,
+            @JsonProperty("data") byte[] data,
+            @JsonProperty("mediaType") String mediaType,
+            @JsonProperty("fileName") String fileName) {
     }
 
     public static Begun of(UploadCommands.Begun begun) {

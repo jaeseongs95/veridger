@@ -12,6 +12,7 @@ import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.mcp.McpCheckCommand;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,7 +44,7 @@ public class AttachmentsSendCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(UPLOAD_ID, URL);
+        return Set.of(UPLOAD_ID, URL, McpCheckCommand.OAUTH);
     }
 
     @Override
@@ -57,7 +58,8 @@ public class AttachmentsSendCommand implements Command {
         Path file = AttachmentsPrepareCommand.parsePath(operands.getFirst());
         String uploadId = CliOptions.required(arguments, UPLOAD_ID);
         String url = CliOptions.valueOrNull(arguments, URL);
-        switch (client.send(file, uploadId, url)) {
+        boolean oauth = CliOptions.flag(arguments, McpCheckCommand.OAUTH);
+        switch (client.send(file, uploadId, url, oauth)) {
             case UploadClient.Sent sent -> output.info(json.writeValueAsString(sent));
             case UploadClient.Stopped stopped -> throw new FailureException(ErrorCode.ATTACHMENTS_UPLOAD_STOPPED,
                     stopped.message(), String.valueOf(stopped.received()), String.valueOf(stopped.nextSequence()));
