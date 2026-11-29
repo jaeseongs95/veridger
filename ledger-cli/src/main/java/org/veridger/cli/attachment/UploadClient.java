@@ -29,6 +29,7 @@ import org.veridger.cli.attachment.AttachmentsUploadCommand.FileSent;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.StagedFile;
 import org.veridger.cli.attachment.AttachmentsUploadCommand.Staging;
 import org.veridger.cli.mcp.McpCheckCommand;
+import org.veridger.cli.mcp.McpToolNamespace;
 import org.veridger.domain.value.Sha256;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,7 +102,8 @@ public class UploadClient {
         String token = mcp.accessToken(uri, oauth);
         String shown = mcp.shown(uri);
         try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT)) {
-            UploadStatusPayload status = readStatus(client, shown, uploadId);
+            McpToolNamespace tools = mcp.requireTools(client, shown, List.of("artifact_status"));
+            UploadStatusPayload status = readStatus(client, shown, tools, uploadId);
             String attachmentId = status.attachmentId();
             int seq = status.seq() == null ? 0 : status.seq();
             if ("COMPLETED".equals(status.state())) {
@@ -115,7 +117,8 @@ public class UploadClient {
             }
             long offset = status.received() == null ? 0L : status.received();
             long sequence = status.sequence() == null ? 0L : status.sequence();
-            return sendAndVerify(client, uri, token, shown, file, uploadId, attachmentId, seq, local, offset, sequence);
+            return sendAndVerify(client, uri, token, shown, tools, file, uploadId, attachmentId, seq, local, offset,
+                    sequence);
         }
     }
 
@@ -126,18 +129,20 @@ public class UploadClient {
         String shown = mcp.shown(uri);
         List<PendingFile> pending = new ArrayList<>(paths.size());
         try (McpSyncClient client = mcp.openClient(uri, token, CALL_TIMEOUT)) {
+            McpToolNamespace tools = mcp.requireTools(client, shown, List.of("artifact_status"));
             for (int index = 0; index < paths.size(); index++) {
                 Path file = paths.get(index);
                 StagedFile entry = staging.files().get(index);
-                UploadStatusPayload status = readStatus(client, shown, entry.uploadId());
+                UploadStatusPayload status = readStatus(client, shown, tools, entry.uploadId());
                 PreparedFile.Measure local = PreparedFile.measure(file);
                 pending.add(checkStagedFile(staging, index, file, entry.uploadId(), status, local));
             }
             List<FileSent> sent = new ArrayList<>(pending.size());
             for (PendingFile item : pending) {
                 sendChunks(item.path(), item.result().size(), item.received(), item.sequence(), false,
-                        (sequence, received, data) -> sendChunk(client, shown, new ChunkRequest(item.uploadId(),
-                                sequence, Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex())));
+                        (sequence, received, data) -> sendChunk(client, shown, tools, new ChunkRequest(item.uploadId(),
+                                sequence, Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex()),
+                                received));
                 requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
                 sent.add(item.result());
             }
@@ -166,12 +171,13 @@ public class UploadClient {
     private record PendingFile(Path path, String uploadId, long received, long sequence, FileSent result) {
     }
 
-    private Outcome sendAndVerify(McpSyncClient client, URI uri, String token, String shown, Path file,
-            String uploadId, String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
+    private Outcome sendAndVerify(McpSyncClient client, URI uri, String token, String shown, McpToolNamespace tools,
+            Path file, String uploadId, String attachmentId, int seq, PreparedFile.Measure local, long offset,
+            long sequence) {
         try {
             sendChunks(file, local.size(), offset, sequence, true,
-                    (seqNo, received, data) -> sendChunk(client, shown, new ChunkRequest(uploadId, seqNo,
-                            Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex())));
+                    (seqNo, received, data) -> sendChunk(client, shown, tools, new ChunkRequest(uploadId, seqNo,
+                            Base64.getEncoder().encodeToString(data), Sha256.ofBytes(data).hex()), received));
             requireUnchanged(file, local);
             return new Sent(uploadId, attachmentId, seq, local.size());
         } catch (FailureException interrupted) {
@@ -230,7 +236,8 @@ public class UploadClient {
 
     private Outcome stopped(URI uri, String token, String shown, String uploadId, long size, String causeCode) {
         try (McpSyncClient probe = mcp.openClient(uri, token, CALL_TIMEOUT)) {
-            UploadStatusPayload status = readStatus(probe, shown, uploadId);
+            McpToolNamespace tools = mcp.requireTools(probe, shown, List.of("artifact_status"));
+            UploadStatusPayload status = readStatus(probe, shown, tools, uploadId);
             long received = status.received() == null ? 0L : status.received();
             long nextSeq = status.sequence() == null ? 0L : status.sequence();
             int seq = status.seq() == null ? 0 : status.seq();
@@ -244,8 +251,8 @@ public class UploadClient {
         }
     }
 
-    private UploadStatusPayload readStatus(McpSyncClient client, String shown, String uploadId) {
-        String raw = callRaw(client, shown, "artifact_status", new StatusRequest(uploadId));
+    private UploadStatusPayload readStatus(McpSyncClient client, String shown, McpToolNamespace tools, String uploadId) {
+        String raw = callRaw(client, shown, tools.tool("artifact_status"), new StatusRequest(uploadId));
         try {
             StatusEnvelope envelope = json.readValue(raw, StatusEnvelope.class);
             if (Boolean.FALSE.equals(envelope.ok()) || envelope.error() != null) {
@@ -260,12 +267,20 @@ public class UploadClient {
         }
     }
 
-    private void sendChunk(McpSyncClient client, String shown, ChunkRequest request) {
-        String raw = callRaw(client, shown, "artifact_chunk", request);
+    private void sendChunk(McpSyncClient client, String shown, McpToolNamespace tools, ChunkRequest request,
+            long expectedReceived) {
+        String raw = callRaw(client, shown, tools.tool("artifact_chunk"), request);
         try {
             ChunkEnvelope envelope = json.readValue(raw, ChunkEnvelope.class);
             if (Boolean.FALSE.equals(envelope.ok()) || envelope.error() != null) {
                 throw refused(envelope.error(), raw);
+            }
+            ChunkAckPayload acknowledgement = envelope.data() == null
+                    ? json.readValue(raw, ChunkAckPayload.class)
+                    : envelope.data();
+            if (!Objects.equals(acknowledgement.sequence(), request.sequence())
+                    || !Objects.equals(acknowledgement.received(), expectedReceived)) {
+                throw new FailureException(ErrorCode.MCP_FAILED, shown, "InvalidChunkAcknowledgement");
             }
         } catch (JacksonException malformed) {
             throw new FailureException(ErrorCode.MCP_FAILED, malformed, shown, "JacksonException");

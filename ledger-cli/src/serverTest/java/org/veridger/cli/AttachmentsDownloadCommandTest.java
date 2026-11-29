@@ -4,22 +4,24 @@ package org.veridger.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.net.httpserver.HttpServer;
-import java.net.InetSocketAddress;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.McpTestServer;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.domain.value.Sha256;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,13 +38,13 @@ class AttachmentsDownloadCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    @Test
-    void savesOnlyTheVerifiedOriginalAndPreservesAnExistingFile(Cli cli) throws Exception {
+    @ParameterizedTest(name = "namespace={0}")
+    @ValueSource(strings = {"", "ledger_"})
+    void savesTheVerifiedOriginalThroughDirectOrPortalPrefixedTools(String prefix, Cli cli) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         AtomicInteger requests = new AtomicInteger();
-        HttpServer server = server(200, ORIGINAL, requests);
-        try {
+        try (McpTestServer server = server(prefix, FailureMode.OK, requests)) {
             RecordingOutput saved = new RecordingOutput();
             assertThat(run(cli, saved, plan, target, server).exitCode()).isZero();
             assertThat(Files.readAllBytes(target)).isEqualTo(ORIGINAL);
@@ -52,29 +54,15 @@ class AttachmentsDownloadCommandTest {
                     .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
             assertThat(requests.get()).isEqualTo(1);
             assertThat(Files.readAllBytes(target)).isEqualTo(ORIGINAL);
-        } finally {
-            server.stop(0);
         }
     }
 
     @ParameterizedTest
-    @EnumSource(FailureMode.class)
+    @EnumSource(value = FailureMode.class, names = "OK", mode = EnumSource.Mode.EXCLUDE)
     void aFailedDownloadDoesNotLeaveAFileOrPrintThePayload(FailureMode mode, Cli cli) throws Exception {
-        byte[] response = switch (mode) {
-            case CORRUPT -> new byte[ORIGINAL.length];
-            case SHORT -> new byte[1];
-            case LONG -> new byte[ORIGINAL.length + 1];
-            case DENIED, MISSING -> ORIGINAL;
-        };
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        int status = switch (mode) {
-            case DENIED -> 403;
-            case MISSING -> 404;
-            default -> 200;
-        };
-        HttpServer server = server(status, response, new AtomicInteger());
-        try {
+        try (McpTestServer server = server("", mode, new AtomicInteger())) {
             RecordingOutput failed = new RecordingOutput();
             assertThat(run(cli, failed, plan, target, server).exitCode()).isNotZero();
             assertThat(failed.info()).doesNotContain("private bytes", TICKET, BEARER);
@@ -82,8 +70,6 @@ class AttachmentsDownloadCommandTest {
             try (var files = Files.list(directory)) {
                 assertThat(files.toList()).noneMatch(path -> path.getFileName().toString().endsWith(".part"));
             }
-        } finally {
-            server.stop(0);
         }
     }
 
@@ -102,7 +88,8 @@ class AttachmentsDownloadCommandTest {
                 mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", "invalid")),
                 mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha)),
                 mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha, "downloadTicket", "a")),
-                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha, "downloadTicket", "a".repeat(2049)))
+                mapper.writeValueAsString(Map.of("size", ORIGINAL.length, "sha256", sha,
+                        "downloadTicket", "a".repeat(2049)))
         };
         for (String body : invalid) {
             Files.writeString(plan, "\uFEFF" + body);
@@ -122,32 +109,49 @@ class AttachmentsDownloadCommandTest {
                 "downloadTicket", TICKET, "size", ORIGINAL.length, "sha256", Sha256.ofBytes(ORIGINAL).hex())));
     }
 
-    private CliExtension.Outcome run(Cli cli, RecordingOutput output, Path plan, Path target, HttpServer server) {
+    private CliExtension.Outcome run(Cli cli, RecordingOutput output, Path plan, Path target, McpTestServer server) {
         return cli.withArguments("--ledger.mcp.token=" + BEARER).run(directory.resolve("secrets"), null, output,
-                "attachments-download", "--plan=" + plan, "--out=" + target,
-                "--url=http://127.0.0.1:" + server.getAddress().getPort() + "/mcp");
+                "attachments-download", "--plan=" + plan, "--out=" + target, "--url=" + server.url());
     }
 
-    private static HttpServer server(int status, byte[] body, AtomicInteger requests) throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/attachments/download", exchange -> {
-            try (exchange) {
-                requests.incrementAndGet();
-                boolean allowed = Objects.equals("Bearer " + BEARER, exchange.getRequestHeaders().getFirst("Authorization"))
-                        && TICKET.equals(exchange.getRequestHeaders().getFirst("X-Veridger-Download"));
-                if (!allowed) {
-                    exchange.sendResponseHeaders(401, -1);
-                    return;
-                }
-                exchange.sendResponseHeaders(status, body.length);
-                exchange.getResponseBody().write(body);
+    private McpTestServer server(String prefix, FailureMode mode, AtomicInteger requests) throws Exception {
+        Path base = Files.createDirectories(directory.resolve("tomcat-" + prefix.length() + "-" + mode));
+        return McpTestServer.start(base, BEARER, specification -> {
+            if (mode == FailureMode.MISSING) {
+                specification.toolCall(Tool.builder("other_tool", Map.of("type", "object")).build(),
+                        (exchange, request) -> CallToolResult.builder().addTextContent("unused").build());
+                return;
             }
+            Tool tool = Tool.builder(prefix + "artifact_download_chunk", Map.of("type", "object")).build();
+            specification.toolCall(tool, (exchange, request) -> {
+                requests.incrementAndGet();
+                assertThat(request.arguments().get("downloadTicket")).isEqualTo(TICKET);
+                assertThat(request.arguments().get("offsetBytes")).isEqualTo(0);
+                if (mode == FailureMode.DENIED) {
+                    return CallToolResult.builder().isError(true).addTextContent("DOWNLOAD_DENIED").build();
+                }
+                byte[] bytes = switch (mode) {
+                    case OK -> ORIGINAL;
+                    case CORRUPT -> new byte[ORIGINAL.length];
+                    case SHORT -> new byte[] {1};
+                    case LONG -> new byte[ORIGINAL.length + 1];
+                    case DENIED, MISSING -> throw new IllegalStateException("handled before payload");
+                };
+                Map<String, Object> envelope = Map.of("ok", true,
+                        "data", Map.of("offsetBytes", 0L, "totalBytes", (long) ORIGINAL.length,
+                                "size", bytes.length, "data", Base64.getEncoder().encodeToString(bytes)));
+                return CallToolResult.builder().structuredContent(envelope)
+                        .addTextContent(mapper.writeValueAsString(envelope)).build();
+            });
         });
-        server.start();
-        return server;
     }
 
     private enum FailureMode {
-        CORRUPT, SHORT, LONG, DENIED, MISSING
+        OK,
+        CORRUPT,
+        SHORT,
+        LONG,
+        DENIED,
+        MISSING
     }
 }

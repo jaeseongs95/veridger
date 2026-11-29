@@ -29,6 +29,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.mcp.McpCheckCommand;
+import org.veridger.cli.mcp.McpToolNamespace;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -120,9 +121,10 @@ public class AttachmentsDownloadCommand implements Command {
         String shown = mcp.shown(endpoint);
         try (McpSyncClient client = mcp.openClient(endpoint, bearer, TIMEOUT);
                 var sink = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
+            McpToolNamespace tools = mcp.requireTools(client, shown, List.of("artifact_download_chunk"));
             long offset = 0L;
             while (offset < plan.size()) {
-                DownloadChunk page = readChunk(client, shown,
+                DownloadChunk page = readChunk(client, shown, tools.tool("artifact_download_chunk"),
                         new DownloadChunkRequest(plan.downloadTicket(), offset, 262_144));
                 byte[] data;
                 try {
@@ -141,9 +143,9 @@ public class AttachmentsDownloadCommand implements Command {
         }
     }
 
-    private DownloadChunk readChunk(McpSyncClient client, String shown, DownloadChunkRequest request) {
+    private DownloadChunk readChunk(McpSyncClient client, String shown, String tool, DownloadChunkRequest request) {
         CallToolResult result = mcp.callTool(client, shown,
-                () -> client.callTool(CallToolRequest.builder("artifact_download_chunk")
+                () -> client.callTool(CallToolRequest.builder(tool)
                         .arguments(new JacksonMcpJsonMapper(json), json.writeValueAsString(request)).build()));
         if (result == null || Boolean.TRUE.equals(result.isError())) {
             throw new FailureException(ErrorCode.ATTACHMENTS_TOOL_REFUSED, "DOWNLOAD_REFUSED",

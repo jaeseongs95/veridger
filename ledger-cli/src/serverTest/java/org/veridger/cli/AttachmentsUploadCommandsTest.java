@@ -6,10 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServlet;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.UploadClient;
@@ -88,27 +85,26 @@ class AttachmentsUploadCommandsTest {
                 "files", List.of(Map.of("seq", 0, "uploadId", upload)))));
         AtomicLong received = new AtomicLong(4);
         AtomicInteger posts = new AtomicInteger();
-        HttpServlet multipart = new HttpServlet() {
-            @Override
-            protected void doPost(HttpServletRequest request, HttpServletResponse response)
-                    throws IOException, ServletException {
-                byte[] part = request.getPart("file").getInputStream().readAllBytes();
-                assertThat(part).isEqualTo(Arrays.copyOfRange(contents, 4, contents.length));
-                assertThat(request.getParameter("uploadId")).isEqualTo(upload);
-                assertThat(request.getParameter("sequence")).isEqualTo("1");
-                assertThat(request.getParameter("chunkSha256")).isEqualTo(Sha256.ofBytes(part).hex());
-                posts.incrementAndGet();
-                response.setContentType("application/json");
-                mapper.writeValue(response.getOutputStream(), Map.of("sequence", 1, "received", received.addAndGet(part.length)));
-            }
-        };
         try (McpTestServer server = McpTestServer.start(Files.createDirectories(tmp.resolve("multipart-tomcat")), TOKEN,
-                spec -> spec.toolCall(Tool.builder("artifact_status", Map.of("type", "object")).build(),
-                        (exchange, request) -> CallToolResult.builder()
+                spec -> {
+                    spec.toolCall(Tool.builder("artifact_status", Map.of("type", "object")).build(),
+                            (exchange, request) -> CallToolResult.builder()
                                 .structuredContent(Map.of("ok", true, "data", Map.of("attachmentId", attachment,
                                         "seq", 0, "size", contents.length, "fileName", fileName, "sha256", sha,
                                         "received", received.get(), "sequence", received.get() == 4 ? 1 : 2)))
-                                .build()), multipart)) {
+                                .build());
+                    spec.toolCall(Tool.builder("artifact_chunk", Map.of("type", "object")).build(),
+                            (exchange, request) -> {
+                                byte[] part = Base64.getDecoder().decode(String.valueOf(request.arguments().get("data")));
+                                assertThat(part).isEqualTo(Arrays.copyOfRange(contents, 4, contents.length));
+                                assertThat(request.arguments().get("uploadId")).isEqualTo(upload);
+                                assertThat(request.arguments().get("sequence")).isEqualTo(1);
+                                assertThat(request.arguments().get("chunkSha256")).isEqualTo(Sha256.ofBytes(part).hex());
+                                posts.incrementAndGet();
+                                return CallToolResult.builder().structuredContent(Map.of("sequence", 1,
+                                        "received", received.addAndGet(part.length))).build();
+                            });
+                })) {
             String[] send = {"attachments-upload", "send", "--file-list=" + list, "--staging=" + staging,
                     "--url=" + server.url()};
             Cli authed = cli.withArguments("--ledger.mcp.token=" + TOKEN);
@@ -175,18 +171,17 @@ class AttachmentsUploadCommandsTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
-            403 | access denied | MCP_AUTHORIZATION_REFUSED | 0 | 0
-            409 | {"code":"ARTIFACT_BUSY"} | ATTACHMENTS_TOOL_REFUSED | 0 | 0
-            503 | {"code":"invalid code"} | ATTACHMENTS_TOOL_REFUSED | 0 | 0
-            503 | unavailable | ATTACHMENTS_TOOL_REFUSED | 0 | 0
-            200 | not json | MCP_FAILED | 0 | 0
-            200 | {"sequence":9,"received":5} | MCP_FAILED | 0 | 0
-            200 | {"sequence":0,"received":4} | MCP_FAILED | 0 | 0
-            200 | {} | ATTACHMENTS_FILE_INVALID | -1 | 0
-            200 | {} | ATTACHMENTS_FILE_INVALID | 6 | 0
-            200 | {} | ATTACHMENTS_FILE_INVALID | 0 | -1
+            true  | {"code":"ARTIFACT_BUSY"} | ATTACHMENTS_TOOL_REFUSED | 0 | 0
+            true  | ARTIFACT_BUSY: unavailable | ATTACHMENTS_TOOL_REFUSED | 0 | 0
+            true  | unavailable | MCP_FAILED | 0 | 0
+            false | not json | MCP_FAILED | 0 | 0
+            false | {"sequence":9,"received":5} | MCP_FAILED | 0 | 0
+            false | {"sequence":0,"received":4} | MCP_FAILED | 0 | 0
+            false | {} | ATTACHMENTS_FILE_INVALID | -1 | 0
+            false | {} | ATTACHMENTS_FILE_INVALID | 6 | 0
+            false | {} | ATTACHMENTS_FILE_INVALID | 0 | -1
             """)
-    void refusesIncompleteAcknowledgementsAndInvalidResumePositions(int status, String response, ErrorCode error,
+    void refusesIncompleteAcknowledgementsAndInvalidResumePositions(boolean refused, String response, ErrorCode error,
             long offset, long sequence, Cli cli) throws Exception {
         Path file = Files.writeString(tmp.resolve("original.txt"), "proof");
         Path list = Files.writeString(tmp.resolve("paths.txt"), file.getFileName().toString());
@@ -195,22 +190,22 @@ class AttachmentsUploadCommandsTest {
         Path staging = Files.writeString(tmp.resolve("staging.json"), mapper.writeValueAsString(Map.of(
                 "attachmentId", attachment, "files", List.of(Map.of("seq", 0, "uploadId", upload)))));
         AtomicInteger posts = new AtomicInteger();
-        HttpServlet multipart = new HttpServlet() {
-            @Override
-            protected void doPost(HttpServletRequest request, HttpServletResponse reply) throws IOException {
-                posts.incrementAndGet();
-                reply.setStatus(status);
-                reply.getWriter().write(response);
-            }
-        };
         try (McpTestServer server = McpTestServer.start(Files.createDirectories(tmp.resolve("multipart-reply")), TOKEN,
-                spec -> spec.toolCall(Tool.builder("artifact_status", Map.of("type", "object")).build(),
-                        (exchange, request) -> CallToolResult.builder()
+                spec -> {
+                    spec.toolCall(Tool.builder("artifact_status", Map.of("type", "object")).build(),
+                            (exchange, request) -> CallToolResult.builder()
                                 .structuredContent(Map.of("ok", true, "data", Map.of("attachmentId", attachment,
                                         "seq", 0, "size", 5, "fileName", file.getFileName().toString(),
                                         "sha256", Sha256.ofBytes("proof".getBytes(StandardCharsets.UTF_8)).hex(),
                                         "received", offset, "sequence", sequence)))
-                                .build()), multipart)) {
+                                .build());
+                    spec.toolCall(Tool.builder("artifact_chunk", Map.of("type", "object")).build(),
+                            (exchange, request) -> {
+                                posts.incrementAndGet();
+                                CallToolResult.Builder result = CallToolResult.builder().addTextContent(response);
+                                return refused ? result.isError(true).build() : result.build();
+                            });
+                })) {
             RecordingOutput output = new RecordingOutput();
             Outcome failure = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output,
                     "attachments-upload", "send", "--file-list=" + list, "--staging=" + staging, "--url=" + server.url());
@@ -224,9 +219,10 @@ class AttachmentsUploadCommandsTest {
         return mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of(first, second)));
     }
 
-    @Test
-    @DisplayName("ATA-044: attachments-prepare outputs declaration JSON and attachments-send uploads multi-chunk body without session attestation")
-    void prepareAndSendMultiChunkResumable(Cli cli, CapturedOutput captured) throws Exception {
+    @ParameterizedTest(name = "namespace={0}")
+    @ValueSource(strings = {"", "ledger_"})
+    @DisplayName("ATA-044: attachments-send supports direct and portal-prefixed MCP tools")
+    void prepareAndSendMultiChunkResumable(String prefix, Cli cli, CapturedOutput captured) throws Exception {
         byte[] body = new byte[AttachmentProperties.CHUNK_BYTES + 12345];
         new Random(42).nextBytes(body);
         Path file = tmp.resolve("bundle-artifact.bin");
@@ -250,7 +246,7 @@ class AttachmentsUploadCommandsTest {
         assembled.write(body, 0, AttachmentProperties.CHUNK_BYTES);
         expectedSeq.set(1L);
 
-        try (McpTestServer server = startUploadServer(uploadId, attachmentId, body.length, prepared.sha256(),
+        try (McpTestServer server = startUploadServer(prefix, uploadId, attachmentId, body.length, prepared.sha256(),
                 assembled, expectedSeq, calls)) {
             RecordingOutput sendOut = new RecordingOutput();
             Outcome sentOutcome = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), sendOut,
@@ -473,11 +469,12 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
-    private McpTestServer startUploadServer(String uploadId, String attachmentId, long declaredSize,
+    private McpTestServer startUploadServer(String prefix, String uploadId, String attachmentId, long declaredSize,
             String declaredSha, ByteArrayOutputStream assembled, AtomicLong expectedSeq, AtomicInteger chunkCalls)
             throws IOException {
-        return McpTestServer.start(Files.createDirectories(tmp.resolve("tomcat1")), TOKEN, spec -> {
-            Tool statusTool = Tool.builder("artifact_status", Map.of("type", "object")).build();
+        String directory = prefix.isEmpty() ? "tomcat1-direct" : "tomcat1-prefixed";
+        return McpTestServer.start(Files.createDirectories(tmp.resolve(directory)), TOKEN, spec -> {
+            Tool statusTool = Tool.builder(prefix + "artifact_status", Map.of("type", "object")).build();
             spec.toolCall(statusTool, (exchange, request) -> {
                 assertThat(request.arguments()).doesNotContainKey("_hostAttestation");
                 assertThat(request.arguments().get("uploadId")).isEqualTo(uploadId);
@@ -496,7 +493,7 @@ class AttachmentsUploadCommandsTest {
                         .addTextContent(mapper.writeValueAsString(envelope))
                         .build();
             });
-            Tool chunkTool = Tool.builder("artifact_chunk", Map.of("type", "object")).build();
+            Tool chunkTool = Tool.builder(prefix + "artifact_chunk", Map.of("type", "object")).build();
             spec.toolCall(chunkTool, (exchange, request) -> {
                 assertThat(request.arguments()).doesNotContainKey("_hostAttestation");
                 assertThat(request.arguments().get("uploadId")).isEqualTo(uploadId);

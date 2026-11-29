@@ -256,14 +256,16 @@ class InstallScriptsTest {
                 "{\"keep-me\":{\"enabled\":true}}", StandardCharsets.UTF_8);
         java.nio.file.Path fakeJava = tmp.resolve("fake-java.cmd");
         java.nio.file.Files.writeString(fakeJava,
-                "@echo off\r\necho {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"codex:install-smoke\"}}}\r\n",
+                "@echo off\r\nset \"client=\"\r\nfor %%A in (%*) do set \"client=%%~A\"\r\n"
+                + "if /I \"%client%\"==\"antigravity\" set \"client=gemini\"\r\n"
+                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"%client%:install-smoke\"}}}\r\n",
                 StandardCharsets.US_ASCII);
 
         // Case 1: unquoted --flag=value and comma-separated --hosts=codex,claude,antigravity with spaces/&/() in --jars
         java.nio.file.Path runner1 = tmp.resolve("run1.cmd");
-        java.nio.file.Files.writeString(runner1, "@echo off\r\ncall \"" + script
+        java.nio.file.Files.writeString(runner1, "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
                 + "\" --version=v4.1.0 --hosts=codex,claude,antigravity --jars=\"" + jarsDir
-                + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.US_ASCII);
+                + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
         ProcessBuilder pb = new ProcessBuilder("cmd.exe", "/d", "/c", runner1.toString()).redirectErrorStream(true);
         pb.environment().put("USERPROFILE", homeDir.toString());
         pb.environment().put("LOCALAPPDATA", localDir.toString());
@@ -287,9 +289,9 @@ class InstallScriptsTest {
 
         // Case 2: outer-quoted "--flag=value" form also succeeds
         java.nio.file.Path runner2 = tmp.resolve("run2.cmd");
-        java.nio.file.Files.writeString(runner2, "@echo off\r\ncall \"" + script
+        java.nio.file.Files.writeString(runner2, "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
                 + "\" \"--version=v4.1.0\" \"--hosts=codex\" \"--jars=" + jarsDir
-                + "\" \"--java=" + fakeJava + "\"\r\n", StandardCharsets.US_ASCII);
+                + "\" \"--java=" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
         ProcessBuilder pb2 = new ProcessBuilder("cmd.exe", "/d", "/c", runner2.toString()).redirectErrorStream(true);
         pb2.environment().put("USERPROFILE", homeDir.toString());
         pb2.environment().put("LOCALAPPDATA", localDir.toString());

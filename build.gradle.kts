@@ -18,7 +18,7 @@ plugins {
 }
 
 group = "org.veridger"
-version = "10.0.1"
+version = "10.0.2"
 
 spotless {
     java {
@@ -227,7 +227,7 @@ subprojects {
     apply(plugin = "jacoco")
 
     group = "org.veridger"
-    version = "10.0.1"
+    version = rootProject.version
 
     tasks.withType<JacocoReport>().configureEach {
         mustRunAfter(tasks.withType<Test>())

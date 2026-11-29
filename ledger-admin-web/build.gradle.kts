@@ -50,6 +50,17 @@ tasks.test {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     // The Host allow list tests send a Host header that differs from the address they connect to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
+    systemProperty("ledger.test.project-version", project.version.toString())
+}
+
+val veridgerVersion = project.version.toString()
+val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
+    property("ledger.admin.update.current-version", veridgerVersion)
+}
+
+tasks.processResources {
+    from(generateVersionProperties)
 }
 
 tasks.bootJar {

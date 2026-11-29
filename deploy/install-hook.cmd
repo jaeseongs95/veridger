@@ -7,7 +7,7 @@ rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v10.0.1] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>]
+rem   deploy\install-hook.cmd [--version=latest|v10.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>]
 setlocal EnableExtensions DisableDelayedExpansion
 set "VH_VER=latest"
 set "VH_REPO=jaeseongs95/veridger"
@@ -264,8 +264,21 @@ try {
     Write-Host ('Updated antigravity hook config: ' + $agyFile)
   }
 
-  $smoke = '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' | & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath codex
-  if ($smoke -notlike '*"_hostAttestation":"codex:install-smoke"*') { throw ('Smoke test failed: ' + $smoke) }
+  function Test-HookClient($client, $eventJson, $expected) {
+    $smoke = $eventJson | & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath $client
+    if ($LASTEXITCODE -ne 0 -or $smoke -notlike ('*"_hostAttestation":"' + $expected + '"*')) {
+      throw ($client + ' smoke test failed: ' + $smoke)
+    }
+  }
+  if ($hosts -contains 'codex') {
+    Test-HookClient 'codex' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
+  }
+  if ($hosts -contains 'claude') {
+    Test-HookClient 'claude' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke'
+  }
+  if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
+    Test-HookClient 'antigravity' '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke'
+  }
   Write-Host ('install-hook.cmd: verified (' + $jarPath + ').')
   Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
 } finally {
