@@ -108,12 +108,11 @@ public class McpCheckCommand implements Command {
         URI uri = endpoint(CliOptions.value(arguments, URL).orElseGet(this::defaultUrl));
         String token = accessToken(uri, CliOptions.flag(arguments, OAUTH));
         String shown = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri);
-        List<String> listed = listTools(uri, token, shown);
-        List<String> missing = ToolContract.all().stream().filter(name -> !listed.contains(name)).toList();
-        if (!missing.isEmpty()) {
-            throw new FailureException(ErrorCode.MCP_TOOL_MISSING, shown, String.join(", ", missing));
+        McpToolNamespace namespace;
+        try (McpSyncClient client = openClient(uri, token, TIMEOUT)) {
+            namespace = requireTools(client, shown, ToolContract.all());
         }
-        output.info(messages.get("mcp-check.ok", shown, String.valueOf(listed.size()),
+        output.info(messages.get("mcp-check.ok", shown, String.valueOf(namespace.listed().size()),
                 String.valueOf(ToolContract.all().size())));
     }
 
@@ -139,19 +138,19 @@ public class McpCheckCommand implements Command {
         return path == null || path.isEmpty() || "/".equals(path) ? DEFAULT_PATH : path;
     }
 
-    private List<String> listTools(URI uri, String token, String shown) {
-        try (McpSyncClient client = openClient(uri, token, TIMEOUT)) {
-            return callTool(client, shown, () -> {
-                List<String> names = new ArrayList<>();
-                ListToolsResult page = client.listTools();
-                names.addAll(page.tools().stream().map(Tool::name).toList());
-                while (page.nextCursor() != null) {
-                    page = client.listTools(page.nextCursor());
-                    names.addAll(page.tools().stream().map(Tool::name).toList());
-                }
-                return names;
-            });
-        }
+    /** Lists tools once and resolves the direct or portal-prefixed namespace containing every required name. */
+    public McpToolNamespace requireTools(McpSyncClient client, String shown, List<String> required) {
+        List<String> names = callTool(client, shown, () -> {
+            List<String> listed = new ArrayList<>();
+            ListToolsResult page = client.listTools();
+            listed.addAll(page.tools().stream().map(Tool::name).toList());
+            while (page.nextCursor() != null) {
+                page = client.listTools(page.nextCursor());
+                listed.addAll(page.tools().stream().map(Tool::name).toList());
+            }
+            return listed;
+        });
+        return McpToolNamespace.require(names, required, shown);
     }
 
     /** Resolves {@code --url} when non-null or the default loopback MCP endpoint from {@link InstallDefaults}. */

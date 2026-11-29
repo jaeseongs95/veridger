@@ -6,7 +6,7 @@
 # hooks/settings, and runs a live smoke test on mcp__veridger__ledger_ledger_whoami.
 #
 # Usage:
-#   sh install-hook.sh [--version=latest|v10.0.1] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
+#   sh install-hook.sh [--version=latest|v10.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger]
 set -eu
 umask 077
@@ -30,7 +30,7 @@ for arg in "$@"; do
     --hosts=*) HOSTS=${arg#*=} ;;
     --java=*) JAVA=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v10.0.1] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>]"
+      echo "Usage: sh install-hook.sh [--version=latest|v10.0.2] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac
@@ -173,12 +173,27 @@ if "antigravity" in hosts or "gemini" in hosts:
     print(f"Updated antigravity hook config: {p}")
 PY
 
-SMOKE=$(printf '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' \
-  | "$JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "$DEST/ledger-client-hook.jar" codex)
-case $SMOKE in
-  *'"_hostAttestation":"codex:install-smoke"'*)
-    echo "install-hook.sh: verified ($DEST/ledger-client-hook.jar)."
-    echo "install-hook.sh: if you use Codex, run /hooks in Codex to review and trust the updated hook." ;;
-  *)
-    die "smoke test did not stamp _hostAttestation: $SMOKE" ;;
+smoke_hook() {
+  client=$1
+  event=$2
+  expected=$3
+  smoke=$(printf '%s' "$event" \
+    | "$JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable \
+      -jar "$DEST/ledger-client-hook.jar" "$client")
+  case $smoke in
+    *'"_hostAttestation":"'"$expected"'"'*) ;;
+    *) die "$client smoke test did not stamp _hostAttestation: $smoke" ;;
+  esac
+}
+
+case ",$HOSTS," in
+  *,codex,*) smoke_hook codex '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke' ;;
 esac
+case ",$HOSTS," in
+  *,claude,*) smoke_hook claude '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke' ;;
+esac
+case ",$HOSTS," in
+  *,antigravity,*|*,gemini,*) smoke_hook antigravity '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke' ;;
+esac
+echo "install-hook.sh: verified ($DEST/ledger-client-hook.jar)."
+echo "install-hook.sh: if you use Codex, run /hooks in Codex to review and trust the updated hook."
