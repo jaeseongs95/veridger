@@ -16,18 +16,21 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.secret.ProcessUser;
+import org.veridger.files.AclAccess;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.core.JacksonException;
@@ -55,6 +58,7 @@ public final class OAuthTokenCache {
     private final ProcessUser processUser;
     private final Path directory;
     private final WellKnownAccounts accounts;
+    private final UnaryOperator<FileProtection> protectionOf;
 
     @Autowired
     public OAuthTokenCache(JsonMapper json, ProcessUser processUser) {
@@ -66,6 +70,13 @@ public final class OAuthTokenCache {
     }
 
     OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts) {
+        this(json, processUser, directory, accounts, UnaryOperator.identity());
+    }
+
+    /** {@code protectionOf} lets a test observe how the protection chosen for the file system is used. */
+    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
+            UnaryOperator<FileProtection> protectionOf) {
+        this.protectionOf = Objects.requireNonNull(protectionOf);
         this.json = Objects.requireNonNull(json);
         this.processUser = Objects.requireNonNull(processUser);
         this.directory = Objects.requireNonNull(directory).toAbsolutePath().normalize();
@@ -80,7 +91,7 @@ public final class OAuthTokenCache {
     /** Locks a resource/issuer identity until its cached token has been read, refreshed or replaced. */
     Locked lock(String requestedResource, String resource, String issuer) throws IOException {
         Identity identity = new Identity(requestedResource, resource, issuer);
-        FileProtection protection = protection(directory, processUser);
+        FileProtection protection = protectionOf.apply(protection(directory, processUser));
         UserPrincipal owner = processUser.current(directory.getFileSystem());
         Path parent = directory.getParent();
         Path home = parent == null ? null : parent.getParent();
@@ -214,13 +225,9 @@ public final class OAuthTokenCache {
         if (!OAuthCacheAncestors.trusted(pathOwner, current, accounts)) {
             throw new IOException("A directory above the OAuth cache is owned by another account: " + path);
         }
-        AclFileAttributeView view = java.nio.file.Files.getFileAttributeView(path, AclFileAttributeView.class,
-                LinkOption.NOFOLLOW_LINKS);
-        if (view == null) {
-            throw new IOException("The permissions of a directory above the OAuth cache cannot be read: " + path);
-        }
-        Optional<UserPrincipal> controlling = OAuthCacheAncestors.controllingPrincipal(view.getAcl(), current,
-                accounts);
+        // the ACL view is taken in ledger-files (a file system without ACLs is refused there); here only the entries are judged
+        List<AclEntry> acl = AclAccess.read(path);
+        Optional<UserPrincipal> controlling = OAuthCacheAncestors.controllingPrincipal(acl, current, accounts);
         if (controlling.isPresent()) {
             throw new IOException("A directory above the OAuth cache lets another account change it ("
                     + controlling.orElseThrow().getName() + "): " + path);
@@ -342,8 +349,14 @@ public final class OAuthTokenCache {
         }
     }
 
+    /**
+     * For a path this process has just created, before a byte of a credential is written: makes the account of this process its
+     * owner and leaves only the entries of the policy. A process that runs elevated (an administrator's terminal, a CI runner)
+     * owns what it creates as the administrators group, not as its account, so the owner of a new path is taken over here; the
+     * check of an existing path ({@link #requirePrivateDirectory}, {@link #requirePrivateFile}) stays strict about the owner.
+     */
     private static void requireSettled(Path path, FileProtection protection, String message) throws IOException {
-        if (protection.settle(path, false).isPresent()) {
+        if (protection.settle(path, true).isPresent()) {
             throw new IOException(message);
         }
     }

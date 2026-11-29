@@ -12,6 +12,8 @@ import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.HistoryKey;
@@ -27,10 +29,13 @@ import org.veridger.application.read.Page;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
+import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -147,6 +152,61 @@ class ReadDefectsR9Test {
 
         assertThat(entityIds(s, other)).contains(key);
         assertThat(entityIds(s, s.projectId())).doesNotContain(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
+    @DisplayName("R9-D0080: the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
+    void aDeliverableKeyIsNotTheChildOfASpecNamedLikeItsPrefix(String refKind, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-sk";
+        String prefixedId = "spec:" + plainId;
+        String ref = "LONG".equals(refKind) ? "x".repeat(300) : refKind;
+        save(s, "spec", plainId, s.specFields("plain"), s.projectId());
+        save(s, "spec", prefixedId, s.specFields("prefixed"), other);
+        var service = s.bean(RecordDeliverableService.class);
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
+        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
+        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+
+        assertThat(entityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
+        assertThat(entityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
+    @DisplayName("R9-D0080: the deliverable of a spec is a row of the version of that spec, not of the version of a spec whose id is the spec: key prefix and the id")
+    void aDeliverableKeyBelongsToTheVersionOfItsSpec(String refKind, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-sv";
+        String prefixedId = "spec:" + plainId;
+        String ref = "LONG".equals(refKind) ? "x".repeat(300) : refKind;
+        save(s, "spec", plainId, s.specFields("plain"), s.projectId());
+        save(s, "spec", prefixedId, s.specFields("prefixed"), other);
+        String actor = s.actorWith("version_create", "spec_update");
+        s.grant(actor, other, "version_create", "spec_update");
+        var batch = s.bean(BatchService.class);
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0",
+                Scenario.REASON, true, null, null, null, null,
+                new BatchOpInput.VersionItems(null, List.of(plainId), null, null), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "1.0.0", Scenario.REASON,
+                true, null, null, null, null, new BatchOpInput.VersionItems(null, List.of(prefixedId), null, null),
+                null)));
+        var service = s.bean(RecordDeliverableService.class);
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
+        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
+        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
+        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+
+        assertThat(versionEntityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
+        assertThat(versionEntityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+    }
+
+    private static List<String> versionEntityIds(Scenario s, String project) {
+        return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null,
+                null, null, null, null, 1000, null), DateQuery.NONE, false, "1.0.0").items().stream()
+                .map(HistoryView::entityId).toList();
     }
 
     @Test

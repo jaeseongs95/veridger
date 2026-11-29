@@ -11,13 +11,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,6 +36,11 @@ import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.cli.secret.SystemProcessUser;
+import org.veridger.files.AclAccess;
+import org.veridger.files.FileKind;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
@@ -153,6 +162,46 @@ class HostDatabaseUpdateTest {
         assertThat(provision(dump, OWNER, URL, APP, secret)).isOne();
         assertThat(output.getErr()).contains("mode 0700");
         assertThat(privateDirectory).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("R9-D0091 R9-D0092 the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
+    void storesTheOwnerPasswordWhereNoOtherAccountReachesIt() throws IOException {
+        writeSettings(settings.resolve(SETTINGS), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        // a second run replaces the files through temporary files and leaves the same protection
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+
+        assertThat(BroadAccess.supported(privateDirectory)).isTrue();
+        for (String name : new String[] {"", "owner-password", "settings.properties", "postgresql.jar"}) {
+            Path path = privateDirectory.resolve(name);
+            assertReachedByTheInstallerAccountsOnly(path);
+        }
+        assertNoTemporaryPassfiles();
+    }
+
+    /**
+     * No account but the ones the update folder is made for reaches the path: where there are POSIX permissions no group or other
+     * bit; where there are ACLs every ALLOW entry is one of SYSTEM, the Administrators and the account of this process, whoever
+     * owns the path (a process with the administrator token makes what it creates owned by the group Administrators, so the owner
+     * is no reference: the owner password must still be open to the account of the installer and to nobody else).
+     */
+    private void assertReachedByTheInstallerAccountsOnly(Path path) throws IOException {
+        if (FileKind.of(path.getFileSystem()) != FileKind.ACL) {
+            assertThat(BroadAccess.reachedByOthers(path)).as(path.toString()).isFalse();
+            return;
+        }
+        var accounts = new SystemHostAccounts();
+        Set<UserPrincipal> allowed = Set.of(accounts.wellKnown(path.getFileSystem(), WellKnownAccount.SYSTEM),
+                accounts.wellKnown(path.getFileSystem(), WellKnownAccount.ADMINISTRATORS),
+                new SystemProcessUser().current(path.getFileSystem()));
+        assertThat(AclAccess.read(path)).as(path.toString()).isNotEmpty().allSatisfy(entry -> {
+            if (entry.type() == AclEntryType.ALLOW) {
+                assertThat(allowed).as(path + " allows " + entry.principal().getName()).contains(entry.principal());
+            }
+        });
     }
 
     @Test

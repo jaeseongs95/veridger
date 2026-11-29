@@ -16,6 +16,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.veridger.files.FileProtection;
 
@@ -44,18 +45,28 @@ public final class OwnerOnlyFiles {
      * @throws IOException if the file system has ACLs and the account is not known to it or none was given
      */
     public static OwnerOnlyFiles forFileSystem(FileSystem system, String userName) throws IOException {
-        Set<String> views = system.supportedFileAttributeViews();
-        if (views.contains("posix")) {
-            return new OwnerOnlyFiles(new FileProtection.Posix());
+        // the choice is the one of ledger-files (FileProtection.select); the account is asked for only on a file system with ACLs.
+        // No lambda: the light client starts once per call of a host and a lambda costs an invokedynamic bootstrap.
+        Optional<FileProtection> chosen = FileProtection.select(system, new Account(userName));
+        return new OwnerOnlyFiles(chosen.orElse(new FileProtection.Unprotected()));
+    }
+
+    /** The ACL of the account {@code userName} on a file system with ACLs. */
+    private record Account(String userName) implements FileProtection.AclChoice {
+
+        @Override
+        public FileProtection.Acl on(FileSystem fileSystem) throws IOException {
+            if (userName == null || userName.isBlank()) {
+                throw new IOException("the account that owns the state folder is not known");
+            }
+            UserPrincipal owner = fileSystem.getUserPrincipalLookupService().lookupPrincipalByName(userName);
+            return new FileProtection.Acl(owner);
         }
-        if (!views.contains("acl")) {
-            return new OwnerOnlyFiles(new FileProtection.Unprotected());
-        }
-        if (userName == null || userName.isBlank()) {
-            throw new IOException("the account that owns the state folder is not known");
-        }
-        UserPrincipal owner = system.getUserPrincipalLookupService().lookupPrincipalByName(userName);
-        return new OwnerOnlyFiles(new FileProtection.Acl(owner));
+    }
+
+    /** The protection that this instance gives to what it creates (the choice of {@code ledger-files}). */
+    FileProtection protection() {
+        return protection;
     }
 
     /** The folder and the parents that are missing, each given the protection at creation. */

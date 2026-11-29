@@ -8,7 +8,6 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.veridger.files.FileKind;
+import org.veridger.files.PrivateTemp;
 
 /**
  * The seed bundle: the initial data of a new installation, the default common codes and the defaults of the installation, as
@@ -110,15 +111,14 @@ public final class SeedBundle {
     }
 
     private static Path createPrivateTempDirectory() throws IOException {
-        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
-            return Files.createTempDirectory("ledger-seed",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        if (FileKind.of(FileSystems.getDefault()) == FileKind.POSIX) {
+            return PrivateTemp.directory("ledger-seed");
         }
         String localTemp = System.getenv("TEMP");
         if (localTemp != null && !localTemp.isBlank()) {
             Path parent = Path.of(localTemp);
             if (Files.isDirectory(parent)) {
-                return Files.createTempDirectory(parent, "ledger-seed");
+                return PrivateTemp.directory(parent, "ledger-seed");
             }
         }
         throw new IOException("no user-private temporary directory available for reading the seed bundle");

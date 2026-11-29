@@ -7,9 +7,13 @@ import java.util.Set;
 
 /**
  * The kind of file system a process works on, decided by the attribute views the file system supports and never by the name of the
- * operating system (rule ARC-033). This is the one place that asks {@link FileSystem#supportedFileAttributeViews()}: the file
- * protection ({@link FileProtection#select}), the modes of files ({@link FileModes}) and the defaults of a host of the command line
- * tool take the answer from here, so the question is not put, and not answered differently, in more than one place.
+ * operating system (rule ARC-033). This module is the only place that asks {@link FileSystem#supportedFileAttributeViews()}, names a
+ * view of a kind of file system or makes the permission attribute of a file, and the structure rule
+ * {@code ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly} holds every other module to it: the file protection
+ * ({@link FileProtection#select}), the modes of files ({@link FileModes}), the private temporary files and folders
+ * ({@link PrivateTemp}), the private folder of a host ({@link PrivateFolder}), the owner, group and ACL of the folders of a host
+ * ({@link PosixAccess}, {@link AclAccess}) and the defaults of a host of the command line tool take the answer from here, so the
+ * question is not put, and not answered differently, anywhere else.
  */
 public enum FileKind {
 

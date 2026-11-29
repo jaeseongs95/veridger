@@ -106,15 +106,29 @@ public final class ArchitectureRules {
     }
 
     /**
-     * ARC-033 (file system capability part): which kind of file system the process works on (POSIX modes, ACLs, DOS attributes) is
-     * asked in one place, the module {@code ledger-files}. No other class asks {@code FileSystem.supportedFileAttributeViews()}: it
-     * takes the choice (a file protection, a mode, a platform default) from there. The one other asker is
-     * {@code org.veridger.cli.deploy.HostFiles}, which does not choose but refuses a host that lacks the view an installation needs.
+     * ARC-033 (file system capability part), R9-D0091, R9-D0092: which kind of file system the process works on (POSIX modes, ACLs,
+     * DOS attributes) and what makes a file or a folder private are decided in one place, the module {@code ledger-files}. No other
+     * class asks {@code FileSystem.supportedFileAttributeViews()}, names a view or a set of attributes of a kind of file system
+     * ({@code PosixFileAttributeView}, {@code PosixFileAttributes}, {@code AclFileAttributeView}, {@code DosFileAttributeView},
+     * {@code DosFileAttributes}: the argument of {@code Files.getFileAttributeView} and {@code Files.readAttributes}), makes a
+     * permission attribute or a mode string ({@code PosixFilePermissions}) or reads and sets the permissions of a file with
+     * {@code Files.getPosixFilePermissions} and {@code Files.setPosixFilePermissions}: it takes the choice (a file protection, a
+     * mode, a private temporary file or folder) from {@code ledger-files}. There is no other asker: the installer of the command line
+     * tool, the seed bundle and the client of the hook take it from there as well. Test code is not a subject of the rule.
      */
     public static ArchRule fileSystemCapabilityIsProbedInFilesOnly() {
         return noClasses().that().resideOutsideOfPackage("org.veridger.files..")
-                .and().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.HostFiles")
-                .should().callMethod(java.nio.file.FileSystem.class, "supportedFileAttributeViews");
+                .should().callMethod(java.nio.file.FileSystem.class, "supportedFileAttributeViews")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.PosixFileAttributeView")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.PosixFileAttributes")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.AclFileAttributeView")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.DosFileAttributeView")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.DosFileAttributes")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.PosixFilePermissions")
+                .orShould().callMethod(java.nio.file.Files.class, "getPosixFilePermissions", java.nio.file.Path.class,
+                        java.nio.file.LinkOption[].class)
+                .orShould().callMethod(java.nio.file.Files.class, "setPosixFilePermissions", java.nio.file.Path.class,
+                        java.util.Set.class);
     }
 
     /**
