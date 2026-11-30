@@ -244,6 +244,27 @@ class ItemStatusTest {
     }
 
     @Test
+    @DisplayName("ADM-S0008-07: a refusal on the page of a specification, a task or a criterion shows the panel again with the reason of the owner")
+    void refusalsOnTheOtherPages() throws Exception {
+        Seeded project = seeds.project();
+        String spec = seeds.spec(project, "Spec refused");
+        String task = seeds.task(project, "Task refused");
+        String criterion = seeds.criterion(project, "2", "milestone", "G2");
+        Browser browser = Browser.signedIn(mvc);
+
+        for (String[] page : new String[][] {{"/specs", spec, "spec"}, {"/tasks", task, "task"},
+            {"/criteria", criterion, "criterion"}}) {
+            String uri = page[0] + "/detail?id=" + page[1];
+            String html = post(browser, uri, page[0] + "/status", "id", page[1], "version", "1", "to", "COMPLETED",
+                    "reason", "too short").andExpect(status().isBadRequest()).andReturn().getResponse()
+                    .getContentAsString();
+            assertThat(html).contains("id=\"status-change\"").contains("alert-danger").contains("too short");
+            assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.valueOf(page[2].toUpperCase()), page[1]))
+                    .hasSize(1);
+        }
+    }
+
+    @Test
     @DisplayName("ADM-S0008-06: without a sign-in, with the code session of the enrolment, or without the CSRF token the move is refused")
     void notTheSignedInOwner() throws Exception {
         Seeded project = seeds.project();

@@ -5,14 +5,14 @@ package org.veridger.admin.console;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.application.admin.ItemStatusService;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Component;
 
 /**
  * The panel that changes the state of an issue, specification, task or milestone criterion on its detail page (S-0008):
  * the states the owner may choose from, the reason (required) and the form that posts them. The change itself is
- * {@link ConsoleTransitionService}: the same rules of the states as the review tools, recorded with the owner who is
+ * {@link ItemStatusService}: the same rules of the states as the review tools, recorded with the owner who is
  * signed in and the reason.
  */
 @Component
@@ -22,9 +22,9 @@ public class StatusPanels {
     public record StatusForm(String entity, String id, Long version, String to, String reason, String operationKey) {
     }
 
-    private final ConsoleTransitionService transitions;
+    private final ItemStatusService transitions;
 
-    public StatusPanels(ConsoleTransitionService transitions) {
+    public StatusPanels(ItemStatusService transitions) {
         this.transitions = transitions;
     }
 

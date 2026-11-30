@@ -1090,6 +1090,7 @@ The admin web calls application services directly (no MCP, no `ProcessBuilder`, 
 | ADM-S0008-04 | ADMIN | verified issue (the author is refused `VERIFIED_ENTITY`) | the owner posts `OPEN` with a reason | `OPEN`; history `VERIFIED` to `OPEN` with the reason; the author records a deliverable again | S-0008 | no |
 | ADM-S0008-05 | ADMIN | resolved issue, never-resolved issue | post without a reason; with a stale version; `VERIFIED` for the never-resolved issue | the page again with the status panel and an error banner (400, 409, 4xx); nothing changes; no history row | S-0008 | no |
 | ADM-S0008-06 | ADMIN | no sign-in; the enrolment session of a one-time code; a signed-in owner without the token or with a wrong token | post the move | 401; 403; 403 `CSRF_REJECTED` twice; nothing changes | S-0008 | no |
+| ADM-S0008-07 | ADMIN | a specification, a task and a criterion, signed-in owner | post a move with a reason that is too short | 400 and the page again with the status panel, the error banner and the reason as sent; no history row is added | S-0008 | no |
 
 ## 11. CLI: `ledger-cli`
 
