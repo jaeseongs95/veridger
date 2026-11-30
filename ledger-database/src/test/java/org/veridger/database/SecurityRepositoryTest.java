@@ -50,7 +50,7 @@ class SecurityRepositoryTest {
     }
 
     @Test
-    @DisplayName("SEC-AW-01 / APP-02: PasskeyRepository advances signatureCount monotonically and enforces exact-case credential lookup")
+    @DisplayName("SEC-AW-01: PasskeyRepository advances signatureCount monotonically and (APP-02) enforces exact-case credential lookup")
     void aw01_andApp02_passkeyCounterAndExactCase() throws Exception {
         PasskeyRepository repo = ctx.bean(PasskeyRepository.class);
         String id = "CredMixedCase-" + UUID.randomUUID().toString().replace("-", "");
