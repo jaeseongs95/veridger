@@ -2,14 +2,19 @@
 
 package org.veridger.domain;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -86,6 +91,33 @@ class ArchitectureTest {
         ArchitectureRules.noAmbientTime().check(MAIN);
     }
 
+    @DisplayName("DOM-035: every time component of an aggregate is an Instant: no other java.time type, no Date, and every component named at or ...At")
+    @Test
+    void dom035_everyInstantOfAnAggregateIsAnInstant() {
+        assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
+                .flatMap(type -> type.getFields().stream())
+                .anyMatch(field -> field.getRawType().isEquivalentTo(Instant.class)))
+                .as("the rule is not vacuous: the aggregates hold instants").isTrue();
+        fields().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .and().haveRawType(JavaClass.Predicates.resideInAPackage("java.time"))
+                .should().haveRawType(Instant.class).check(MAIN);
+        fields().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .and().haveNameMatching("(.*At|at)")
+                .should().haveRawType(Instant.class).check(MAIN);
+        noFields().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .should().haveRawType(java.util.Date.class).orShould().haveRawType(java.sql.Timestamp.class).check(MAIN);
+    }
+
+    @DisplayName("ARC-022: the aggregates have no setters")
+    @Test
+    void arc022_aggregatesHaveNoSetters() {
+        assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
+                .flatMap(type -> type.getMethods().stream()).count()).as("the rule is not vacuous").isPositive();
+        noMethods().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .should().haveNameMatching("set[A-Z].*").check(MAIN);
+    }
+
+    @DisplayName("ARC-022 / DOM-035: aggregates are records, enums or interfaces without boolean or zone-bearing time components")
     @Test
     void arc022_dom035_aggregatesAreRecordsWithoutBooleansOrLocalTime() {
         ArchitectureRules.modelTypesAreRecordsEnumsOrInterfaces().check(MAIN);

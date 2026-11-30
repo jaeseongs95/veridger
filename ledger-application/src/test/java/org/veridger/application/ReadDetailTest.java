@@ -122,7 +122,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-G07: a verified issue reads as VERIFIED")
+    @DisplayName("E-29 / MCR-G07: a verified issue reads as VERIFIED")
     void g07_verified(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
         var item = s.bean(GetService.class).get(List.of(i.id())).items().getFirst();

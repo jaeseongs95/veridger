@@ -110,7 +110,7 @@ class ReadQueryTest {
     }
 
     @Test
-    @DisplayName("MCR-H03: the history of one issue: create, edit, deliverable resolution, verification, ascending")
+    @DisplayName("E-30 / MCR-H03: the history of one issue: create, edit, deliverable resolution, verification, ascending")
     void h03_entityHistory(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1, Map.of("title", "two")));
@@ -691,7 +691,7 @@ class ReadQueryTest {
     }
 
     @Test
-    @DisplayName("MCR-010: reading changes nothing, needs no attestation and no grant")
+    @DisplayName("E-31 / MCR-010: reading changes nothing, needs no attestation and no grant")
     void mcr010_readsAreReadOnly(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.newTask("t");
