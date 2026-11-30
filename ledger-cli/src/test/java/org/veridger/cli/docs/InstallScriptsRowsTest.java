@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * The rows of the installers that {@code InstallScriptsTest} does not state: the name of the instance, the order and the form of
@@ -193,7 +194,7 @@ class InstallScriptsRowsTest {
         Matcher option = Pattern.compile("--([a-z.-]+)=").matcher(line);
         while (option.find()) {
             String name = option.group(1);
-            if (!name.equals("ledger.secrets.home") && !name.equals("ledger.secrets.instance")
+            if (!"ledger.secrets.home".equals(name) && !"ledger.secrets.instance".equals(name)
                     && (name.contains("password") || name.contains("token") || name.contains("secret"))) {
                 return true;
             }
@@ -231,7 +232,13 @@ class InstallScriptsRowsTest {
         assertThat(hint).contains("mcp-check --url=http://127.0.0.1:%MCPPORT%/mcp");
         // the variable is read from --mcp-port of the more options when they have it (both the = and the space form)
         assertThat(text).contains("'--mcp-port(?:=|\\s+)([0-9]+)'", "$m=$Matches[1]", "set \"MCPPORT=%%A\"");
-        assertThat(text).doesNotContainPattern("127\\.0\\.0\\.1:[0-9]").doesNotContain("8765").doesNotContain("8865");
+        // no literal port after 127.0.0.1 in the hint or anywhere else in the code; the one other address with a port that the script
+        // has is the example of the JDBC URL that it asks for (the address of the database, not of the MCP server)
+        assertThat(hint).doesNotContainPattern("127\\.0\\.0\\.1:[0-9]");
+        assertThat(containing(code, "127.0.0.1:")).filteredOn(line -> !line.contains("jdbc:postgresql://")).containsExactly(hint);
+        assertThat(code.stream().filter(line -> !line.contains("jdbc:postgresql://")).collect(Collectors.joining("\n")))
+                .doesNotContainPattern("127\\.0\\.0\\.1:[0-9]");
+        assertThat(text).doesNotContain("8765").doesNotContain("8865");
     }
 
     // ---- PCS-004, M1X-030 -------------------------------------------------------------------------------------------
@@ -318,8 +325,8 @@ class InstallScriptsRowsTest {
         ProcessBuilder builder = new ProcessBuilder("sh", script.toString());
         builder.environment().putAll(environment);
         Process process = builder.start();
-        String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        String err = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String err = process.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         return new Run(process.exitValue(), out, err);
     }
@@ -395,7 +402,7 @@ class InstallScriptsRowsTest {
 
         Run failed = runAsk(tmp, "instance-name", "NAME", "abcdefghijklmnopqrstuvwxyz0123456789-", "partial output", 1);
         assertThat(failed.exit()).as(failed.out()).isEqualTo(1);
-        assertThat(failed.out()).contains("install.cmd: install-default instance-name is not of the form its value has");
+        assertThat(failed.out()).contains("install.cmd: install-default instance-name failed");
 
         Run silent = runAsk(tmp, "mcp-port", "MCPPORT", "0123456789", "", 0);
         assertThat(silent.exit()).as(silent.out()).isEqualTo(1);
@@ -414,6 +421,12 @@ class InstallScriptsRowsTest {
     /**
      * Runs the call of the routine {@code :ask} of install.cmd exactly as the script writes it (the routine and the call line are cut
      * out of the file) with a batch file that answers like {@code ledger-cli.jar install-default}.
+     *
+     * <p>The routine starts Java with {@code "%JAVA%" ...} and no {@code call}: a batch file in the place of Java would take over
+     * the batch of the routine ("cannot find the batch label specified - ask" when it ends), as a real {@code java.exe} never does.
+     * So {@code JAVA} is {@code cmd.exe} and the options of the JVM are {@code /d /c call <fake>}: the real program runs, as a process,
+     * the batch file that plays Java and gives back its exit status. The answer of the routine goes to a file in {@code TEMP}
+     * (a folder of the test). The code page of the console is UTF-8 so that the output is read as it is written.
      */
     private static Run runAsk(Path tmp, String what, String variable, String allowed, String answer, int status) throws Exception {
         List<String> code = cmdCode();
@@ -423,8 +436,8 @@ class InstallScriptsRowsTest {
         Path fake = tmp.resolve("fake-java.cmd");
         Files.writeString(fake, "@echo off\r\nif defined FAKE_ANSWER (echo %FAKE_ANSWER%)\r\nexit /b %FAKE_STATUS%\r\n",
                 StandardCharsets.US_ASCII);
-        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
-                "set \"JAVA=" + fake + "\"", "set \"JVMOPTS=-Duser.timezone=UTC\"", "set \"CLIJAR=C:/none/ledger-cli.jar\"",
+        List<String> script = new ArrayList<>(List.of("@echo off", "chcp 65001 >nul", "setlocal EnableExtensions DisableDelayedExpansion",
+                "set \"JAVA=cmd.exe\"", "set \"JVMOPTS=/d /c call \"" + fake + "\"\"", "set \"CLIJAR=C:/none/ledger-cli.jar\"",
                 "set \"NAME=\""));
         script.add(call.replaceFirst("^if \"%NAME%\"==\"\" ", ""));
         script.add("echo " + variable + "=%" + variable + "%");
@@ -433,6 +446,9 @@ class InstallScriptsRowsTest {
         Path file = tmp.resolve("ask-" + System.nanoTime() + ".cmd");
         Files.writeString(file, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", file.toString()).redirectErrorStream(true);
+        InstallerSandbox.in(tmp).apply(builder);
+        builder.environment().put("TEMP", tmp.toString());
+        builder.environment().put("TMP", tmp.toString());
         if (!answer.isEmpty()) {
             builder.environment().put("FAKE_ANSWER", answer);
         } else {
@@ -440,7 +456,7 @@ class InstallScriptsRowsTest {
         }
         builder.environment().put("FAKE_STATUS", String.valueOf(status));
         Process process = builder.start();
-        String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
         return new Run(process.exitValue(), out, "");
     }

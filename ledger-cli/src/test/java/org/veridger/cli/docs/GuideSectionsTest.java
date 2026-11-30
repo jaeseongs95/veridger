@@ -122,7 +122,9 @@ class GuideSectionsTest {
                 "ledger.attachments.staging-budget-bytes", "ledger.attachments.attachment-budget-bytes",
                 "ledger.attachments.max-open-per-owner", "ledger.attachments.disk-margin-bytes",
                 "ledger.attachments.upload-ttl", "ledger.attachments.orphan-grace", "ledger.attachments.reaper-interval");
-        List<String> shortSettings = List.of("directory", "key-directory", "active-key-id", "max-file-bytes",
+        // the note writes the first setting with its whole key (ledger.attachments.directory) and the ten others by the part
+        // after the prefix; "directory" is therefore no span of its own, the whole key of the first setting is checked below
+        List<String> shortSettings = List.of("key-directory", "active-key-id", "max-file-bytes",
                 "staging-budget-bytes", "attachment-budget-bytes", "max-open-per-owner", "disk-margin-bytes", "upload-ttl",
                 "orphan-grace", "reaper-interval");
 
