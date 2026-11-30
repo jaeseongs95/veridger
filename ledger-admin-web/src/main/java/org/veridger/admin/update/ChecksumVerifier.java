@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,7 +33,11 @@ public final class ChecksumVerifier {
 
     private final ReleaseSignatureVerifier signatures;
 
-    /** The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. */
+    /**
+     * The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. This is the constructor
+     * of Spring, so that no other {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key.
+     */
+    @Autowired
     public ChecksumVerifier() {
         this(new ReleaseSignatureVerifier());
     }
