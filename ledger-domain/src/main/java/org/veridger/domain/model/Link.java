@@ -19,5 +19,11 @@ public sealed interface Link permits IssueTaskLink, IssueSpecLink, SpecTaskLink,
     /** The {@code entity_id} of the history rows of this link. */
     String historyId();
 
+    /**
+     * The id of the entity that the history rows of this link belong to (the issue of an issue link or relation, the spec of a spec
+     * link, the criterion of a criterion link); the write stores it in {@code history.owner_key} and nothing parses it from the key.
+     */
+    String historyOwner();
+
     ActorId createdBy();
 }

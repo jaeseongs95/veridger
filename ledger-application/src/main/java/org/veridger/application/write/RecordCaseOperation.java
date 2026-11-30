@@ -112,7 +112,8 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
                 clock.instant()));
         String entityId = issueId.value() + "|" + caseId;
         long historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE_CASE, entityId,
-                HistoryOp.CREATE, changes).withAttachment(attachment));
+                HistoryOp.CREATE, changes).withAttachment(attachment)
+                .withOwner(issueId.value()));
         return new RecordCaseResult(WriteStatus.COMMITTED, HistoryEntity.ISSUE_CASE.token(), entityId, caseId,
                 issueId.value(), historyId, ctx.author().value(), ctx.login());
     }
