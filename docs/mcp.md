@@ -65,10 +65,10 @@ The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: 
 All MCP tools accept `fields` to return up to 16 selected paths inside `data`. For example, use
 `["items.id","items.state","items.version","not_found"]` with `ledger_get` before a bulk write.
 Paths apply to each array element. Selecting `items` on a page also returns `truncated` and `next_cursor`.
-`ledger_get` retains `not_found`. Attachment content retains its byte-range information.
+`ledger_get` retains `not_found`. The pages of `artifact_download_chunk` retain their byte-range information (`offsetBytes`, `size`, `totalBytes`).
 Use `structured_only=true` when the client consumes MCP `structuredContent`. The default also includes the JSON text copy.
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
-their own `reason`. For attachment text, request `["data","size","totalBytes"]` with the needed byte range (`data` is the base64 page).
+their own `reason`. For attachment text through MCP, request `["data","size","totalBytes"]` from `artifact_download_chunk` with the needed byte range (`data` is the base64 page); `artifact_read` returns no file content, only the plan and the `downloadTicket`.
 
 Use `ledger_batch` with `op=project_version` and `version_create` to register a version. Renaming it or changing its
 description requires `version_update`. For existing records, pass `link_items` or `unlink_items` grouped by kind:
@@ -231,13 +231,16 @@ The history and detail views retain source references on older records.
   or re-permission them, and neither may be a link. When the folder cannot be made private, nothing is stored: the CLI warns on standard error
   and continues with a browser sign-in on every run. A failure is told by cause: unusable server metadata, or a browser sign-in or token request that did not complete.
 - **MCP-only transfer.** Clients that have no HTTP path to the server use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status`
-  to resume, and `artifact_download_chunk` to read pages of a file with its download ticket.
+  to resume. To download, they call `artifact_download_chunk` with the `downloadTicket` of `artifact_read`: start at `offsetBytes` 0 and advance by the
+  returned `size` until `offsetBytes` plus `size` reaches `totalBytes`. `artifact_download_chunk` is the only tool that returns file content (base64 `data`).
 - **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
   `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]`.
   The CLI calls `GET /attachments/download` with the plan's `downloadTicket`, saves the original after verifying size and SHA-256 and prints its local path.
   It leaves no file when the size or the digest differs. Read the necessary parts of the saved file.
   The ticket expires after five minutes and the server checks the author's live grants again before transfer. Request a new ticket after expiry
   or server restart. `--oauth` no longer exists for `attachments-*` and is refused as an unknown option; `mcp-check --oauth` is unchanged.
+  `artifact_read` answers the plan and the ticket only, never the file content (no `data`, no `text`, no byte range); the content comes from
+  `attachments-download`, or, for a client without an HTTP path, from `artifact_download_chunk` (see MCP-only transfer).
 - **Storage.** The database holds only bundle/file metadata and storage copy revisions (`upload_staging`, `attachment`,
   `attachment_file`, `attachment_storage`; no body column, no foreign key). Each file copy is under `ledger.attachments.directory`,
   named by 128 random bits, with no extension and no original name, encrypted with AES-256-GCM in segments (one per chunk, the

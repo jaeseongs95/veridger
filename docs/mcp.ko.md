@@ -62,10 +62,10 @@
 모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로를 최대 16개 지정할 수 있습니다. 일괄 변경 전에
 `ledger_get`에 `["items.id","items.state","items.version","not_found"]`를 지정하는 식입니다.
 경로는 배열의 각 항목에 적용됩니다. 목록에서 `items`를 선택하면 `truncated`와 `next_cursor`도 받습니다.
-`ledger_get`은 `not_found`를 유지하고, 첨부 본문에는 읽은 바이트 구간이 함께 반환됩니다.
+`ledger_get`은 `not_found`를 유지하고, `artifact_download_chunk`의 페이지에는 읽은 바이트 구간(`offsetBytes`, `size`, `totalBytes`)이 함께 반환됩니다.
 클라이언트가 MCP `structuredContent`를 읽을 때는 `structured_only=true`로 중복 텍스트를 생략할 수 있습니다.
 같은 사유로 여러 건을 변경할 때는 `ledger_batch`의 `default_reason`을 한 번만 지정하세요. 각 항목에서
-`reason`으로 덮어쓸 수 있습니다. 첨부 원문은 필요한 바이트 범위를 지정하고 `["data","size","totalBytes"]`를 선택합니다(`data`는 Base64 페이지).
+`reason`으로 덮어쓸 수 있습니다. MCP로 받는 첨부 원문은 `artifact_download_chunk`에 필요한 바이트 범위를 지정하고 `["data","size","totalBytes"]`를 선택합니다(`data`는 Base64 페이지). `artifact_read`는 파일 내용을 돌려주지 않고 계획과 `downloadTicket`만 돌려줍니다.
 
 `ledger_batch`의 `op=project_version`에서 버전 등록에는 `version_create`, 이름·설명 수정에는 `version_update` 권한이 필요합니다.
 기존 항목을 연결하거나 해제할 때는 유형별로 `link_items` 또는 `unlink_items`를 지정하세요.
@@ -215,14 +215,17 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   일반적인 구성). 다만 다른 일반 계정이 그 폴더에 추가·삭제·이름 변경·권한 변경을 할 수 있어서는 안 되며, 링크여서도 안 됩니다.
   폴더를 전용으로 만들 수 없으면 아무것도 저장하지 않고, CLI가 표준 오류에 경고를 출력한 뒤 실행할 때마다 브라우저 로그인으로 계속합니다.
   실패는 원인별로 구분합니다. 서버 메타데이터를 쓸 수 없는 경우와 브라우저 로그인이나 토큰 요청이 완료되지 않은 경우입니다.
-- **MCP 도구로 전송.** HTTP 경로가 없는 MCP 전용 클라이언트는 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인하며,
-  `artifact_download_chunk`로 다운로드 티켓의 파일 페이지를 읽습니다.
+- **MCP 도구로 전송.** HTTP 경로가 없는 MCP 전용 클라이언트는 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다.
+  내려받을 때는 `artifact_read`가 준 `downloadTicket`으로 `artifact_download_chunk`를 호출합니다. `offsetBytes` 0에서 시작해 돌려받은 `size`만큼 늘려
+  가며 `offsetBytes`와 `size`의 합이 `totalBytes`에 닿을 때까지 읽습니다. 파일 내용(Base64 `data`)을 돌려주는 도구는 `artifact_download_chunk`뿐입니다.
 - **원본 다운로드.** `artifact_read`에 `attachmentId`와 `seq`(기본값 `0`)를 넣습니다. 응답의 `data` 객체를 `download.json`에 비공개로 저장합니다.
   `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]`를 실행합니다.
   CLI는 계획의 `downloadTicket`으로 `GET /attachments/download`를 호출해 크기와 SHA-256을 검증하고 원본을 저장한 절대 경로를 반환합니다.
   크기나 해시가 다르면 파일을 남기지 않습니다. 그 파일에서 필요한 부분을 읽습니다.
   티켓의 유효 기간은 5분입니다. 서버는 전송 전에 작성자의 활성 권한을 다시 확인합니다. 만료되거나 서버가 재시작되면 새 티켓을 요청하세요.
   `attachments-*`에는 `--oauth`가 더 이상 없으며 알 수 없는 옵션으로 거부됩니다. `mcp-check --oauth`는 그대로입니다.
+  `artifact_read`는 계획과 티켓만 돌려주고 파일 내용은 돌려주지 않습니다(`data`·`text`·바이트 구간 없음). 내용은 `attachments-download`로 받거나,
+  HTTP 경로가 없는 클라이언트는 `artifact_download_chunk`로 받습니다(MCP 도구로 전송 참조).
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
 - **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-cli attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-cli attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
 - **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).
