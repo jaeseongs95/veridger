@@ -3,10 +3,12 @@
 package org.veridger.archchecks;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The rows of docs/testing/TEST_CASES.md and the ids of the tests hold together (I-0130, section 1.7 of the catalogue):
- * I0130-01 .. I0130-04 run the check on the repository, I0130-05 .. I0130-16 run it on small catalogues and sources that
+ * I0130-01 .. I0130-04 run the check on the repository, I0130-05 .. I0130-18 run it on small catalogues and sources that
  * are written into a temporary directory, so that the rule is shown to catch what it says.
  */
 class TestCaseRowsTest {
@@ -465,5 +467,69 @@ class TestCaseRowsTest {
 
         assertThat(check(directory, catalogue, source).rowsWithoutTest()).isEmpty();
         assertThat(check(directory, catalogue).rowsWithoutTest()).containsExactly("A-01 (line 3)");
+    }
+
+    @Test
+    @DisplayName("I0130-17: a range with no blank or after a digit or capitals and a list with several blanks are read, also with long runs of blanks or capitals in the label")
+    void rangesAndListsAreReadWhateverTheBlanks() {
+        String blanks = " ".repeat(100_000);
+        String capitals = "Q".repeat(100_000);
+
+        assertThat(TestCaseRows.allIds("a range without blanks A-01to03")).contains("A-01", "A-02", "A-03");
+        assertThat(TestCaseRows.allIds("9AB-04 .. AB-06 a range after a digit")).contains("AB-04", "AB-05", "AB-06");
+        assertThat(TestCaseRows.allIds("XYZ-07 .. XYZ-09 a range after capitals")).contains("XYZ-07", "XYZ-08", "XYZ-09");
+        assertThat(TestCaseRows.allIds("AB-04 to 06 and AB-10 .. AB-11")).contains("AB-05", "AB-10", "AB-11");
+        assertThat(TestCaseRows.allIds("a text with no range A-01 and B-02 or C-03 and no more"))
+                .containsExactlyInAnyOrder("A-01", "B-02", "C-03");
+        assertThat(TestCaseRows.leadingIds("D-01   &   D-02  and  D-09: a list with several blanks"))
+                .containsExactly("D-01", "D-02", "D-09");
+        assertThat(TestCaseRows.leadingIds("  D-01 .. D-03 and D-05")).contains("D-01", "D-02", "D-03", "D-05");
+        assertThat(TestCaseRows.leadingIds("D-01, no list")).containsExactly("D-01");
+
+        // the runs are read in one pass: blanks inside a range, on both sides of its dots, capitals before an id and blanks
+        // after it
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            assertThat(TestCaseRows.allIds("C-01" + blanks + ".. C-03: a range over a long run of blanks")).contains("C-02");
+            assertThat(TestCaseRows.allIds("E-01" + blanks + ".." + blanks + "E-03: blanks on both sides")).contains("E-02");
+            assertThat(TestCaseRows.allIds("a run of capitals " + capitals + "-01" + blanks + "x that is no range")).hasSize(1);
+            assertThat(TestCaseRows.allIds("a run of blanks " + blanks + " and nothing else")).isEmpty();
+            assertThat(TestCaseRows.leadingIds("F-01" + blanks + ".." + blanks + "F-03: a list"))
+                    .contains("F-01", "F-02", "F-03");
+            assertThat(TestCaseRows.leadingIds("F-01" + blanks + "and" + blanks + "F-09: a list"))
+                    .containsExactly("F-01", "F-09");
+        });
+    }
+
+    @Test
+    @DisplayName("I0130-18: a Java file below src/<name with test in it>/ is a test source, a file of another source set, a file that is no Java file and a directory of a skipped name are not")
+    void theTestSourcesAreFoundByTheirPath(@TempDir Path directory) throws IOException {
+        List<String> tests = List.of("ledger-x/src/test/java/A.java", "ledger-x/src/serverTest/java/p/B.java",
+                "ledger-x/src/testFixtures/java/C.java", "ledger-x/src/IntegrationTest/java/D.JAVA", "src/mytests/E.java",
+                "src/test/.java", "a/src/b/src/test/java/F.java", "src/src/test/G.java");
+        List<String> others = List.of("ledger-x/src/main/java/H.java", "ledger-x/src/test/resources/I.txt",
+                "test/src/main/java/J.java", "src/Test.java", "src/test/java/K.java.txt", "src/main/test/L.java",
+                "ssrc/test/M.java", "tests/src/N.java", "build/src/test/java/O.java", "ledger-x/build/src/test/java/P.java",
+                "node_modules/src/test/Q.java", ".git/src/test/R.java");
+        for (String path : List.of(tests, others).stream().flatMap(List::stream).toList()) {
+            Path file = directory.resolve(path);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "class X {}\n");
+        }
+        List<String> found = TestCaseRows.testSources(directory).stream()
+                .map(file -> directory.relativize(file).toString().replace('\', '/')).toList();
+
+        assertThat(found).containsExactlyInAnyOrderElementsOf(tests);
+        // the same question on bare paths: the directory is right below src, its name has test in it, the path ends in .java
+        assertThat(TestCaseRows.isTestSource("/src/test/java/A.java")).isTrue();
+        assertThat(TestCaseRows.isTestSource("/SRC/TEST/A.JAVA")).isTrue();
+        assertThat(TestCaseRows.isTestSource("/x/src/y/src/test/z/A.java")).isTrue();
+        assertThat(TestCaseRows.isTestSource("/src/test/" + "d/".repeat(50_000) + "A.java")).isTrue();
+        assertThat(TestCaseRows.isTestSource("/src/test")).isFalse();
+        assertThat(TestCaseRows.isTestSource("/src/test/")).isFalse();
+        assertThat(TestCaseRows.isTestSource("/src//A.java")).isFalse();
+        assertThat(TestCaseRows.isTestSource("/src/tes/A.java")).isFalse();
+        assertThat(TestCaseRows.isTestSource("/src/test/A.java ")).isFalse();
+        assertThat(TestCaseRows.isTestSource("/src/test/" + "d/".repeat(50_000) + "A.txt")).isFalse();
+        assertThat(TestCaseRows.isTestSource("")).isFalse();
     }
 }

@@ -42,18 +42,25 @@ final class TestCaseRows {
     /** A row id, with a note after it in brackets or in parentheses ({@code SCH-004 [run on PostgreSQL, see 1.4a]}). */
     private static final Pattern ROW_ID = Pattern.compile("(" + ID + ")(?: [\\[(][^\\])]*[\\])])?");
     private static final Pattern ROW_RANGE = Pattern.compile("(" + ID + ") (?:\\.\\.|to) (" + ID + "|" + NUMBER + ")");
+    /**
+     * A range in a label: {@code A-01 .. A-03}, {@code A-04to05}. The blanks are taken possessively (what follows them is no
+     * blank, so nothing is given back), and a start right after a capital letter is refused: an id that starts there is also
+     * read from the first letter of the run, and that one is found first, so no match is lost and no start is tried twice.
+     */
     private static final Pattern TEXT_RANGE = Pattern.compile(
-            "(" + ID + ")\\s*(?:\\.\\.|to)\\s*(" + ID + "|" + NUMBER + ")");
+            "(?<![A-Z])(" + ID + ")\\s*+(?:\\.\\.|to)\\s*+(" + ID + "|" + NUMBER + ")");
     private static final Pattern TEXT_SLASH = Pattern.compile("(" + ID + ")((?:/" + NUMBER + "[A-Za-z]?)+)");
     private static final Pattern SLASH_PART = Pattern.compile("/(" + NUMBER + ")");
     private static final Pattern LOWER_PREFIX = Pattern.compile("^([A-Za-z]+)(\\d+[a-z]?)_");
     private static final Pattern PREFIX_NUMBER = Pattern.compile("(.*-)(" + NUMBER + ")([A-Za-z]?)");
     private static final Pattern PREFIX_ONLY = Pattern.compile("(.*-)(" + NUMBER + ").*");
-    private static final String SEPARATOR = "\\s*(?:\\.\\.|/|&|,)\\s*|\\s+(?:and|to)\\s+";
+    /** The blanks of a separator are taken possessively: an item starts with no blank, so nothing is given back. */
+    private static final String SEPARATOR = "\\s*+(?:\\.\\.|/|&|,)\\s*+|\\s++(?:and|to)\\s++";
     private static final String ITEM = ID + "|" + NUMBER + "[A-Za-z]?";
     private static final Pattern LEADING = Pattern.compile(
             "^\\s*(" + ID + ")((?:(?:" + SEPARATOR + ")(?:" + ITEM + "))*)");
-    private static final Pattern CONTINUATION = Pattern.compile("(" + SEPARATOR + ")(" + ITEM + ")");
+    /** A separator and the item after it. A start inside a run of blanks is refused: the run is read from its first blank. */
+    private static final Pattern CONTINUATION = Pattern.compile("(?<!\\s)(" + SEPARATOR + ")(" + ITEM + ")");
     /** A status mark at the very start of the third cell of a row (section 1.7). */
     private static final Pattern MARK = Pattern.compile(
             "^\\*\\*(?:removed by [^*]+|superseded by ([^*]+)|not JUnit \\([^*]+\\)):\\*\\*");
@@ -65,7 +72,9 @@ final class TestCaseRows {
     private static final String LITERALS = "(\"\"(?:\\s*\\+\\s*\"\")*)";
     private static final Pattern NAME_ATTRIBUTE = Pattern.compile("\\bname\\s*=\\s*" + LITERALS);
     private static final Pattern FIRST_LITERALS = Pattern.compile("\\s*" + LITERALS);
-    private static final Pattern TEST_SOURCE_PATH = Pattern.compile("(?i).*/src/[^/]*test[^/]*/.*\\.java");
+    /** A {@code /src/<name>/} whose name has "test" in it, as {@code /src/test/} or {@code /src/serverTest/}. */
+    private static final Pattern TEST_SOURCE_SET = Pattern.compile("(?i)/src/(?=[^/]*test)[^/]*+/");
+    private static final Pattern JAVA_FILE = Pattern.compile("(?i)\\.java\\z");
     private static final Set<String> HEADER_FIRST_CELLS = Set.of("ID", "Old", "Old IDs");
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", "build", "node_modules");
 
@@ -99,7 +108,7 @@ final class TestCaseRows {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                     String relative = root.relativize(file).toString().replace('\\', '/');
-                    if (TEST_SOURCE_PATH.matcher("/" + relative).matches()) {
+                    if (isTestSource("/" + relative)) {
                         files.add(file);
                     }
                     return FileVisitResult.CONTINUE;
@@ -110,6 +119,17 @@ final class TestCaseRows {
         }
         files.sort(null);
         return files;
+    }
+
+    /**
+     * Whether a path that starts with a slash is a Java file below a test source set: some {@code /src/<name>/} whose name has
+     * "test" in it, and the path ends in {@code .java}. The two are asked one after the other, so that no pattern has to read the
+     * path twice with a quantifier in front of each; a path that ends in {@code .java} has a slash after the directory, because
+     * the ending holds no slash. The former single pattern did not match a path with a line break in it, because its dots do
+     * not; a file tree has no such path, and this is the one difference of the two.
+     */
+    static boolean isTestSource(String path) {
+        return TEST_SOURCE_SET.matcher(path).find() && JAVA_FILE.matcher(path).find();
     }
 
     static Result check(Path catalogue, List<Path> sources) {
@@ -267,7 +287,7 @@ final class TestCaseRows {
     }
 
     /** Every id that a label carries: written out, inside a range, in a slash list, or as the lower-case prefix of the label. */
-    private static Set<String> allIds(String label) {
+    static Set<String> allIds(String label) {
         Set<String> ids = new LinkedHashSet<>();
         Matcher plain = PLAIN_ID.matcher(label);
         while (plain.find()) {
@@ -295,7 +315,7 @@ final class TestCaseRows {
     }
 
     /** The ids that a label starts with: the first id and the ones joined to it by a range, a slash, "&amp;", a comma or "and". */
-    private static List<String> leadingIds(String label) {
+    static List<String> leadingIds(String label) {
         Matcher lead = LEADING.matcher(label);
         if (!lead.find()) {
             return List.of();
