@@ -80,6 +80,8 @@
     </div>
 
     <aside class="detail-aside">
+      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>
         <dl class="facts">
