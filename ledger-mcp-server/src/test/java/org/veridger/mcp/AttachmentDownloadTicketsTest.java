@@ -27,7 +27,7 @@ class AttachmentDownloadTicketsTest {
 
         assertThat(ticket.expiresAt()).isEqualTo(Instant.ofEpochSecond(expiration));
         assertThat(signer.verify(ticket.value())).contains(
-                new AttachmentDownloadTickets.Claims("codex:example", id, 12, expiration));
+                new AttachmentDownloadTickets.Claims("download", "codex:example", id, 12, expiration));
         assertThat(signer.verify(null)).isEmpty();
         assertThat(signer.verify("a".repeat(2049))).isEmpty();
         assertThat(signer.verify("no-separator")).isEmpty();

@@ -1,0 +1,45 @@
+{
+  "description": "Contract vectors of the arguments digest that an attestation signs: SHA-256 of the RFC 8785 canonical form of the arguments object without its member _hostAttestation. The hook computes it for the arguments it hands the host, the server for the arguments it received, so both test against this file. An entry has either arguments (JSON text) or chunk (the arguments {uploadId, sequence, data} with data the unit repeated units times: a chunk is far too long to write out).",
+  "vectors": [
+    {
+      "name": "empty object",
+      "arguments": "{}",
+      "digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "members are sorted, white space does not matter",
+      "arguments": "{ \"b\": 2, \"a\": [1, true, null, \"x\"] }",
+      "digest": "ce17d0493ec5864ebd08398d7c1097d8ac3eb2d7cc815caab525682450091d50"
+    },
+    {
+      "name": "the reserved member is left out of the digest",
+      "arguments": "{\"operationKey\":\"k-1\",\"_hostAttestation\":\"claude:abc\",\"reason\":\"r\"}",
+      "digest": "0c8b7076bfde95d5766b44bd0db3b66711c726062c72e26145d6bcd1d3ad5858"
+    },
+    {
+      "name": "non-ASCII text stays as it is",
+      "arguments": "{\"title\":\"한글 제목\",\"reason\":\"é\"}",
+      "digest": "78427c68dbebe8cb11c6784a386c6a0d009d426725016a49efd6400b40b9f704"
+    },
+    {
+      "name": "a line feed and a quote are escaped",
+      "arguments": "{\"text\":\"a\\nb \\\"c\\\"\"}",
+      "digest": "e4ec1c822c0e6917fe03157642feaccdfe06dca6a57ec6194da27add6394b364"
+    },
+    {
+      "name": "nested objects and integers",
+      "arguments": "{\"ops\":[{\"op\":\"save\",\"n\":-3},{\"op\":\"link\",\"n\":120}],\"operationKey\":\"batch-1\"}",
+      "digest": "06d3a4ee021a1fbeae8686ef6fe233c63c37e46e8171d0ecc4a8b2c7d82b2e20"
+    },
+    {
+      "name": "an attachment chunk of 349504 characters (the digest covers the whole arguments whatever their size)",
+      "chunk": {
+        "unit": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/",
+        "units": 5461,
+        "uploadId": "u-1",
+        "sequence": 3
+      },
+      "digest": "9d7389977e4cb24de9f15c46d6ebc9f63d8d09b8c98edf45df721132e67f22e6"
+    }
+  ]
+}

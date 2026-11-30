@@ -16,6 +16,7 @@ import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Page;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.attachment.UploadService.BeginPlan;
 import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.ClosedFile;
@@ -81,8 +82,49 @@ public class AttachmentFlow {
         return chunkBytes(actor, command.uploadId(), command.sequence(), decodeChunk(command.data()), command.chunkSha256());
     }
 
-    /** Receives one decoded chunk from a bearer-authenticated binary transfer or the MCP adapter. */
+    /** Receives one decoded chunk for the MCP adapter; {@code actor} may be null (the upload id is the capability). */
     public Received chunkBytes(String actor, String uploadId, long sequence, byte[] plain, String chunkSha256) {
+        return receive(sequence, plain, chunkSha256, new ChunkAuthority() {
+            @Override
+            public ChunkPlan plan(long next, int length, Sha256 sha) {
+                return service.planChunk(actor, uploadId, next, length, sha);
+            }
+
+            @Override
+            public Received record(UploadStaging row, long stored, int length, Sha256 sha) {
+                return service.recordChunk(actor, row, stored, length, sha);
+            }
+        });
+    }
+
+    /** Receives one decoded chunk of an upload that belongs to {@code owner}, the author of a verified upload ticket. */
+    public Received ticketChunk(AuthorId owner, TicketBinding binding, String uploadId, long sequence, byte[] plain, String chunkSha256) {
+        return receive(sequence, plain, chunkSha256, new ChunkAuthority() {
+            @Override
+            public ChunkPlan plan(long next, int length, Sha256 sha) {
+                return service.planTicketChunk(owner, binding, uploadId, next, length, sha);
+            }
+
+            @Override
+            public Received record(UploadStaging row, long stored, int length, Sha256 sha) {
+                return service.recordTicketChunk(owner, row, stored, length, sha);
+            }
+        });
+    }
+
+    /** Upload status for the author of a verified upload ticket: where the transfer of one file resumes. */
+    public Status ticketUploadStatus(AuthorId owner, TicketBinding binding, String uploadId) {
+        return service.ticketUploadStatus(owner, binding, uploadId);
+    }
+
+    private interface ChunkAuthority {
+
+        ChunkPlan plan(long sequence, int chunkBytes, Sha256 chunkSha256);
+
+        Received record(UploadStaging row, long storedBytes, int chunkBytes, Sha256 chunkSha256);
+    }
+
+    private Received receive(long sequence, byte[] plain, String chunkSha256, ChunkAuthority authority) {
         if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
             throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
@@ -91,7 +133,7 @@ public class AttachmentFlow {
         if (!Objects.equals(Sha256.ofBytes(plain), declaredChunkSha)) {
             throw new ConflictException(ConflictCode.CHUNK_HASH_MISMATCH, List.of());
         }
-        return switch (service.planChunk(actor, uploadId, sequence, plain.length, declaredChunkSha)) {
+        return switch (authority.plan(sequence, plain.length, declaredChunkSha)) {
             case ChunkPlan.AlreadyApplied applied -> applied.received();
             case ChunkPlan.Append append -> {
                 UploadStaging row = append.row();
@@ -99,7 +141,7 @@ public class AttachmentFlow {
                 long storedBytes = target.append(row.storageKey(), row.keyId(), row.storedBytes(),
                         sequence, plain, declaredChunkSha);
                 try {
-                    yield service.recordChunk(actor, row, storedBytes, plain.length, declaredChunkSha);
+                    yield authority.record(row, storedBytes, plain.length, declaredChunkSha);
                 } catch (LedgerException failed) {
                     if (sequence == 0L) {
                         target.remove(row.storageKey());
@@ -171,6 +213,20 @@ public class AttachmentFlow {
     }
 
     public Page read(String actor, String attachmentId, int seq, long offsetBytes, int maxBytes) {
+        checkPage(offsetBytes, maxBytes);
+        return page(service.fileView(actor, attachmentId, seq), offsetBytes, maxBytes);
+    }
+
+    /**
+     * Read side of a download ticket: the reader is the author that the ticket names, already authenticated when the ticket
+     * was issued (a signed attestation), so no attestation is asked for again; the grants are checked on every transfer.
+     */
+    public Page read(AuthorId reader, String attachmentId, int seq, long offsetBytes, int maxBytes) {
+        checkPage(offsetBytes, maxBytes);
+        return page(service.downloadView(reader, attachmentId, seq), offsetBytes, maxBytes);
+    }
+
+    private static void checkPage(long offsetBytes, int maxBytes) {
         if (offsetBytes < 0) {
             throw ValidationException.invalid("offsetBytes", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
@@ -178,7 +234,9 @@ public class AttachmentFlow {
             throw ValidationException.invalid("maxBytes", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
         }
-        FileView view = service.fileView(actor, attachmentId, seq);
+    }
+
+    private Page page(FileView view, long offsetBytes, int maxBytes) {
         AttachmentStore.Page page = store.at(view.current().storageDirectory())
                 .read(view.current().storageKey(), view.current().keyId(), offsetBytes, maxBytes);
         return new Page(

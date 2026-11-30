@@ -3,6 +3,7 @@
   "valid": [
     "claude:abc",
     "codex:019a-b.c_d",
+    "gemini:019a-b.c_d",
     "gemini:x",
     "antigravity:parent-1234_ab.cd",
     "user:owner",

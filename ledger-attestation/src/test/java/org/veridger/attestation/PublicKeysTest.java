@@ -86,4 +86,16 @@ class PublicKeysTest {
         }
         throw new AssertionError("the key must be refused");
     }
+
+    @Test
+    @DisplayName("ATT-011 a fingerprint text is exactly 64 lower-case hex characters (the key id of a token)")
+    void fingerprintForm() {
+        String fingerprint = PublicKeys.fingerprint(pair("Ed25519").getPublic());
+        assertThat(PublicKeys.isFingerprint(fingerprint)).isTrue();
+        assertThat(PublicKeys.isFingerprint(fingerprint.toUpperCase(java.util.Locale.ROOT))).isFalse();
+        assertThat(PublicKeys.isFingerprint(fingerprint.substring(1))).isFalse();
+        assertThat(PublicKeys.isFingerprint(fingerprint + "0")).isFalse();
+        assertThat(PublicKeys.isFingerprint("")).isFalse();
+        assertThat(PublicKeys.isFingerprint(null)).isFalse();
+    }
 }

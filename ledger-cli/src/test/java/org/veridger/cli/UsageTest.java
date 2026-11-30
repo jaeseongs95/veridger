@@ -194,7 +194,7 @@ class UsageTest {
     void theCommandSetIsTheOneOfThePlan() {
         assertThat(Stream.of(CliCommand.values()).map(CliCommand::cliName)).containsExactly("secret-set",
                 "token-generate", "driver-register", "migrate", "setup", "passkey-code", "project-add", "code-set",
-                "codes", "grant", "revoke", "grants", "attachments-check", "attachments-rekey", "attachments-key-create",
+                "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "attachments-check", "attachments-rekey", "attachments-key-create",
                 "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "mcp-check", "render-deploy", "prepare-host", "install-default");
     }
 

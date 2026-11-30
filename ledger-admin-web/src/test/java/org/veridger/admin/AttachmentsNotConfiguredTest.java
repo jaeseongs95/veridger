@@ -59,7 +59,7 @@ class AttachmentsNotConfiguredTest {
     }
 
     @Test
-    @DisplayName("ata023_notConfigured: without the attachment settings the history page shows the metadata and a message instead of the content, and the download is 404")
+    @DisplayName("ata023_notConfigured: without the attachment settings the history row offers only the details dialog, the details show the metadata and a message instead of the content, and the download is 404")
     void ata023_notConfigured() throws Exception {
         assertThat(context.getBeanNamesForType(org.veridger.application.attachment.AttachmentStore.class)).isEmpty();
         Seeded project = seeds.project();
@@ -74,7 +74,13 @@ class AttachmentsNotConfiguredTest {
         String page = browser.perform(browser.get("/history?project=" + project.project())).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(page).contains("report.txt", "Attachments are not configured on this installation")
+        assertThat(page).contains("/attachments/" + id + "/details").doesNotContain("<pre")
+                .doesNotContain("/attachments/" + id + "/download");
+
+        String details = browser.perform(browser.get("/attachments/" + id + "/details")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(details).contains("report.txt", "Attachments are not configured on this installation")
                 .doesNotContain("<pre").doesNotContain("/attachments/" + id + "/download");
         browser.perform(browser.get("/attachments/" + id + "/download")).andExpect(status().isNotFound());
     }

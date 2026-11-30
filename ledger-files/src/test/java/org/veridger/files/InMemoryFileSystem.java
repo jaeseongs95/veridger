@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.files;
+
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.file.AccessMode;
+import java.nio.file.CopyOption;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileStore;
+import java.nio.file.FileSystem;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.nio.file.WatchService;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.DosFileAttributeView;
+import java.nio.file.attribute.DosFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.FileAttributeView;
+import java.nio.file.attribute.FileOwnerAttributeView;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.GroupPrincipal;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalLookupService;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.nio.file.spi.FileSystemProvider;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * A file system that lives in memory and says which attribute views it has, so that the POSIX and the DOS branches of this module
+ * run on every host (a Windows host has no POSIX owner, group or mode, a Linux host has no ACL). Its paths are made by
+ * {@link #path(String)}; what a path stands for is a {@link Node} the test puts in with {@link #add} and reads back to see what the
+ * code under test changed. Only what the module calls is implemented; everything else is refused.
+ */
+final class InMemoryFileSystem extends FileSystem {
+
+    static final Set<String> POSIX = Set.of("basic", "posix", "owner", "dos");
+    static final Set<String> DOS_ONLY = Set.of("basic", "dos", "owner");
+    static final Set<String> ACL = Set.of("basic", "acl", "owner", "dos");
+
+    record Account(String name) implements UserPrincipal {
+
+        @Override
+        public String getName() {
+            return name;
+        }
+    }
+
+    record Group(String name) implements GroupPrincipal {
+
+        @Override
+        public String getName() {
+            return name;
+        }
+    }
+
+    /** What a path stands for, with a count of the changes made to it. */
+    static final class Node {
+
+        boolean directory;
+        boolean link;
+        UserPrincipal owner = new Account("user");
+        GroupPrincipal group = new Group("users");
+        Set<PosixFilePermission> permissions = PosixFilePermissions.fromString("rwxr-xr-x");
+        boolean readOnly;
+        List<AclEntry> acl = new ArrayList<>();
+        int ownerChanges;
+        int groupChanges;
+        int permissionChanges;
+        int aclChanges;
+    }
+
+    private final Set<String> views;
+    private final Map<String, Node> nodes = new HashMap<>();
+    private final Provider provider = new Provider();
+    private boolean offersPosixView = true;
+    private boolean offersDosView = true;
+    private boolean offersAclView = true;
+
+    InMemoryFileSystem(Set<String> views) {
+        this.views = views;
+    }
+
+    /** The provider no longer hands out the view of this name ({@code posix}, {@code dos} or {@code acl}) although the file system lists it. */
+    InMemoryFileSystem withoutView(String view) {
+        if ("posix".equals(view)) {
+            offersPosixView = false;
+        } else if ("dos".equals(view)) {
+            offersDosView = false;
+        } else {
+            offersAclView = false;
+        }
+        return this;
+    }
+
+    Path path(String name) {
+        InMemoryFileSystem self = this;
+        return (Path) Proxy.newProxyInstance(InMemoryFileSystem.class.getClassLoader(), new Class<?>[] {Path.class},
+                (proxy, method, args) -> {
+                    String called = method.getName();
+                    if ("getFileSystem".equals(called)) {
+                        return self;
+                    } else if ("toString".equals(called)) {
+                        return name;
+                    } else if ("hashCode".equals(called)) {
+                        return name.hashCode();
+                    } else if ("equals".equals(called)) {
+                        return proxy == args[0];
+                    }
+                    throw new UnsupportedOperationException(called);
+                });
+    }
+
+    /** Puts a file or a directory in, and gives it back for the test to read and set. */
+    Node add(Path path, boolean directory) {
+        Node node = new Node();
+        node.directory = directory;
+        nodes.put(path.toString(), node);
+        return node;
+    }
+
+    Node node(Path path) {
+        return nodes.get(path.toString());
+    }
+
+    @Override
+    public FileSystemProvider provider() {
+        return provider;
+    }
+
+    @Override
+    public Set<String> supportedFileAttributeViews() {
+        return views;
+    }
+
+    @Override
+    public UserPrincipalLookupService getUserPrincipalLookupService() {
+        return new UserPrincipalLookupService() {
+            @Override
+            public UserPrincipal lookupPrincipalByName(String name) throws IOException {
+                throw new UserPrincipalNotFoundException(name);
+            }
+
+            @Override
+            public GroupPrincipal lookupPrincipalByGroupName(String group) throws IOException {
+                throw new UserPrincipalNotFoundException(group);
+            }
+        };
+    }
+
+    @Override
+    public void close() {
+        // nothing is held outside the memory of the test
+    }
+
+    @Override
+    public boolean isOpen() {
+        return true;
+    }
+
+    @Override
+    public boolean isReadOnly() {
+        return false;
+    }
+
+    @Override
+    public String getSeparator() {
+        return "/";
+    }
+
+    @Override
+    public Iterable<Path> getRootDirectories() {
+        return List.of();
+    }
+
+    @Override
+    public Iterable<FileStore> getFileStores() {
+        return List.of();
+    }
+
+    @Override
+    public Path getPath(String first, String... more) {
+        return path(first);
+    }
+
+    @Override
+    public PathMatcher getPathMatcher(String syntaxAndPattern) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public WatchService newWatchService() {
+        throw new UnsupportedOperationException();
+    }
+
+    private Node existing(Path path) throws IOException {
+        Node node = nodes.get(path.toString());
+        if (node == null) {
+            throw new NoSuchFileException(path.toString());
+        }
+        return node;
+    }
+
+    private final class Attributes implements PosixFileAttributes, DosFileAttributes {
+
+        private final Node node;
+
+        Attributes(Node node) {
+            this.node = node;
+        }
+
+        @Override
+        public UserPrincipal owner() {
+            return node.owner;
+        }
+
+        @Override
+        public GroupPrincipal group() {
+            return node.group;
+        }
+
+        @Override
+        public Set<PosixFilePermission> permissions() {
+            return Set.copyOf(node.permissions);
+        }
+
+        @Override
+        public FileTime lastModifiedTime() {
+            return FileTime.fromMillis(0);
+        }
+
+        @Override
+        public FileTime lastAccessTime() {
+            return FileTime.fromMillis(0);
+        }
+
+        @Override
+        public FileTime creationTime() {
+            return FileTime.fromMillis(0);
+        }
+
+        @Override
+        public boolean isRegularFile() {
+            return !node.directory && !node.link;
+        }
+
+        @Override
+        public boolean isDirectory() {
+            return node.directory;
+        }
+
+        @Override
+        public boolean isSymbolicLink() {
+            return node.link;
+        }
+
+        @Override
+        public boolean isOther() {
+            return false;
+        }
+
+        @Override
+        public long size() {
+            return 0;
+        }
+
+        @Override
+        public Object fileKey() {
+            return null;
+        }
+
+        @Override
+        public boolean isReadOnly() {
+            return node.readOnly;
+        }
+
+        @Override
+        public boolean isHidden() {
+            return false;
+        }
+
+        @Override
+        public boolean isArchive() {
+            return false;
+        }
+
+        @Override
+        public boolean isSystem() {
+            return false;
+        }
+    }
+
+    private final class PosixView implements PosixFileAttributeView {
+
+        private final Path path;
+
+        PosixView(Path path) {
+            this.path = path;
+        }
+
+        @Override
+        public String name() {
+            return "posix";
+        }
+
+        @Override
+        public PosixFileAttributes readAttributes() throws IOException {
+            return new Attributes(existing(path));
+        }
+
+        @Override
+        public void setPermissions(Set<PosixFilePermission> perms) throws IOException {
+            Node node = existing(path);
+            node.permissions = Set.copyOf(perms);
+            node.permissionChanges++;
+        }
+
+        @Override
+        public void setGroup(GroupPrincipal group) throws IOException {
+            Node node = existing(path);
+            node.group = group;
+            node.groupChanges++;
+        }
+
+        @Override
+        public UserPrincipal getOwner() throws IOException {
+            return existing(path).owner;
+        }
+
+        @Override
+        public void setOwner(UserPrincipal owner) throws IOException {
+            Node node = existing(path);
+            node.owner = owner;
+            node.ownerChanges++;
+        }
+
+        @Override
+        public void setTimes(FileTime lastModifiedTime, FileTime lastAccessTime, FileTime createTime) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private final class DosView implements DosFileAttributeView {
+
+        private final Path path;
+
+        DosView(Path path) {
+            this.path = path;
+        }
+
+        @Override
+        public String name() {
+            return "dos";
+        }
+
+        @Override
+        public DosFileAttributes readAttributes() throws IOException {
+            return new Attributes(existing(path));
+        }
+
+        @Override
+        public void setReadOnly(boolean value) throws IOException {
+            existing(path).readOnly = value;
+        }
+
+        @Override
+        public void setHidden(boolean value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setSystem(boolean value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setArchive(boolean value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setTimes(FileTime lastModifiedTime, FileTime lastAccessTime, FileTime createTime) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private final class AclView implements AclFileAttributeView {
+
+        private final Path path;
+
+        AclView(Path path) {
+            this.path = path;
+        }
+
+        @Override
+        public String name() {
+            return "acl";
+        }
+
+        @Override
+        public List<AclEntry> getAcl() throws IOException {
+            return List.copyOf(existing(path).acl);
+        }
+
+        @Override
+        public void setAcl(List<AclEntry> acl) throws IOException {
+            Node node = existing(path);
+            node.acl = new ArrayList<>(acl);
+            node.aclChanges++;
+        }
+
+        @Override
+        public UserPrincipal getOwner() throws IOException {
+            return existing(path).owner;
+        }
+
+        @Override
+        public void setOwner(UserPrincipal owner) throws IOException {
+            Node node = existing(path);
+            node.owner = owner;
+            node.ownerChanges++;
+        }
+    }
+
+    private final class Provider extends FileSystemProvider {
+
+        @Override
+        public String getScheme() {
+            return "memory";
+        }
+
+        @Override
+        public FileSystem newFileSystem(URI uri, Map<String, ?> env) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileSystem getFileSystem(URI uri) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Path getPath(URI uri) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
+            if (nodes.containsKey(dir.toString())) {
+                throw new FileAlreadyExistsException(dir.toString());
+            }
+            Node node = add(dir, true);
+            for (FileAttribute<?> attribute : attrs) {
+                if ("posix:permissions".equals(attribute.name())) {
+                    node.permissions = Set.copyOf((Set<PosixFilePermission>) attribute.value());
+                }
+            }
+        }
+
+        @Override
+        public void delete(Path path) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void copy(Path source, Path target, CopyOption... options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void move(Path source, Path target, CopyOption... options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isSameFile(Path path, Path path2) {
+            return path.toString().equals(path2.toString());
+        }
+
+        @Override
+        public boolean isHidden(Path path) {
+            return false;
+        }
+
+        @Override
+        public FileStore getFileStore(Path path) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void checkAccess(Path path, AccessMode... modes) throws IOException {
+            existing(path);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+            if (type == PosixFileAttributeView.class && offersPosixView) {
+                return (V) new PosixView(path);
+            }
+            if (type == DosFileAttributeView.class && offersDosView) {
+                return (V) new DosView(path);
+            }
+            if ((type == AclFileAttributeView.class || type == FileOwnerAttributeView.class) && offersAclView
+                    && views.contains("acl")) {
+                return (V) new AclView(path);
+            }
+            return null;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
+                throws IOException {
+            if (type == BasicFileAttributes.class || type == PosixFileAttributes.class || type == DosFileAttributes.class) {
+                return (A) new Attributes(existing(path));
+            }
+            throw new UnsupportedOperationException(type.getName());
+        }
+
+        @Override
+        public Map<String, Object> readAttributes(Path path, String attributes, LinkOption... options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setAttribute(Path path, String attribute, Object value, LinkOption... options) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

@@ -5,6 +5,7 @@ package org.veridger.cli.database;
 import java.util.function.Supplier;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.cli.ErrorCode;
@@ -25,16 +26,18 @@ public final class CliLedger {
     private final CommonCodeService codes;
     private final GrantService grants;
     private final PasskeyService passkeys;
+    private final HostKeyService hostKeys;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
 
     public CliLedger(ProjectService projects, CommonCodeService codes, GrantService grants, PasskeyService passkeys,
-            CliActor actor, SchemaReadiness readiness, LedgerRefusals refusals) {
+            HostKeyService hostKeys, CliActor actor, SchemaReadiness readiness, LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
         this.grants = grants;
         this.passkeys = passkeys;
+        this.hostKeys = hostKeys;
         this.actor = actor;
         this.readiness = readiness;
         this.refusals = refusals;
@@ -57,6 +60,11 @@ public final class CliLedger {
         return passkeys;
     }
 
+    /** The public keys of the client PCs that sign the author attestation ({@code host-key-register}, {@code host-key-revoke}). */
+    public HostKeyService hostKeys() {
+        return hostKeys;
+    }
+
     /** The audit actor {@code cli:<process user>}. */
     public OwnerIdentity actor() {
         return actor.current();
@@ -68,11 +76,16 @@ public final class CliLedger {
      * failure is DATABASE_FAILED (the cause is in the log).
      */
     public <T> T call(Supplier<T> work) {
+        return call(LedgerRefusals.Context.GENERIC, work);
+    }
+
+    /** As {@link #call(Supplier)}, with a refusal of the ledger translated for what the owner was doing ({@code context}). */
+    public <T> T call(LedgerRefusals.Context context, Supplier<T> work) {
         readiness.require();
         try {
             return work.get();
         } catch (LedgerException refused) {
-            throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
+            throw refusals.translate(refused, context);
         } catch (DataAccessException failure) {
             throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
         }

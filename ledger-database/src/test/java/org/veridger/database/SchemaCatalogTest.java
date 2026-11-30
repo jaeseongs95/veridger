@@ -44,7 +44,7 @@ class SchemaCatalogTest {
 
     static final Set<String> TABLES = Set.of("project", "task", "spec", "issue", "deliverable", "issue_case",
             "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
-            "ledger_session", "session_grant", "session_key", "session_token", "owner_audit", "history", "request_receipt", "common_code",
+            "ledger_session", "session_grant", "session_key", "session_token", "host_key", "owner_audit", "history", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
@@ -57,7 +57,7 @@ class SchemaCatalogTest {
             "ledger_session.opened_at", "session_grant.granted_at", "session_grant.expires_at", "session_grant.revoked_at",
             "session_grant.last_used_at", "session_key.registered_at", "session_key.revoked_at",
             "session_token.issued_at", "session_token.expires_at", "session_token.revoked_at",
-            "session_token.last_used_at", "owner_audit.occurred_at", "history.occurred_at",
+            "session_token.last_used_at", "host_key.registered_at", "host_key.revoked_at", "owner_audit.occurred_at", "history.occurred_at",
             "request_receipt.created_at", "schema_history.applied_at", "owner_passkey.registered_at",
             "owner_passkey_counter.updated_at", "owner_passkey_revocation.revoked_at", "owner_passkey_code.issued_at",
             "owner_passkey_code.expires_at", "owner_passkey_code.used_at", "upload_staging.expires_at",
@@ -510,7 +510,7 @@ class SchemaCatalogTest {
     @Test
     void sch017_countersAndRevisionRow() {
         assertThat(jdbc.sql("SELECT name FROM id_counter ORDER BY name").query(String.class).list())
-                .containsExactly("DELIVERABLE", "HISTORY", "ISSUE_CASE", "OWNER_AUDIT", "SESSION_GRANT",
+                .containsExactly("DELIVERABLE", "HISTORY", "HOST_KEY", "ISSUE_CASE", "OWNER_AUDIT", "SESSION_GRANT",
                         "SESSION_KEY", "SESSION_TOKEN");
         assertThat(jdbc.sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM upload_quota_gate").query(Integer.class).single()).isEqualTo(1);

@@ -10,19 +10,20 @@ import java.util.Optional;
 /**
  * What an attestation says and what the signature covers: who writes ({@code author}, {@code <vendor>:<host id>}),
  * which tool the call is for, the operation key of the call (empty for a call that has none, such as whoami), the digest
- * of the arguments of the call ({@link ArgumentsDigest}) and when the hook issued it (UTC epoch seconds).
+ * of the arguments of the call ({@link ArgumentsDigest}), when the hook issued it (UTC epoch seconds) and the key that
+ * signed it ({@code keyId}, the fingerprint of the host key: the key is the one of the PC, not of the author).
  *
- * <p>Signed bytes (version 3): the domain line {@code veridger/attestation/v3}, a line feed, then for author,
- * tool, operation key and arguments digest one field each, written as {@code <UTF-8 byte length in decimal>:<value bytes>}
- * and a line feed, then the epoch seconds in decimal and a line feed. The length in front of each value makes the
- * encoding unambiguous whatever characters a value holds, and the domain line keeps a signature of this protocol (and of
- * version 1, which had no arguments digest) from being valid in another one.
+ * <p>Signed bytes (version 4): the domain line {@code veridger-mcp/attestation/v4}, a line feed, then for author,
+ * tool, operation key, arguments digest and key id one field each, written as {@code <UTF-8 byte length in decimal>:<value
+ * bytes>} and a line feed, then the epoch seconds in decimal and a line feed. The length in front of each value makes
+ * the encoding unambiguous whatever characters a value holds, and the domain line keeps a signature of this protocol from
+ * being valid in another one (the versions before had no key id and are not accepted).
  */
 public record AttestationClaims(String author, String tool, String operationKey, String argumentsDigest,
-        long issuedAt) {
+        long issuedAt, String keyId) {
 
     /** The first line of every signed message; a new format gets a new line and a new token prefix. */
-    static final String DOMAIN = "veridger/attestation/v3";
+    static final String DOMAIN = "veridger-mcp/attestation/v4";
 
     public AttestationClaims {
         Objects.requireNonNull(author, "author");
@@ -30,6 +31,9 @@ public record AttestationClaims(String author, String tool, String operationKey,
         Objects.requireNonNull(operationKey, "operationKey");
         if (!ArgumentsDigest.isWellFormed(argumentsDigest)) {
             throw new IllegalArgumentException("argumentsDigest must be 64 lower-case hex characters");
+        }
+        if (!PublicKeys.isFingerprint(keyId)) {
+            throw new IllegalArgumentException("keyId must be the 64 lower-case hex characters of a key fingerprint");
         }
         if (issuedAt < 0) {
             throw new IllegalArgumentException("issuedAt must not be negative");
@@ -83,6 +87,7 @@ public record AttestationClaims(String author, String tool, String operationKey,
         field(out, tool);
         field(out, operationKey);
         field(out, argumentsDigest);
+        field(out, keyId);
         out.writeBytes(Long.toString(issuedAt).getBytes(StandardCharsets.US_ASCII));
         out.write('\n');
         return out.toByteArray();

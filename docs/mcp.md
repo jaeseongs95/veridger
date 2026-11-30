@@ -28,15 +28,16 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 
-Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The authenticated `attachments-upload` CLI sends local files directly and resumes each file with its `uploadId`.
+Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The file bytes do not pass through MCP: `artifact_begin` and `artifact_read` return signed tickets, and the `attachments-upload` and `attachments-download` CLI commands transfer the files over HTTP with them, resuming each file with its `uploadId`.
 
 | Tool | What |
 |---|---|
-| `artifact_begin` | start the upload of one ordered file list (`files`, required `operationKey`, optional `purpose` = `evidence`) |
-| `artifact_chunk` | send the next chunk (at most 262144 bytes, base64) with `chunkSha256`; idempotent by `uploadId`, `sequence` and `chunkSha256` (no `operationKey`) |
+| `artifact_begin` | start the upload of one ordered file list (`files`, required `operationKey`, optional `purpose` = `evidence`); answers one signed `uploadTicket` per file for `attachments-upload send` |
+| `artifact_chunk` | for MCP-only clients, send the next chunk (at most 262144 bytes, base64) with `chunkSha256`; idempotent by `uploadId`, `sequence` and `chunkSha256` (no `operationKey`) |
 | `artifact_finish` | verify every declared file size and SHA-256 and seal the attachment bundle; idempotent by `attachmentId` (no `operationKey`) |
 | `artifact_status` | inspect the state, size, SHA-256, expiry and progress of an `uploadId` or `attachmentId` (never a path or storage key) |
-| `artifact_read` | prepare local download of file `seq` in a sealed attachment |
+| `artifact_read` | prepare local download of file `seq` in a sealed attachment; answers its five-minute `downloadTicket` for `attachments-download` |
+| `artifact_download_chunk` | for MCP-only clients, read one page (at most 262144 bytes, base64 `data`) of the file with the `downloadTicket` of `artifact_read`; the ticket authorizes it, so the client hook does not sign it (no `operationKey`) |
 
 Read tools (no attestation and no grant; structured queries that replace the raw SQL tools of 1.x):
 
@@ -155,12 +156,18 @@ The session that opened an issue can review a fix made by someone else. An owner
 
 - Use the connected server's `tools/list` schemas for the exact parameter names, JSON types, and required fields. The tool tables above describe each operation and its scope.
 - When `ok` is `true`, read the tool's result in `data`. When `ok` is `false`, read `error.code` for the stable error token, `error.details` for context, and `error.issues` for field errors. A field error gives its `path`, `reason`, and `allowed` values where applicable.
+- The write tools, `ledger_whoami` and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`) also carry the reserved argument `_hostAttestation`: a token `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. The read tools carry no attestation.
 - Read tools require the transport credential. `ledger_whoami` also needs the host identity. Author writes require a live grant for the operation on each affected project. Reviewer writes additionally enforce the reviewer rules. See [Ledger concepts](concepts.md#concepts).
 
 | Error code | Handle it by |
 |---|---|
 | `VALIDATION_FAILED` | Correct the fields identified in `error.issues`. |
 | `HOST_ATTESTATION_REQUIRED` | Confirm the host added the session proof. See the [agent integration checklist](client-hooks.md#verify-the-connection). |
+| `ATTESTATION_UNSIGNED` | The value is a plain `<vendor>:<session-id>`. Update the client hook to the signed form. |
+| `ATTESTATION_MALFORMED` | The value is not a valid signed token (an older token version included). Let the client hook make it; do not write it by hand. |
+| `ATTESTATION_SIGNATURE_INVALID` | No live host key registered on this server matches the signature: the key of the PC is not registered, was revoked or is wrong. All three give the same answer. Print the key with `host-key <server>` and ask the owner to register it with `host-key-register`. |
+| `ATTESTATION_BINDING_MISMATCH` | The token was signed for another tool, `operationKey` or arguments (`error.details.field` names which). Do not change a call after the hook signed it. |
+| `ATTESTATION_TIME_WINDOW` | The issue time is outside `ledger.attestation.window` from the server time. Check the clock of the client PC. |
 | `SESSION_NOT_GRANTED` | Confirm the session's live scope on the target project. |
 | `VERSION_CONFLICT` | Read the latest row version and review the changes before trying again. |
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
@@ -180,25 +187,44 @@ The history and detail views retain source references on older records.
 
 - **Upload local files.** Write one path per line in a UTF-8 file. Relative paths resolve from the list's directory.
   Run `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`. Pass its JSON to
-  `artifact_begin` from the authorized MCP session. Save the returned `data` object privately as `staging.json`.
-  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<mcp-url>] [--oauth]`.
-  For an OAuth portal, use `--url=<mcp-url> --oauth`. The CLI uses OAuth or the configured MCP bearer and the staged
-  upload IDs to send bounded chunks through MCP. File contents bypass the agent context.
-  It reads each file's server position on retry and returns the attachment ID and file SHA-256 digests.
+  `artifact_begin` from the authorized MCP session. Save the returned `data` object privately as `staging.json`: it holds one signed
+  `uploadTicket` per file.
+  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<server-url>]`.
+  The CLI sends bounded chunks over HTTP to `POST /attachments/upload-chunk` of the server with each file's upload ticket and nothing
+  else: no MCP connection, no bearer token and no browser sign-in. File contents bypass the agent context.
+  It reads each file's server position (`GET /attachments/upload-chunk`) on retry and returns the attachment ID and file SHA-256 digests.
   Call `artifact_finish` in the same MCP session, then use its `attachmentId` as `attachment_id` on the ledger write.
   The owner can adjust the normalized JSON file list limit under **Attachments → Upload limit**. The default is 256 KiB.
-  Keep the staging JSON private until the transfer is complete. The CLI sends every chunk through the MCP endpoint, so a reverse proxy needs no separate attachment upload route.
-- **OAuth reuse.** Uploads, downloads, and `mcp-check` with `--oauth` share private credentials under `.veridger/oauth/` in the current user's home.
+  Keep the staging JSON private until the transfer is complete: the upload tickets are its credential.
+  `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file>` sends one file the same way; the ticket is read from the first line of the file, or from the standard input when the file is `-`, and never from an argument, which would stay in the process list, the shell history and the log of a tool call. A file of 0 bytes is sent as no chunk at all: `artifact_finish` seals it. A server that answers `ARTIFACT_BUSY` for a chunk is asked again three times (1, 2 and 4 seconds); if it is still busy the command stops and the same command resumes it.
+- **Server address.** `--url` is the address of the server, `scheme://host[:port]`; an MCP address such as `https://host/mcp` is reduced to
+  its `scheme://host[:port]`, so the path is ignored. Without it the CLI goes to the local server (`http://127.0.0.1:` and the MCP port of the install).
+  The address is never taken from a plan or a ticket, so a forged plan cannot send a ticket to another host. Redirects are not followed.
+- **Tickets, not sign-in.** The credential of a file transfer is a short-lived HMAC-signed ticket that the server gave to an authenticated MCP
+  call and that only this server process can check: `artifact_begin` issues one upload ticket per file (bound to the author, the attachment, the
+  upload, and the declared size and SHA-256; it expires one hour after the session expiry of the moment it was issued, about 70 minutes after `artifact_begin` with the default 10 minute upload TTL, and does not slide), `artifact_read` issues one download ticket (bound
+  to the author, the attachment and the file; five minutes). The two kinds cannot be used for each other. Permission is judged twice: when the ticket is
+  issued (an authenticated MCP call with the author's grant) and again on every transfer (the ticket's signature, expiry and target, and the author's live grant).
+  A missing, forged, expired, foreign or wrong-kind ticket, or a header sent twice, is `403`, and the answer never contains the ticket. The upload session itself slides (every chunk extends it by the upload TTL, default 10 minutes; an idle session is `409 ARTIFACT_EXPIRED`), but the ticket does not: a transfer that runs past the ticket expiry stops with `403` although the session is alive. Call `artifact_begin` again with the same `operationKey` and files: it answers the same upload ids with new upload tickets, and the transfer resumes from the position the server holds. The server checks that the attachment, the size and the SHA-256 of the ticket are the ones the upload declares. `/mcp` and every other path keep the bearer token.
+- **Reverse proxy and access gateways.** `GET /attachments/download`, `GET /attachments/upload-chunk` and `POST /attachments/upload-chunk` must reach the
+  server without a user sign-in of the proxy or gateway in front of it (its access policy must let these paths through), because the
+  signed ticket in the header `X-Veridger-Download` or `X-Veridger-Upload` is their authentication. A chunk is a `multipart/form-data` request of at most about
+  272 KiB, so the proxy must allow that body size. The `Host` allow list and the `Origin` rule apply as for `/mcp`; the CLI sends no `Origin`.
+- **OAuth reuse.** `mcp-check` with `--oauth` shares private credentials under `.veridger/oauth/` in the current user's home. The attachment commands do not use OAuth.
   Valid credentials for the same MCP endpoint are reused across executions; expired tokens are renewed with a refresh token.
   First login, revoked credentials, or authorization that cannot be renewed requires browser consent. Never add credential files to a ledger attachment or repository.
-  Download tickets and the session's live grants are still checked independently of OAuth reuse.
-- **MCP-only transfer.** Use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status` to resume.
+  The `oauth` folder must be private to your account. The home and `.veridger` above it may be owned by the system or the administrators
+  and may carry inherited entries (the usual Windows layout), but no other ordinary account may be able to add to, delete from, rename in
+  or re-permission them, and neither may be a link. When the folder cannot be made private, nothing is stored: the CLI warns on standard error
+  and continues with a browser sign-in on every run. A failure is told by cause: unusable server metadata, or a browser sign-in or token request that did not complete.
+- **MCP-only transfer.** Clients that have no HTTP path to the server use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status`
+  to resume, and `artifact_download_chunk` to read pages of a file with its download ticket.
 - **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
-  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<mcp-url>] [--oauth]`.
-  For an OAuth portal, also use `--url=<mcp-url> --oauth` for downloads.
-  The CLI saves the original after verifying size and SHA-256 and prints its local path. Read the necessary parts of the saved file.
-  The ticket expires after five minutes and the server checks the session's live grants again before transfer. Request a new ticket after expiry
-  or server restart. The CLI reads pages with `artifact_download_chunk` through the MCP endpoint, so no separate download route is required.
+  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]`.
+  The CLI calls `GET /attachments/download` with the plan's `downloadTicket`, saves the original after verifying size and SHA-256 and prints its local path.
+  It leaves no file when the size or the digest differs. Read the necessary parts of the saved file.
+  The ticket expires after five minutes and the server checks the author's live grants again before transfer. Request a new ticket after expiry
+  or server restart. `--oauth` no longer exists for `attachments-*` and is refused as an unknown option; `mcp-check --oauth` is unchanged.
 - **Storage.** The database holds only bundle/file metadata and storage copy revisions (`upload_staging`, `attachment`,
   `attachment_file`, `attachment_storage`; no body column, no foreign key). Each file copy is under `ledger.attachments.directory`,
   named by 128 random bits, with no extension and no original name, encrypted with AES-256-GCM in segments (one per chunk, the

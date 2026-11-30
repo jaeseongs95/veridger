@@ -8,11 +8,9 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.FileSystems;
-import java.time.Clock;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.OwnerOnlyFiles;
 import org.veridger.hookclient.ResidentAddress;
@@ -29,8 +27,9 @@ import org.springframework.stereotype.Component;
  * <p>The server listens on {@code 127.0.0.1} at a port that the operating system picks (port 0): nothing fixed to collide with,
  * and the port is known only from the address file. A new random secret for every start is written to that file, owner-only,
  * after the server is ready; a request that does not know it gets 401. The address file is removed when the program ends.
- * The program ends when a client asks it to ({@code /stop}) or when nobody has called it for the idle timeout; a call that is
- * being answered is finished first.
+ * The program is a server: it runs until a client asks it to end ({@code /stop}: the {@code stop} word, or the replacement by a
+ * client of another build) or until its process ends (it is killed, the PC shuts down). Nothing ends it because it is not called;
+ * a call that is being answered when it is asked to end is finished first.
  */
 @Component
 public final class ResidentServer {
@@ -40,19 +39,15 @@ public final class ResidentServer {
     private static final int FINISH_CALLS_SECONDS = 2;
 
     private final HookService service;
-    private final ResidentSettings settings;
     private final ResidentAccountProperties account;
-    private final Clock clock;
 
-    ResidentServer(HookService service, ResidentSettings settings, ResidentAccountProperties account, Clock clock) {
+    ResidentServer(HookService service, ResidentAccountProperties account) {
         this.service = service;
-        this.settings = settings;
         this.account = account;
-        this.clock = clock;
     }
 
     /**
-     * Runs the program for this state folder until it is stopped or idle. Returns at once, with nothing started, if another
+     * Runs the program for this state folder until it is asked to stop. Returns at once, with nothing started, if another
      * program already holds the state folder.
      *
      * @param state the state folder the client chose
@@ -72,14 +67,13 @@ public final class ResidentServer {
     }
 
     private void serve(StateFolder state, String build, OwnerOnlyFiles files) throws IOException, InterruptedException {
-        IdleWatch idle = new IdleWatch(clock, settings.idleTimeout());
         CountDownLatch stopRequested = new CountDownLatch(1);
         String secret = ResidentAddress.newSecret();
         SecretAuthenticator authenticator = new SecretAuthenticator(secret);
         AddressFile addressFile = new AddressFile(state.addressFile());
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(LOOPBACK), 0), 0);
-        HttpContext call = server.createContext("/call", new CallHandler(service, new Wire(), idle));
+        HttpContext call = server.createContext("/call", new CallHandler(service, new Wire()));
         call.setAuthenticator(authenticator);
         HttpContext stop = server.createContext("/stop", new StopHandler(stopRequested));
         stop.setAuthenticator(authenticator);
@@ -91,12 +85,7 @@ public final class ResidentServer {
             addressFile.write(
                     new ResidentAddress(server.getAddress().getPort(), pid, processes.startOfCurrent(), build, secret),
                     files);
-            while (!stopRequested.await(idle.pollInterval().toMillis(), TimeUnit.MILLISECONDS)) {
-                if (idle.expired()) {
-                    LOG.debug("the resident hook program ends: nobody called it for {}", settings.idleTimeout());
-                    break;
-                }
-            }
+            stopRequested.await();
         } finally {
             // the address goes first, so that no client is sent to a server that is closing; the calls in flight are finished
             addressFile.removeIfOwnedBy(pid);

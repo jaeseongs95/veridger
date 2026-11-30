@@ -21,22 +21,23 @@ import java.util.regex.Pattern;
  * The value of {@code _hostAttestation}: the claims and the Ed25519 signature over them (RFC 8032, through the JDK
  * {@code Signature} of algorithm "Ed25519").
  *
- * <p>Text form (version 3): {@code ala3.<author>.<tool>.<operation key>.<arguments digest>.<issued at>.<signature>}.
+ * <p>Text form (version 4): {@code ala4.<author>.<tool>.<operation key>.<arguments digest>.<issued at>.<key id>.<signature>}.
  * Author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url (so none of them can hold the
  * separator and an empty value is an empty part), the arguments digest is 64 lower-case hex characters, the issued-at
- * time is decimal epoch seconds without leading zeros, the signature is the 64 signature bytes in unpadded base64url.
- * A text is accepted only in exactly that canonical form, so one token has one text; every other text is
+ * time is decimal epoch seconds without leading zeros, the key id is the fingerprint of the host key that signed (64
+ * lower-case hex characters) and the signature is the 64 signature bytes in unpadded base64url. A text is accepted only in
+ * exactly that canonical form, so one token has one text; every other text, the older {@code ala3} form included, is
  * {@link AttestationException.Reason#MALFORMED}.
  */
 public final class AttestationToken {
 
     /** The prefix that names the format and its version. */
-    public static final String PREFIX = "ala3";
+    public static final String PREFIX = "ala4";
 
     /** The longest text that is parsed at all (a real token is far shorter). */
     static final int MAX_LENGTH = 2048;
 
-    private static final int PARTS = 7;
+    private static final int PARTS = 8;
     private static final int SIGNATURE_LENGTH = 64;
     private static final String ALGORITHM = "Ed25519";
     private static final Pattern EPOCH = Pattern.compile("0|[1-9][0-9]{0,14}");
@@ -51,7 +52,7 @@ public final class AttestationToken {
         this.signature = signature;
     }
 
-    /** Signs the claims with the private key of the author. */
+    /** Signs the claims with the private key of the host. */
     public static AttestationToken sign(AttestationClaims claims, PrivateKey key) {
         try {
             Signature signer = Signature.getInstance(ALGORITHM);
@@ -85,11 +86,15 @@ public final class AttestationToken {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
         long issuedAt = parseEpoch(parts[5]);
-        byte[] signature = decodeBytes(parts[6]);
+        if (!PublicKeys.isFingerprint(parts[6])) {
+            throw new AttestationException(AttestationException.Reason.MALFORMED);
+        }
+        byte[] signature = decodeBytes(parts[7]);
         if (signature.length != SIGNATURE_LENGTH) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
-        return new AttestationToken(new AttestationClaims(author, tool, operationKey, parts[4], issuedAt), signature);
+        return new AttestationToken(new AttestationClaims(author, tool, operationKey, parts[4], issuedAt, parts[6]),
+                signature);
     }
 
     public AttestationClaims claims() {
@@ -100,11 +105,11 @@ public final class AttestationToken {
     public String text() {
         return String.join(".", PREFIX, encodeText(claims.author()), encodeText(claims.tool()),
                 encodeText(claims.operationKey()), claims.argumentsDigest(), Long.toString(claims.issuedAt()),
-                ENCODER.encodeToString(signature));
+                claims.keyId(), ENCODER.encodeToString(signature));
     }
 
     /**
-     * Checks the signature against the public key of the author.
+     * Checks the signature against the public key of the host.
      *
      * @throws AttestationException with reason {@code SIGNATURE_INVALID} when it does not match
      */

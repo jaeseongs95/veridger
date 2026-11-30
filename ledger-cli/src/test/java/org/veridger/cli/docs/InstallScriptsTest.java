@@ -63,7 +63,9 @@ class InstallScriptsTest {
         return false;
     }
     private static final Pattern FORBIDDEN_TOOLS_SH = Pattern.compile(
-            "\\b(git|apt|apt-get|yum|dnf|zypper|pip|npm|psql|pg_dump|createuser|createdb|certbot|cloudflared|ssh|scp)\\b");
+            "\\b(git|apt|apt-get|yum|dnf|zypper|pip|npm|psql|pg_dump|createuser|createdb|certbot|cloudflared|scp)\\b"
+                    // ssh itself is no tool of an installer; ssh-keygen verifies the release signature (D-0026)
+                    + "|(?<![\\w-])ssh(?![\\w-])");
 
     private static String text(String script) {
         return Repository.read(script);
@@ -205,10 +207,22 @@ class InstallScriptsTest {
         assertThat(lines(HOOK_SH).getFirst()).isEqualTo("#!/bin/sh");
         assertThat(sh).contains("set -eu", "SHA256SUMS", "verify_sha256_entry", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "/hooks").doesNotContain("--ignore-missing");
+                "mcp__veridger__ledger_ledger_whoami", "/hooks", "unknown host", "ala4.", "host-key-register")
+                .doesNotContain("--ignore-missing");
         assertThat(cmd).contains("SHA256SUMS", "Get-FileHash", "UTF8Encoding", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "/hooks").doesNotContain("-AsHashtable");
+                "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala4.", "host-key-register")
+                .doesNotContain("-AsHashtable");
+        // I-0122: the resident program is a server; the installation starts it (a failed start stops the installation) after the
+        // old one is stopped and before the smoke test of the first host
+        String startShell = "-jar \"$DEST/ledger-client-hook.jar\" start";
+        assertThat(sh).contains(startShell, "could not be started");
+        assertThat(sh.indexOf("ledger-client-hook.jar\" stop")).isLessThan(sh.indexOf(startShell));
+        assertThat(sh.indexOf(startShell)).isLessThan(sh.indexOf("smoke_hook codex"));
+        String startPowerShell = "-jar $jarPath start";
+        assertThat(cmd).contains(startPowerShell, "could not be started");
+        assertThat(cmd.indexOf("-jar $jarPath stop")).isLessThan(cmd.indexOf(startPowerShell));
+        assertThat(cmd.indexOf(startPowerShell)).isLessThan(cmd.indexOf("Test-HookClient 'codex'"));
     }
 
     @Test
@@ -258,7 +272,10 @@ class InstallScriptsTest {
         java.nio.file.Files.writeString(fakeJava,
                 "@echo off\r\nset \"client=\"\r\nfor %%A in (%*) do set \"client=%%~A\"\r\n"
                 + "if /I \"%client%\"==\"antigravity\" set \"client=gemini\"\r\n"
-                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"%client%:install-smoke\"}}}\r\n",
+                // the hook signs: the token is ala4.<author as unpadded base64url>.<tool>...; the author of the smoke test is
+                // <vendor>:install-smoke, and the three vendors give three second parts
+                + "if /I \"%client%\"==\"gemini\" (set \"part=Z2VtaW5pOmluc3RhbGwtc21va2U\") else if /I \"%client%\"==\"codex\" (set \"part=Y29kZXg6aW5zdGFsbC1zbW9rZQ\") else set \"part=Y2xhdWRlOmluc3RhbGwtc21va2U\"\r\n"
+                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala4.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
                 StandardCharsets.US_ASCII);
 
         // Case 1: unquoted --flag=value and comma-separated --hosts=codex,claude,antigravity with spaces/&/() in --jars
@@ -297,7 +314,7 @@ class InstallScriptsTest {
         assertThat(installedHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String hookResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(installedHook.exitValue()).as(hookResult).isZero();
-        assertThat(hookResult).contains("\"_hostAttestation\":\"codex:install-smoke\"");
+        assertThat(hookResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         Process powershellHook = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
                 "-EncodedCommand", java.util.Base64.getEncoder().encodeToString(
                         installedCommand.getBytes(StandardCharsets.UTF_16LE)))
@@ -306,7 +323,7 @@ class InstallScriptsTest {
         assertThat(powershellHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String powershellResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(powershellHook.exitValue()).as(powershellResult).isZero();
-        assertThat(powershellResult).contains("\"_hostAttestation\":\"codex:install-smoke\"");
+        assertThat(powershellResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         String claude = java.nio.file.Files.readString(homeDir.resolve(".claude/settings.json"), StandardCharsets.UTF_8);
         assertThat(claude).contains("\"theme\":", "ledger-client-hook.jar\\\" claude");
         String agy = java.nio.file.Files.readString(homeDir.resolve(".gemini/config/hooks.json"), StandardCharsets.UTF_8);
@@ -328,6 +345,90 @@ class InstallScriptsTest {
         var reinstalled = new tools.jackson.databind.ObjectMapper().readTree(
                 java.nio.file.Files.readString(homeDir.resolve(".codex/hooks.json"), StandardCharsets.UTF_8));
         assertThat(reinstalled.at("/hooks/PreToolUse").size()).isEqualTo(2);
+
+        // Case 3 (I-0102): the stored Codex command is a real command line. Its paths hold a space, an apostrophe, a dollar
+        // sign and parentheses; Codex runs it in cmd.exe or in PowerShell, and the Java call has to survive both.
+        java.nio.file.Path oddRoot = tmp.resolve("o'dd $dir (2)");
+        java.nio.file.Path oddJava = oddRoot.resolve("ja va'bin").resolve("fake-java.cmd");
+        java.nio.file.Path oddHome = oddRoot.resolve("home");
+        java.nio.file.Files.createDirectories(oddJava.getParent());
+        java.nio.file.Files.createDirectories(oddHome);
+        java.nio.file.Files.copy(fakeJava, oddJava);
+        java.nio.file.Path runner3 = tmp.resolve("run3.cmd");
+        java.nio.file.Files.writeString(runner3, "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
+                + "\" --version=v4.1.0 --hosts=codex --jars=\"" + jarsDir + "\" --java=\"" + oddJava + "\"\r\n",
+                StandardCharsets.UTF_8);
+        ProcessBuilder pb3 = new ProcessBuilder("cmd.exe", "/d", "/c", runner3.toString()).redirectErrorStream(true);
+        pb3.environment().put("USERPROFILE", oddHome.toString());
+        pb3.environment().put("LOCALAPPDATA", oddRoot.resolve("l'ocal $dir").toString());
+        Process proc3 = pb3.start();
+        String out3 = proc3.inputReader(StandardCharsets.UTF_8).lines()
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(proc3.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out3).isTrue();
+        assertThat(proc3.exitValue()).as(out3).isZero();
+        String oddCommand = new tools.jackson.databind.ObjectMapper()
+                .readTree(java.nio.file.Files.readString(oddHome.resolve(".codex/hooks.json"), StandardCharsets.UTF_8))
+                .at("/hooks/PreToolUse/0/hooks/0/command").stringValue();
+        assertThat(oddCommand).as("an explicit PowerShell invocation: no quoted path in front for PowerShell to read as a string")
+                .startsWith("powershell.exe ").doesNotStartWith("\"");
+        for (List<String> shell : List.of(List.of("cmd.exe", "/d", "/s", "/c", oddCommand),
+                List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", oddCommand),
+                List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                        java.util.Base64.getEncoder().encodeToString(oddCommand.getBytes(StandardCharsets.UTF_16LE))))) {
+            Process odd = new ProcessBuilder(shell).redirectInput(hookInput.toFile()).redirectErrorStream(true)
+                    .redirectOutput(hookOutput.toFile()).start();
+            assertThat(odd.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            String oddResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
+            assertThat(odd.exitValue()).as(shell.getFirst() + ": " + oddResult).isZero();
+            assertThat(oddResult).as(shell.getFirst()).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+        }
+
+        // Case 4: a host that is no client of the product is refused before anything is installed
+        java.nio.file.Path runner4 = tmp.resolve("run4.cmd");
+        java.nio.file.Files.writeString(runner4, "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
+                + "\" --version=v4.1.0 --hosts=claude,opencode --jars=\"" + jarsDir
+                + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
+        ProcessBuilder pb4 = new ProcessBuilder("cmd.exe", "/d", "/c", runner4.toString()).redirectErrorStream(true);
+        pb4.environment().put("USERPROFILE", tmp.resolve("home4").toString());
+        pb4.environment().put("LOCALAPPDATA", tmp.resolve("local4").toString());
+        Process proc4 = pb4.start();
+        String out4 = proc4.inputReader(StandardCharsets.UTF_8).lines()
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(proc4.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out4).isTrue();
+        assertThat(proc4.exitValue()).as(out4).isNotZero();
+        assertThat(out4).contains("Unknown host: opencode");
+        assertThat(tmp.resolve("home4/.claude")).as("no hook configuration is written for a refused host").doesNotExist();
+        assertThat(tmp.resolve("local4/Programs")).as("no jar is installed for a refused host").doesNotExist();
+    }
+
+    @Test
+    @DisplayName("INS-053 install-hook.sh accepts codex, claude, antigravity and gemini only: any other host is refused before anything is installed")
+    void ins053_installHookShRefusesUnknownHosts(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        java.nio.file.Path root = java.nio.file.Path.of(java.util.Objects.requireNonNull(
+                System.getProperty("ledger.docs.root"), "ledger.docs.root is set by the test task"));
+        java.nio.file.Path script = root.resolve(HOOK_SH);
+        Process probe;
+        try {
+            probe = new ProcessBuilder("sh", "-c", "exit 0").start();
+        } catch (IOException noShell) {
+            org.junit.jupiter.api.Assumptions.abort("needs a POSIX sh");
+            return;
+        }
+        assertThat(probe.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        for (String hosts : List.of("codexx", "claude,cursor", "opencode", "claude, opencode")) {
+            ProcessBuilder builder = new ProcessBuilder("sh", script.toString(), "--hosts=" + hosts,
+                    "--jars=" + tmp, "--java=" + tmp.resolve("no-java")).redirectErrorStream(true);
+            builder.environment().put("HOME", tmp.resolve("home").toString());
+            builder.environment().put("XDG_DATA_HOME", tmp.resolve("data").toString());
+            Process process = builder.start();
+            String out = process.inputReader(StandardCharsets.UTF_8).lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+            assertThat(process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out).isTrue();
+            assertThat(process.exitValue()).as(hosts + ": " + out).isEqualTo(1);
+            assertThat(out).as(hosts).contains("unknown host: ");
+        }
+        assertThat(tmp.resolve("home")).as("nothing is installed for a refused host").doesNotExist();
+        assertThat(tmp.resolve("data")).doesNotExist();
     }
 
     @Test

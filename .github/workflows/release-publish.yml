@@ -1,0 +1,224 @@
+name: Release Publish
+
+# Builds the release assets of a tag that is on main, signs SHA256SUMS with the release signing key and uploads everything as
+# a DRAFT GitHub release. The installers, the host updaters and the admin web update verify that signature (namespace
+# veridger-release) before they use any digest; the matching public key is pinned in deploy/ and in ReleaseSignatureVerifier.
+#
+# Two jobs, so that no code of the repository runs where the key is:
+#   build: runs the Gradle build of the tag with no secret, and hands the assets and SHA256SUMS over as one artifact.
+#   sign:  uses the Environment "release" (its deployment branch is main), whose secret RELEASE_SIGNING_SSH_KEY is the private
+#          key. It runs no code of the repository: it takes the artifact, computes SHA256SUMS again from the files and
+#          requires it to be the same, signs it, verifies the signature with the key that the scripts pin, and drafts the release.
+# SHA256SUMS starts with the line "# veridger-release <tag>", so a signature is valid for that release only.
+#
+# Run it by hand after the release pull request is merged to main and the tag is pushed:
+#   gh workflow run release-publish.yml --ref main -f tag=v11.0.0
+# then check the draft release and publish it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that points at a commit of main (for example v11.0.0)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build the release assets (no secret)
+    # the workflow itself runs only from main
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag name
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag must look like v11.0.0."
+            exit 1
+          fi
+
+      - name: Checkout the tag
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is a commit of main and that the version, the scripts and the notes agree with it
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "The tag $TAG does not point at a commit of main: only a tag on main is published."
+            exit 1
+          fi
+          version="$(sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' build.gradle.kts)"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "The tag $TAG does not match the version $version of build.gradle.kts."
+            exit 1
+          fi
+          grep -qxF "VERSION=$TAG" deploy/install.sh
+          grep -qxF "VERSION=$TAG" deploy/install-hook.sh
+          grep -qF "if \"%VI_VER%\"==\"\" set \"VI_VER=$TAG\"" deploy/install.cmd
+          grep -qF "set \"VH_VER=$TAG\"" deploy/install-hook.cmd
+          if [[ ! -f "docs/release-notes/${TAG#v}.md" ]]; then
+            echo "docs/release-notes/${TAG#v}.md is missing."
+            exit 1
+          fi
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Build the release jars
+        run: ./gradlew --no-daemon assemble
+
+      - name: Collect the assets and write SHA256SUMS
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/release-assets"
+          mkdir -p "$dist"
+          cp ledger-cli/build/libs/ledger-cli.jar \
+             ledger-mcp-server/build/libs/ledger-mcp-server.jar \
+             ledger-admin-web/build/libs/ledger-admin-web.jar \
+             ledger-migrate-1x/build/libs/ledger-migrate-1x.jar \
+             ledger-hook-client/build/client-jar/ledger-client-hook.jar \
+             ledger-client-hook/build/libs/ledger-hook-resident.jar \
+             deploy/install.sh deploy/install.cmd deploy/install-hook.sh deploy/install-hook.cmd \
+             deploy/veridger-updater.sh deploy/veridger-updater.cmd \
+             "$dist/"
+          {
+            echo "# veridger-release $TAG"
+            (cd "$dist" && sha256sum -- \
+              install-hook.cmd install-hook.sh install.cmd install.sh \
+              ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar \
+              ledger-mcp-server.jar ledger-migrate-1x.jar \
+              veridger-updater.cmd veridger-updater.sh)
+          } > "$dist/SHA256SUMS"
+
+      - name: Hand the assets over
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: sign SHA256SUMS and draft the release (no repository code runs here)
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag name
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag must look like v11.0.0."
+            exit 1
+          fi
+
+      # only to read the pinned key of the scripts and the release notes; nothing of it is run
+      - name: Checkout the tag
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is a commit of main
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "The tag $TAG does not point at a commit of main: only a tag on main is published."
+            exit 1
+          fi
+
+      - name: Take over the assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets
+
+      - name: Compute SHA256SUMS again and require it to be the one that was handed over
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/release-assets"
+          names="install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar ledger-migrate-1x.jar veridger-updater.cmd veridger-updater.sh"
+          # nothing but the twelve assets and SHA256SUMS
+          [[ "$(cd "$dist" && ls -A | sort | tr '\n' ' ')" == "$(printf '%s\n' $names SHA256SUMS | sort | tr '\n' ' ')" ]]
+          {
+            echo "# veridger-release $TAG"
+            (cd "$dist" && sha256sum -- $names)
+          } > "$RUNNER_TEMP/SHA256SUMS.expected"
+          cmp "$RUNNER_TEMP/SHA256SUMS.expected" "$dist/SHA256SUMS"
+
+      - name: Sign SHA256SUMS with the release signing key
+        env:
+          RELEASE_SIGNING_SSH_KEY: ${{ secrets.RELEASE_SIGNING_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dist="$RUNNER_TEMP/release-assets"
+          key="$RUNNER_TEMP/release-signing-key"
+          trap 'rm -f -- "$key"' EXIT
+          if [[ -z "$RELEASE_SIGNING_SSH_KEY" ]]; then
+            echo "The secret RELEASE_SIGNING_SSH_KEY of the Environment release is missing."
+            exit 1
+          fi
+          printf '%s\n' "$RELEASE_SIGNING_SSH_KEY" > "$key"
+          ssh-keygen -Y sign -f "$key" -n veridger-release "$dist/SHA256SUMS" > /dev/null
+
+      - name: Remove the signing key from the runner
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/release-signing-key"
+
+      - name: Verify the signature with the key that the scripts pin
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/release-assets"
+          pinned="$(grep -m1 "^RELEASE_SIGNING_KEY='" deploy/install.sh | cut -d"'" -f2)"
+          if [[ ! "$pinned" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+\ veridger-release-signing$ ]]; then
+            echo "deploy/install.sh pins no release signing key."
+            exit 1
+          fi
+          for script in deploy/install-hook.sh deploy/veridger-updater.sh; do
+            grep -qxF "RELEASE_SIGNING_KEY='$pinned'" "$script"
+          done
+          for script in deploy/install.cmd deploy/install-hook.cmd deploy/veridger-updater.cmd; do
+            grep -qF "\$releaseSigningKey = '$pinned'" "$script"
+          done
+          allowed="$RUNNER_TEMP/allowed_signers"
+          printf 'veridger-release namespaces="veridger-release" %s\n' "$pinned" > "$allowed"
+          ssh-keygen -Y verify -f "$allowed" -I veridger-release -n veridger-release \
+            -s "$dist/SHA256SUMS.sig" < "$dist/SHA256SUMS"
+          rm -f -- "$allowed"
+          ls -l "$dist"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/release-assets"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" \
+            --notes-file "docs/release-notes/${TAG#v}.md" "$dist"/*

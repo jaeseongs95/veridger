@@ -13,16 +13,62 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Parses {@code SHA256SUMS} manifests and verifies downloaded artifacts with constant-time SHA-256 comparison. */
+/**
+ * Verifies that a {@code SHA256SUMS} manifest is the one the release key signed, parses it, and verifies downloaded
+ * artifacts against it with constant-time SHA-256 comparison.
+ */
 @Component
 public final class ChecksumVerifier {
 
     private static final int BUFFER_SIZE = 16_384;
     private static final Pattern LINE = Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?([A-Za-z0-9._-]+)$");
+
+    private static final String RELEASE_LINE = "# veridger-release ";
+
+    private final ReleaseSignatureVerifier signatures;
+
+    /**
+     * The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. This is the constructor
+     * of Spring, so that no other {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key.
+     */
+    @Autowired
+    public ChecksumVerifier() {
+        this(new ReleaseSignatureVerifier());
+    }
+
+    /** A verifier that trusts the key of {@code signatures}; for tests. */
+    public ChecksumVerifier(ReleaseSignatureVerifier signatures) {
+        this.signatures = signatures;
+    }
+
+    /**
+     * Verifies the signature {@code SHA256SUMS.sig} of the manifest; nothing of the manifest is read before this passes.
+     *
+     * @throws IOException when the signature is missing, invalid, or not made with the release key
+     */
+    public void verifyManifestSignature(byte[] manifest, byte[] signature) throws IOException {
+        signatures.verify(manifest, signature);
+    }
+
+    /**
+     * Verifies that the first line of the signed manifest is {@code # veridger-release <tag>} with the expected tag. The line
+     * binds the signature to one release: the signed files of an older release cannot be put into a newer one. Call it after
+     * {@link #verifyManifestSignature}.
+     *
+     * @throws IOException when the line is missing or names another release
+     */
+    public void verifyManifestRelease(String manifest, String expectedTag) throws IOException {
+        String first = manifest == null ? "" : manifest.split("\\R", 2)[0];
+        if (!Objects.equals(RELEASE_LINE + expectedTag, first)) {
+            throw new IOException("SHA256SUMS does not name release " + expectedTag + " in its first line");
+        }
+    }
 
     /** Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. */
     public Map<String, String> parseManifest(String text) {

@@ -248,12 +248,13 @@ class ManifestTest {
 
     @ParameterizedTest
     @MethodSource("readmes")
-    @DisplayName("FUP-CLI-02 every README describes the 4.0 behaviour (direct <vendor>:<session_id> stamping, ledger.mcp.token, grant) and does not mention retired Ed25519 session-key or key-register steps")
-    void readmesDescribeDirectHostStamping(Client client, String name) throws IOException {
+    @DisplayName("FUP-CLI-02 every README describes the host key signing (the signed _hostAttestation, ledger.mcp.token, grant, the host-key command and its registration by the owner, LEDGER_HOOK_KEY_DIR, the refusals of an unsigned or unregistered call) and does not mention the retired per-session session-key")
+    void readmesDescribeHostKeySigning(Client client, String name) throws IOException {
         String readme = Files.readString(CLIENTS.resolve(client.argument() + "/" + name));
-        assertThat(readme).contains("_hostAttestation").contains("ledger.mcp.token").contains("grant");
-        assertThat(readme).doesNotContain("Ed25519").doesNotContain("session-key").doesNotContain("key-register")
-                .doesNotContain("LEDGER_HOOK_KEY_DIR");
+        assertThat(readme).contains("_hostAttestation").contains("ledger.mcp.token").contains("grant")
+                .contains("Ed25519").contains("host-key").contains("host-key-register").contains("LEDGER_HOOK_KEY_DIR")
+                .contains("ATTESTATION_UNSIGNED").contains("ATTESTATION_SIGNATURE_INVALID");
+        assertThat(readme).doesNotContain("session-key").doesNotContain("`key-register`");
     }
 
     @ParameterizedTest

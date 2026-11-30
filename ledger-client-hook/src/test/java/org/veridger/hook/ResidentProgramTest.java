@@ -452,8 +452,12 @@ class ResidentProgramTest {
         org.veridger.hookclient.HookAnswer decoded = new org.veridger.hookclient.Wire()
                 .decodeAnswer(new java.io.ByteArrayInputStream(accepted.body()));
         assertThat(decoded.exit()).isZero();
-        assertThat(new Run(decoded.exit(), decoded.stdout(), decoded.stderr()).out())
-                .contains(codex.author(HookFixture.HOST_ID));
+        long now = java.time.Instant.now().getEpochSecond();
+        Attestations.Stamp stamp = Attestations.verify(jar.keyDirectory(), new Attestations.Window(now - 120, now + 120),
+                codex.server(), codex.author(HookFixture.HOST_ID), "issue_save", INPUT,
+                codex.stampedPart(new Run(decoded.exit(), decoded.stdout(), decoded.stderr())));
+        assertThat(stamp.claims().author()).isEqualTo(codex.author(HookFixture.HOST_ID));
+        assertThat(jar.keyDirectory()).as("the accepted call made the key").exists();
         assertThat(HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + resident.port() + "/call"))
                 .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8)))
                 .GET().build(), HttpResponse.BodyHandlers.ofByteArray()).statusCode()).as("GET").isEqualTo(405);
@@ -552,27 +556,86 @@ class ResidentProgramTest {
         }
     }
 
-    // ---- R9-D0096-O: the idle end ----
+    // ---- R9-D0096-O: the program is a server, nothing ends it because it is not called ----
 
     @Test
-    @DisplayName("R9-D0096-O a resident program that nobody calls for the idle timeout ends by itself and removes its address file, and the next call starts a new one that answers; a program that is called more often than the timeout keeps running")
-    void anIdleResidentProgramEnds(HookJar jar) throws Exception {
-        Map<String, String> shortIdle = Map.of("LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT", "PT3S");
-        assertThat(jar.start(HookJar.JAVA, List.of(), shortIdle, stdin, "codex").run().exit()).isZero();
+    @DisplayName("R9-D0096-O (changed by I-0122: no idle end) a resident program that nobody calls keeps running: the same process, its address file in place, and it answers a call after the quiet time")
+    void aResidentProgramThatIsNotCalledKeepsRunning(HookJar jar) throws Exception {
+        assertThat(jar.startResident().exit()).isZero();
         ResidentAddress first = theResident(jar);
 
-        for (int i = 0; i < 4; i++) {
-            Thread.sleep(1_500);
-            assertThat(jar.start(HookJar.JAVA, List.of(), shortIdle, stdin, "codex").run().exit()).isZero();
-        }
-        assertThat(theResident(jar)).as("calls more often than the timeout keep it running").isEqualTo(first);
+        // the idle end of the earlier design was 15 minutes (3 s in its test): more than the 3 s that test waited, with no call
+        Thread.sleep(5_000);
 
-        assertThat(Residents.awaitGone(first, 20_000)).as("nobody calls: the program ends by itself").isTrue();
-        assertThat(stateOf(jar).addressFile()).as("and removes its address file").doesNotExist();
-        assertThat(Residents.running(jar.home())).isEmpty();
+        assertThat(Residents.isLive(first)).as("nobody called it, it is still there").isTrue();
+        assertThat(stateOf(jar).addressFile()).as("and its address file is in place").exists();
+        assertThat(new AddressFile(stateOf(jar).addressFile()).read()).contains(first);
+        answered(jar);
+        assertThat(theResident(jar)).as("the same program answered").isEqualTo(first);
+        assertThat(Residents.startsOf(jar.home())).as("no second start").isEqualTo(1);
+    }
+
+    // ---- R9-I0122: the start command ----
+
+    @Test
+    @DisplayName("R9-I0122-A the word start starts the resident program when none runs and returns (exit 0, no output) when it is ready: the first call finds it running and starts nothing; start again changes nothing (same program, one start line)")
+    void theStartCommandStartsTheProgramAndIsIdempotent(HookJar jar) throws Exception {
+        assertThat(Residents.running(jar.home())).as("nothing runs before").isEmpty();
+
+        Run started = jar.startResident();
+        assertThat(started.exit()).isZero();
+        assertThat(started.stdout()).isEmpty();
+        assertThat(started.stderr()).isEmpty();
+        ResidentAddress resident = theResident(jar);
+        assertThat(new AddressFile(stateOf(jar).addressFile()).read()).as("it is ready: its address file names it").contains(resident);
+
+        Run again = jar.startResident();
+        assertThat(again.exit()).isZero();
+        assertThat(again.stdout()).isEmpty();
+        assertThat(again.stderr()).isEmpty();
+        assertThat(theResident(jar)).as("the same program").isEqualTo(resident);
 
         answered(jar);
-        assertThat(theResident(jar).pid()).isNotEqualTo(first.pid());
+        assertThat(theResident(jar)).as("the first call found it running").isEqualTo(resident);
+        assertThat(Residents.startsOf(jar.home())).as("one start in all").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("R9-I0122-B start after stop starts a new program, and start of a client of another build replaces the running program (the update flow): the old one ends, a new one runs, only one")
+    void theStartCommandAfterStopAndForAnotherBuild(HookJar original, TestWorkspace workspace) throws Exception {
+        Path lib = pluginCopy(workspace);
+        HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
+        assertThat(jar.startResident().exit()).isZero();
+        ResidentAddress first = theResident(jar);
+
+        assertThat(jar.run(new byte[0], "stop").exit()).isZero();
+        assertThat(Residents.awaitGone(first, 10_000)).isTrue();
+        assertThat(jar.startResident().exit()).isZero();
+        ResidentAddress second = theResident(jar);
+        assertThat(second.pid()).as("a new program").isNotEqualTo(first.pid());
+
+        Path program = lib.resolve("ledger-hook-resident.jar");
+        Files.setLastModifiedTime(program, FileTime.fromMillis(Files.getLastModifiedTime(program).toMillis() + 3_600_000L));
+        assertThat(jar.startResident().exit()).isZero();
+
+        ResidentAddress third = theResident(jar);
+        assertThat(third.pid()).isNotEqualTo(second.pid());
+        assertThat(third.build()).isNotEqualTo(second.build());
+        assertThat(Residents.awaitGone(second, 10_000)).as("the program of the old build has ended").isTrue();
+    }
+
+    @Test
+    @DisplayName("R9-I0122-C a start with a resident program file that cannot run fails the way a call does (exit 2, the message names the log of the state folder, nothing on stdout) and leaves nothing running")
+    void theStartCommandFailsWhenTheProgramCannotRun(HookJar original, TestWorkspace workspace) throws Exception {
+        Path lib = pluginCopy(workspace);
+        Files.writeString(lib.resolve("ledger-hook-resident.jar"), "this is not a jar");
+
+        Run run = original.using(lib.resolve("ledger-client-hook.jar")).run(new byte[0], "start");
+
+        assertThat(run.exit()).isEqualTo(2);
+        assertThat(run.stdout()).isEmpty();
+        assertThat(run.err()).contains("ended while starting").contains("resident.log");
+        assertThat(Residents.running(original.home())).isEmpty();
     }
 
     // ---- R9-D0096-P: no program, no start ----
@@ -677,5 +740,9 @@ class ResidentProgramTest {
         assertThat(Residents.stateFolders(jar.home())).hasSize(2);
         assertThat(Residents.startsOf(jar.home())).isEqualTo(2);
         assertThat(stateOf(jar).directory()).isNotEqualTo(StateFolder.locate(jar.home().toString(), elsewhere.toString()).directory());
+        // the key of the other folder is made in that folder: one key file for the server of the call
+        try (Stream<Path> keys = Files.list(elsewhere)) {
+            assertThat(keys.count()).isEqualTo(1);
+        }
     }
 }

@@ -96,7 +96,7 @@ public class AdminProblems {
                     PASSKEY_NONE_REGISTERED, PASSKEY_CODE_INVALID -> HttpStatus.FORBIDDEN;
                 case PASSKEY_HOST_MISMATCH, PASSKEY_HTTPS_REQUIRED -> HttpStatus.BAD_REQUEST;
                 case PASSKEY_ASSERTION_INVALID -> HttpStatus.UNAUTHORIZED;
-                case PASSKEY_LAST_KEY -> HttpStatus.CONFLICT;
+                case PASSKEY_LAST_KEY, PASSKEY_ALREADY_REGISTERED -> HttpStatus.CONFLICT;
                 case TOO_MANY_AUTH_FAILURES -> HttpStatus.TOO_MANY_REQUESTS;
                 case COMMON_CODE_DELETE_FORBIDDEN -> HttpStatus.METHOD_NOT_ALLOWED;
                 case PAYLOAD_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;

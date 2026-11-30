@@ -55,7 +55,7 @@ class GitHubReleaseAndQueueUnitTest {
                 SignInMethod.TOKEN,
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", apiBaseUrl,
-                        List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0", 7));
+                        List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0"));
     }
 
     private static RestClient restClient() {
@@ -127,9 +127,9 @@ class GitHubReleaseAndQueueUnitTest {
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), restClient(), mapper);
+        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), () -> 7, restClient(), mapper);
 
-        // sanitizeHtmlUrl rejects javascript: and blank body falls back to currentSchemaVersion
+        // sanitizeHtmlUrl rejects javascript: and blank body falls back to the schema version of the product
         ReleaseInfo info = client.fetchLatest();
         assertThat(info.htmlUrl()).isEmpty();
         assertThat(info.requiredSchemaVersion()).isEqualTo(7);
@@ -173,7 +173,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), restClient(), mapper);
+        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), () -> 7, restClient(), mapper);
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
 

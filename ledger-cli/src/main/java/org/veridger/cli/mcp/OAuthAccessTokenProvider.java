@@ -105,26 +105,44 @@ public class OAuthAccessTokenProvider {
                 .build();
     }
 
-    /** Reuses a protected cached credential, refreshes it when expired, and otherwise performs the PKCE browser flow. */
+    /**
+     * Reuses a protected cached credential, refreshes it when expired, and otherwise performs the PKCE browser flow. When the
+     * private credential storage cannot be used (the folder cannot be made private to this account, an existing one is exposed,
+     * a file cannot be read or written), nothing is stored anywhere else: the sign-in goes on without a cache, as the CLI did
+     * before it had one, and a warning on the standard error says why. Failures are told apart: unusable server metadata
+     * ({@link ErrorCode#MCP_OAUTH_METADATA_FAILED}) and a browser sign-in or token request that did not complete
+     * ({@link ErrorCode#MCP_OAUTH_FAILED}).
+     */
     public String login(URI resource) {
         try {
             String requestedResource = normalizeUri(resource.toASCIIString());
-            ResourceMetadata protectedResource = readResourceMetadata(resource);
-            AuthorizationMetadata authorization = readAuthorizationMetadata(resource, protectedResource);
-            String normalizedResource = normalizeUri(protectedResource.resource());
-            if (!sameOrigin(requestedResource, normalizedResource)) {
-                throw failed();
+            ResourceMetadata protectedResource;
+            AuthorizationMetadata authorization;
+            String normalizedResource;
+            String issuer;
+            String tokenEndpoint;
+            try {
+                protectedResource = readResourceMetadata(resource);
+                authorization = readAuthorizationMetadata(resource, protectedResource);
+                normalizedResource = normalizeUri(protectedResource.resource());
+                if (!sameOrigin(requestedResource, normalizedResource)) {
+                    throw metadataFailed();
+                }
+                String declaredIssuer = normalizeUri(protectedResource.authorizationServers().getFirst());
+                issuer = normalizeUri(authorization.issuer() == null ? declaredIssuer : authorization.issuer());
+                if (authorization.issuer() != null && protectedResource.authorizationServers().stream()
+                        .map(OAuthAccessTokenProvider::normalizeUri).noneMatch(issuer::equals)) {
+                    throw metadataFailed();
+                }
+                tokenEndpoint = normalizeUri(authorization.tokenEndpoint());
+            } catch (FailureException failure) {
+                throw failure;
+            } catch (IOException | RuntimeException unusable) {
+                throw metadataFailed();
             }
-            String declaredIssuer = normalizeUri(protectedResource.authorizationServers().getFirst());
-            String issuer = normalizeUri(authorization.issuer() == null ? declaredIssuer : authorization.issuer());
-            if (authorization.issuer() != null && protectedResource.authorizationServers().stream()
-                    .map(OAuthAccessTokenProvider::normalizeUri).noneMatch(issuer::equals)) {
-                throw failed();
-            }
-            String tokenEndpoint = normalizeUri(authorization.tokenEndpoint());
 
-            try (OAuthTokenCache.Locked locked = tokenCache.lock(requestedResource, normalizedResource, issuer)) {
-                Optional<OAuthTokenCache.Entry> cached = locked.read();
+            try (CacheSession cache = new CacheSession(requestedResource, normalizedResource, issuer)) {
+                Optional<OAuthTokenCache.Entry> cached = cache.read();
                 if (cached.isPresent()) {
                     OAuthTokenCache.Entry entry = cached.orElseThrow();
                     if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint) && isValid(entry)) {
@@ -134,19 +152,19 @@ public class OAuthAccessTokenProvider {
                         try {
                             OAuthTokenCache.Entry refreshed = refresh(entry, protectedResource.resource(), issuer,
                                     authorization, tokenEndpoint);
-                            locked.write(refreshed);
+                            cache.write(refreshed);
                             return refreshed.accessToken();
                         } catch (OAuth2AuthorizationException rejected) {
                             if (!"invalid_grant".equals(rejected.getError().getErrorCode())) {
                                 throw failed();
                             }
-                            locked.invalidate();
+                            cache.invalidate();
                         }
                     }
                 }
                 OAuthTokenCache.Entry entry = browserLogin(protectedResource, authorization, requestedResource,
                         normalizedResource, issuer, tokenEndpoint);
-                locked.write(entry);
+                cache.write(entry);
                 return entry.accessToken();
             }
         } catch (FailureException failure) {
@@ -156,6 +174,93 @@ public class OAuthAccessTokenProvider {
             throw failed();
         } catch (IOException | ExecutionException | TimeoutException | RuntimeException failure) {
             throw failed();
+        }
+    }
+
+    /**
+     * The cache for one sign-in. When the private storage cannot be used it says so once on the warning channel and then acts
+     * as an empty cache that keeps nothing, so the sign-in goes on and no credential is written outside the private folder.
+     */
+    private final class CacheSession implements AutoCloseable {
+
+        private OAuthTokenCache.Locked locked;
+
+        CacheSession(String requestedResource, String resource, String issuer) {
+            try {
+                locked = tokenCache.lock(requestedResource, resource, issuer);
+            } catch (IOException | SecurityException | UnsupportedOperationException unusable) {
+                unavailable(unusable);
+            }
+        }
+
+        Optional<OAuthTokenCache.Entry> read() {
+            if (locked == null) {
+                return Optional.empty();
+            }
+            try {
+                return locked.read();
+            } catch (IOException | SecurityException | UnsupportedOperationException unusable) {
+                unavailable(unusable);
+                return Optional.empty();
+            }
+        }
+
+        void write(OAuthTokenCache.Entry entry) {
+            if (locked == null) {
+                return;
+            }
+            try {
+                locked.write(entry);
+            } catch (IOException | SecurityException | UnsupportedOperationException unusable) {
+                unavailable(unusable);
+            }
+        }
+
+        void invalidate() {
+            if (locked == null) {
+                return;
+            }
+            try {
+                locked.invalidate();
+            } catch (IOException | SecurityException | UnsupportedOperationException unusable) {
+                unavailable(unusable);
+            }
+        }
+
+        private void unavailable(Exception failure) {
+            IOException unlockFailure = release();
+            if (unlockFailure != null) {
+                failure.addSuppressed(unlockFailure);
+            }
+            warn(failure);
+        }
+
+        @Override
+        public void close() {
+            IOException unlockFailure = release();
+            if (unlockFailure != null) {
+                warn(unlockFailure);
+            }
+        }
+
+        private void warn(Exception failure) {
+            String reason = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+            output.warn(messages.get("mcp.oauth.cache.unavailable", tokenCache.directory().toString(), reason));
+        }
+
+        /** Gives the lock up; the failure to do so, if any, is for the caller to tell. */
+        private IOException release() {
+            OAuthTokenCache.Locked held = locked;
+            locked = null;
+            if (held == null) {
+                return null;
+            }
+            try {
+                held.close();
+                return null;
+            } catch (IOException unlockFailure) {
+                return unlockFailure;
+            }
         }
     }
 
@@ -301,7 +406,7 @@ public class OAuthAccessTokenProvider {
         }
         if (metadata.resource() == null || metadata.authorizationServers() == null
                 || metadata.authorizationServers().isEmpty()) {
-            throw failed();
+            throw metadataFailed();
         }
         return metadata;
     }
@@ -319,7 +424,7 @@ public class OAuthAccessTokenProvider {
         }
         if (metadata.authorizationEndpoint() == null || metadata.tokenEndpoint() == null
                 || metadata.registrationEndpoint() == null) {
-            throw failed();
+            throw metadataFailed();
         }
         return metadata;
     }
@@ -378,7 +483,7 @@ public class OAuthAccessTokenProvider {
                 .header("Accept", "application/json").GET().build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw failed();
+            throw metadataFailed();
         }
         return json.readValue(response.body(), type);
     }
@@ -393,11 +498,11 @@ public class OAuthAccessTokenProvider {
         String host = uri.getHost();
         if (!uri.isAbsolute() || scheme == null || host == null || uri.getRawUserInfo() != null
                 || uri.getRawFragment() != null) {
-            throw failed();
+            throw metadataFailed();
         }
         scheme = scheme.toLowerCase(Locale.ROOT);
         if (!"http".equals(scheme) && !"https".equals(scheme)) {
-            throw failed();
+            throw metadataFailed();
         }
         host = host.toLowerCase(Locale.ROOT);
         if (host.indexOf(':') >= 0 && !host.startsWith("[")) {
@@ -443,6 +548,10 @@ public class OAuthAccessTokenProvider {
 
     private static FailureException failed() {
         return new FailureException(ErrorCode.MCP_OAUTH_FAILED);
+    }
+
+    private static FailureException metadataFailed() {
+        return new FailureException(ErrorCode.MCP_OAUTH_METADATA_FAILED);
     }
 
     @FunctionalInterface

@@ -167,7 +167,7 @@ class ResidentClientAndRuntimeTest {
     }
 
     @Test
-    @DisplayName("HCL-CC-01 ClientCommand & HookClient forward stdout/stderr/exit, handle stop, and report closed stdout or unavailable resident")
+    @DisplayName("HCL-CC-01 ClientCommand & HookClient forward stdout/stderr/exit, handle start and stop, and report closed stdout or unavailable resident")
     void clientCommandAndHookClientEndToEnd(@TempDir Path dir) throws IOException {
         Wire wire = new Wire();
         String secret = ResidentAddress.newSecret();
@@ -216,6 +216,15 @@ class ResidentClientAndRuntimeTest {
         assertThat(exit).isZero();
         assertThat(stdout.toByteArray()).asString(StandardCharsets.UTF_8).isEqualTo("ok-out");
         assertThat(stderr.toByteArray()).asString(StandardCharsets.UTF_8).isEqualTo("ok-err");
+
+        // start with a program of this build that runs: nothing is started (this client has no launcher), exit 0, no output
+        ByteArrayOutputStream startOut = new ByteArrayOutputStream();
+        ByteArrayOutputStream startErr = new ByteArrayOutputStream();
+        int started = command.run(new String[] { "start" }, new ByteArrayInputStream(new byte[0]),
+                new PrintStream(startOut, true, StandardCharsets.UTF_8), new PrintStream(startErr, true, StandardCharsets.UTF_8));
+        assertThat(started).isZero();
+        assertThat(startOut.toByteArray()).isEmpty();
+        assertThat(startErr.toByteArray()).isEmpty();
 
         // Failing stdout triggers OUTPUT_FAILED and exit 2
         ByteArrayOutputStream errOnBrokenOut = new ByteArrayOutputStream();

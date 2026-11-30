@@ -31,7 +31,7 @@ public class AttachmentDownloadController {
     }
 
     @GetMapping("/attachments/download")
-    public void download(@RequestHeader(value = "X-Veridger-Download", required = false) String ticket,
+    public void download(@RequestHeader(value = TransferHeaders.DOWNLOAD, required = false) String ticket,
             HttpServletResponse response) throws IOException {
         var authorization = tickets.verify(ticket)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));

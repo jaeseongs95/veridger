@@ -366,8 +366,9 @@ class OperationKeyTest {
         return names;
     }
 
+    /** The write, attachment and download tools of the vectors: every tool that is not a read tool. */
     static Stream<String> writeAndAttachmentTools() {
-        return Stream.concat(vector("write").stream(), vector("attachment").stream());
+        return Stream.of(vector("write"), vector("attachment"), vector("download")).flatMap(List::stream);
     }
 
     @ParameterizedTest(name = "{0}")

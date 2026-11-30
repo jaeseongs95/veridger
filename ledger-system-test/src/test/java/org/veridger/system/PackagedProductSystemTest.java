@@ -223,7 +223,7 @@ class PackagedProductSystemTest {
         List<String> tables = owner.rows("SELECT table_name FROM information_schema.tables WHERE table_schema = '"
                 + schema + "'").stream().map(row -> row.get("table_name")).toList();
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
-                "request_receipt", "session_key", "session_token", "session_grant", "schema_history");
+                "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         schemaHistoryAfterMigrate = schemaHistory(schema);
         assertThat(schemaHistoryAfterMigrate).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
                 .isEqualTo("SUCCEEDED"));
@@ -236,7 +236,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(5)
-    @DisplayName("SYS-005: the owner sets up the project and grants directly for two sessions with the commands of the product")
+    @DisplayName("SYS-005: the owner sets up the project, registers the host key that the hook printed and grants directly for two sessions with the commands of the product")
     void ownerSetup() throws IOException {
         // The real install in its order (ATA-036, ATA-037): prepare-host makes the folders (it is not run here: it needs an
         // elevated prompt for the ACLs, section 21), then setup makes the first attachment key (its folder, owner-only, if it is not
@@ -267,6 +267,19 @@ class PackagedProductSystemTest {
         JavaProcess.Result listed = cli(true, null, "grants", author);
         assertThat(listed.exit()).as(listed.streams()).isZero();
         assertThat(listed.out()).contains(author, projectId, "issue", "spec", "task", "deliverable", "verify");
+
+        // the hook of this PC prints the host key for the server name of the host (ledger); the owner compares the fingerprint
+        // and registers the key. Every session of this PC is proven by it, the grants decide what a session may do
+        JavaProcess.Result printed = hook(keys, "", "host-key", "ledger");
+        assertThat(printed.exit()).as(printed.streams()).isZero();
+        String publicKey = printedLine(printed.out(), "public-key: ");
+        String fingerprint = printedLine(printed.out(), "fingerprint: ");
+        assertThat(printedLine(printed.out(), "server: ")).isEqualTo("ledger");
+        JavaProcess.Result registered = cli(true, null, "host-key-register", "system-pc", publicKey, fingerprint);
+        assertThat(registered.exit()).as(registered.streams()).isZero();
+        JavaProcess.Result keyList = cli(true, null, "host-key-list");
+        assertThat(keyList.exit()).as(keyList.streams()).isZero();
+        assertThat(keyList.out()).contains("system-pc", fingerprint);
 
         secondHostId = "rev" + UUID.randomUUID().toString().substring(0, 8);
         secondAuthor = "codex:" + secondHostId;
@@ -408,8 +421,10 @@ class PackagedProductSystemTest {
 
         String attachmentId = begun.path("attachmentId").asString();
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        String uploadTicket = begun.path("files").get(0).path("uploadTicket").asString();
+        assertThat(uploadTicket).isNotBlank();
         byte[] first = Arrays.copyOf(bytes.getFirst(), 2);
-        assertMultipartGuards(uploadId, first);
+        assertMultipartGuards(uploadId, uploadTicket, first);
         call(client, "artifact_chunk", Map.of("uploadId", uploadId, "sequence", 0,
                 "data", Base64.getEncoder().encodeToString(first), "chunkSha256", sha(first)));
 
@@ -419,7 +434,7 @@ class PackagedProductSystemTest {
                 "--url=http://127.0.0.1:" + port + "/mcp"};
         JavaProcess.Result uploaded = cli(false, null, send);
         assertThat(uploaded.exit()).as(uploaded.streams()).isZero();
-        assertThat(uploaded.out()).doesNotContain(uploadId);
+        assertThat(uploaded.out()).doesNotContain(uploadId, uploadTicket);
         JsonNode receipt = mapper.readTree(uploaded.out());
         assertThat(receipt.path("attachmentId").asString()).isEqualTo(attachmentId);
         assertThat(receipt.path("files").size()).isEqualTo(95);
@@ -440,6 +455,11 @@ class PackagedProductSystemTest {
             download(attachmentId, seq, saved);
             assertThat(Files.readAllBytes(saved)).isEqualTo(bytes.get(seq));
         }
+        // a file of 0 bytes goes through attachments-send as no chunk at all and is sealed by artifact_finish
+        String emptyAttachment = archiveEvidence("claude", hostId, author, "empty.txt", "");
+        Path emptySaved = work.resolve("downloaded-empty.bin");
+        download(emptyAttachment, 0, emptySaved);
+        assertThat(Files.readAllBytes(emptySaved)).isEmpty();
     }
 
     private void download(String attachmentId, int seq, Path target) throws IOException {
@@ -460,7 +480,7 @@ class PackagedProductSystemTest {
         }
     }
 
-    private void assertMultipartGuards(String uploadId, byte[] part) throws Exception {
+    private void assertMultipartGuards(String uploadId, String uploadTicket, byte[] part) throws Exception {
         String boundary = "test-" + UUID.randomUUID();
         String invalidSha = sha(new byte[0]);
         String requestData = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"uploadId\"\r\n\r\n"
@@ -477,8 +497,11 @@ class PackagedProductSystemTest {
                         HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
         try (HttpClient http = HttpClient.newHttpClient()) {
             HttpResponse<String> unauthenticated = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(unauthenticated.statusCode()).isEqualTo(401);
-            HttpResponse<String> wrongHash = http.send(request.header("Authorization", "Bearer " + token).build(),
+            assertThat(unauthenticated.statusCode()).isEqualTo(403);
+            HttpResponse<String> bearerOnly = http.send(request.header("Authorization", "Bearer " + token).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(bearerOnly.statusCode()).isEqualTo(403);
+            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(wrongHash.statusCode()).isEqualTo(409);
             assertThat(mapper.readTree(wrongHash.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
@@ -555,7 +578,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(11)
-    @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook is refused by the packaged server and writes nothing")
+    @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
     void unsignedWriteIsRefused() throws IOException {
         require(client, "SYS-007");
         CallToolResult result = send(client, "ledger_issue_save", Map.of("operationKey", UUID.randomUUID().toString(),
@@ -567,6 +590,18 @@ class PackagedProductSystemTest {
         assertThat(envelope.path("ok").asBoolean()).isFalse();
         assertThat(envelope.path("data").isNull()).isTrue();
         assertThat(envelope.path("error").path("code").asString()).isEqualTo("HOST_ATTESTATION_REQUIRED");
+        assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
+        assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
+
+        // a plain author, as the hooks of the versions 4 to 10 sent it, is not proven by anything
+        Map<String, Object> plain = new LinkedHashMap<>(Map.of("operationKey", UUID.randomUUID().toString(),
+                "project_id", projectId, "title", "plain", "category", "ARC", "severity", "P2", "symptom", "b",
+                "root_cause", "c", "reason", REASON));
+        plain.put("_hostAttestation", author);
+        CallToolResult unsigned = send(client, "ledger_issue_save", plain);
+        assertThat(unsigned.isError()).as("the plain author must fail, got %s", unsigned.content()).isTrue();
+        assertThat(mapper.valueToTree(unsigned.structuredContent()).path("error").path("code").asString())
+                .isEqualTo("ATTESTATION_UNSIGNED");
         assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
         assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
     }
@@ -642,7 +677,7 @@ class PackagedProductSystemTest {
      */
     private JavaProcess.Result hook(Path keyFolder, String stdin, String... arguments) throws IOException {
         return JavaProcess.run(runs, List.of("-Duser.home=" + work.resolve("hook-home")),
-                Map.of("LEDGER_HOOK_KEY_DIR", keyFolder.toString(), "LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT", "PT2M"), stdin, 60,
+                Map.of("LEDGER_HOOK_KEY_DIR", keyFolder.toString()), stdin, 60,
                 hookJar, arguments);
     }
 
@@ -668,8 +703,20 @@ class PackagedProductSystemTest {
         assertThat(updated.isObject()).as("the hook answered %s", run.out()).isTrue();
         Map<String, Object> sent = new LinkedHashMap<>();
         updated.properties().forEach(entry -> sent.put(entry.getKey(), mapper.convertValue(entry.getValue(), Object.class)));
-        assertThat(String.valueOf(sent.get("_hostAttestation"))).isEqualTo(expectedAuthor);
+        // the hook signs: the token is ala4.<author>.<tool>... with the author as unpadded base64url in its second part
+        String token = String.valueOf(sent.get("_hostAttestation"));
+        String[] parts = token.split("[.]", -1);
+        assertThat(parts).hasSize(8);
+        assertThat(parts[0]).isEqualTo("ala4");
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)).isEqualTo(expectedAuthor);
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8)).isEqualTo(tool);
         return sent;
+    }
+
+    /** The value of the line of the output of the hook command host-key that starts with {@code prefix}. */
+    private static String printedLine(String output, String prefix) {
+        return output.lines().filter(line -> line.startsWith(prefix)).findFirst()
+                .orElseThrow(() -> new AssertionError("no line " + prefix + " in: " + output)).substring(prefix.length()).strip();
     }
 
     private JsonNode write(String tool, Map<String, Object> input) throws IOException {
@@ -685,7 +732,10 @@ class PackagedProductSystemTest {
                 "artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                         "files", List.of(mapper.readTree(prepared.out())))));
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        String uploadTicket = begun.path("files").get(0).path("uploadTicket").asString();
+        Path ticketFile = Files.writeString(work.resolve(filename + ".ticket"), uploadTicket + "\n", StandardCharsets.UTF_8);
         JavaProcess.Result sent = cli(false, null, "attachments-send", file.toString(), "--upload-id=" + uploadId,
+                "--upload-ticket-file=" + ticketFile,
                 "--url=http://127.0.0.1:" + port + "/mcp");
         assertThat(sent.exit()).as(sent.streams()).isZero();
         String attachmentId = begun.path("attachmentId").asString();

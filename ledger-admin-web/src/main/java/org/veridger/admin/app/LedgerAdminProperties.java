@@ -192,7 +192,6 @@ public record LedgerAdminProperties(String token, String agentToken,
             @DefaultValue("/etc/veridger/update") Path directory,
             @DefaultValue("10s") Duration timeout,
             @DefaultValue("0.0.0") String currentVersion,
-            @DefaultValue("24") @Min(1) int currentSchemaVersion,
             Path schemaMigrationMarker) {
 
         private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
@@ -203,9 +202,8 @@ public record LedgerAdminProperties(String token, String agentToken,
         }
 
         public Update(boolean enabled, String repository, String apiBaseUrl, List<String> allowedDownloadHosts,
-                Path directory, Duration timeout, String currentVersion, int currentSchemaVersion) {
-            this(enabled, repository, apiBaseUrl, allowedDownloadHosts, directory, timeout, currentVersion,
-                    currentSchemaVersion, null);
+                Path directory, Duration timeout, String currentVersion) {
+            this(enabled, repository, apiBaseUrl, allowedDownloadHosts, directory, timeout, currentVersion, null);
         }
 
         @AssertTrue(message = "ledger.admin.update.repository must be of the form owner/repo")

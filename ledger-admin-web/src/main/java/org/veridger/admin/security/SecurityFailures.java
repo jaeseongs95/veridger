@@ -66,6 +66,11 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
         resolver.resolveException(request, response, null, exception(failure, request, false));
     }
 
+    /** A refusal of the ledger itself (an {@link AdminException}) that a filter met before the controllers: the problem it is. */
+    public void refuse(HttpServletRequest request, HttpServletResponse response, AdminException refusal) {
+        resolver.resolveException(request, response, null, refusal);
+    }
+
     /** A failed sign-in (login form, bearer token, OpenID Connect). */
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,

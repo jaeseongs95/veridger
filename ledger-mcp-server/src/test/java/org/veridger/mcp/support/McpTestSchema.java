@@ -5,6 +5,7 @@ package org.veridger.mcp.support;
 import java.time.Clock;
 import java.util.List;
 import javax.sql.DataSource;
+import org.veridger.application.admin.HostKeyService;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestDataSourceConfiguration;
@@ -34,6 +35,12 @@ public class McpTestSchema {
     @Bean
     ProjectNumbers projectNumbers() {
         return new ProjectNumbers();
+    }
+
+    /** The host key pair of the test PC (the hook and the owner of the tests, see {@link KeyRing}). */
+    @Bean
+    KeyRing keyRing(HostKeyService owner, Clock clock) {
+        return new KeyRing(owner, clock);
     }
 
     @Bean

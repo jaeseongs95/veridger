@@ -13,7 +13,7 @@ choice: the installers write no proxy configuration and order no certificate.
 
 Version 2.0.0 is a rewrite in Java 25 and Spring Boot with its own tool contract (every write tool takes a required `operationKey`,
 every response uses the `ApiResult.v1` envelope, and no argument of an earlier version is accepted next to the new ones); what changed
-for a client is stated in the release notes ([2.0.0](release-notes/2.0.0.md), [2.1.0](release-notes/2.1.0.md), [2.1.1](release-notes/2.1.1.md), [3.0.0](release-notes/3.0.0.md), [4.0.0](release-notes/4.0.0.md), [4.0.1](release-notes/4.0.1.md), [4.1.0](release-notes/4.1.0.md), [4.2.0](release-notes/4.2.0.md), [4.3.0](release-notes/4.3.0.md), [4.3.1](release-notes/4.3.1.md), [4.3.2](release-notes/4.3.2.md), [4.4.0](release-notes/4.4.0.md), [4.4.1](release-notes/4.4.1.md), [5.0.0](release-notes/5.0.0.md), [6.0.0](release-notes/6.0.0.md), [7.0.0](release-notes/7.0.0.md), [8.0.0](release-notes/8.0.0.md), [8.1.0](release-notes/8.1.0.md), [9.0.0](release-notes/9.0.0.md), [9.0.1](release-notes/9.0.1.md), [9.0.2](release-notes/9.0.2.md), [10.0.0](release-notes/10.0.0.md), [10.0.1](release-notes/10.0.1.md), [10.0.2](release-notes/10.0.2.md), [10.0.3](release-notes/10.0.3.md)); the format of release notes is in
+for a client is stated in the release notes ([2.0.0](release-notes/2.0.0.md), [2.1.0](release-notes/2.1.0.md), [2.1.1](release-notes/2.1.1.md), [3.0.0](release-notes/3.0.0.md), [4.0.0](release-notes/4.0.0.md), [4.0.1](release-notes/4.0.1.md), [4.1.0](release-notes/4.1.0.md), [4.2.0](release-notes/4.2.0.md), [4.3.0](release-notes/4.3.0.md), [4.3.1](release-notes/4.3.1.md), [4.3.2](release-notes/4.3.2.md), [4.4.0](release-notes/4.4.0.md), [4.4.1](release-notes/4.4.1.md), [5.0.0](release-notes/5.0.0.md), [6.0.0](release-notes/6.0.0.md), [7.0.0](release-notes/7.0.0.md), [8.0.0](release-notes/8.0.0.md), [8.1.0](release-notes/8.1.0.md), [9.0.0](release-notes/9.0.0.md), [9.0.1](release-notes/9.0.1.md), [9.0.2](release-notes/9.0.2.md), [10.0.0](release-notes/10.0.0.md), [10.0.1](release-notes/10.0.1.md), [10.0.2](release-notes/10.0.2.md), [10.0.3](release-notes/10.0.3.md), [11.0.0](release-notes/11.0.0.md)); the format of release notes is in
 [docs/RELEASE_NOTES_FORMAT.md](RELEASE_NOTES_FORMAT.md).
 
 ## Contents
@@ -23,7 +23,7 @@ for a client is stated in the release notes ([2.0.0](release-notes/2.0.0.md), [2
 | [README](../README.md) | Get an overview, see the admin console and quality badges, and get started. |
 | [User guide](user-guide.md) | Navigate projects, versions, specifications, issues, tasks, release criteria, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
-| [Agent integration](client-hooks.md) | Connect an MCP client and install and verify the host hook. |
+| [Agent integration](client-hooks.md) | Connect an MCP client, install the host hook, register the host key of the PC, and verify the connection. |
 | [Practical workflows](workflows.md) | Coordinate multiple agents, review evidence independently, and make release decisions. |
 | [Architecture](architecture.md) | Understand the modules, domain model, transactions, and trust boundaries. |
 | [MCP reference](mcp.md) | Find tool inputs, outputs, errors, and permission requirements. |

@@ -5,7 +5,7 @@
 ## Owner checklist
 
 1. Choose the owner sign-in method and confirm that the owner can sign in. Keep the owner credential separate from the MCP Bearer credential. See [Admin web](#admin-web).
-2. Create the project and identify the host and session that needs access. Confirm the identity with `ledger_whoami` before granting permissions. Revisit **Session grants** to edit or revoke access as work changes.
+2. Register the host key of each client PC (`host-key-register`). Create the project and identify the host and session that needs access. Confirm the identity with `ledger_whoami` before granting permissions. Revisit **Session grants** to edit or revoke access as work changes.
 3. Use **Attachments** to inspect stored evidence. Monitor the instance and plan backups, upgrades, and recovery with the [operations guide](operations.md).
 
 For navigating and maintaining project records, use the [user guide](user-guide.md).
@@ -23,24 +23,29 @@ service user), and every owner operation is recorded with that user.
 | `token-generate` | `token-generate <name> [--print] [--copy-to=<name>]` | store a random token (32 bytes from `SecureRandom`) as a secret; an existing secret is kept; `--print` shows a token that was just created, once; `--copy-to` stores the same token under a second name, once |
 | `migrate` | `migrate [--owner-account=<account>] [--app-account=<account>] [--stdin]` | apply the pending schema files, as the DDL account when `--owner-account` is given (its password is typed, or with `--stdin` read from standard input, and not stored), and then the grants of `dml-grants.sql` to the application account |
 | `setup` | `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]` | the first setup: migrate as `migrate` does, check that the application account can use the schema (exit code `3` and the missing step when it cannot), add the seed codes that are missing (a code that exists is never changed) and compare the seed with the database by counts and digest; running it again changes nothing |
-| `passkey-code` | `passkey-code [--remove-existing]` | issue the one-time code that enrols a passkey of the owner in the admin web (shown once, valid 15 minutes, stored only as its hash; a new code ends the earlier unused one); `--remove-existing` closes every live passkey first, for an owner who lost them all |
+| `passkey-code` | `passkey-code [--remove-existing]` | issue the one-time code that enrols the passkey of the owner in the admin web (shown once, valid 15 minutes, stored only as its hash; a new code ends the earlier unused one); only one passkey is allowed, so while one is live no code is issued; `--remove-existing` closes every live passkey first and then issues the code (to replace the passkey, or for an owner who lost it) |
 | `project-add` | `project-add <id> <code> <title>` | add a project |
 | `code-set` | `code-set <group> <code> <name-ko> [<description-ko>] [--name-en=<text>] [--description-en=<text>] [--sort=<n>] [--inactive] [--direction=<direction>]` | add or update a common code; `--direction` (`GIVEN` or `CANONICAL`) is for the group `RELATION_KIND` (see the `ledger_link` tool) |
 | `codes` | `codes [<group>]` | list the common codes |
 | `grant` | `grant <author> <project> <scope>... [--note=<text>] [--expires=<ISO-8601 with Z or an offset>]` | grant scopes on a project directly to an author (`<vendor>:<session-id>`) |
 | `revoke` | `revoke <author> [<project> [<scope>]]` | revoke live grants |
 | `grants` | `grants [<author>]` | list live grants |
+| `host-key-register` | `host-key-register <label> <public-key-or-block> <fingerprint>` | register the public key that `host-key <server>` of the hook printed on a client PC, under a label that names the PC; the second operand is the key alone or the three printed lines, and the command refuses a fingerprint that does not belong to the key; the same key under the same label again changes nothing, and the same key under another label, or another key under a live label, is refused |
+| `host-key-revoke` | `host-key-revoke <fingerprint-or-label>` | close the live host key that the fingerprint or the label names; the row stays, closed, and the sessions of that PC are refused (`ATTESTATION_SIGNATURE_INVALID`) until a key of it is registered again; their grants stay |
+| `host-key-list` | `host-key-list` | list the live host keys: label, fingerprint, time of the registration and who registered it |
 | `attachments-check` | `attachments-check [--purge-orphans]` | check the attachments against their files and keys: a file that no row names, and a file that `attachments-rekey` replaced, is moved to `orphans/` and never deleted; a file in `orphans/` whose row exists again is moved back; the report gives the counts and the ids (never a storage key or a path) of the attachments that are missing, damaged or pointed to by no history row, and the exit code is `1` when one is missing or damaged; a key file that is missing or a disk that cannot be read stops the check with that error and is never reported as a damaged file; `--purge-orphans` first deletes the files in `orphans/` that no row names (a file whose row exists again is not deleted, the check moves it back) and records the number in the audit trail |
 | `attachments-rekey` | `attachments-rekey --from=<keyId>` | write the attachment files of the key `<keyId>` again under the active key `ledger.attachments.active-key-id` (a different key); the old files are moved to `orphans/` by `attachments-check` after `ledger.attachments.orphan-grace` |
 | `attachments-key-create` | `attachments-key-create` | create a new 256-bit key file in the key directory (readable by the service account only; on Windows by the installing user and, read only, by LocalService) and print its key id, never the key; set `ledger.attachments.active-key-id` to it to write new uploads with it |
 | `attachments-prepare` | `attachments-prepare <file> [--name=<name>]` | measure one regular file in a single streaming pass and print JSON (`fileName`, `size`, `sha256`, `mediaType`) for `artifact_begin`; connects to nothing |
-| `attachments-send` | `attachments-send <file> --upload-id=<id> [--url=<url>] [--oauth] [--ledger.mcp.token=<token>]` | send one file through `artifact_status` and `artifact_chunk`; use OAuth browser login or the installed token |
-| `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>] [--oauth]` | Send original files to one attachment through the MCP endpoint |
-| `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>] [--oauth]` | Save a verified original through `artifact_download_chunk` |
+| `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file> [--url=<url>]` | send one file over HTTP to `POST /attachments/upload-chunk` with the signed upload ticket of `artifact_begin`, read from the first line of the file, or of the standard input when the file is `-`, never from an argument (the only credential: no MCP connection, no bearer token, no browser sign-in) |
+| `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | plan the files, or send them over HTTP with the upload tickets of the `artifact_begin` data (`--staging`); the server address is `--url`, the local server by default |
+| `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | save a verified original over HTTP from `GET /attachments/download` with the signed download ticket of the `artifact_read` plan; no MCP connection, no bearer token, no browser sign-in |
 | `mcp-check` | `mcp-check [--url=<url>] [--oauth] [--ledger.mcp.token=<token>]` | connect with OAuth or a static token and check the tools |
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | write the service definitions (systemd units, or WinSW configurations on Windows) and the settings; the installers call it |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | prepare the files of the host (run as root, or elevated on Windows): the folders with owner and mode, or their ACLs (on Windows the access of LocalService and the secret folders of the installing user), the copies of the jars and the driver (on Windows also of WinSW), and what `render-deploy` writes; the installers call it |
 | `install-default` | `install-default <name>` | print one default of the installation from the seed bundle (`instance-name`, `mcp-port` or `admin-port`); the installers ask for their defaults with it |
+
+A host key proves the PC (the PC account and the MCP server name), and the grants decide what each session of that PC may do. A label starts with a letter or digit, continues with letters, digits, `.`, `_` or `-`, has at most 100 characters and is not the form of a fingerprint (64 hex characters), for example `work-pc`. `host-key-register` and `host-key-revoke` record `HOST_KEY_REGISTERED` and `HOST_KEY_REVOKED` in the owner audit trail. No MCP tool and no admin web page registers a key. See [agent integration](client-hooks.md#verify-the-connection) for the PC side.
 
 ## Admin web
 
@@ -66,11 +71,18 @@ the service account of the installation and never as root.
   the address that proxy forwards is a record of the request and not an identity (depending on the proxy, every user arrives as one
   address), so a lock by address would lock the owner with the attacker, and the personal edition, one person, has nobody to tell apart. A token
   made by `token-generate` (256 bits from `SecureRandom`) and the one-time code (100 bits) cannot be guessed, so a delay is all that is needed.
-- **First passkey, another one, or a reset.** Run `ledger-cli passkey-code` on the server as the service account: it prints a
-  one-time code (shown once, valid 15 minutes, stored only as its hash). On the login page type it under "Register a passkey"; that
-  signs in an enrolment session (a quarter of an hour, it may register a passkey and nothing else), where "Register" creates the
-  passkey. `passkey-code --remove-existing` closes every live passkey first, for an owner who lost them all; without the flag no
-  passkey is touched. Each code and each reset is recorded in the audit trail of the owner. The passkey is bound to the host name
+- **One passkey: the first one, or a replacement.** Only one passkey can be registered. Run `ledger-cli passkey-code` on the
+  server as the service account: it prints a one-time code (shown once, valid 15 minutes, stored only as its hash). On the login
+  page type it under "Register a passkey"; that signs in an enrolment session (a quarter of an hour, it may register a passkey and
+  nothing else), where "Register" creates the passkey. While a passkey is live, `passkey-code` issues no code (a code could not
+  register anything) and says so, and the admin web refuses a registration with `PASSKEY_ALREADY_REGISTERED` (409) whatever the
+  page shows: the server checks it where the credential is stored, so two registrations at the same moment still leave one live
+  passkey, and a refusal writes no row, not even an audit row. The Passkeys page shows a note instead of the Register button. To
+  replace the passkey (or after losing it) run `passkey-code --remove-existing`: it closes every live passkey first and then
+  issues the code; without the flag no passkey is touched. The last live passkey is never closed on the Passkeys page. An
+  installation that already holds several live passkeys keeps them: nothing is closed automatically, every one still signs in, and
+  only a new registration is refused until the passkeys are closed down to none with `--remove-existing`. The rule holds
+  whichever `ledger.admin.sign-in` is chosen. Each code and each reset is recorded in the audit trail of the owner. The passkey is bound to the host name
   of the admin web (`ledger.admin.passkey.rp-id`), HTTPS is required except on `localhost`, and a wrong host or origin is refused with
   `PASSKEY_HOST_MISMATCH`.
 - **How it is built.** The ceremonies are Spring Security's WebAuthn support (`spring-security-webauthn` with WebAuthn4J, both
@@ -79,6 +91,6 @@ the service account of the installation and never as root.
 - **Browser hardening.** Spring Security provides CSRF tokens, a `SameSite=Strict` session cookie that is `Secure` by default, the
   `Host` allow list and a Content Security Policy.
 - **Pages.** Use the keyboard-accessible sidebar to browse records, manage projects and session grants, and open attachments, JDBC settings, passkeys, or updates. Tables and forms support both Korean and English. Times use UTC in transit and the browser time zone for display.
-- **Grants.** Sessions are grouped into per-author cards showing host badges and session IDs separately while preserving the stored `<vendor>:<session-id>` identifier. The owner selects the host (`codex`, `claude`, `gemini`, or custom) and enters the session ID in separate fields (pasting `<vendor>:<session-id>` auto-splits the fields) with no key registration or per-session token issuance, adjusts all scopes of a project in one atomic sync, or revokes grants through confirmation modals.
+- **Grants.** Sessions are grouped into per-author cards showing host badges and session IDs separately while preserving the stored `<vendor>:<session-id>` identifier. The owner selects the host (`codex`, `claude`, `gemini`, or custom) and enters the session ID in separate fields (pasting `<vendor>:<session-id>` auto-splits the fields) with no key step on this page (a PC's host key is registered with `host-key-register`, not per session) and no per-session token issuance, adjusts all scopes of a project in one atomic sync, or revokes grants through confirmation modals.
 - **Project version workspace.** Open a project version to browse, create, link, or unlink specs, issues, tasks, and release gates. In `ledger_batch`, a `save` creation can specify `project_version` by name to create and link the record in the same transaction. `ledger_get` with `include_details=true` includes `project_versions` for all four kinds.
 - **Updates (`/updates`).** The owner can check GitHub Releases and stage a verified update. The host updater owns service restarts and PostgreSQL migrations. See [automatic PostgreSQL schema updates](installation.md#automatic-postgresql-schema-updates).

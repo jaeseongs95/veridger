@@ -10,6 +10,9 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,16 +23,21 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.attestation.ArgumentsDigest;
+import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.Chunk;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
 import org.veridger.mcp.support.AttachmentCalls.Status;
+import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.tool.AttachmentOutputs;
+import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -127,5 +135,74 @@ class AttachmentGateTest {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
 
         refused(session, dataSource, environment, tool, author, true, "SESSION_NOT_GRANTED");
+    }
+
+    private static String stored(McpSession session, String author, byte[] body) {
+        AttachmentOutputs.Begun begun = session.ok("artifact_begin",
+                Begin.of("gate-download-" + UUID.randomUUID(), "a.bin", "application/octet-stream", body, author),
+                AttachmentOutputs.Begun.class);
+        session.ok("artifact_chunk", Chunk.of(begun.files().getFirst().uploadId(), 0, body, author),
+                AttachmentOutputs.Received.class);
+        session.ok("artifact_finish", new Finish(begun.attachmentId(), author), AttachmentOutputs.Finished.class);
+        return begun.attachmentId();
+    }
+
+    private static Map<String, Object> pageOf(String ticket, String attestation) {
+        Map<String, Object> call = new LinkedHashMap<>();
+        call.put("downloadTicket", ticket);
+        call.put("offsetBytes", 0);
+        call.put("maxBytes", 64);
+        if (attestation != null) {
+            call.put("_hostAttestation", attestation);
+        }
+        return call;
+    }
+
+    @Test
+    @DisplayName("ATA-018: artifact_download_chunk is outside the write gate: the ticket alone authorizes it, an attestation "
+            + "neither is needed nor changes the reader nor stands in for a ticket, and a read leaves no row and no file")
+    void downloadChunkIsAuthorizedByTheTicketAlone(McpSession session, Scenario scenario,
+            @Autowired DataSource dataSource, @Autowired Environment environment, @Autowired KeyRing keys) {
+        assertThat(ToolContract.ATTACHMENT).doesNotContainAnyElementsOf(ToolContract.DOWNLOAD);
+        String author = scenario.actorWith("gate-download", "issue");
+        String stranger = scenario.actorWith("gate-download-other", "issue");
+        byte[] body = "a body that the ticket reads".getBytes(StandardCharsets.UTF_8);
+        String ticket = session.ok("artifact_read", new Read(stored(session, author, body), null, author),
+                AttachmentOutputs.Download.class).downloadTicket();
+        long rowsBefore = rows(dataSource);
+        List<Path> filesBefore = files(environment);
+
+        // no attestation at all, a text that is none, and the attestation of another author: the reader is the one of the ticket
+        for (String attestation : Arrays.asList(null, "not-an-attestation", stranger,
+                "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8))) {
+            var page = session.ok("artifact_download_chunk", pageOf(ticket, attestation),
+                    AttachmentOutputs.DownloadChunk.class);
+            assertThat(Base64.getDecoder().decode(page.data())).isEqualTo(body);
+        }
+        // a real attestation of the host key, bound to this very call, does not stand in for a ticket
+        keys.enroll();
+        Map<String, Object> forged = pageOf("forged-ticket", null);
+        forged.put("_hostAttestation", keys.token(author, "artifact_download_chunk", "", ArgumentsDigest.of(forged)));
+        assertThat(session.failed("artifact_download_chunk", forged).code()).isEqualTo("VALIDATION_FAILED");
+
+        assertThat(rows(dataSource)).isEqualTo(rowsBefore);
+        assertThat(files(environment)).isEqualTo(filesBefore);
+    }
+
+    @Test
+    @DisplayName("ATA-018: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
+    void downloadChunkOfAnAuthorWithoutAGrant(McpSession session, Scenario scenario, @Autowired DataSource dataSource,
+            @Autowired Environment environment, @Autowired AttachmentDownloadTickets tickets) {
+        String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
+        long rowsBefore = rows(dataSource);
+        List<Path> filesBefore = files(environment);
+
+        CallToolResult result = session.callUnsigned("artifact_download_chunk",
+                pageOf(tickets.issue(author, ID, 0).value(), null));
+
+        assertThat(result.isError()).isTrue();
+        assertThat(session.error(result).code()).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(rows(dataSource)).isEqualTo(rowsBefore);
+        assertThat(files(environment)).isEqualTo(filesBefore);
     }
 }

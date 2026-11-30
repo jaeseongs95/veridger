@@ -8,7 +8,7 @@
 
 ## 훅 설치와 갱신
 
-에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=codex,claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=codex,claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. `--version=vX.Y.Z`로 특정 릴리스를 지정할 수 있습니다.
+에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=codex,claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=codex,claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. 설치기는 자신이 속한 릴리스를 설치하며, `--version=vX.Y.Z`(또는 `latest`)로 다른 릴리스를 지정할 수 있고 같은 방식으로 검증합니다.
 
 | 호스트 | 훅 설정과 세션 식별자 |
 |---|---|
@@ -21,8 +21,9 @@
 ## 연결 확인
 
 1. 에이전트의 새 세션에서 MCP 도구 목록을 확인합니다. 연결되지 않으면 엔드포인트와 Bearer 인증 정보를 점검합니다.
-2. 호스트에서 `ledger_whoami`를 호출해 응답의 작성자가 해당 세션인지 확인합니다. `HOST_ATTESTATION_REQUIRED`이면 호출에 호스트 증명이 누락된 상태입니다. 훅 로딩과 신뢰 설정, Java, JAR 두 개를 확인합니다.
-3. **세션 권한**에서 해당 작성자에게 프로젝트에 필요한 권한을 부여합니다. `ledger_whoami`를 다시 호출해 유효 권한을 확인합니다. 쓰기가 `SESSION_NOT_GRANTED`로 거절되면 프로젝트, 권한, 만료를 확인합니다. 입력과 권한 계약은 [MCP 레퍼런스](mcp.ko.md)를 참조합니다.
+2. PC의 호스트 키를 등록합니다. PC 계정과 MCP 서버마다 한 번 합니다. 호스트에서 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다. 마지막 낱말은 호스트가 MCP 서버를 부르는 이름입니다(`mcp__ledger__...`의 `ledger`). 이 명령은 처음 실행할 때 키를 만들고 `server:`, `public-key:`, `fingerprint:` 세 줄을 출력합니다. 이 세 줄을 소유자에게 전달하면, 소유자가 서버에서 `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`로 등록합니다. `work-pc`는 PC를 나타내는 라벨이고 `<fingerprint>`는 PC가 보여 준 값입니다. 이 등록은 그 PC의 모든 세션에 적용됩니다.
+3. 호스트에서 `ledger_whoami`를 호출해 응답의 작성자가 해당 세션인지 확인합니다. `HOST_ATTESTATION_REQUIRED`이면 호출에 호스트 증명이 누락된 상태입니다. 훅 로딩과 신뢰 설정, Java, JAR 두 개를 확인합니다. `ATTESTATION_SIGNATURE_INVALID`이면 이 PC가 서명에 쓴 키와 맞는 유효한 호스트 키가 서버에 없다는 뜻입니다. 키가 등록되지 않았거나, 폐기되었거나, 다른 서버 이름으로 만든 키입니다. 2단계를 다시 합니다. `ATTESTATION_UNSIGNED`이면 옛 훅이 평문 `<vendor>:<session-id>`를 보낸 것이므로 훅을 갱신합니다.
+4. **세션 권한**에서 해당 작성자에게 프로젝트에 필요한 권한을 부여합니다. `ledger_whoami`를 다시 호출해 유효 권한을 확인합니다. 쓰기가 `SESSION_NOT_GRANTED`로 거절되면 프로젝트, 권한, 만료를 확인합니다. 입력과 권한 계약은 [MCP 레퍼런스](mcp.ko.md)를 참조합니다.
 
 ## 클라이언트 훅
 
@@ -31,18 +32,31 @@
 클라이언트는 `java.base`만 불러오며(Spring, Jackson, 로깅 라이브러리 없음) 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
 `ledger-hook-resident.jar`(Spring Boot 애플리케이션)에 보내고 그 답을 출력합니다. 호스트가 보는 것은 바뀌지 않았습니다. 표준 입력은
 호스트 JSON이고, 표준 출력에는 답만 나가며(JVM 줄도 로그 줄도 없음), 종료 코드와 실패의 의미도 같습니다. 플러그인 디렉터리는
-`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 두 훅 JAR를 내려받아 `SHA256SUMS`를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합한 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
+`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 쓰기는 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
-훅은 쓰기 도구 13종과 첨부 도구 5종에만 각인하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다
-(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). `_hostAttestation`의 값은 `<vendor>:<session-id>`(예: `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`)입니다.
-모델이 `_hostAttestation`을 직접 넣으면 훅이 호출을 거부합니다(`RESERVED_FIELD`).
+훅은 장부 도구 13종(쓰기 도구 12종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). 읽기 도구에는 증명이 붙지 않습니다.
+`_hostAttestation`의 값은 서명한 토큰 `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`입니다. 작성자는 `<vendor>:<session-id>`(예: `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`)입니다.
+서명은 작성자, 도구, `operationKey`, 인자의 digest(RFC 8785 정규형의 SHA-256), 발급 시각, 호스트 키의 지문인 `keyId`를 대상으로 합니다.
+모델이 `_hostAttestation`을 직접 넣으면 훅이 호출을 거부합니다(`RESERVED_FIELD`). 한 호출에 서명한 토큰은 다른 도구, 다른 `operationKey`, 다른 인자에 쓸 수 없습니다.
 
-- 상주 프로그램은 첫 호출이 띄우며 설치 단계가 따로 없습니다. 주소 파일이 없거나, 이미 사라진 프로세스를 가리키거나(프로세스 번호와 시작
-  시각이 모두 맞아야 하므로 재사용된 번호는 그 프로그램으로 보지 않습니다) 응답하지 않으면 클라이언트가 프로그램의 복사본으로 `java -jar`를
-  실행하며, 호출 여러 개가 동시에 와도 하나만 뜹니다(상태 폴더의 잠금이 하나, 프로그램 자신의 잠금이 또 하나). 첫 호출은 약 1초, 이후
-  호출은 약 0.1초 걸립니다(측정은 릴리스 노트). 프로그램은 호출이 끝난 뒤에도 남아 있다가 15분 동안 호출이 없으면 스스로 끝납니다
-  (`LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT`, `PT30M` 같은 ISO-8601 기간). `java -jar ledger-client-hook.jar stop`으로도 끝낼 수 있습니다.
+- 호스트 키는 PC 계정과 MCP 서버 이름마다 하나인 Ed25519 키 쌍입니다. 훅이 처음 쓸 때 만들어 `~/.veridger/host-keys`에 두며(다른 폴더를 쓰려면 `LEDGER_HOOK_KEY_DIR`에 절대 경로를 지정), 파일 이름은 서버 이름의 SHA-256에 `.key`를 붙인 것입니다. 폴더와 파일은 소유자 전용입니다(POSIX `rwx------`와 `rw-------`, 또는 계정 하나만 허용하는 ACL). 세션에는 자기 키가 없습니다. 그 PC의 모든 세션이 같은 호스트 키로 서명하고, 세션이 무엇을 할 수 있는지는 작성자의 `grant`가 정합니다. `java -jar ledger-client-hook.jar host-key <server>`는 소유자에게 줄 서버, 공개키(X.509 DER base64), 지문(SHA-256, 16진수 64자)을 출력하며 개인키는 출력하지 않습니다.
+- 키는 소유자만 등록합니다. `ledger-cli`의 `host-key-register <label> <public-key-or-block> <fingerprint>`, `host-key-revoke <fingerprint-or-label>`, `host-key-list`를 씁니다([관리자 가이드](administration.ko.md) 참조). MCP 도구나 관리 웹 화면으로는 키를 등록할 수 없습니다. 폐기한 키는 지우지 않고 닫으며, 소유자 감사 기록에 등록과 폐기가 남습니다.
+- 서버는 호출을 다음 순서로 검사합니다. 값의 형식, 파싱, 작성자 형식, 등록된 유효한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 보고, 그다음에야 세션의 유효한 부여(`session_grant`)를 확인합니다. 값이 없으면 `HOST_ATTESTATION_REQUIRED`, 평문 `<vendor>:<session-id>`이면 `ATTESTATION_UNSIGNED`, 그 밖의 잘못된 값이면 `ATTESTATION_MALFORMED`입니다. 등록되지 않았거나 폐기되었거나 서명이 틀린 키는 항상 `ATTESTATION_SIGNATURE_INVALID`이므로 호출자는 어떤 키가 있는지 알 수 없습니다. 결속이 맞지 않으면 `ATTESTATION_BINDING_MISMATCH`(`details.field`가 `tool`, `operationKey`, `arguments` 중 하나), 시간 창 밖이면 `ATTESTATION_TIME_WINDOW`, 서명은 맞는데 부여가 없으면 `SESSION_NOT_GRANTED`입니다. 같은 호출을 그대로 다시 보내면 저장된 응답이 나오고 이력 행은 늘지 않습니다.
+- 업그레이드: 평문 `<vendor>:<session-id>`를 보내는 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 서버(스키마 적용 포함)와 훅 JAR를 올린 뒤 PC마다 `host-key <server>`를 실행하고, 소유자가 그 출력을 `host-key-register`로 등록합니다. 그 전까지 그 PC의 쓰기와 `ledger_whoami`는 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다. 기존 이력과 부여는 바뀌지 않습니다.
+- 키 폴더를 쓸 수 없거나(`ledger: the host key of this PC cannot be used ...`) 인자를 정규형으로 만들 수 없으면(예: 숫자 `1e999`) 훅은 호출을 거부하며 아무것도 쓰지 않습니다.
+
+- 상주 프로그램은 서버입니다. 설치기가 띄우며, 호출이 없다는 이유로는 끝나지 않고 계속 실행됩니다. `java -jar ledger-client-hook.jar stop`을
+  실행할 때, 판이 다른 클라이언트(갱신된 플러그인)가 교체할 때, 프로세스가 끝날 때(강제 종료, PC 종료)에만 끝납니다. `start`는 `stop`의
+  짝입니다. `java -jar ledger-client-hook.jar start`는 프로그램이 준비되면 종료 코드 0과 출력 없이 돌아옵니다. 같은 판의 프로그램이 떠 있으면
+  아무것도 하지 않고, 판이 다른 프로그램은 교체하며, 없으면 띄웁니다. `install-hook.sh`와 `install-hook.cmd`가 설치와 갱신의 끝에 이를
+  실행하므로(시작에 실패하면 설치기가 멈춥니다) 호스트의 첫 호출 전에 프로그램이 떠 있습니다. 떠 있는 프로그램에 대한 호출은 약 0.1초
+  걸립니다.
+- 실행 중인 프로그램이 없는 상태에서 온 호출(PC를 다시 시작한 뒤, 또는 `stop` 뒤)은 스스로 프로그램을 띄우고 답합니다. 이것은 정상 경로가
+  아니라 복구입니다. 주소 파일이 없거나, 이미 사라진 프로세스를 가리키거나(프로세스 번호와 시작 시각이 모두 맞아야 하므로 재사용된 번호는 그
+  프로그램으로 보지 않습니다) 응답하지 않으면 클라이언트가 프로그램의 복사본으로 `java -jar`를 실행하며, 호출 여러 개가 동시에 와도 하나만
+  뜹니다(상태 폴더의 잠금이 하나, 프로그램 자신의 잠금이 또 하나). 이 시작은 약 1초 걸리며 부하가 걸린 PC에서는 더 걸립니다. 직접 복사한
+  플러그인에는 설치기가 없으므로 복사하거나 갱신한 뒤 `start`를 한 번 실행합니다.
 - 상태 폴더 `~/.veridger/resident/<id>/`에는 주소 파일(포트, 프로세스 번호와 시작 시각, 판,
   시작할 때마다 새로 만드는 비밀 값), 잠금 파일 둘, 프로그램의 출력이 담긴 `resident.log`(비밀 값은 절대 쓰지 않음)가 있습니다. 프로그램은
   시스템이 고른 포트에서 `127.0.0.1`로만 연결을 받습니다. 모든 요청은 주소 파일의 비밀 값을 가져야 하고, 값은 상수 시간으로 비교하며
@@ -56,5 +70,4 @@
   `resident.log`를 읽고, `ledger-client-hook.jar`와 `ledger-hook-resident.jar`가 같은 폴더에 있는지, `java`가 JDK 25 이상인지 확인합니다.
   `java -jar ledger-client-hook.jar stop`은 이상하게 동작하는 프로그램을 끝내며, 다음 호출이 새 프로그램을 띄웁니다. 프로그램이 실행 중이
   아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다.
-- 서버는 세션의 유효한 부여(`session_grant`)를 확인하기 전에 `_hostAttestation`의 작성자 형식(`HOST_ATTESTATION_REQUIRED`, `AUTHOR_ID_FORMAT`)을 검증합니다.
-- 한계: 네트워크 수준의 인증은 `ledger.mcp.token`(및 `Host`와 `Origin` 허용 목록)에 의존하며, 클라이언트 훅은 로컬에서 모델이 `_hostAttestation`을 위조하지 못하도록 막습니다. `ledger.mcp.token`은 신뢰하는 소유자 호스트에만 보관하십시오.
+- 한계: 네트워크 수준의 인증은 `ledger.mcp.token`(및 `Host`와 `Origin` 허용 목록)에 의존합니다. 서명을 부여보다 먼저 검사하므로, 이 토큰만 가지고 등록된 호스트 키가 없는 쪽은 작성자로 쓸 수 없습니다. 호스트 키는 다른 기계에서의 위조를 막을 뿐, 키 파일을 읽을 수 있는 같은 PC 계정의 다른 프로세스는 막지 못합니다. `ledger.mcp.token`과 호스트 키 폴더는 신뢰하는 소유자 호스트와 계정에만 두십시오.

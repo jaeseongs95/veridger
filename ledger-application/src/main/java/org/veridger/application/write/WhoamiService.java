@@ -49,7 +49,7 @@ public class WhoamiService {
     }
 
     /**
-     * @param actor the host-stamped {@code <vendor>:<session-id>} author identifier; null or blank is
+     * @param actor the signed {@code _hostAttestation} token of the host (author {@code <vendor>:<session-id>}); null or blank is
      *              HOST_ATTESTATION_REQUIRED.
      */
     public Whoami whoami(String actor, Channel channel) {

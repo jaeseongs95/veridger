@@ -40,6 +40,7 @@
 | `ledger.mcp.session-idle-timeout` | MCP 서버 | 비활성 Streamable HTTP MCP 세션을 메모리에서 자동 제거하기까지의 유휴 시간, 기본 30m |
 | `ledger.mcp.max-sessions` | MCP 서버 | 메모리에 유지할 수 있는 동시 Streamable HTTP MCP 세션 상한, 기본 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP 서버 | Streamable HTTP SSE keep-alive 핑 주기(`0s`로 설정하면 POST 전용 클라이언트용 비활성화), 기본 30s |
+| `ledger.attestation.window` | MCP 서버 | 호스트 증명의 발급 시각이 서버 시각과 앞뒤로 얼마나 벌어질 수 있는지(1초 이상의 ISO-8601 기간), 기본 PT5M |
 | `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
 | `ledger.admin.agent-token` | 관리 웹 | 필수: 에이전트의 bearer 토큰으로 `ledger.mcp.token`과 같은 값이어야 하고 `ledger.admin.token`과는 달라야 합니다. 관리 웹은 이 토큰을 `AGENT_TOKEN_FORBIDDEN`으로 거절합니다(비밀) |
 | `ledger.admin.allowed-hosts` | 관리 웹 | 허용하는 `Host` 값(DNS 리바인딩 방어), 기본 `127.0.0.1`과 `localhost` |
@@ -107,6 +108,8 @@
   `UPDATE`와 `DELETE` 없음). DDL 계정은 `migrate`와 `setup`에만 쓰며, 비밀번호는 숨김 입력으로 받고 저장하지 않습니다. 데이터베이스의 세션 시간대는
   UTC여야 하고, 앱 계정이 스키마를 쓸 수 있도록 허용되어 있어야 합니다. 이는 DBMS의 단계이며 제품 SQL에 포함되지 않습니다. `setup`이 이를 확인하고 빠져 있으면
   알려 줍니다(첫 설정 참조).
+- **PostgreSQL 버전.** 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 모듈 시험에는 18 이상이 필요합니다. 제품은 실행 시 최소 버전을 검사하지 않으므로
+  그보다 낮은 버전은 거부하지도 시험하지도 않습니다. 18 이상을 사용합니다.
 - **jar와 드라이버.** `./gradlew assemble`로 jar를 빌드하고(jar만 만듭니다. `./gradlew build`는 시험까지 실행하며 시험에는 별도의 PostgreSQL이 필요합니다. 빌드와 시험 참조), jar를 한 디렉터리에 모읍니다. 호스트에 필요한 jar 세 개와, 1.x 설치를 옮기는 도구인
   `ledger-migrate-1x.jar`입니다(1.x에서 업그레이드 참조). 설치 프로그램은 호스트의 jar 세 개만 사용합니다. 이 도구는 서비스에 속하지 않으므로 설치 프로그램은 도구를 알지 못하고 복사하지도 않습니다.
   데이터베이스의 JDBC 드라이버는 직접 구하며 그 클래스를 지정합니다. 제품에 동봉되어 있지 않습니다.
@@ -122,8 +125,9 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   이어서 설치기는 `ledger-cli`로 비밀을 저장합니다. 앱 계정의 데이터베이스 비밀번호(숨김 입력), `ledger.admin.token`과 `ledger.mcp.token`(생성하며 그 단계의 끝에
   한 번만 표시), 복사본 `ledger.admin.agent-token`입니다. 그리고 드라이버를 등록하고, DDL 계정으로 `setup`을 실행하고(스키마, 부여, 시드 코드. 첫 설정 참조), 두 서비스를 시작합니다. Java가 할 수 없어
   스크립트에 남는 것은 운영체제 사용자 생성(`useradd`), 그 사용자로 명령 시작(`runuser`), 서비스 관리자(`systemctl`, WinSW, `sc.exe`)입니다.
-  Java 25 확인은 JVM이 합니다. jar는 Java 25용으로 컴파일되어 다른 런타임은 읽지 못합니다. 내려받거나 설치하는 것은
-  없습니다. 더 새로운 jar로 다시 실행하면 업그레이드입니다. 파일과 서비스는 교체되고, 스키마와 권한은 다시 적용되며, 비밀·토큰·데이터는 유지됩니다. 중간에 멈춘 실행도 같은 방법으로 고칩니다. 같은 옵션으로 다시 실행하면 됩니다(비밀을 저장하는 명령은
+  Java 25 확인은 JVM이 합니다. jar는 Java 25용으로 컴파일되어 다른 런타임은 읽지 못합니다. 설치기는 Java, JDBC 드라이버, WinSW를
+  내려받거나 설치하지 않습니다. `--jars`를 생략할 때만 릴리스 파일을 내려받으며, 그때에도 `SHA256SUMS`의 서명과 모든 SHA-256
+  해시를 검증하기 전에는 내려받은 파일을 실행하지 않습니다(릴리스 검증 참조). 더 새로운 jar로 다시 실행하면 업그레이드입니다. 파일과 서비스는 교체되고, 스키마와 권한은 다시 적용되며, 비밀·토큰·데이터는 유지됩니다. 중간에 멈춘 실행도 같은 방법으로 고칩니다. 같은 옵션으로 다시 실행하면 됩니다(비밀을 저장하는 명령은
   데이터베이스를 쓰지 않습니다).
   설정 디렉터리는 도구의 `ledger.secrets.home`이며, 서비스는 같은 출처를 `spring.config.import`로 읽습니다.
 
@@ -133,9 +137,9 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 |---|---|
 | `--name=<name>` | 인스턴스 이름, 기본값 `veridger`: 소문자, 숫자, 하이픈, 23자 이내, `-admin`으로 끝나지 않음. Java가 무엇이든 만들기 전에 검증합니다 |
 | `--java=<path>` | Java 25 런타임. 기본값은 root의 `PATH`에 있는 `java`이며, 서비스 사용자도 실행하므로 모든 계정이 실행할 수 있는 경로(`/home` 아래가 아닌 곳)여야 하고, 스크립트가 서비스 사용자를 만든 직후, 다른 것을 만들기 전에 이를 확인합니다 |
-| `--jars=<dir>` | 선택: jar 세 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`를 자동 검증합니다 |
+| `--jars=<dir>` | 선택: jar 세 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`의 서명과 모든 해시를 검증합니다(릴리스 검증 참조). `SHA256SUMS` 또는 `SHA256SUMS.sig`가 있는 디렉터리도 같은 방식으로 검증하며, 직접 빌드한 jar 디렉터리에는 둘 다 없으므로 그대로 사용합니다 |
 | `--pg-dump=<path>` | 선택. 호스트에 설치된 `pg_dump` 절대 경로를 지정하여 PostgreSQL 스키마 자동 업데이트를 활성화합니다 |
-| `--version=<tag>` | 선택: `--jars` 생략 시 내려받을 릴리스 태그(`latest` 또는 `vX.Y.Z`), 기본값 `latest` |
+| `--version=<tag>` | 선택: `--jars` 생략 시 내려받을 릴리스 태그(`vX.Y.Z` 또는 `latest`), 기본값은 스크립트가 속한 릴리스입니다(릴리스의 설치기는 그 릴리스에 고정되며, `latest`는 직접 지정해야 하고 같은 방식으로 검증합니다) |
 | `--repo=<owner/name>` | 선택: `--jars` 생략 시 릴리스를 내려받을 GitHub 저장소, 기본값 `jaeseongs95/veridger` |
 | `--driver-jar=<file>` | JDBC 드라이버 jar |
 | `--driver-class=<class>` | 드라이버 클래스. JDBC URL을 받아들여야 합니다(PostgreSQL JDBC 드라이버는 `org.postgresql.Driver`) |
@@ -156,6 +160,59 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 `--root` 없이는 플랫폼이 명령을 실행하는 호스트의 플랫폼이어야 합니다. 다른 플랫폼의 경로는 이 호스트의 경로가 아니어서 작업 디렉터리 아래에 쓰이게
 되므로, 명령은 아무것도 읽거나 쓰기 전에 `--platform`을 지목해 거절합니다.
 
+### 릴리스 검증
+
+릴리스 파일은 호스트의 권한으로 실행됩니다(설치기는 root 또는 관리자, 호스트 업데이터는 root 또는 `SYSTEM`). 그래서 스크립트는
+파일을 쓰기 전에 Veridger 관리자가 낸 것인지 확인합니다.
+
+- **버전 고정.** 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)는 가장 새로운 릴리스가 아니라 자신이
+  속한 릴리스를 내려받습니다. 다른 릴리스는 `--version=vX.Y.Z`(또는 `latest`. 가장 새로운 릴리스를 받으며 같은 방식으로 검증)로
+  지정합니다.
+- **서명된 `SHA256SUMS`.** 모든 릴리스에는 `SHA256SUMS`와 `SHA256SUMS.sig`가 있습니다. `SHA256SUMS.sig`는 릴리스 워크플로가
+  저장소의 비밀로만 보관하는 키로 만든 `SHA256SUMS`의 OpenSSH 서명(Ed25519, 네임스페이스 `veridger-release`)입니다. 공개키는 모든
+  설치기와 호스트 업데이터(`install*.sh`, `install*.cmd`, `veridger-updater.sh`, `veridger-updater.cmd`), 관리 웹의 업데이트 확인에
+  내장되어 있으며, 옵션, 환경 변수, 설정 어느 것으로도 바꾸거나 검사를 끌 수 없습니다.
+
+  ```text
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing
+  SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk
+  ```
+
+  서명을 먼저 검증하고, 그다음 각 파일을 `SHA256SUMS`의 해시와 대조합니다. 릴리스에 `SHA256SUMS.sig`가 없거나, 서명이 손상되었거나
+  위조되었거나, 다른 키나 네임스페이스로 만들었거나, 서명한 뒤 `SHA256SUMS`가 바뀌었거나, `ssh-keygen`(OpenSSH 8.0 이상, Windows는
+  선택 기능인 OpenSSH 클라이언트)이 없으면 아무것도 설치하거나 스테이징하지 않고 이유와 함께 중단합니다. 11.0.0 이전 릴리스에는
+  서명이 없으므로 11.0.0 이후의 설치기는 그 릴리스를 내려받지 않습니다. 그런 릴리스는 해당 릴리스의 설치기로 설치하거나 직접 빌드한
+  디렉터리(`--jars`)로 설치합니다.
+- **서명 하나는 릴리스 하나.** `SHA256SUMS`의 첫 줄은 `# veridger-release vX.Y.Z`이며 파일의 나머지와 함께 서명됩니다. 스크립트는
+  서명을 검증한 뒤 이 줄을 읽습니다. 줄은 요청한 릴리스(스크립트의 버전 또는 `--version=vX.Y.Z`, 호스트 업데이터와 관리 웹에서는
+  설치하려는 릴리스)를 가리켜야 하며, `latest`이면 어느 릴리스든 되고 스크립트가 그 릴리스를 표시합니다. 이전 릴리스에 서명된
+  `SHA256SUMS`와 jar를 새 릴리스에 끼워 넣을 수 없고(롤백), 이 줄이 없는 파일은 거부합니다.
+- **ssh-keygen.** Linux와 macOS에서 root로 도는 스크립트(`install.sh`, `veridger-updater.sh`)는 `/usr/bin/ssh-keygen` 또는
+  `/bin/ssh-keygen`만 실행하고 `PATH`에서 찾은 것은 쓰지 않습니다. 사용자로 도는 `install-hook.sh`는 같은 위치를 먼저 쓰고 없을 때만
+  `PATH`를 봅니다. Windows에서는 `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`만 쓰며(`PATH`는 찾지 않습니다), 없으면 OpenSSH
+  클라이언트를 추가하라고 안내하고 중단합니다. ssh-keygen이 서명을 거부하면 그가 한 말의 첫 줄이 메시지에 들어갑니다.
+- **호스트 업데이터.** 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 요청한 버전의 `SHA256SUMS`를 받아 서명과 릴리스
+  줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 호스트 업데이터는 자신을 교체하지 않습니다. 설치기가 설치하는
+  릴리스의 업데이터를 함께 설치하며, 관리 웹의 업데이트는 주 버전 업그레이드가 아니므로(주 버전은 설치기로 안내합니다) 11.0.0으로의
+  이동은 언제나 설치기를 실행합니다. 11.0.0 이전에 설치한 호스트는 서명을 검증하지 않는 옛 업데이터를 그대로 갖고 있으므로, 11.0.0으로
+  올린 기존 호스트는 install을 한 번 다시 실행해야 업데이터가 서명을 검증합니다. 업그레이드한 뒤 실행하고, 옛 설치의 업데이트
+  버튼에 기대지 마십시오. 서명된 `SHA256SUMS`가 업데이터를 나열하면 설치기는 반드시 내려받아야 하고 해시가 맞아야 하며, 검증된
+  릴리스를 쓸 때 설치기 옆의 복사본도 `SHA256SUMS`와 대조합니다.
+- **직접 빌드한 jar.** `--jars`로 준 디렉터리에 `SHA256SUMS`와 `SHA256SUMS.sig`가 모두 없으면 그대로 사용합니다. 직접 빌드한 것은
+  서명이 없기 때문입니다. 둘 중 하나라도 있으면 둘 다 있어야 하며, 서명과 모든 해시를 검증합니다.
+- **직접 확인.** 내려받은 파일을 직접 확인하려면 다음을 실행합니다(Windows에서는 두 번째 명령을 `cmd.exe`에서 실행합니다. `<`가 파일을 바꾸지 않고 넘깁니다).
+
+  ```sh
+  printf 'veridger-release namespaces="veridger-release" %s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing' > allowed_signers
+  ssh-keygen -Y verify -f allowed_signers -I veridger-release -n veridger-release -s SHA256SUMS.sig < SHA256SUMS
+  sha256sum -c SHA256SUMS --ignore-missing
+  ```
+
+  `SHA256SUMS`의 첫 줄이 내려받은 버전의 `# veridger-release vX.Y.Z`인지도 확인합니다.
+
+  첫 명령은 위 지문과 함께 `Good "veridger-release" signature`를 출력합니다. 문구만이 아니라 지문을 대조합니다. 서명 키가 바뀌면
+  스크립트의 새 릴리스가 나옵니다. 이전 키가 서명하지 않은 다운로드가 아니라 신뢰하는 출처에서 받습니다.
+
 ### Linux 서버
 
 root로 실행합니다. 사용자 `veridger`가 없으면 만들고, `prepare-host`(Java)가 `/opt/<name>`(root, 0755), `/etc/<name>`(서비스 사용자, 0750), 그 아래
@@ -166,7 +223,7 @@ root로 실행합니다. 사용자 `veridger`가 없으면 만들고, `prepare-h
 sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<driver-class> --owner-account=<ddl-account> --app-account=<app-account> --jdbc-url=<jdbc-url>
 ```
 
-설치 프로그램은 서비스 둘(`<name>`과 `<name>-admin`, 기본값은 `veridger`와 `veridger-admin`)을 활성화하고 재시작하며, 최소 권한 호스트 업데이터(`veridger-updater.sh`, systemd `.path` 유닛으로 트리거)도 함께 설치합니다. `systemctl status veridger veridger-admin`으로 확인합니다. 대화형 터미널에서 `--jars`와 필수 옵션을 생략하면 `deploy/install.sh`가 `SHA256SUMS`를 검증해 내려받고 빠진 값을 물어봅니다.
+설치 프로그램은 서비스 둘(`<name>`과 `<name>-admin`, 기본값은 `veridger`와 `veridger-admin`)을 활성화하고 재시작하며, 최소 권한 호스트 업데이터(`veridger-updater.sh`, systemd `.path` 유닛으로 트리거)도 함께 설치합니다. `systemctl status veridger veridger-admin`으로 확인합니다. 대화형 터미널에서 `--jars`와 필수 옵션을 생략하면 `deploy/install.sh`가 자신의 버전에 해당하는 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하고 빠진 값을 물어봅니다.
 
 ### 밖에서 접근하기
 
@@ -178,6 +235,12 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 신뢰하므로, 프록시는 이 두 헤더를 자신이 받은 연결의 주소와 스킴으로 덮어써야 합니다(리다이렉트와 WebAuthn 출처 확인 및 요청 기록에 쓰이며, 자격 증명 속도 제한은 `ledger.admin.lockout.global-delay`를 쓰므로 클라이언트 주소별로 잠그지 않습니다). 오래 유지되는 MCP 연결(Streamable HTTP)에는 충분히 긴 프록시 타임아웃이
 필요합니다. 인증서, 그 갱신, 방화벽도 운영자의 몫입니다.
 
+MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`(최대 약 272 KiB의
+`multipart/form-data` 청크)도 제공합니다. 이 경로의 자격은 베어러 토큰이 아니라 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`에 담긴 단기 서명 티켓입니다.
+따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 두 경로를 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
+MCP 서버로 전달해야 합니다. `/mcp`를 포함한 다른 모든 경로는 운영자가 원하는 인증 뒤에 둡니다. 서버는 유효한 티켓이 없는 요청을 `403`으로 거부합니다.
+자세한 내용은 [첨부](mcp.ko.md)를 참조하세요.
+
 ### Windows: 개인 PC 또는 서버
 
 관리자 권한 프롬프트에서 실행합니다. 스크립트의 인자는 아래 순서이며, 서비스는 Spring Boot 문서가 Windows 서비스로 안내하는 WinSW로 등록합니다. WinSW 2.x
@@ -185,7 +248,8 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 
 | 인자 | 뜻 |
 |---|---|
-| `[--stdin]` | 선택이며 첫 번째 인자로만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
+| `[--java <java-exe>]` | 선택이며 맨 처음 인자로만 줄 수 있음(`--stdin`, `--download`보다 앞). `PATH`의 첫 `java.exe` 대신 설치기를 실행하고 서비스를 등록할 `java.exe`입니다. 공백이 있는 경로는 따옴표로 감쌉니다(거부되는 경로 참조) |
+| `[--stdin]` | 선택이며 첫 번째 인자(`--java <java-exe>`를 주었다면 그 다음 인자)로만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
 | `<jars-dir>` | jar 세 개가 있는 디렉터리 |
 | `<winsw-exe>` | WinSW 2.x 실행 파일 |
 | `<driver-jar>` | JDBC 드라이버 jar |
@@ -206,7 +270,19 @@ deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <a
 deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
 ```
 
-`SHA256SUMS`를 자동 검증해 내려받는 대화형 설치는 `deploy\install.cmd --download`로 실행합니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+`PATH`의 첫 번째 Java가 아닌 Java를 쓰려면 `--java`를 맨 앞에 줍니다. 설치기는 모든 단계를 그 Java로 실행하고 서비스도 그 Java로 등록합니다.
+
+```bat
+deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
+```
+
+경로는 실제로 있는 `java.exe` 파일이어야 합니다. 스크립트는 다른 어떤 일보다 먼저 이를 확인하고, 파일이 없거나 디렉터리이거나 이름이 다르거나 거부되는 문자가 있으면 메시지를 내고 멈춥니다.
+
+릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows가 선택 기능으로 제공하는 OpenSSH 클라이언트의 `ssh-keygen.exe`가 필요합니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+
+#### 거부되는 경로
+
+설치 홈(`render-deploy`와 `prepare-host`의 `--home`이며 `install.cmd`는 `C:\ProgramData\<name>`으로 정합니다)과 Java 경로(`--java`)는 서비스 정의에 기록되므로 허용 문자가 좁습니다. 드라이브 문자 다음에 영문자 `A-Z`, `a-z`, 숫자, `. _ + -`로 이루어진 이름만 올 수 있고, Java 경로의 이름에는 공백도 올 수 있습니다(`Program Files`처럼). 허용 문자를 더 넓히지 않는 것은 허용한 모든 문자를 서비스 등록에 안전하게 써야 하기 때문입니다. 괄호나 ASCII 밖의 글자가 든 경로(예: 한글 폴더, `C:\Program Files (x86)\...`)는 설치기가 가장 먼저 실행하는 `render-deploy --check`가 아무것도 바꾸기 전에 거부합니다. 계속하려면 위 문자가 없는 폴더(예: `C:\Java\jdk-25`)에 JDK 25를 두고 그 `java.exe`를 위처럼 `--java`로 줍니다. 다른 설치의 홈에도 같은 규칙이 `--home` 경로에 적용되므로 그런 문자가 없는 폴더를 고릅니다.
 
 #### PostgreSQL 스키마 자동 업데이트
 
@@ -254,7 +330,11 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
    그 화면이 `ledger-cli driver-register`로 드라이버를 등록하라고 알려 줍니다(데이터베이스가 없으면 로그인에 쓸 패스키가 없으므로 관리 웹의 드라이버 화면은 콘솔 화면입니다).
 2. 소유자 쪽 설정을 합니다. `project-add`, `code-set`을 실행합니다. 1.x에서 온 경우에는 프로젝트를 직접 만들지 말고 1.x에서 업그레이드를 따릅니다. Linux에서는
    `ledger-cli`를 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
-3. 클라이언트 훅을 설치하고(클라이언트 훅 참조), `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다.
+3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
+4. `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다. 호스트 키는 PC를 증명하고, 각 세션이 무엇을 할 수 있는지는 부여가 정합니다.
+5. 1.x에서 온 경우 `import-1x`는 옛 1.x 스키마를 데이터베이스에 그대로 둡니다. 2.0을 받아들인 뒤 [마이그레이션 가이드](migration.ko.md)의 10단계대로 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다.
+
+클라이언트가 아직 평문 `<vendor>:<session-id>`를 보내는 서버(서명 형식 이전의 훅)를 업그레이드할 때는 서버를 먼저 갱신하고(`migrate`가 호스트 키를 담는 스키마를 적용합니다), 이어서 훅 JAR를 갱신한 다음, 위와 같이 PC마다 호스트 키를 등록합니다. 그 전까지 옛 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 기존 이력과 부여는 바뀌지 않습니다. PC와 서버 사이 시계 차이의 허용 범위는 `ledger.attestation.window`(기본 5분)입니다.
 
 `migrate`는 파일 `V{n}__*.sql`을 순서대로 적용하고, 시도마다 파일의 SHA-256과 함께 `schema_history` 표에 기록합니다. 표는 버전의 시도마다 한 행을
 가지며 열은 `version`, `attempt`, `script`, `digest`, `applied_at`, `outcome`(`SUCCEEDED` 또는 `FAILED`)입니다. 시도 하나는 트랜잭션 하나입니다. 시도는

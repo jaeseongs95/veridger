@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.hook.keys.HostKeyException;
 import org.veridger.testing.SourceRules;
 
 /**
@@ -36,6 +37,7 @@ class DesignRulesTest {
 
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
     private static final String HOOK = "org.veridger.hook";
+    private static final String KEYS = "org.veridger.hook.keys";
 
     private static final JavaClasses hook = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(HOOK);
@@ -119,12 +121,79 @@ class DesignRulesTest {
                 .doesNotContain("attest");
     }
 
-    // ---------------------------------------------------------------- HK-044 no per-session key store
+    // ---------------------------------------------------------------- HK-044 key store split
 
     @Test
-    @DisplayName("HK-044 (v4.0.0) the retired per-session key store package is gone from the hook module")
-    void keyStorePackageIsGone() {
-        assertThat(hook.stream().anyMatch(type -> type.getPackageName().startsWith("org.veridger.hook.keys"))).isFalse();
+    @DisplayName("HK-044 HostKeyStore opens the folder and orders the steps only: no key encoding, no key algorithm, no file attribute view, no channel")
+    void keyStoreOnlyOrchestrates() {
+        noClasses().that().haveFullyQualifiedName(KEYS + ".HostKeyStore").should().dependOnClassesThat()
+                .haveFullyQualifiedName("java.util.Base64")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.KeyFactory")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.KeyPairGenerator")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.Signature")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.MessageDigest")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.charset.CharsetDecoder")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.AclFileAttributeView")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.AclEntry")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.PosixFilePermissions")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.channels.SeekableByteChannel")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.StandardOpenOption")
+                .check(hook);
+    }
+
+    @Test
+    @DisplayName("HK-044 the file format (Base64, the key algorithm) is used by HostKeyFile alone")
+    void formatOnlyInHostKeyFile() {
+        noClasses().that().resideInAPackage(KEYS).and().doNotHaveFullyQualifiedName(KEYS + ".HostKeyFile")
+                .should().dependOnClassesThat().haveFullyQualifiedName("java.util.Base64")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.KeyFactory")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.security.KeyPairGenerator")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.charset.CharsetDecoder")
+                .check(hook);
+        assertThat(hook.stream().anyMatch(type -> KEYS.equals(type.getPackageName()))).as("the keys package exists").isTrue();
+    }
+
+    @Test
+    @DisplayName("HK-044 the protection (POSIX modes, ACL entries, owner) is Protection alone; the channels are KeyFileReader and KeyFileWriter alone")
+    void protectionAndChannelsAreSeparate() {
+        noClasses().that().resideInAPackage(KEYS).and().haveNameNotMatching(".*\\.Protection(\\$.*)?")
+                .should().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.AclFileAttributeView")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.AclEntry")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.PosixFilePermission")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.PosixFilePermissions")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.UserPrincipal")
+                .check(hook);
+        noClasses().that().resideInAPackage(KEYS).and().doNotHaveFullyQualifiedName(KEYS + ".KeyFileWriter")
+                .should().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.FileAlreadyExistsException")
+                .check(hook);
+        noClasses().that().resideInAPackage(KEYS).and().doNotHaveFullyQualifiedName(KEYS + ".KeyFileReader")
+                .should().dependOnClassesThat().haveFullyQualifiedName("java.nio.file.attribute.BasicFileAttributes")
+                .check(hook);
+    }
+
+    @Test
+    @DisplayName("HK-044 the refusal reasons of the host key store are exactly the nine of the contract, in this order: the owner of an existing folder or key file is not looked at, and there is no author to mismatch")
+    void reasonsAreKept() {
+        assertThat(Stream.of(HostKeyException.Reason.values()).map(Enum::name).toList()).containsExactly(
+                "SERVER_INVALID", "FOLDER_UNAVAILABLE", "TOO_OPEN", "NOT_A_REGULAR_FILE", "CORRUPT",
+                "SERVER_MISMATCH", "OWNER_UNKNOWN", "KEY_MISMATCH", "IO_FAILED");
+    }
+
+    @Test
+    @DisplayName("HK-044 the key file is opened for reading once and a link is followed (no NOFOLLOW_LINKS in the reader, no owner or permission check in the reader or the store), and it is created with CREATE_NEW, each in its own class")
+    void openAndCreateKeepTheirFlags() {
+        assertThat(source("org/veridger/hook/keys/KeyFileReader.java")).doesNotContain("NOFOLLOW_LINKS").doesNotContain("CREATE_NEW")
+                .doesNotContain("requireOwnerOnly").doesNotContain("getOwner");
+        assertThat(source("org/veridger/hook/keys/HostKeyStore.java")).doesNotContain("NOFOLLOW_LINKS")
+                .doesNotContain("requireOwnerOnly");
+        assertThat(source("org/veridger/hook/keys/KeyFileWriter.java")).contains("CREATE_NEW").doesNotContain("NOFOLLOW_LINKS");
+    }
+
+    @Test
+    @DisplayName("HK-044 the key belongs to the PC account and a server, not to an author: no class of the keys package is a session key any more")
+    void noSessionKeyClasses() {
+        assertThat(hook.stream().filter(type -> KEYS.equals(type.getPackageName()))
+                .map(type -> type.getSimpleName()).toList()).isNotEmpty().noneMatch(name -> name.startsWith("SessionKey"));
     }
 
     // ---------------------------------------------------------------- HK-045 Optional

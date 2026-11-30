@@ -43,6 +43,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.session-idle-timeout` | MCP server | how long an inactive Streamable HTTP MCP session stays in memory before eviction, default 30m |
 | `ledger.mcp.max-sessions` | MCP server | maximum concurrent Streamable HTTP MCP sessions held in memory, default 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP server | Streamable HTTP SSE keep-alive ping interval (`0s` disables pings for POST-only clients), default 30s |
+| `ledger.attestation.window` | MCP server | how far the issue time of a host attestation may be from the server time, in either direction (an ISO-8601 duration of at least one second), default PT5M |
 | `ledger.admin.token` | admin web | the admin token, at least 16 characters (secret): the bearer of the read-only JSON endpoints under `/api`; with `ledger.admin.sign-in=token` it is also the password of the login page |
 | `ledger.admin.agent-token` | admin web | required: the agents' bearer token, equal to `ledger.mcp.token`, and distinct from `ledger.admin.token`; the admin web refuses it with `AGENT_TOKEN_FORBIDDEN` (secret) |
 | `ledger.admin.allowed-hosts` | admin web | accepted `Host` values (DNS rebinding guard), default `127.0.0.1` and `localhost` |
@@ -120,6 +121,8 @@ What every target has in common:
   DDL account is used only by `migrate` and `setup`; its password is typed with hidden input and is never stored. The
   session time zone of the database must be UTC, and the application account must be allowed to use the schema, a step of your DBMS
   that is not part of the product SQL: `setup` checks it and says so when it is missing (see First setup).
+- **PostgreSQL version.** The CI of this repository verifies PostgreSQL 18, and the module tests need 18 or later. The product has no check of a minimum
+  version at run time, so an earlier version is neither refused nor tested: use 18 or later.
 - **Jars and the driver.** Build the jars with `./gradlew assemble` (the jars only; `./gradlew build` also runs the tests, which need a PostgreSQL of their own, see Build and test) and collect the jars in one directory: the three jars of the host, and
   `ledger-migrate-1x.jar`, the tool that moves a 1.x installation (see Upgrading from 1.x). The installers use the three jars of the host only; they do not know the
   tool and do not copy it, because it is no part of the services. The JDBC driver of your database is obtained by you, and you name its class; it is not bundled.
@@ -138,8 +141,10 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   at the end of their step) and the copy `ledger.admin.agent-token`; it registers the driver, runs `setup` with the DDL account (the
   schema, the grants and the seed codes, see First setup) and starts the two services. What stays in the scripts, because Java cannot do it, is creating the operating system user (`useradd`),
   starting a command as that user (`runuser`) and the service managers (`systemctl`, WinSW and `sc.exe`).
-  The Java 25 check is the JVM's own: the jars are compiled for Java 25, and no other runtime loads them. Nothing is downloaded or
-  installed. Running it again with newer jars is the upgrade: files and services are replaced, the schema and the grants are applied
+  The Java 25 check is the JVM's own: the jars are compiled for Java 25, and no other runtime loads them. The installer never
+  downloads or installs Java, the JDBC driver or WinSW. It downloads the release files only when `--jars` is omitted, and then
+  it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
+  release). Running it again with newer jars is the upgrade: files and services are replaced, the schema and the grants are applied
   again, and secrets, tokens and data are kept. A run that stopped half way is repaired the same way: run it again with the same
   options (the commands that store secrets do not need the database). The settings directory is `ledger.secrets.home` of the tool; the
   services read the same sources through `spring.config.import`.
@@ -150,8 +155,8 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 |---|---|
 | `--name=<name>` | the name of the instance, default `veridger`: lower-case letters, digits and hyphens, at most 23 characters, not ending with `-admin`; Java validates it before anything is created |
 | `--java=<path>` | the Java 25 runtime, default the `java` on the `PATH` of root; the service user runs it too, so it is at a path every account can execute (not under `/home`), which the script checks right after it creates the service user and before it makes anything else |
-| `--jars=<dir>` | optional: the directory that holds the three jars; when omitted, the installer downloads the release jars and verifies `SHA256SUMS` automatically |
-| `--version=<tag>` | optional: release tag to download when `--jars` is omitted (`latest` or `vX.Y.Z`), default `latest` |
+| `--jars=<dir>` | optional: the directory that holds the three jars; when omitted, the installer downloads the release jars and verifies the signature of `SHA256SUMS` and then every digest (see Verifying a release). A directory that carries `SHA256SUMS` or `SHA256SUMS.sig` is verified the same way; a directory of jars that you built yourself has neither and is used as it is |
+| `--version=<tag>` | optional: release tag to download when `--jars` is omitted (`vX.Y.Z` or `latest`), default the release that the script belongs to (the installer of a release pins that release; `latest` has to be asked for and is verified in the same way) |
 | `--repo=<owner/name>` | optional: GitHub repository to download releases from when `--jars` is omitted, default `jaeseongs95/veridger` |
 | `--pg-dump=<path>` | optional: enable automatic PostgreSQL schema updates using this absolute path to `pg_dump` |
 | `--driver-jar=<file>` | the JDBC driver jar |
@@ -175,6 +180,64 @@ Windows, `--winsw=<file>`. Without `--root` the platform has to be the platform 
 other one are no paths of this host and would end up below the working directory, so the commands refuse them (naming `--platform`)
 before anything is read or written.
 
+### Verifying a release
+
+The release files are run with the rights of the host (the installers as root or Administrator, the host updater as root or
+`SYSTEM`), so the scripts check that they come from the maintainers of Veridger before they use them:
+
+- **Pinned version.** The installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) download the release that
+  they belong to, not the newest one. A different release is asked for with `--version=vX.Y.Z` (or `latest`, which takes the
+  newest release and is verified in the same way).
+- **Signed `SHA256SUMS`.** Every release carries `SHA256SUMS` and `SHA256SUMS.sig`, an OpenSSH signature (Ed25519, namespace
+  `veridger-release`) of `SHA256SUMS` that the release workflow makes with a key that is held as a secret of the repository and
+  never leaves it. The public key is part of every installer and host updater (`install*.sh`, `install*.cmd`,
+  `veridger-updater.sh`, `veridger-updater.cmd`) and of the update check of the admin web; no option, environment variable or
+  setting replaces it or turns the check off:
+
+  ```text
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing
+  SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk
+  ```
+
+  The signature is verified first, then each file against its digest in `SHA256SUMS`. Nothing is installed or staged when the
+  release has no `SHA256SUMS.sig`, when the signature is damaged or forged, when it was made with another key or namespace, when
+  `SHA256SUMS` changed after it was signed, or when `ssh-keygen` (OpenSSH 8.0 or newer; on Windows the OpenSSH Client, an optional
+  feature) is missing: the script stops with the reason. Releases before 11.0.0 have no signature, so an installer of 11.0.0 or
+  later does not download them; install such a release from its own installer, or from a directory (`--jars`) that you built.
+- **One release per signature.** The first line of `SHA256SUMS` is `# veridger-release vX.Y.Z`, and it is signed with the rest of
+  the file. After the signature the scripts read that line: it has to name the release that was asked for (the version of the
+  script or `--version=vX.Y.Z`; for the host updater and the admin web, the release that is being installed), or, for `latest`,
+  any release, which the script prints. A signed `SHA256SUMS` and its jars of an older release cannot be put into a newer one
+  (a rollback), and a file without the line is refused.
+- **ssh-keygen.** On Linux and macOS the root scripts (`install.sh`, `veridger-updater.sh`) run `/usr/bin/ssh-keygen` or
+  `/bin/ssh-keygen` and never one found on the `PATH`; `install-hook.sh`, which runs as a user, uses the same places first and then
+  the `PATH`. On Windows only `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` is used (the `PATH` is not searched); when it is
+  missing the script stops and tells you to add the OpenSSH Client. When ssh-keygen refuses a signature, the first line of what it
+  said is part of the message.
+- **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
+  line of the `SHA256SUMS` that it fetches for the requested version, and the admin web verifies them before it stages anything.
+  A host updater does not replace itself: the installer installs the updater of the release it installs, and an update from the
+  admin web is never a major upgrade (the admin web sends you to the installer for that), so every move to 11.0.0 runs the
+  installer. An installation that was made before 11.0.0 keeps its old updater, which does not verify signatures, until the
+  installer of 11.0.0 or later has been run once again on that host: run it after you have upgraded, and do not rely on the
+  Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it and
+  it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
+- **Your own jars.** With `--jars` a directory with no `SHA256SUMS` and no `SHA256SUMS.sig` is used as it is: a build of your own
+  is not signed. A directory that carries either file has to carry both, and the signature and every digest are verified.
+- **By hand.** To check a download yourself (on Windows run the second command in `cmd.exe`, whose `<` passes the file unchanged):
+
+  ```sh
+  printf 'veridger-release namespaces="veridger-release" %s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing' > allowed_signers
+  ssh-keygen -Y verify -f allowed_signers -I veridger-release -n veridger-release -s SHA256SUMS.sig < SHA256SUMS
+  sha256sum -c SHA256SUMS --ignore-missing
+  ```
+
+  Check also that the first line of `SHA256SUMS` is `# veridger-release vX.Y.Z` with the version you downloaded.
+
+  The first command prints `Good "veridger-release" signature` with the fingerprint above. Compare the fingerprint, not only the
+  words. A new signing key is a new release of the scripts: take them from a source you trust, not from a download that the old
+  key did not sign.
+
 ### Linux server
 
 Run as root; the user `veridger` is created when it is missing, `prepare-host` (Java) creates `/opt/<name>` (root, 0755),
@@ -187,7 +250,7 @@ see Upgrading from 1.x.
 sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<driver-class> --owner-account=<ddl-account> --app-account=<app-account> --jdbc-url=<jdbc-url>
 ```
 
-The installer enables and restarts the two services (`<name>` and `<name>-admin`, `veridger` and `veridger-admin` by default) and installs the least-privilege host updater (`veridger-updater.sh` triggered by a systemd `.path` unit); check them with `systemctl status veridger veridger-admin`. When `--jars` and required options are omitted in an interactive terminal, `deploy/install.sh` downloads and verifies `SHA256SUMS` and prompts for missing values.
+The installer enables and restarts the two services (`<name>` and `<name>-admin`, `veridger` and `veridger-admin` by default) and installs the least-privilege host updater (`veridger-updater.sh` triggered by a systemd `.path` unit); check them with `systemctl status veridger veridger-admin`. When `--jars` and required options are omitted in an interactive terminal, `deploy/install.sh` downloads the release of its own version, verifies the signature of `SHA256SUMS` and every digest, and prompts for missing values.
 
 ### Reaching the servers from outside
 
@@ -202,6 +265,13 @@ proxy has to overwrite them with the address and the scheme of the connection it
 request logging; credential throttling uses `ledger.admin.lockout.global-delay` and never locks per client address). Long-lived MCP connections (Streamable
 HTTP) need a timeout of the proxy that is long enough. The certificate, its renewal and the firewall are the operator's too.
 
+The MCP server also serves the file transfers of the attachment commands, `GET /attachments/download`, `GET /attachments/upload-chunk` and
+`POST /attachments/upload-chunk` (a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
+header `X-Veridger-Download` or `X-Veridger-Upload`, not the bearer token, so the proxy, tunnel or access gateway in front of the server
+has to pass exactly these two paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
+while every other path, `/mcp` included, stays behind whatever authentication the operator wants. The server refuses a request without a valid ticket with `403`.
+See [attachments](mcp.md).
+
 ### Windows: a personal PC or a server
 
 Run in an elevated prompt. The script takes its arguments in this order, and the services are registered with WinSW, the way
@@ -210,7 +280,8 @@ and the installer neither bundles nor downloads it.
 
 | Argument | Meaning |
 |---|---|
-| `[--stdin]` | optional, and only as the first argument: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
+| `[--java <java-exe>]` | optional, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered, instead of the first `java.exe` of the `PATH`; a path with a space is put in quotes (see Paths that are refused) |
+| `[--stdin]` | optional, and only as the first argument (after `--java <java-exe>` when that is given): read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
 | `<jars-dir>` | the directory that holds the three jars |
 | `<winsw-exe>` | the WinSW 2.x executable |
 | `<driver-jar>` | the JDBC driver jar |
@@ -232,7 +303,19 @@ two loopback ports (see Reaching the servers from outside):
 deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
 ```
 
-For an interactive installation that downloads and verifies `SHA256SUMS` automatically, run `deploy\install.cmd --download`. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+To use a Java that is not the first one of the `PATH`, give `--java` first. The installer runs that Java for every step and registers the services with it:
+
+```bat
+deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
+```
+
+The path has to be an existing `java.exe` file; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused).
+
+For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+
+#### Paths that are refused
+
+The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services, so they are held to a small set of characters: a drive letter, then names made of the letters `A-Z` and `a-z`, the digits and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files`). The set is not wider, because every character that is allowed has to be written safely into the service registration. A path with parentheses or with letters outside ASCII (for example a folder of Korean letters, or `C:\Program Files (x86)\...`) is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed. To go on, use a JDK 25 in a folder whose names have none of those characters, for example `C:\Java\jdk-25`, and give its `java.exe` with `--java`, as above; for a home of another installation the same rule applies to the `--home` path, so choose a folder without such characters.
 
 #### Automatic PostgreSQL schema updates
 
@@ -290,7 +373,11 @@ and the ports from it when an option is not given, and the installers ask for th
    (without a database there is no passkey to sign in with, so the driver page of the admin web is a console page).
 2. Set up the owner side: `project-add` and `code-set`; when you come from 1.x, see Upgrading from 1.x instead of creating projects by hand. On Linux run
    `ledger-cli` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
-3. Install the client hooks (see Client hooks) and issue session grants directly with `grant` or on the grants page of the admin web.
+3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
+4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
+5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first.
+
+When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first (`migrate` applies the schema that holds the host keys), then the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
 
 `migrate` applies the files `V{n}__*.sql` in order and records every attempt, with the SHA-256 of the file, in the table
 `schema_history`: one row for each attempt of a version, with the columns `version`, `attempt`, `script`, `digest`, `applied_at` and

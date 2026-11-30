@@ -42,7 +42,10 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.update.ChecksumVerifier;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.ReleaseSignatureVerifier;
+import org.veridger.admin.update.SchemaVersionSource;
 import org.veridger.admin.update.SemVer;
+import org.veridger.admin.update.TestSshSignatures;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
 import org.veridger.testing.TestOwners;
@@ -75,8 +78,22 @@ class UpdateFeatureTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private static LedgerAdminProperties props(String apiBaseUrl, Path updateDir, String currentVersion,
-            int schemaVersion) {
+    private static final java.security.KeyPair TEST_RELEASE_KEY = TestSshSignatures.newKey();
+
+    /** The verifier of the tests: it trusts the key of the test, because the private release key is not in any test. */
+    private static ChecksumVerifier signedByTestKey() {
+        return new ChecksumVerifier(new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(TEST_RELEASE_KEY)));
+    }
+
+    private static byte[] signature(String sums) {
+        return TestSshSignatures.sign(TEST_RELEASE_KEY, sums.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static SchemaVersionSource schema(int version) {
+        return () -> version;
+    }
+
+    private static LedgerAdminProperties props(String apiBaseUrl, Path updateDir, String currentVersion) {
         return new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
                 List.of("127.0.0.1", "localhost"),
                 org.springframework.util.unit.DataSize.ofKilobytes(64),
@@ -88,7 +105,7 @@ class UpdateFeatureTest {
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", apiBaseUrl,
                         List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5),
-                        currentVersion, schemaVersion, updateDir.resolve(".schema-updates")));
+                        currentVersion, updateDir.resolve(".schema-updates")));
     }
 
     private static RestClient testRestClient() {
@@ -136,14 +153,15 @@ class UpdateFeatureTest {
         byte[] cliBytes = "cli-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
         byte[] mcpBytes = "mcp-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
         byte[] adminBytes = "admin-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
-        String sums = sha256Hex(cliBytes) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.1\n" + sha256Hex(cliBytes) + "  ledger-cli.jar\n"
                 + sha256Hex(mcpBytes) + "  ledger-mcp-server.jar\n"
                 + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n";
         Map<String, byte[]> files = Map.of(
                 "ledger-cli.jar", cliBytes,
                 "ledger-mcp-server.jar", mcpBytes,
                 "ledger-admin-web.jar", adminBytes,
-                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
+                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
+                "SHA256SUMS.sig", signature(sums));
         AtomicReference<String> json = new AtomicReference<>("");
         HttpServer http = startReleaseServer(json, files);
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
@@ -158,16 +176,17 @@ class UpdateFeatureTest {
                     {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":13},
                     {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":13},
                     {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":15},
-                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260}
+                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
+                    {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
                   ]
                 }
-                """.formatted(base, base, base, base));
+                """.formatted(base, base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
-        LedgerAdminProperties p = props(base, updateDir, "4.1.0", 11);
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
-        UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(p), fixed);
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(p), fixed);
 
         UpdateService.UpdateView before = service.inspect();
         assertThat(before.availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -205,14 +224,15 @@ class UpdateFeatureTest {
         byte[] tamperedCli = "cli-TAMPERED".getBytes(StandardCharsets.UTF_8);
         byte[] mcpBytes = "mcp".getBytes(StandardCharsets.UTF_8);
         byte[] adminBytes = "admin".getBytes(StandardCharsets.UTF_8);
-        String sums = sha256Hex(goodCli) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.2\n" + sha256Hex(goodCli) + "  ledger-cli.jar\n"
                 + sha256Hex(mcpBytes) + "  ledger-mcp-server.jar\n"
                 + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n";
         Map<String, byte[]> files = Map.of(
                 "ledger-cli.jar", tamperedCli,
                 "ledger-mcp-server.jar", mcpBytes,
                 "ledger-admin-web.jar", adminBytes,
-                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
+                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
+                "SHA256SUMS.sig", signature(sums));
         AtomicReference<String> json = new AtomicReference<>("");
         HttpServer http = startReleaseServer(json, files);
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
@@ -227,20 +247,105 @@ class UpdateFeatureTest {
                     {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":12},
                     {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":3},
                     {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":5},
-                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260}
+                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
+                    {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
                   ]
                 }
-                """.formatted(base, base, base, base));
+                """.formatted(base, base, base, base, base));
 
         Path updateDir = tempDir.resolve("update");
-        LedgerAdminProperties p = props(base, updateDir, "4.1.0", 11);
-        UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(p), Clock.systemUTC());
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC());
 
         UpdateService.ApplyResult result = service.applyLatest(TestOwners.OWNER);
         assertThat(result.accepted()).isFalse();
         assertThat(result.flashKey()).isEqualTo("updates.error.checksumFailed");
         assertThat(updateDir.resolve("request.properties")).doesNotExist();
+    }
+
+    /**
+     * Applies release 4.1.1 whose assets are the three jars and the given SHA256SUMS; the signature asset is listed when
+     * {@code listSignature} is set, and the server holds it only when {@code signatureBytes} is not null.
+     */
+    private UpdateService.ApplyResult applyWithSignature(Path updateDir, String sums, boolean listSignature,
+            byte[] signatureBytes, ChecksumVerifier verifier) throws Exception {
+        Map<String, byte[]> files = new java.util.HashMap<>();
+        files.put("ledger-cli.jar", "cli".getBytes(StandardCharsets.UTF_8));
+        files.put("ledger-mcp-server.jar", "mcp".getBytes(StandardCharsets.UTF_8));
+        files.put("ledger-admin-web.jar", "admin".getBytes(StandardCharsets.UTF_8));
+        files.put("SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8));
+        if (signatureBytes != null) {
+            files.put("SHA256SUMS.sig", signatureBytes);
+        }
+        AtomicReference<String> json = new AtomicReference<>("");
+        HttpServer http = startReleaseServer(json, files);
+        String base = "http://127.0.0.1:" + http.getAddress().getPort();
+        String signatureAsset = listSignature
+                ? ",{\"name\":\"SHA256SUMS.sig\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS.sig\",\"size\":300}"
+                : "";
+        json.set("{\"tag_name\":\"v4.1.1\",\"html_url\":\"https://github.com/jaeseongs95/veridger/releases/tag/v4.1.1\","
+                + "\"body\":\"Schema-Version: V11\",\"draft\":false,\"prerelease\":false,\"assets\":["
+                + "{\"name\":\"ledger-cli.jar\",\"browser_download_url\":\"" + base + "/download/ledger-cli.jar\",\"size\":3},"
+                + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base + "/download/ledger-mcp-server.jar\",\"size\":3},"
+                + "{\"name\":\"ledger-admin-web.jar\",\"browser_download_url\":\"" + base + "/download/ledger-admin-web.jar\",\"size\":5},"
+                + "{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS\",\"size\":260}"
+                + signatureAsset + "]}");
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
+                verifier, new FileUpdateQueue(p), Clock.systemUTC());
+        return service.applyLatest(TestOwners.OWNER);
+    }
+
+    @Test
+    @DisplayName("UPD-SIG-01 (D-0026): a release without the signature, with a signature that is missing, forged, of another key, "
+            + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
+    void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
+        String sums = "# veridger-release v4.1.1\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
+                + sha256Hex("mcp".getBytes(StandardCharsets.UTF_8)) + "  ledger-mcp-server.jar\n"
+                + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n";
+        byte[] genuine = signature(sums);
+        byte[] forged = genuine.clone();
+        forged[forged.length / 2] = (byte) (forged[forged.length / 2] == 'A' ? 'B' : 'A');
+        byte[] otherKey = TestSshSignatures.sign(TestSshSignatures.newKey(), sums.getBytes(StandardCharsets.UTF_8));
+        byte[] otherContents = signature(sums + sha256Hex(new byte[0]) + "  extra.jar\n");
+        byte[] otherNamespace = TestSshSignatures.sign(TEST_RELEASE_KEY, "other", "sha512", sums.getBytes(StandardCharsets.UTF_8));
+        String olderRelease = sums.replace("v4.1.1", "v4.1.0");
+        String noReleaseLine = sums.substring(sums.indexOf('\n') + 1);
+        record Case(String name, boolean listed, byte[] served, ChecksumVerifier verifier) {
+        }
+        List<Case> cases = List.of(
+                new Case("no signature asset", false, null, signedByTestKey()),
+                new Case("listed but not downloadable", true, null, signedByTestKey()),
+                new Case("empty", true, new byte[0], signedByTestKey()),
+                new Case("garbage", true, "garbage".getBytes(StandardCharsets.US_ASCII), signedByTestKey()),
+                new Case("forged", true, forged, signedByTestKey()),
+                new Case("other key", true, otherKey, signedByTestKey()),
+                new Case("other contents", true, otherContents, signedByTestKey()),
+                new Case("other namespace", true, otherNamespace, signedByTestKey()),
+                new Case("pinned release key", true, genuine, new ChecksumVerifier()));
+        for (Case each : cases) {
+            Path updateDir = tempDir.resolve(each.name().replace(' ', '-'));
+            UpdateService.ApplyResult result = applyWithSignature(updateDir, sums, each.listed(), each.served(), each.verifier());
+            assertThat(result.accepted()).as(each.name()).isFalse();
+            assertThat(result.flashKey()).as(each.name()).isEqualTo("updates.error.signatureFailed");
+            assertThat(updateDir.resolve("request.properties")).as(each.name()).doesNotExist();
+            assertThat(updateDir.resolve("staged")).as(each.name()).doesNotExist();
+            stopServer();
+        }
+        // the files and the signature of an older release, put into this one (a rollback), and a manifest that names no release
+        for (String manifest : List.of(olderRelease, noReleaseLine, sums.replace("# veridger-release", "#veridger-release"))) {
+            Path updateDir = tempDir.resolve("manifest-" + Math.abs(manifest.hashCode()));
+            UpdateService.ApplyResult result = applyWithSignature(updateDir, manifest, true, signature(manifest), signedByTestKey());
+            assertThat(result.accepted()).as(manifest).isFalse();
+            assertThat(result.flashKey()).as(manifest).isEqualTo("updates.error.signatureFailed");
+            assertThat(updateDir.resolve("request.properties")).as(manifest).doesNotExist();
+            stopServer();
+        }
+        // and the same release with the signature of the key that the service trusts is staged
+        Path accepted = tempDir.resolve("accepted");
+        assertThat(applyWithSignature(accepted, sums, true, genuine, signedByTestKey()).accepted()).isTrue();
+        assertThat(accepted.resolve("request.properties")).isRegularFile();
     }
 
     @Test
@@ -259,9 +364,9 @@ class UpdateFeatureTest {
         HttpServer http = startReleaseServer(json, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         Path updateDir = tempDir.resolve("update");
-        LedgerAdminProperties p = props(base, updateDir, "4.1.0", 11);
-        UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(p), Clock.systemUTC());
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC());
 
         UpdateService.UpdateView view = service.inspect();
         assertThat(view.availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
@@ -288,9 +393,9 @@ class UpdateFeatureTest {
                 """);
         HttpServer http = startReleaseServer(json, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
-        var properties = props(base, tempDir, "4.1.0", 11);
-        var service = new UpdateService(properties, new GitHubReleaseClient(properties, testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(properties), Clock.systemUTC());
+        var properties = props(base, tempDir, "4.1.0");
+        var service = new UpdateService(properties, schema(11), new GitHubReleaseClient(properties, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(properties), Clock.systemUTC());
 
         Files.createFile(properties.update().schemaMigrationMarker());
         assertThat(service.inspect().canApply()).isTrue();
@@ -304,8 +409,8 @@ class UpdateFeatureTest {
     @Test
     @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, schema overflow, and malformed asset URLs")
     void upd04_ssrfDownloadHostRejected(@TempDir Path tempDir) throws Exception {
-        LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0", 11);
-        GitHubReleaseClient client = new GitHubReleaseClient(p, testRestClient(), mapper);
+        LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0");
+        GitHubReleaseClient client = new GitHubReleaseClient(p, schema(11), testRestClient(), mapper);
         org.assertj.core.api.Assertions.assertThatThrownBy(
                 () -> client.downloadBytes(URI.create("https://169.254.169.254/latest/meta-data/"), 1024))
                 .isInstanceOf(IOException.class)
@@ -331,9 +436,9 @@ class UpdateFeatureTest {
                 """);
         HttpServer http = startReleaseServer(overflowJson, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
-        LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0", 11);
-        UpdateService service = new UpdateService(localProps, new GitHubReleaseClient(localProps, testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(localProps), Clock.systemUTC());
+        LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0");
+        UpdateService service = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC());
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
 
         // Malformed asset URL degrades gracefully to CHECK_FAILED instead of uncaught exception (fresh instance bypasses 5-min cache)
@@ -347,8 +452,8 @@ class UpdateFeatureTest {
                   "assets": [{"name":"ledger-cli.jar","browser_download_url":"http://[::1","size":10}]
                 }
                 """);
-        UpdateService freshService = new UpdateService(localProps, new GitHubReleaseClient(localProps, testRestClient(), mapper),
-                new ChecksumVerifier(), new FileUpdateQueue(localProps), Clock.systemUTC());
+        UpdateService freshService = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC());
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
 
@@ -378,7 +483,7 @@ class UpdateFeatureTest {
         http.start();
         try {
             String base = "http://127.0.0.1:" + http.getAddress().getPort();
-            LedgerAdminProperties p = props(base, tempDir.resolve("cache"), "4.2.0", 12);
+            LedgerAdminProperties p = props(base, tempDir.resolve("cache"), "4.2.0");
 
             AtomicReference<java.time.Instant> now = new AtomicReference<>(java.time.Instant.parse("2026-11-26T00:00:00Z"));
             Clock mutableClock = new Clock() {
@@ -397,8 +502,8 @@ class UpdateFeatureTest {
                     return now.get();
                 }
             };
-            UpdateService service = new UpdateService(p, new GitHubReleaseClient(p, testRestClient(), mapper),
-                    new ChecksumVerifier(), new FileUpdateQueue(p), mutableClock);
+            UpdateService service = new UpdateService(p, schema(12), new GitHubReleaseClient(p, schema(12), testRestClient(), mapper),
+                    signedByTestKey(), new FileUpdateQueue(p), mutableClock);
 
             // First inspect fetches once; second inspect within 5 minutes hits cache
             assertThat(service.inspect().latestVersion()).isEqualTo("4.2.1");
@@ -445,7 +550,7 @@ class UpdateFeatureTest {
             Files.writeString(statusDir.resolve("status.properties"),
                     "\uFEFFstate=ROLLED_BACK\ntargetVersion=4.1.2\nupdatedAt=2026-11-26T12:05:00Z\ndetail=healthz timeout\n",
                     StandardCharsets.UTF_8);
-            UpdateStatus read = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0", 11))
+            UpdateStatus read = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0"))
                     .readStatus();
             assertThat(read.state()).isEqualTo(UpdateStatus.State.ROLLED_BACK);
             assertThat(read.targetVersion()).isEqualTo("4.1.2");
@@ -454,7 +559,7 @@ class UpdateFeatureTest {
             Files.writeString(statusDir.resolve("status.properties"),
                     "state=FAILED\ndetail=C:\\ProgramData\\veridger\\etc\\update\\bad\n",
                     StandardCharsets.UTF_8);
-            UpdateStatus malformed = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0", 11))
+            UpdateStatus malformed = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0"))
                     .readStatus();
             assertThat(malformed.state()).isEqualTo(UpdateStatus.State.IDLE);
         } finally {
@@ -467,7 +572,7 @@ class UpdateFeatureTest {
     @DisplayName("UPD-07: FileUpdateQueue creates verification directories inside its private update dir (never /tmp) and GitHubReleaseClient.downloadBytes enforces maxBytes in memory")
     void upd07_privateVerificationDirectoryAndBoundedMemoryDownload(@TempDir Path workDir) throws Exception {
         Path updateDir = workDir.resolve("update");
-        FileUpdateQueue queue = new FileUpdateQueue(props("https://api.github.com", updateDir, "4.3.1", 13));
+        FileUpdateQueue queue = new FileUpdateQueue(props("https://api.github.com", updateDir, "4.3.1"));
         Path verifyDir = queue.createVerificationDirectory();
         try {
             assertThat(verifyDir.getParent()).isEqualTo(updateDir.toAbsolutePath().normalize());
@@ -495,8 +600,8 @@ class UpdateFeatureTest {
             });
             http.start();
             String base = "http://127.0.0.1:" + http.getAddress().getPort();
-            LedgerAdminProperties localProps = props(base, updateDir, "4.3.1", 13);
-            GitHubReleaseClient client = new GitHubReleaseClient(localProps, testRestClient(), mapper);
+            LedgerAdminProperties localProps = props(base, updateDir, "4.3.1");
+            GitHubReleaseClient client = new GitHubReleaseClient(localProps, schema(13), testRestClient(), mapper);
             assertThat(client.downloadBytes(URI.create(base + "/small"), 64)).isEqualTo(small);
             assertThatThrownBy(() -> client.downloadBytes(URI.create(base + "/huge"), 64))
                     .isInstanceOf(IOException.class)

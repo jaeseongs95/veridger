@@ -13,6 +13,13 @@ public final class UploadCommands {
     private UploadCommands() {
     }
 
+    /**
+     * What a signed upload ticket binds a transfer to besides the author and the upload: the attachment and the declared size and
+     * SHA-256 of the file. The ticket is signed, so a mismatch with the upload row is not expected; it is checked anyway.
+     */
+    public record TicketBinding(String attachmentId, long size, String sha256) {
+    }
+
     /** One file declared in an {@code artifact-begin} request. */
     public record BeginFile(String fileName, String mediaType, long size, String sha256) {
     }
@@ -21,12 +28,16 @@ public final class UploadCommands {
     public record Begin(String operationKey, List<BeginFile> files, String purpose) {
     }
 
-    /** One staged file upload created by {@code artifact-begin}. */
-    public record BegunFile(int seq, String uploadId) {
+    /** One staged file upload created by {@code artifact-begin}, with the size and SHA-256 the upload is bound to. */
+    public record BegunFile(int seq, String uploadId, long size, String sha256) {
     }
 
-    /** Result of {@code artifact-begin}: shared {@code attachmentId} plus ordered per-file {@code uploadId}s. */
-    public record Begun(String attachmentId, List<BegunFile> files, int maxChunkBytes, Instant expiresAt) {
+    /**
+     * Result of {@code artifact-begin}: shared {@code attachmentId} plus ordered per-file {@code uploadId}s;
+     * {@code owner} is the author that owns the upload.
+     */
+    public record Begun(String attachmentId, List<BegunFile> files, int maxChunkBytes, Instant expiresAt,
+            String owner) {
     }
 
     /** Upload one chunk of a staged file. */

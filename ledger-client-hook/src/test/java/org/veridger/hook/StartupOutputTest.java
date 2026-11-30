@@ -35,6 +35,15 @@ class StartupOutputTest {
         assertThat(run.exit()).isZero();
     }
 
+    @Test
+    @DisplayName("HK-050 real main: host-key prints exactly its three lines and nothing before or after them")
+    void hostKeyIsThreeLinesAlone(HookJar jar) throws IOException {
+        Run run = jar.run(NOTHING, "host-key", "ledger");
+        assertThat(run.stderr()).as("stderr bytes").isEmpty();
+        assertThat(run.exit()).isZero();
+        assertThat(run.out()).matches("server: ledger\npublic-key: [A-Za-z0-9+/=]+\nfingerprint: [0-9a-f]{64}\n");
+    }
+
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main: a stamped answer on stdout is one JSON document and its line feed, from the first byte to the last")

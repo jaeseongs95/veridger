@@ -52,11 +52,12 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private final URI latestUri;
     private final boolean requireHttps;
     private final Set<String> allowedHosts;
-    private final int currentSchemaVersion;
+    private final SchemaVersionSource schema;
 
-    public GitHubReleaseClient(LedgerAdminProperties properties,
+    public GitHubReleaseClient(LedgerAdminProperties properties, SchemaVersionSource schema,
             @Qualifier("updateRestClient") RestClient client, JsonMapper mapper) {
         this.client = client;
+        this.schema = schema;
         this.mapper = mapper;
         LedgerAdminProperties.Update cfg = properties.update();
         String base = cfg.apiBaseUrl().endsWith("/")
@@ -70,7 +71,6 @@ public final class GitHubReleaseClient implements ReleaseClient {
             hosts.add(apiHost.toLowerCase(Locale.ROOT));
         }
         this.allowedHosts = Set.copyOf(hosts);
-        this.currentSchemaVersion = cfg.currentSchemaVersion();
     }
 
     @Override
@@ -122,7 +122,7 @@ public final class GitHubReleaseClient implements ReleaseClient {
             }
         }
         String htmlUrl = sanitizeHtmlUrl(dto.html_url());
-        int requiredSchema = parseRequiredSchema(dto.body(), currentSchemaVersion);
+        int requiredSchema = parseRequiredSchema(dto.body(), schema.current());
         return new ReleaseInfo(dto.tag_name(), version, htmlUrl, assets, requiredSchema);
     }
 

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.files;
+
+import java.io.IOException;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.GroupPrincipal;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * The owner, the group and the mode of a path on a file system with POSIX permissions ({@link FileKind#POSIX}): what an installer
+ * gives to the folders of a host, and what it reads first so that a failed run can put it back. The view of the file system is
+ * taken here and nowhere else (rule ARC-033). Every read and change is of the path itself and refuses a symbolic link
+ * ({@link LinkOption#NOFOLLOW_LINKS}), so that a link never leads a change to what it points at.
+ */
+public final class PosixAccess {
+
+    /** The owner, the group and the mode of a path, as {@link #read} found them. */
+    public record State(UserPrincipal owner, GroupPrincipal group, Set<PosixFilePermission> mode) {
+    }
+
+    private PosixAccess() {
+    }
+
+    /**
+     * Gives {@code path} {@code mode} and, when they are given, the owner and the group, as {@code install -m -o -g} did.
+     *
+     * @throws FileSystemException when {@code path} is a symbolic link
+     */
+    public static void give(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
+        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (view.readAttributes().isSymbolicLink()) {
+            throw new FileSystemException(path.toString(), null, "symbolic link");
+        }
+        if (owner != null) {
+            view.setOwner(owner);
+        }
+        if (group != null) {
+            view.setGroup(group);
+        }
+        FileModes.apply(path, mode);
+    }
+
+    /** The owner, the group and the mode of {@code path}; nothing is changed by reading. */
+    public static State read(Path path) throws IOException {
+        PosixFileAttributes attributes = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        return new State(attributes.owner(), attributes.group(), attributes.permissions());
+    }
+
+    /**
+     * Puts the owner, the group and the mode of {@code path} back as {@link #read} found them; what is as it was is not touched.
+     *
+     * @throws FileSystemException when {@code path} is now a symbolic link
+     */
+    public static void restore(Path path, State saved) throws IOException {
+        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributes now = view.readAttributes();
+        if (now.isSymbolicLink()) {
+            throw new FileSystemException(path.toString(), null, "symbolic link");
+        }
+        if (!Objects.equals(now.owner(), saved.owner())) {
+            view.setOwner(saved.owner());
+        }
+        if (!Objects.equals(now.group(), saved.group())) {
+            view.setGroup(saved.group());
+        }
+        FileModes.apply(path, saved.mode());
+    }
+}

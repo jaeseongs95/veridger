@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.veridger.application.gate.AuthorAttestationVerifier;
+import org.veridger.application.gate.AttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -37,7 +37,9 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OperationKey;
 
 /**
- * Direct host-stamped {@code <vendor>:<session_id>} attestation gate tests ({@link AuthorAttestationVerifier}).
+ * The attestation gate of the services: a plain {@code <vendor>:<session_id>} of a test is signed with the host key of the
+ * test PC by the stand-in of the hook ({@code SigningAttestationVerifier}) and checked by the real verifier on every call
+ * ({@link AttestationVerifier}); the tokens of the verification itself are in {@code HostKeyAttestationTest}.
  */
 @LedgerServiceTest
 class AttestationGateTest {
@@ -63,7 +65,7 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("granted author writes directly with plain <vendor>:<session_id> attestation")
+    @DisplayName("a granted author writes with an attestation signed by the host key of its PC")
     void plainAuthorWritesDirectly(Scenario s) {
         String author = s.actorWith("issue");
         String operationKey = newOperationKey();
@@ -73,13 +75,18 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("missing attestation is HOST_ATTESTATION_REQUIRED and malformed text is AUTHOR_ID_FORMAT")
+    @DisplayName("missing attestation is HOST_ATTESTATION_REQUIRED, a malformed author is AUTHOR_ID_FORMAT and a malformed token is ATTESTATION_MALFORMED")
     void missingAndMalformedAttestationsRefused(Scenario s) {
-        AuthorAttestationVerifier verifier = s.bean(AuthorAttestationVerifier.class);
+        AttestationVerifier verifier = s.bean(AttestationVerifier.class);
         Expect.failure(() -> verifier.verify(null, CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.failure(() -> verifier.verify("   ", CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
-        for (String text : List.of("claude", "user:someone", "claude:bad id", "ala3.a.b.c.d.e.f", "pgla2.x")) {
+        for (String text : List.of("claude", "user:someone", "claude:bad id")) {
             LedgerException failure = Expect.failure(() -> verifier.verify(text, CALL, ""), TrustCode.AUTHOR_ID_FORMAT);
+            assertThat(failure.args()).isEmpty();
+            assertThat(Expect.message(failure)).doesNotContain(text);
+        }
+        for (String text : List.of("ala3.a.b.c.d.e.f", "pgla2.x")) {
+            LedgerException failure = Expect.failure(() -> verifier.verify(text, CALL, ""), TrustCode.ATTESTATION_MALFORMED);
             assertThat(failure.args()).isEmpty();
             assertThat(Expect.message(failure)).doesNotContain(text);
         }
@@ -109,7 +116,7 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("operationKey idempotency and conflict still hold with direct author attestation")
+    @DisplayName("operationKey idempotency and conflict hold with the signed attestation: the same call again is the stored answer and writes nothing")
     void operationKeyIdempotencyAndConflict(Scenario s) {
         String author = s.actorWith("issue");
         String operationKey = newOperationKey();
@@ -171,7 +178,7 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("whoami and review work directly with plain <vendor>:<session_id> attestation")
+    @DisplayName("whoami and review work with the signed attestation")
     void whoamiAndReview(Scenario s) {
         String author = s.actorWith("issue");
         WhoamiService whoami = s.bean(WhoamiService.class);

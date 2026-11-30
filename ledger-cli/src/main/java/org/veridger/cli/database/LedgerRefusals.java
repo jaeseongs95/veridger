@@ -4,41 +4,81 @@ package org.veridger.cli.database;
 
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.springframework.stereotype.Component;
 
 /**
  * The one place where a refusal of the ledger becomes the refusal of the CLI. The kind of refusal is an exhaustive switch
- * over the sealed {@link LedgerException} (a new kind does not compile until it is dealt with here). No value the owner
- * typed is part of a message.
+ * over the sealed {@link LedgerException} (a new kind does not compile until it is dealt with here), and what the owner asked
+ * for ({@link Context}) decides which CLI code a refusal of the host keys becomes. No value the owner typed is part of a
+ * message.
  */
 @Component
 public final class LedgerRefusals {
 
     /** What the command was doing when the ledger refused. */
     public enum Context {
-        /** Any command: the refusal is LEDGER_REFUSED with its code. */
-        GENERIC
+        /** Any other command: the refusal is LEDGER_REFUSED with its code. */
+        GENERIC,
+        /** {@code host-key-register}. */
+        HOST_KEY_REGISTER,
+        /** {@code host-key-revoke}. */
+        HOST_KEY_REVOKE,
+        /** {@code passkey-code}: a live passkey refuses a code that could not be used (one passkey is allowed). */
+        PASSKEY_CODE
     }
 
     public FailureException translate(LedgerException refused, Context context) {
         return switch (refused) {
-            case ConflictException conflict -> generic(conflict);
-            case LookupException lookup -> generic(lookup);
-            case ValidationException invalid -> generic(invalid);
+            case ConflictException conflict -> conflict(conflict, context);
+            case LookupException lookup -> lookup(lookup, context);
+            case ValidationException invalid -> validation(invalid, context);
             case TrustException trust -> generic(trust);
             case InfrastructureException infrastructure -> generic(infrastructure);
             case TransitionException transition -> generic(transition);
-            case AdminException admin -> generic(admin);
+            case AdminException admin -> admin(admin, context);
         };
+    }
+
+    private static FailureException admin(AdminException refused, Context context) {
+        if (context == Context.PASSKEY_CODE && refused.code() == AdminCode.PASSKEY_ALREADY_REGISTERED) {
+            return new FailureException(ErrorCode.PASSKEY_ALREADY_REGISTERED, refused);
+        }
+        return generic(refused);
+    }
+
+    private static FailureException conflict(ConflictException refused, Context context) {
+        if (context == Context.HOST_KEY_REGISTER && refused.code() == ConflictCode.DUPLICATE_KEY) {
+            return new FailureException(ErrorCode.HOST_KEY_IN_USE, refused);
+        }
+        return generic(refused);
+    }
+
+    private static FailureException lookup(LookupException refused, Context context) {
+        if (context == Context.HOST_KEY_REVOKE && refused.code() == LookupCode.NOT_FOUND) {
+            return new FailureException(ErrorCode.NO_LIVE_HOST_KEY, refused);
+        }
+        return generic(refused);
+    }
+
+    private static FailureException validation(ValidationException refused, Context context) {
+        if (context == Context.HOST_KEY_REGISTER && refused.code() == ValidationCode.VALIDATION_FAILED
+                && refused.args().contains("label")) {
+            return new FailureException(ErrorCode.INVALID_HOST_LABEL, refused);
+        }
+        return generic(refused);
     }
 
     /** LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value). */

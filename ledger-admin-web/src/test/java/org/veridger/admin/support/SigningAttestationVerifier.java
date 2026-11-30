@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.support;
+
+import java.time.Clock;
+import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.gate.AttestationVerifier;
+import org.veridger.application.gate.SignedAttestationVerifier;
+import org.veridger.application.gate.ToolCall;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.testing.TestOwners;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * The service tests call the services with the plain author of a test ({@code claude:e2e-author}), as the services were
+ * called before attestations were signed. This class stands in for the hook of the test PC: a plain value is signed with
+ * the host key of the context (registered as the owner does, in a transaction of its own, the first time it is needed) and
+ * then checked by the real {@link SignedAttestationVerifier}, so every call of a service test runs the whole verification:
+ * key lookup, signature, binding, window. A value that already is a token (a test of the verification itself), a missing
+ * value and a blank value are passed to the real verifier as they are.
+ *
+ * <p>A plain value that has no author format is signed like any other: the author format check of the verifier comes
+ * first and refuses it, as it did before.
+ */
+public final class SigningAttestationVerifier implements AttestationVerifier {
+
+    /** The tool of a call that is not made through a tool binding (the service tests call the services directly). */
+    static final String DIRECT_TOOL = "ledger_service_test";
+
+    private final SignedAttestationVerifier real;
+    private final TestKeyRing keys;
+    private final Clock clock;
+    private final HostKeyService hostKeys;
+    private final TransactionTemplate ownTransaction;
+    private volatile boolean enrolled;
+
+    SigningAttestationVerifier(SignedAttestationVerifier real, TestKeyRing keys, Clock clock, HostKeyService hostKeys,
+            PlatformTransactionManager transactions) {
+        this.real = real;
+        this.keys = keys;
+        this.clock = clock;
+        this.hostKeys = hostKeys;
+        this.ownTransaction = new TransactionTemplate(transactions,
+                new DefaultTransactionDefinition(TransactionDefinition.PROPAGATION_REQUIRES_NEW));
+    }
+
+    @Override
+    public Proof prove(String presented, ToolCall call, String operationKey) {
+        return check(presented, call, operationKey, false);
+    }
+
+    @Override
+    public AuthorId verifyForWrite(String presented, ToolCall call, String operationKey) {
+        return check(presented, call, operationKey, true).requireAuthor();
+    }
+
+    private Proof check(String presented, ToolCall call, String operationKey, boolean write) {
+        if (presented == null || presented.isBlank() || isTokenLike(presented)) {
+            return verifyWith(presented, call, operationKey, write);
+        }
+        enroll();
+        // a call that is not made through a tool binding is signed for the tool and the digest of the direct calls
+        ToolCall.Digested signed = switch (call) {
+            case ToolCall.Outside outside -> new ToolCall.Digested(DIRECT_TOOL, TestKeyRing.DIRECT_DIGEST);
+            case ToolCall.Named named -> new ToolCall.Digested(named.tool(), TestKeyRing.DIRECT_DIGEST);
+            case ToolCall.Digested digested -> digested;
+        };
+        String token = keys.token(presented, signed.tool(), operationKey == null ? "" : operationKey,
+                signed.argumentsDigest(), clock.instant());
+        return verifyWith(token, signed, operationKey, write);
+    }
+
+    /** A value that a test made as a token (or as something meant for one): it goes to the real verifier unchanged. */
+    private static boolean isTokenLike(String presented) {
+        int dot = presented.indexOf('.');
+        int colon = presented.indexOf(':');
+        return dot > 0 && (colon < 0 || dot < colon);
+    }
+
+    private Proof verifyWith(String token, ToolCall call, String operationKey, boolean write) {
+        return write ? new Proof.Proven(real.verifyForWrite(token, call, operationKey))
+                : real.prove(token, call, operationKey);
+    }
+
+    /**
+     * Registers the host key of the context as the owner would (once per context): the transaction of its own commits at
+     * once, so a rollback of the service call that needs the key does not take the key with it.
+     */
+    public void enroll() {
+        if (!enrolled) {
+            synchronized (this) {
+                if (!enrolled) {
+                    ownTransaction.executeWithoutResult(status -> hostKeys.register(new HostKeyService.RegisterCommand(
+                            "test-" + keys.keyId().substring(0, 12), keys.publicKey(), null), TestOwners.OWNER));
+                    enrolled = true;
+                }
+            }
+        }
+    }
+}

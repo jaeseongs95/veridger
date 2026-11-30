@@ -25,8 +25,8 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Orchestrates Veridger release checks, schema-compatibility gating, SHA-256 artifact verification, and staging of
- * least-privilege OS update requests.
+ * Orchestrates Veridger release checks, schema-compatibility gating, verification of the release signature of
+ * {@code SHA256SUMS} and of the SHA-256 digest of every artifact, and staging of least-privilege OS update requests.
  */
 @Service
 public final class UpdateService {
@@ -35,7 +35,10 @@ public final class UpdateService {
     public static final List<String> SERVER_JARS = List.of(
             "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar");
     private static final String SHA256SUMS = "SHA256SUMS";
+    /** The OpenSSH signature of {@code SHA256SUMS}, made with the release key by the release workflow. */
+    private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";
     private static final long MAX_SUMS_BYTES = 1_048_576L;
+    private static final long MAX_SIGNATURE_BYTES = 16_384L;
     private static final long MAX_JAR_BYTES = 134_217_728L;
     private static final Duration INSPECT_CACHE_TTL = Duration.ofMinutes(5);
 
@@ -65,6 +68,7 @@ public final class UpdateService {
 
     private final LedgerAdminProperties.Update config;
     private final String currentVersion;
+    private final SchemaVersionSource schema;
     private final ReleaseClient releases;
     private final ChecksumVerifier verifier;
     private final UpdateQueue queue;
@@ -72,21 +76,22 @@ public final class UpdateService {
     private final ReentrantLock applyLock = new ReentrantLock();
     private final AtomicReference<CachedRelease> latestCache = new AtomicReference<>();
 
-    public UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
-            UpdateQueue queue, Clock clock) {
-        this(properties, releases, verifier, queue, clock, properties.update().currentVersion());
+    public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock) {
+        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion());
     }
 
     @Autowired
-    public UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
-            UpdateQueue queue, Clock clock, BuildProperties build) {
-        this(properties, releases, verifier, queue, clock, build.getVersion());
+    public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build) {
+        this(properties, schema, releases, verifier, queue, clock, build.getVersion());
     }
 
-    private UpdateService(LedgerAdminProperties properties, ReleaseClient releases, ChecksumVerifier verifier,
-            UpdateQueue queue, Clock clock, String currentVersion) {
+    private UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, String currentVersion) {
         this.config = properties.update();
         this.currentVersion = currentVersion;
+        this.schema = schema;
         this.releases = releases;
         this.verifier = verifier;
         this.queue = queue;
@@ -101,9 +106,10 @@ public final class UpdateService {
      */
     public UpdateView inspect() {
         UpdateStatus status = queue.readStatus();
+        int currentSchema = schema.current();
         if (!config.enabled()) {
-            return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
-                    Availability.DISABLED, "", "", config.currentSchemaVersion(), false, status);
+            return new UpdateView(currentVersion, currentSchema, config.repository(),
+                    Availability.DISABLED, "", "", currentSchema, false, status);
         }
         SemVer current = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
         ReleaseInfo latest;
@@ -111,13 +117,13 @@ public final class UpdateService {
             latest = latestCached();
         } catch (IOException e) {
             LOG.warn("could not check latest Veridger release for {}", config.repository(), e);
-            return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
-                    Availability.CHECK_FAILED, "", "", config.currentSchemaVersion(), false, status);
+            return new UpdateView(currentVersion, currentSchema, config.repository(),
+                    Availability.CHECK_FAILED, "", "", currentSchema, false, status);
         }
-        Availability availability = classify(current, latest);
+        Availability availability = classify(current, latest, currentSchema);
         boolean canApply = availability == Availability.UPDATE_AVAILABLE
                 && status.state() != UpdateStatus.State.PENDING && status.state() != UpdateStatus.State.RECOVERY_REQUIRED;
-        return new UpdateView(currentVersion, config.currentSchemaVersion(), config.repository(),
+        return new UpdateView(currentVersion, currentSchema, config.repository(),
                 availability, latest.version().text(), latest.htmlUrl(), latest.requiredSchemaVersion(),
                 canApply, status);
     }
@@ -166,7 +172,7 @@ public final class UpdateService {
             LOG.warn("update aborted: could not fetch latest release", e);
             return new ApplyResult(false, "updates.error.checkFailed", "");
         }
-        Availability availability = classify(current, latest);
+        Availability availability = classify(current, latest, schema.current());
         if (availability == Availability.UP_TO_DATE) {
             return new ApplyResult(false, "updates.error.upToDate", latest.version().text());
         }
@@ -183,6 +189,11 @@ public final class UpdateService {
             LOG.warn("update aborted: release {} is missing {}", latest.tagName(), SHA256SUMS);
             return new ApplyResult(false, "updates.error.missingAssets", latest.version().text());
         }
+        ReleaseAsset signatureAsset = assetByName.get(SHA256SUMS_SIGNATURE);
+        if (signatureAsset == null) {
+            LOG.warn("update aborted: release {} is not signed ({} is missing)", latest.tagName(), SHA256SUMS_SIGNATURE);
+            return new ApplyResult(false, "updates.error.signatureFailed", latest.version().text());
+        }
         Map<String, ReleaseAsset> jarAssets = new LinkedHashMap<>();
         for (String jarName : SERVER_JARS) {
             ReleaseAsset asset = assetByName.get(jarName);
@@ -197,6 +208,10 @@ public final class UpdateService {
         try {
             byte[] sumsBytes = releases.downloadBytes(sumsAsset.downloadUrl(), MAX_SUMS_BYTES);
             String sumsText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(sumsBytes)).toString();
+            if (!signatureIsValid(sumsBytes, signatureAsset) || !namesRelease(sumsText, latest.tagName())) {
+                LOG.warn("update aborted: the signature of {} of release {} is not valid for it", SHA256SUMS, latest.tagName());
+                return new ApplyResult(false, "updates.error.signatureFailed", latest.version().text());
+            }
             Map<String, String> expectedHashes = verifier.parseManifest(sumsText);
 
             tempDir = queue.createVerificationDirectory();
@@ -226,12 +241,35 @@ public final class UpdateService {
         }
     }
 
-    private Availability classify(SemVer current, ReleaseInfo latest) {
+    /** Whether the signature asset is a signature of the manifest made with the release key; a failed download is a failure. */
+    private boolean signatureIsValid(byte[] sumsBytes, ReleaseAsset signatureAsset) {
+        try {
+            byte[] signature = releases.downloadBytes(signatureAsset.downloadUrl(), MAX_SIGNATURE_BYTES);
+            verifier.verifyManifestSignature(sumsBytes, signature);
+            return true;
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.warn("the release signature could not be verified", e);
+            return false;
+        }
+    }
+
+    /** Whether the signed manifest is the one of this release and not of another that was signed too (no rollback). */
+    private boolean namesRelease(String sumsText, String tagName) {
+        try {
+            verifier.verifyManifestRelease(sumsText, tagName);
+            return true;
+        } catch (IOException e) {
+            LOG.warn("the signed SHA256SUMS is not the one of release {}", tagName, e);
+            return false;
+        }
+    }
+
+    private Availability classify(SemVer current, ReleaseInfo latest, int currentSchema) {
         if (!latest.version().isNewerThan(current)) {
             return Availability.UP_TO_DATE;
         }
         if (latest.version().isMajorUpgradeFrom(current)
-                || (latest.requiredSchemaVersion() > config.currentSchemaVersion() && !canMigrateSchema())) {
+                || (latest.requiredSchemaVersion() > currentSchema && !canMigrateSchema())) {
             return Availability.SCHEMA_MIGRATION_REQUIRED;
         }
         return Availability.UPDATE_AVAILABLE;

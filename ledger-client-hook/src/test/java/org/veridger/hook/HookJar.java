@@ -32,9 +32,6 @@ final class HookJar {
     /** One start: what the process wrote and how long it took from start to exit. */
     record Timed(Run run, long millis) {}
 
-    /** How long a resident program of a test waits for a call before it ends by itself, if the test does not end it first. */
-    static final String SAFETY_IDLE_TIMEOUT = "PT2M";
-
     private final Path work;
     private final Path home;
     private final Path keyDirectory;
@@ -110,7 +107,7 @@ final class HookJar {
 
     /**
      * The process builder of a start, with the command of the host (the JVM options of hooks.json), the home folder of the
-     * workspace, the key folder and the safety idle timeout; the caller chooses the streams.
+     * workspace and the key folder; the caller chooses the streams.
      */
     ProcessBuilder builder(Path javaExecutable, List<String> jvmArgs, Map<String, String> env, Path cwd, String... args) {
         List<String> command = new ArrayList<>();
@@ -124,7 +121,6 @@ final class HookJar {
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
         List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
         builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
-        builder.environment().put("LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT", SAFETY_IDLE_TIMEOUT);
         // the start line of every resident program (INFO) is how the tests count the starts (Residents.startsOf)
         builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
         builder.environment().putAll(env);
@@ -140,6 +136,14 @@ final class HookJar {
         return start(stdin, args).run();
     }
 
+    /**
+     * The word {@code start}, as the installation runs it: the resident program of this home and key folder runs and is ready
+     * when the process returns. The tests that time a call to a running program prepare it with this word.
+     */
+    Run startResident() throws IOException {
+        return run(new byte[0], "start");
+    }
+
     /** The working directories of the processes started so far (each one was empty when its process started). */
     List<Path> workingDirectories() throws IOException {
         try (var entries = Files.list(work)) {
@@ -147,7 +151,12 @@ final class HookJar {
         }
     }
 
+    /**
+     * Checks the attestation of the last start of a direct call with the standard host id: the token is issued between
+     * the start and the end of that process, and verified with the public key of the host key in the key folder.
+     */
     Attestations.Stamp stamp(HostScenario host, String op, JsonNode sent, Run run) {
-        return Attestations.verify(host.author(HookFixture.HOST_ID), op, sent, host.stampedPart(run));
+        return Attestations.verify(keyDirectory, new Attestations.Window(startedAt, finishedAt + 1), host.server(),
+                host.author(HookFixture.HOST_ID), op, sent, host.stampedPart(run));
     }
 }

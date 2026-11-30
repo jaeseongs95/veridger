@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.hookclient.ResidentAddress;
+
+/**
+ * I-0122: the installation and the update start the resident program, which is a server that runs until it is stopped. The two
+ * installers of {@code deploy/} run for real here, with the built jars, in a home folder of the test (the home folder of the
+ * Java processes is a wrapper of the test that puts {@code -Duser.home} in front, {@code HOME}/{@code USERPROFILE}, the data
+ * folder and the key folder are the test's own): the real home folder, the real settings of the hosts and the real program
+ * of the user are never touched. The wrapper writes the last argument of every call of the installer to a log, so that the order
+ * of the steps is seen: the old program is stopped, the new one is started, then the smoke test of each host runs.
+ */
+@ExtendWith(HookExtension.class)
+class InstallScriptStartsResidentTest {
+
+    private static final Path DEPLOY = Path.of(System.getProperty("ledger.deploy.dir"));
+
+    @Test
+    @DisplayName("INS-054 (I-0122) the installer (install-hook.cmd on Windows, install-hook.sh elsewhere) leaves the resident program running: stop, then start, then the smoke tests; an update (second run) replaces the program the same way")
+    void theInstallerLeavesTheResidentProgramRunning(TestWorkspace workspace) throws Exception {
+        FileSystem fs = workspace.root().getFileSystem();
+        boolean windows = fs.supportedFileAttributeViews().contains("acl") && !fs.supportedFileAttributeViews().contains("posix");
+        Path home = Files.createDirectories(workspace.home());
+        Path log = workspace.root().resolve("java-calls.log");
+        Path jars = HookJar.JAR.getParent();
+        Path wrapper = windows ? windowsWrapper(workspace, log) : posixWrapper(workspace, log);
+        List<String> command = windows
+                ? List.of("cmd.exe", "/d", "/c", windowsRunner(workspace, jars, wrapper).toString())
+                : List.of("sh", DEPLOY.resolve("install-hook.sh").toString(), "--hosts=codex", "--jars=" + jars,
+                        "--java=" + wrapper);
+        if (!windows) {
+            Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
+                    "needs a POSIX sh with python3 and base64");
+        }
+
+        assertThat(Residents.running(home)).as("nothing runs before the installation").isEmpty();
+        String first = install(workspace, command, windows);
+        ResidentAddress installed = Residents.running(home).getFirst();
+        assertThat(Residents.running(home)).as("the installation left one resident program running: %s", first).hasSize(1);
+        assertThat(Residents.startsOf(home)).as("one start in all: the installer started it, the smoke test found it").isEqualTo(1);
+        List<String> calls = Files.readAllLines(log);
+        assertThat(calls).as("the last argument of every call of Java").contains("stop", "start", "codex");
+        assertThat(calls.indexOf("start")).as("start comes after stop").isGreaterThan(calls.indexOf("stop"));
+        assertThat(calls.indexOf("codex")).as("the smoke test comes after start").isGreaterThan(calls.indexOf("start"));
+
+        String second = install(workspace, command, windows);
+        List<ResidentAddress> after = Residents.running(home);
+        assertThat(after).as("the update left one resident program running: %s", second).hasSize(1);
+        assertThat(after.getFirst().pid()).as("a new program: the old one was stopped").isNotEqualTo(installed.pid());
+        assertThat(Residents.isLive(installed)).as("the program of the first installation has ended").isFalse();
+    }
+
+    /** One run of the installer; fails the test with its output if it does not end with exit 0. */
+    private static String install(TestWorkspace workspace, List<String> command, boolean windows) throws Exception {
+        Path out = workspace.root().resolve("install-" + System.nanoTime() + ".out");
+        ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
+                .redirectOutput(out.toFile());
+        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
+        builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
+        if (windows) {
+            builder.environment().put("USERPROFILE", workspace.home().toString());
+            builder.environment().put("LOCALAPPDATA", workspace.root().resolve("local").toString());
+        } else {
+            builder.environment().put("HOME", workspace.home().toString());
+            builder.environment().put("XDG_DATA_HOME", workspace.root().resolve("data").toString());
+        }
+        Process process = builder.start();
+        if (!process.waitFor(120, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("the installer did not finish in 120 s: " + Files.readString(out, StandardCharsets.UTF_8));
+        }
+        String text = Files.readString(out, StandardCharsets.UTF_8);
+        assertThat(process.exitValue()).as(text).isZero();
+        return text;
+    }
+
+    private static boolean runs(List<String> command) {
+        try {
+            Process process = new ProcessBuilder(command).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            return process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0;
+        } catch (IOException | InterruptedException unavailable) {
+            if (unavailable instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        }
+    }
+
+    /** A Java of the test: logs the last argument, then runs the real Java of the tests with the home folder of the workspace. */
+    private static Path posixWrapper(TestWorkspace workspace, Path log) throws IOException {
+        Path wrapper = workspace.root().resolve("java-wrapper.sh");
+        Files.writeString(wrapper, "#!/bin/sh\nfor a; do last=$a; done\nprintf '%s\\n' \"$last\" >> \"" + log + "\"\nexec \""
+                + HookJar.JAVA + "\" -Duser.home=\"" + workspace.home() + "\" \"$@\"\n", StandardCharsets.UTF_8);
+        assertThat(wrapper.toFile().setExecutable(true)).isTrue();
+        return wrapper;
+    }
+
+    private static Path windowsWrapper(TestWorkspace workspace, Path log) throws IOException {
+        Path wrapper = workspace.root().resolve("java-wrapper.cmd");
+        Files.writeString(wrapper, "@echo off\r\nset \"last=\"\r\nfor %%A in (%*) do set \"last=%%~A\"\r\n>>\"" + log
+                + "\" echo %last%\r\n\"" + HookJar.JAVA + ".exe\" \"-Duser.home=" + workspace.home() + "\" %*\r\nexit /b %ERRORLEVEL%\r\n",
+                StandardCharsets.US_ASCII);
+        return wrapper;
+    }
+
+    private static Path windowsRunner(TestWorkspace workspace, Path jars, Path wrapper) throws IOException {
+        Path runner = workspace.root().resolve("run-install.cmd");
+        Files.writeString(runner, "@echo off\r\nchcp 65001>nul\r\ncall \"" + DEPLOY.resolve("install-hook.cmd")
+                + "\" --hosts=codex --jars=\"" + jars + "\" --java=\"" + wrapper + "\"\r\n", StandardCharsets.UTF_8);
+        return runner;
+    }
+}
