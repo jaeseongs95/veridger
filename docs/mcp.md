@@ -171,7 +171,7 @@ The session that opened an issue can review a fix made by someone else. An owner
 | `SESSION_NOT_GRANTED` | Confirm the session's live scope on the target project. |
 | `VERSION_CONFLICT` | Read the latest row version and review the changes before trying again. |
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
-| `VERIFY_NEEDS_REVIEWER_LOGIN` | Submit through the reviewer channel with its required permission. |
+| `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
 
 ## Attachments
