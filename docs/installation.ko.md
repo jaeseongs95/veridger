@@ -72,6 +72,8 @@
 | `ledger.attachments.upload-ttl` | 서버, CLI | 마지막 청크 뒤 업로드가 사는 시간, 기본 10m |
 | `ledger.attachments.orphan-grace` | 서버, CLI | 행 없는 파일(또는 대체된 파일)을 `attachments-check`가 `orphans/`로 옮기기 전 유예, 기본 24h |
 | `ledger.attachments.reaper-interval` | MCP 서버 | 만료된 업로드를 지우는 주기, 기본 1m |
+| `ledger.attachments.transfer.url` | MCP 서버 | 파일 전송에 쓸 이 서버의 주소, `https://<host>`(또는 `http://localhost:<port>`)이며 사용자 정보, 경로, 쿼리, 프래그먼트가 없어야 합니다. `artifact_begin`과 `artifact_read`가 클라이언트에 `transferUrl`로 주므로 `ledger-cli attachments-upload send`와 `attachments-download`에 `--url`이 필요 없습니다. 설치 프로그램은 `--mcp-host=<name>`이 있으면 `mcp.yaml`에 `https://<name>`을 씁니다. 옵션 없이 설치했거나 다른 주소를 쓰려면 `local.yaml`에 설정합니다. 설정하지 않으면 `transferUrl`은 `null`입니다 |
+| `ledger.attachments.transfer.mcp-chunks` | MCP 서버 | `artifact_chunk`가 파일 바이트를 받는지 여부, 기본 `false`입니다. 꺼져 있으면 도구는 `ARTIFACT_MCP_CHUNK_DISABLED`로 답하고 아무것도 저장하지 않으며 파일은 `ledger-cli attachments-upload`로 보냅니다. 서버로 가는 HTTP 경로가 없는 클라이언트를 위해 소유자만 `local.yaml`에서 `true`로 설정하며 MCP 서버를 재시작합니다 |
 | `ledger.secrets.home` | `ledger-cli` | 설정, 드라이버 등록, 드라이버 jar, 비밀 디렉터리를 담는 설치 디렉터리, 기본값은 Linux에서 `/etc/veridger`, Windows에서 `C:/ProgramData/veridger/etc`로, 그 호스트의 설치 프로그램이 두는 곳입니다 |
 | `ledger.secrets.directory` | `ledger-cli` | 비밀 디렉터리(폴더 `common`, `admin`, `mcp`, `tool`을 담으며 그 자체는 설정 트리가 아닙니다), 기본값은 `ledger.secrets.home` 아래 `secrets`(Linux에서 `/etc/veridger/secrets`) |
 | `ledger.secrets.instance` | `ledger-cli` | 기본 경로가 따르는 인스턴스 이름, 기본 `veridger` |
@@ -153,7 +155,7 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 | `--schema=<name>` | `ledger.schema.name`, 선택 |
 | `--mcp-port=<n>` | MCP 서버의 루프백 포트, 기본값 8765 |
 | `--admin-port=<n>` | 관리 웹의 루프백 포트, 기본값 8865 |
-| `--mcp-host=<host>` | 선택 옵션입니다. 운영자의 역방향 프록시가 MCP 서버를 위해 `Host` 헤더로 넘기는 호스트 이름 하나(소문자, 포트 없음)이며, MCP 서버의 `Host` 검사가 `127.0.0.1`과 `localhost`(항상 허용)에 더해 허용합니다. 주지 않으면 서버는 루프백으로만 접근합니다 |
+| `--mcp-host=<host>` | 선택 옵션입니다. 운영자의 역방향 프록시가 MCP 서버를 위해 `Host` 헤더로 넘기는 호스트 이름 하나(소문자, 포트 없음)이며, MCP 서버의 `Host` 검사가 `127.0.0.1`과 `localhost`(항상 허용)에 더해 허용합니다. 설치 프로그램은 첨부 전송에 쓸 서버 주소 `ledger.attachments.transfer.url`(`https://<host>`)도 `mcp.yaml`에 씁니다. 주지 않으면 서버는 루프백으로만 접근합니다 |
 | `--admin-host=<host>` | 선택 옵션이며 관리 웹에 대해 같은 뜻이고, `--mcp-host`와 다른 이름이어야 합니다. 이 옵션이 있으면 설치기가 `admin.yaml`에 `ledger.admin.passkey.rp-id`(그 이름)와 `ledger.admin.passkey.origins`(`https://<name>`)도 써서, 원격 설치의 passkey가 직접 고치지 않아도 동작합니다(다른 구성은 `local.yaml`에 `rp-id`와 `origins`를 지정) |
 | `--stdin` | 비밀번호를 터미널 대신 표준 입력에서 읽음. 먼저 앱 계정의 비밀번호(아직 저장되어 있지 않을 때만), 그다음 DDL 계정의 비밀번호. `docker login --password-stdin`과 같은 관례입니다 |
 

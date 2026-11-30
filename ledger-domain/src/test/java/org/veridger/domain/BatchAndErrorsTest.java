@@ -127,7 +127,8 @@ class BatchAndErrorsTest {
         // PCS-014: MANAGEMENT_PORT_SEPARATE (the start is refused with a port of the actuator of its own) is one more: 88
         // R6-F2: CONCURRENT_MODIFICATION (concurrent entity move/pin contention) is one more: 89
         // S-0006: PASSKEY_ALREADY_REGISTERED (one live passkey at most) is one more: 90
-        assertThat(codes).hasSize(90);
+        // I-0134: ARTIFACT_MCP_CHUNK_DISABLED (artifact_chunk is off unless the owner allows it) is one more: 91
+        assertThat(codes).hasSize(91);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
@@ -137,7 +138,8 @@ class BatchAndErrorsTest {
                 "ATTESTATION_TIME_WINDOW", "KEY_REPLACEMENT_NOT_CONFIRMED", "SESSION_KEY_REQUIRED", "ARTIFACT_UNSUPPORTED_PURPOSE", "ARTIFACT_CHUNK_CONFLICT",
                 "ARTIFACT_BUSY", "ARTIFACT_INCOMPLETE", "ARTIFACT_OPERATION_CONFLICT", "ARTIFACT_LIMIT",
                 "ARTIFACT_HASH_MISMATCH", "CHUNK_HASH_MISMATCH", "ARTIFACT_EXPIRED", "ARTIFACT_STORAGE_FULL", "ARTIFACT_NOT_FOUND",
-                "ARTIFACT_CORRUPTED", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR");
+                "ARTIFACT_CORRUPTED", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR",
+                "ARTIFACT_MCP_CHUNK_DISABLED");
         for (ErrorCode code : codes) {
             LedgerException e = exceptionFor(code);
             assertThat(e.code()).isEqualTo(code);

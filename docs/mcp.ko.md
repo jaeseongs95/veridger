@@ -29,11 +29,11 @@
 
 | 도구 | 내용 |
 |---|---|
-| `artifact_begin` | 순서가 있는 파일 목록(`files`, 필수 `operationKey`, 선택 `purpose` = `evidence`) 업로드를 시작하고, `attachments-upload send`용으로 파일마다 서명된 `uploadTicket`을 돌려줍니다 |
-| `artifact_chunk` | MCP 전용 클라이언트를 위해 다음 청크(최대 262144바이트, base64)를 `chunkSha256`과 함께 보냅니다. `uploadId`, `sequence`, `chunkSha256`으로 멱등입니다(`operationKey` 없음) |
+| `artifact_begin` | 순서가 있는 파일 목록(`files`, 필수 `operationKey`, 선택 `purpose` = `evidence`) 업로드를 시작하고, `attachments-upload send`용으로 파일마다 서명된 `uploadTicket`을 돌려주고, 서버 소유자가 설정했다면 그 전송에 쓸 서버 주소를 `transferUrl`로 돌려줍니다 |
+| `artifact_chunk` | MCP 전용 클라이언트를 위해 다음 청크(최대 262144바이트, base64)를 `chunkSha256`과 함께 보냅니다. `uploadId`, `sequence`, `chunkSha256`으로 멱등입니다(`operationKey` 없음). **기본값은 꺼짐입니다.** 서버 소유자가 `ledger.attachments.transfer.mcp-chunks`를 `true`로 설정하지 않으면 `ARTIFACT_MCP_CHUNK_DISABLED`로 거절하고 아무것도 저장하지 않습니다 |
 | `artifact_finish` | 선언한 파일 크기와 SHA-256을 모두 대조하고 첨부 번들을 봉인합니다. `attachmentId`로 멱등입니다(`operationKey` 없음) |
 | `artifact_status` | `uploadId`나 `attachmentId`의 상태, 크기, SHA-256, 만료, 진행률을 조회합니다(경로나 저장 키는 노출하지 않음) |
-| `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비하고, `attachments-download`용 5분짜리 `downloadTicket`을 돌려줍니다 |
+| `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비하고, `attachments-download`용 5분짜리 `downloadTicket`과 서버의 `transferUrl`(`artifact_begin`과 같음)을 돌려줍니다 |
 | `artifact_download_chunk` | MCP 전용 클라이언트를 위해 `artifact_read`가 준 `downloadTicket`으로 파일의 한 페이지(최대 262144바이트, base64 `data`)를 읽습니다. 티켓으로 인가하므로 클라이언트 훅이 서명하지 않습니다(`operationKey` 없음) |
 
 읽기 도구(증명과 부여가 필요하지 않습니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회입니다).
@@ -190,7 +190,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`를 실행하고 출력 JSON을
   권한이 있는 세션에서 `artifact_begin`에 전달합니다. 응답의 `data` 객체를 `staging.json`에 비공개로 저장합니다. 여기에 파일마다 서명된
   `uploadTicket`이 들어 있습니다.
-  `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<server-url>]`를 실행합니다.
+  `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<server-url>]`를 실행합니다. `--url`이 없으면 CLI는 staging 데이터의
+  `transferUrl`로 보냅니다(서버 주소 항목 참고).
   CLI는 파일별 업로드 티켓만으로, MCP 연결도 베어러 토큰도 브라우저 로그인도 없이, 서버의 `POST /attachments/upload-chunk`로 청크를 HTTP 전송합니다.
   파일 본문은 에이전트 컨텍스트를 거치지 않습니다.
   다시 실행하면 서버가 받은 위치(`GET /attachments/upload-chunk`)부터 이어 보내며, 첨부 ID와 각 파일의 SHA-256을 출력합니다.
@@ -199,7 +200,12 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   전송이 끝날 때까지 `staging.json`은 비공개로 보관합니다. 업로드 티켓이 그 자격입니다.
   `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file>`은 파일 하나를 같은 방식으로 전송합니다. 티켓은 파일의 첫 줄에서 읽고 파일이 `-`이면 표준 입력에서 읽으며, 프로세스 목록, 셸 기록, 도구 호출 기록에 남는 인자로는 받지 않습니다. 0바이트 파일은 청크 없이 보내며 `artifact_finish`가 봉인합니다. 청크에 `ARTIFACT_BUSY`가 돌아오면 3번(1, 2, 4초 간격) 다시 시도하고, 그래도 바쁘면 멈추며 같은 명령으로 이어서 보냅니다.
 - **서버 주소.** `--url`은 서버 주소 `scheme://host[:port]`입니다. `https://host/mcp` 같은 MCP 주소를 주면 `scheme://host[:port]`로 줄여 쓰므로 경로는 무시합니다.
-  생략하면 로컬 서버(`http://127.0.0.1:`과 설치한 MCP 포트)로 갑니다. 주소는 계획이나 티켓에서 가져오지 않으므로 위조한 계획이 티켓을 다른 호스트로 보낼 수 없습니다.
+  `--url`이 없으면 CLI는 `artifact_begin`이나 `artifact_read`가 준 data 객체의 `transferUrl`을 쓰고, 그것도 없으면 로컬 서버(`http://127.0.0.1:`과 설치한 MCP 포트)로 갑니다. `--url`이 항상 이깁니다.
+  서버는 `ledger.attachments.transfer.url`로 자기 주소를 압니다(설치 프로그램은 `--mcp-host=<name>`이 있으면 `mcp.yaml`에 `https://<name>`을 씁니다.
+  `--mcp-host` 없이 설치했다면 `local.yaml`에 직접 설정하거나 두지 않으며, 두지 않으면 `transferUrl`은 `null`입니다). data 객체의 주소는 `--url`과 똑같은 규칙을 지켜야 합니다.
+  `https`이거나, `localhost`, `127.0.0.0/8`, `::1`의 평문 `http`만 허용하며 사용자 정보, 쿼리, 프래그먼트가 없어야 합니다. 그 밖의 주소는 티켓이나 바이트를 보내기 전에
+  `ATTACHMENTS_TRANSFER_URL_INVALID`로 명령을 멈춥니다. 계획의 주소는 MCP 호출에 답한 서버의 진술일 뿐이므로, 누군가 data 객체를 바꾸면 다른 `https` 호스트를 가리킬 수 있습니다.
+  서버가 준 그대로 보관하고, 믿을 수 없는 곳을 거친 data 객체라면 `--url`로 서버를 직접 지정하세요. 리디렉션은 따라가지 않습니다.
   리디렉션은 따라가지 않습니다.
 - **로그인이 아니라 티켓.** 파일 전송의 자격은 서버가 인증된 MCP 호출에 준 HMAC 서명 단기 티켓이며, 이 서버 프로세스만 검증할 수 있습니다.
   `artifact_begin`은 파일마다 업로드 티켓 하나(작성자, 첨부, 업로드, 선언한 크기와 SHA-256에 묶이며, 발급 시점의 세션 만료로부터 1시간 뒤에 만료됩니다. 기본 업로드 TTL 10분이면 `artifact_begin`으로부터 약 70분이며 연장되지 않습니다)를,
@@ -216,11 +222,14 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   일반적인 구성). 다만 다른 일반 계정이 그 폴더에 추가·삭제·이름 변경·권한 변경을 할 수 있어서는 안 되며, 링크여서도 안 됩니다.
   폴더를 전용으로 만들 수 없으면 아무것도 저장하지 않고, CLI가 표준 오류에 경고를 출력한 뒤 실행할 때마다 브라우저 로그인으로 계속합니다.
   실패는 원인별로 구분합니다. 서버 메타데이터를 쓸 수 없는 경우와 브라우저 로그인이나 토큰 요청이 완료되지 않은 경우입니다.
-- **MCP 도구로 전송.** HTTP 경로가 없는 MCP 전용 클라이언트는 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다.
+- **MCP 도구로 전송.** HTTP 경로가 없는 MCP 전용 클라이언트는 최대 262144바이트씩 `artifact_chunk`로 보내고 `artifact_status`로 재개 위치를 확인합니다. **서버 소유자가 허용한 곳에서만** 쓸 수 있습니다.
+  `artifact_chunk`는 기본값이 꺼짐(`ledger.attachments.transfer.mcp-chunks`, 기본값 `false`)이며, 인자를 보기 전에 `ARTIFACT_MCP_CHUNK_DISABLED`로 거절하고 한 바이트도 저장하지 않습니다.
+  메시지가 CLI 세 단계(`attachments-upload plan`, `artifact_begin` 뒤 `attachments-upload send`, `artifact_finish`)를 알려 줍니다. 서버로 가는 HTTP 경로가 없는 클라이언트를 위해
+  소유자가 `local.yaml`에서 `true`로 설정하고 서버를 재시작합니다. `artifact_download_chunk`는 이 설정과 무관합니다.
   내려받을 때는 `artifact_read`가 준 `downloadTicket`으로 `artifact_download_chunk`를 호출합니다. `offsetBytes` 0에서 시작해 돌려받은 `size`만큼 늘려
   가며 `offsetBytes`와 `size`의 합이 `totalBytes`에 닿을 때까지 읽습니다. 파일 내용(Base64 `data`)을 돌려주는 도구는 `artifact_download_chunk`뿐입니다.
 - **원본 다운로드.** `artifact_read`에 `attachmentId`와 `seq`(기본값 `0`)를 넣습니다. 응답의 `data` 객체를 `download.json`에 비공개로 저장합니다.
-  `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]`를 실행합니다.
+  `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]`를 실행합니다(`--url`이 없으면 계획의 `transferUrl`을 씁니다).
   CLI는 계획의 `downloadTicket`으로 `GET /attachments/download`를 호출해 크기와 SHA-256을 검증하고 원본을 저장한 절대 경로를 반환합니다.
   크기나 해시가 다르면 파일을 남기지 않습니다. 그 파일에서 필요한 부분을 읽습니다.
   티켓의 유효 기간은 5분입니다. 서버는 전송 전에 작성자의 활성 권한을 다시 확인합니다. 만료되거나 서버가 재시작되면 새 티켓을 요청하세요.
@@ -229,7 +238,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   HTTP 경로가 없는 클라이언트는 `artifact_download_chunk`로 받습니다(MCP 도구로 전송 참조).
 - **저장.** 데이터베이스에는 번들·파일 메타데이터와 저장 사본 판본만 둡니다(`upload_staging`, `attachment`, `attachment_file`, `attachment_storage`. 본문 열도 외래 키도 없습니다). 파일 사본은 `ledger.attachments.directory` 아래에 128비트 무작위 이름으로, 확장자와 원본 이름 없이 두며, 청크마다 한 세그먼트로 AES-256-GCM 암호화하고(저장 키와 위치를 함께 인증합니다) 끝나면 읽기 전용으로 바꿉니다. 첨부는 바꾸거나 지우지 않습니다. 데이터베이스의 응용 계정은 첨부에 `SELECT`와 `INSERT`만 가집니다.
 - **키.** `setup`이 첫 256비트 키 파일을 `ledger.attachments.key-directory`에 만들고(서비스 계정만 읽습니다) `ledger.attachments.active-key-id`를 정합니다. 교체는 `ledger-cli attachments-key-create`, `active-key-id`를 새 id로 바꾸기, 재시작, 그다음 `ledger-cli attachments-rekey --from=<old id>`로 옛 키의 파일을 다시 쓰는 순서입니다. 옛 키 파일은 현재 파일이나 열린 업로드가 쓰는 동안 남깁니다. 필요한 키 파일이 없으면 시작 점검이 키가 아니라 키 id를 알립니다.
-- **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).
+- **오류.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY`(잠시 뒤 다시 보냅니다), `ARTIFACT_INCOMPLETE`, `ARTIFACT_HASH_MISMATCH`(바이트는 남습니다), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`, `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL`(디스크가 너무 찼으니 소유자가 비워야 합니다), `ARTIFACT_MCP_CHUNK_DISABLED`(소유자가 허용하지 않으면 `artifact_chunk`는 꺼져 있으니 CLI로 파일을 보냅니다), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE`(저장 경로를 이 용도로 쓸 수 없습니다. 폴더 자리에 파일이 있거나, 파일 자리에 폴더가 있거나, 이 파일 시스템이나 이 계정에서는 소유자 전용으로 만들 수 없는 경우입니다), `ARTIFACT_KEY_MISSING`(쓸 수 있는 키가 없습니다. 키 파일이 없거나, 비었거나, 256비트가 아닙니다. 키 파일을 되살립니다). 이 도구들의 오류에는 모두 `details.retryable`이 실립니다. 같은 요청을 나중에 다시 보내 성공할 수 있을 때만 `true`입니다(`ARTIFACT_BUSY`, 그리고 `details.limit`이 `staging-budget`이나 `open-uploads`인 `ARTIFACT_LIMIT`). `ARTIFACT_INCOMPLETE`는 `false`입니다(빠진 청크를 보낸 뒤 finish를 다시 보냅니다).
 - **점검.** `ledger-cli attachments-check`는 없거나 손상된 첨부(지우지 않습니다)와 어떤 이력 행도 가리키지 않는 첨부(보존합니다)를 알리고, 행이 없는 파일이나 rekey가 대체한 파일을 `orphan-grace`가 지난 뒤 `orphans/`로 옮깁니다. `orphans/`를 비우는 길은 `--purge-orphans`뿐이며(행이 다시 생긴 파일은 지우지 않습니다) 감사 기록에 남습니다. 관리 웹은 같은 결과를 읽기 전용으로 보여 주고, 이력 화면은 텍스트 첨부를 이스케이프해서 미리 보여 주고 모든 형식을 내려받을 수 있게 합니다.
 - **백업.** 첨부 폴더, 키 폴더, 데이터베이스를 함께 백업하고 복원합니다. 복원 뒤 `ledger-cli attachments-check`를 실행하면 없거나 손상된 첨부가 없어야 합니다. 격리된 파일의 행이 다시 생기면 점검이 그 파일을 제자리로 돌려놓습니다.
 - **설치.** 설치 프로그램이 첨부 폴더(서비스 계정 소유, 다른 계정에는 닫힘), 비밀 디렉터리 옆의 키 폴더(`attachment-keys`), 설정을 만듭니다. 1.x의 근거는 기록된 URI와 해시 그대로 남으며 이전은 아무것도 가져오지 않습니다.

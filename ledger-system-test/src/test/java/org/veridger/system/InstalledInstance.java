@@ -165,6 +165,14 @@ final class InstalledInstance {
                 "--ledger.attachments.key-directory=" + slash(etc().resolve("attachment-keys")));
     }
 
+    /**
+     * The owner's switch of {@code artifact_chunk} ({@code ledger.attachments.transfer.mcp-chunks}, off by default in a real
+     * installation): the system tests move bytes through that tool, so the MCP server of a test is started with it on.
+     */
+    List<String> mcpChunkArguments() {
+        return List.of("--ledger.attachments.transfer.mcp-chunks=true");
+    }
+
     static String slash(Path path) {
         return path.toAbsolutePath().toString().replace('\\', '/');
     }

@@ -41,7 +41,12 @@ public enum ConflictCode implements ErrorCode {
      * disk (not a product limit, see ARTIFACT_LIMIT). Arguments: the bytes to write, the usable bytes, the margin; the same three are the
      * details {@code requestedBytes}, {@code usableBytes} and {@code marginBytes}.
      */
-    ARTIFACT_STORAGE_FULL;
+    ARTIFACT_STORAGE_FULL,
+    /**
+     * {@code artifact_chunk} is off: the owner of the server has not set {@code ledger.attachments.transfer.mcp-chunks}, so no file
+     * bytes are taken through the MCP tool and nothing is stored. The files go with {@code ledger-cli attachments-upload} over HTTP.
+     */
+    ARTIFACT_MCP_CHUNK_DISABLED;
 
     @Override
     public ErrorCategory category() {

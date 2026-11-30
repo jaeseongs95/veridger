@@ -41,7 +41,7 @@ class ArtifactRetryTest {
                 .flatMap(java.util.Arrays::stream)
                 .filter(code -> code.name().startsWith("ARTIFACT_") || code.name().equals("CHUNK_HASH_MISMATCH"))
                 .toList();
-        assertThat(uploadCodes).hasSize(15)
+        assertThat(uploadCodes).hasSize(16)
                 .allSatisfy(code -> assertThat(ArtifactRetry.retryable(code, Map.of())).isPresent());
     }
 
@@ -59,7 +59,8 @@ class ArtifactRetryTest {
     @DisplayName("ATA-040: the full disk, the expired, hash, conflict, not found, corrupted and purpose errors are not retryable")
     void theOtherUploadCodesAreNotRetryable() {
         assertThat(List.of(ConflictCode.ARTIFACT_STORAGE_FULL, ConflictCode.ARTIFACT_EXPIRED, ConflictCode.ARTIFACT_HASH_MISMATCH,
-                ConflictCode.CHUNK_HASH_MISMATCH, ConflictCode.ARTIFACT_CHUNK_CONFLICT, ConflictCode.ARTIFACT_OPERATION_CONFLICT))
+                ConflictCode.CHUNK_HASH_MISMATCH, ConflictCode.ARTIFACT_CHUNK_CONFLICT, ConflictCode.ARTIFACT_OPERATION_CONFLICT,
+                ConflictCode.ARTIFACT_MCP_CHUNK_DISABLED))
                 .allSatisfy(code -> assertThat(ArtifactRetry.retryable(code, Map.of())).contains(false));
         assertThat(ArtifactRetry.retryable(LookupCode.ARTIFACT_NOT_FOUND, Map.of())).contains(false);
         assertThat(ArtifactRetry.retryable(InfrastructureCode.ARTIFACT_CORRUPTED, Map.of())).contains(false);

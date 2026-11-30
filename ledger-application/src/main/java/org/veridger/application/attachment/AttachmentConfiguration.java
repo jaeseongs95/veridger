@@ -7,10 +7,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** The settings record of the attachments and the random source of the storage keys, IVs and keys (one {@link SecureRandom}). */
+/** The settings records of the attachments and the random source of the storage keys, IVs and keys (one {@link SecureRandom}). */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnAttachments
-@EnableConfigurationProperties(AttachmentProperties.class)
+@EnableConfigurationProperties({AttachmentProperties.class, AttachmentTransferProperties.class})
 public class AttachmentConfiguration {
 
     /** The name of the random source: other modules of the product have a {@link SecureRandom} of their own, so it is asked for by name. */
