@@ -154,7 +154,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(1)
-    @DisplayName("SYS-001: render-deploy writes the settings and the service definition of an instance")
+    @DisplayName("SYS-001 / SPL-008: render-deploy writes the settings and the service definition of an instance")
     void renderDeploy() throws IOException {
         List<String> command = new ArrayList<>(List.of("render-deploy"));
         command.addAll(instance.renderArguments(slash(JavaProcess.java()), database.url(), database.appUser(), schema, port));
@@ -176,7 +176,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(2)
-    @DisplayName("SYS-002: token-generate stores the token of the agents in the secret directory and keeps it")
+    @DisplayName("SYS-002 / SPL-008: token-generate stores the token of the agents in the secret directory and keeps it")
     void tokenGenerate() throws IOException {
         JavaProcess.Result first = cli(false, null, "token-generate", "ledger.mcp.token");
         assertThat(first.exit()).as(first.streams()).isZero();

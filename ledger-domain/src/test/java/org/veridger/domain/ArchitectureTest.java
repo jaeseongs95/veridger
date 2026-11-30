@@ -43,6 +43,7 @@ class ArchitectureTest {
         assertThat(rule.problems()).isEmpty();
     }
 
+    @DisplayName("ARC-001 / ARC-003 / ARC-004: no lombok no set accessible no reflection no processes")
     @Test
     void arc001_002_003_004_noLombokNoSetAccessibleNoReflectionNoProcesses() {
         ArchitectureRules.noLombok().check(MAIN);
@@ -52,6 +53,7 @@ class ArchitectureTest {
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
+    @DisplayName("ARC-006 / ARC-007: no streams no environment no value")
     @Test
     void arc006_007_noStreamsNoEnvironmentNoValue() {
         ArchitectureRules.noStandardStreamsAndOtherLoggers().check(MAIN);
@@ -75,6 +77,7 @@ class ArchitectureTest {
         ArchitectureRules.domainIsIndependent().check(MAIN);
     }
 
+    @DisplayName("ARC-010 / ARC-018 / ARC-019 / ARC-024: no tree models no thread local no ambient time")
     @Test
     void arc010_018_019_024_noTreeModelsNoThreadLocalNoAmbientTime() {
         ArchitectureRules.noJsonTreeModels().check(MAIN);
@@ -89,6 +92,7 @@ class ArchitectureTest {
         ArchitectureRules.aggregatesHaveNoBooleanNorLocalTime().check(MAIN);
     }
 
+    @DisplayName("ARC-032: no utility names no vendor names")
     @Test
     void arc025_032_noUtilityNamesNoVendorNames() {
         assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
@@ -140,19 +144,19 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
+    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
+    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
     void arc1x02_noDependencyOnTheMigrationTool() {
         NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
+    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }

@@ -181,7 +181,7 @@ class DeployGoldenTest {
             "windows server", "819c9e62752b66bc2029cb0d6a910426ebffdba725d12133ef59ac3dcdf9b5b9");
 
     @Test
-    @DisplayName("SET-008 the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
+    @DisplayName("SET-008 / REH4-OPT-04 the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
     void set008_theRenderedFilesAreUnchanged() {
         Map<String, String> actual = new LinkedHashMap<>();
         targets().forEach((name, values) -> actual.put(name, digest(DeployTestBeans.render(values))));
@@ -236,7 +236,7 @@ class DeployGoldenTest {
     }
 
     @Test
-    @DisplayName("SET-008 giving the name and the two ports of the defaults explicitly renders the same files as leaving them out")
+    @DisplayName("SET-008 / REH4-OPT-04 giving the name and the two ports of the defaults explicitly renders the same files as leaving them out")
     void set008_explicitDefaultsRenderTheSame() {
         for (Map.Entry<String, Map<String, String>> target : targets().entrySet()) {
             Map<String, String> explicit = new HashMap<>(target.getValue());

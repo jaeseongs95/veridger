@@ -41,7 +41,7 @@ class BatchWireTest {
 
     @ParameterizedTest
     @EnumSource(BatchOpKind.class)
-    @DisplayName("an operation record has the keys of its BatchOpKind and the op discriminator")
+    @DisplayName("DOM-025: an operation record has the keys of its BatchOpKind and the op discriminator")
     void wireKeysEqualTheDomainKeys(BatchOpKind kind) {
         Map<?, ?> written = JSON.readValue(JSON.writeValueAsString(filled(kind)), Map.class);
         assertThat(written.keySet()).isEqualTo(kind.allowedKeys());

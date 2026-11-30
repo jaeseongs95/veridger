@@ -132,7 +132,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-D01: the detail of an issue has deliverables, tasks, specs, criteria, cases, relations and changes")
+    @DisplayName("LDIR-08: MCR-D01: the detail of an issue has deliverables, tasks, specs, criteria, cases, relations and changes")
     void d01_fullDetail(Scenario s) {
         SaveResult i = s.newIssue("i");
         SaveResult other = s.newIssue("other");
@@ -277,7 +277,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-D04 / SVC-FIX-12: creator, owner and resolver are told apart")
+    @DisplayName("VRF-013: MCR-D04 / SVC-FIX-12: creator, owner and resolver are told apart")
     void d04_creatorOwnerResolver(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));

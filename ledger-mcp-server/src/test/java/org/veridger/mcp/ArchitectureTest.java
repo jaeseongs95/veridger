@@ -208,19 +208,19 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
+    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
+    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
     void arc1x02_noDependencyOnTheMigrationTool() {
         NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
+    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }

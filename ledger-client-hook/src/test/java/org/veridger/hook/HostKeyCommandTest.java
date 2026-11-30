@@ -56,21 +56,21 @@ class HostKeyCommandTest {
 
     @ParameterizedTest
     @MethodSource("folderCases")
-    @DisplayName("HK-028 the key folder is LEDGER_HOOK_KEY_DIR if set and not blank, otherwise <user.home>/.veridger/host-keys; neither: no folder is named")
+    @DisplayName("HK-028 / HK-048 the key folder is LEDGER_HOOK_KEY_DIR if set and not blank, otherwise <user.home>/.veridger/host-keys; neither: no folder is named")
     void resolvesTheKeyFolder(String variable, String home, KeyFolder expected) {
         assertThat(KeyFolder.resolve(variable, home)).isEqualTo(expected);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"keys", "./keys", "../keys", "keys/.."})
-    @DisplayName("HK-028 a relative value of the variable is a Path that is not usable (Rejected), never resolved against the working directory")
+    @DisplayName("HK-028 / HK-048 a relative value of the variable is a Path that is not usable (Rejected), never resolved against the working directory")
     void aRelativeFolderIsRejected(String relative) {
         assertThat(KeyFolder.resolve(relative, "ignored")).isInstanceOf(KeyFolder.Rejected.class);
         assertThat(KeyFolder.of(Path.of(relative))).isInstanceOf(KeyFolder.Rejected.class);
     }
 
     @Test
-    @DisplayName("HK-028 a value that is no path at all is Rejected with the reason as cause, not an exception of the resolution")
+    @DisplayName("HK-028 / HK-048 a value that is no path at all is Rejected with the reason as cause, not an exception of the resolution")
     void aTextThatIsNoPathIsRejected() {
         KeyFolder folder = KeyFolder.resolve("bad\u0000path", "ignored");
         assertThat(folder).isInstanceOf(KeyFolder.Rejected.class);

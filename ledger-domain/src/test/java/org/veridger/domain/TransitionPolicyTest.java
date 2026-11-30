@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.model.Issue;
@@ -46,6 +47,7 @@ class TransitionPolicyTest {
         from.requireTransitionTo(to, evidence, deliverables, ME.sessionKey(), SELF, target);
     }
 
+    @DisplayName("DOM-009: every pair follows the rules")
     @Test
     void dom009_everyPairFollowsTheRules() {
         MergeTarget live = new MergeTarget(LIVE, IssueStatus.OPEN);
@@ -67,6 +69,7 @@ class TransitionPolicyTest {
                 () -> issue(IssueStatus.OPEN, IssueStatus.OPEN, EVIDENCE, OTHER_DELIV, live));
     }
 
+    @DisplayName("DOM-010: resolved needs a deliverable")
     @Test
     void dom010_resolvedNeedsADeliverable() {
         Expect.failsWith(TransitionCode.DELIVERABLE_REQUIRED,
@@ -75,6 +78,7 @@ class TransitionPolicyTest {
                 .doesNotThrowAnyException();
     }
 
+    @DisplayName("DOM-011: verified only from resolved")
     @Test
     void dom011_verifiedOnlyFromResolved() {
         for (IssueStatus from : List.of(IssueStatus.OPEN, IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED,
@@ -84,6 +88,7 @@ class TransitionPolicyTest {
         }
     }
 
+    @DisplayName("DOM-012 / VRF-010: verified checks evidence then deliverable then session")
     @Test
     void dom012_verifiedChecksEvidenceThenDeliverableThenSession() {
         IssueStatus resolved = IssueStatus.RESOLVED;
@@ -103,6 +108,7 @@ class TransitionPolicyTest {
                 () -> issue(resolved, IssueStatus.VERIFIED, EVIDENCE, mixedReversed, null));
     }
 
+    @DisplayName("VRF-011: the verifier is no reporter either")
     @Test
     void vrf011_theVerifierIsNoReporterEither() {
         IssueStatus resolved = IssueStatus.RESOLVED;
@@ -131,6 +137,7 @@ class TransitionPolicyTest {
         assertThat(facts.involves(observer.sessionKey())).isTrue();
     }
 
+    @DisplayName("VRF-001: only a verified issue or spec refuses a content change")
     @Test
     void vrf001_onlyAVerifiedIssueOrSpecRefusesAContentChange() {
         for (IssueStatus status : IssueStatus.values()) {
@@ -153,6 +160,7 @@ class TransitionPolicyTest {
         }
     }
 
+    @DisplayName("DOM-013: leaving verified needs evidence after the deliverable check")
     @Test
     void dom013_leavingVerifiedNeedsEvidenceAfterTheDeliverableCheck() {
         Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
@@ -163,6 +171,7 @@ class TransitionPolicyTest {
                 () -> issue(IssueStatus.VERIFIED, IssueStatus.RESOLVED, Evidence.NONE, DeliverableHistory.NONE, null));
     }
 
+    @DisplayName("DOM-014: not an issue and disputed need evidence")
     @Test
     void dom014_notAnIssueAndDisputedNeedEvidence() {
         for (IssueStatus to : List.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED)) {
@@ -171,6 +180,7 @@ class TransitionPolicyTest {
         }
     }
 
+    @DisplayName("DOM-015: merge needs a live target and merged into follows the status")
     @Test
     void dom015_mergeNeedsALiveTargetAndMergedIntoFollowsTheStatus() {
         for (MergeTarget bad : new MergeTarget[] {null, new MergeTarget(SELF, IssueStatus.OPEN),
@@ -190,6 +200,7 @@ class TransitionPolicyTest {
         Expect.invalid(() -> merged.transitioned(IssueStatus.OPEN, LIVE, now));
     }
 
+    @DisplayName("DOM-016: scope of a transition")
     @Test
     void dom016_scopeOfATransition() {
         assertThat(Scope.forTransition(HistoryEntity.ISSUE, IssueStatus.OPEN, IssueStatus.VERIFIED))
@@ -246,6 +257,7 @@ class TransitionPolicyTest {
         }
     }
 
+    @DisplayName("DOM-050: a task without owner and a task owned by another session agree")
     @Test
     void dom017_aTaskWithoutOwnerAndATaskOwnedByAnotherSessionAgree() {
         TaskReports none = new TaskReports(List.of());
@@ -261,6 +273,7 @@ class TransitionPolicyTest {
                 TaskState.VERIFIED, EVIDENCE, OTHER.sessionKey(), List.of(new SessionKey(OTHER.value())), none));
     }
 
+    @DisplayName("VRF-014: the verifier is no registrant and no reporter of the task at any time")
     @Test
     void vrf014_theVerifierIsNoRegistrantAndNoReporterOfTheTaskAtAnyTime() {
         AuthorId creator = AuthorId.of("claude:creator");
@@ -291,6 +304,7 @@ class TransitionPolicyTest {
         assertThat(history.latestReporter()).contains(second.sessionKey());
     }
 
+    @DisplayName("DOM-050: reports answer whether a session reported the task")
     @Test
     void dom018_reportsAnswerWhetherASessionReportedTheTask() {
         TaskReports history = new TaskReports(List.of(
@@ -301,6 +315,7 @@ class TransitionPolicyTest {
         assertThat(new TaskReports(List.of()).reportedBy(ME.sessionKey())).isFalse();
     }
 
+    @DisplayName("DOM-017: task policy")
     @Test
     void dom017_taskPolicy() {
         TaskReports none = new TaskReports(List.of());
@@ -328,6 +343,7 @@ class TransitionPolicyTest {
                 .doesNotThrowAnyException();
     }
 
+    @DisplayName("DOM-018: reporter is the latest report that did not come from verified")
     @Test
     void dom018_reporterIsTheLatestReportThatDidNotComeFromVerified() {
         TaskReports history = new TaskReports(List.of(

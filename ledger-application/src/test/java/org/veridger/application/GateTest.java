@@ -136,7 +136,7 @@ class GateTest {
 
     @ParameterizedTest
     @MethodSource("verificationsThroughTheAuthorChannel")
-    @DisplayName("SVC-GATE-04: a verification needs the reviewer channel even with a verify grant")
+    @DisplayName("SVC-GATE-04 / SVC-BAT-05: a verification needs the reviewer channel even with a verify grant")
     void gate04_verificationNeedsTheReviewerChannel(Consumer<Scenario> attempt, Scenario s) {
         Expect.failure(() -> attempt.accept(s), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }

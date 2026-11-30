@@ -54,7 +54,7 @@ class NoDriverTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("commandsThatNeedTheDatabase")
-    @DisplayName("CLI-015 without a registered driver the command is DRIVER_NOT_CONFIGURED (exit 1), names driver-register and creates no database bean")
+    @DisplayName("CLI-015 / DRV-012 / SET-018 without a registered driver the command is DRIVER_NOT_CONFIGURED (exit 1), names driver-register and creates no database bean")
     void failsFast(String[] line, Cli cli, CapturedOutput captured) {
         Outcome result = cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), line);
 

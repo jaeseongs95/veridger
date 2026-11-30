@@ -60,7 +60,7 @@ class AttachmentFinishStateTest {
     }
 
     @Test
-    @DisplayName("ATA-028: a file whose permission bit says read only but whose row says STAGING and that has no end segment is still open: the finish closes it")
+    @DisplayName("ATA-028 / ATA-038: a file whose permission bit says read only but whose row says STAGING and that has no end segment is still open: the finish closes it")
     void aReadOnlyBitDoesNotCloseAFileThatHasNoEndSegment() throws IOException {
         Appended up = appendTwoChunks();
         Path file = fixture.fileOf(up.key());
@@ -77,7 +77,7 @@ class AttachmentFinishStateTest {
     }
 
     @Test
-    @DisplayName("ATA-028: a writable file that has the valid end segment is closed: a repeated finish appends nothing and a chunk is refused")
+    @DisplayName("ATA-028 / ATA-038: a writable file that has the valid end segment is closed: a repeated finish appends nothing and a chunk is refused")
     void aWritableBitDoesNotOpenAFileThatHasTheEndSegment() throws IOException {
         Appended up = appendTwoChunks();
         Path file = fixture.fileOf(up.key());
@@ -111,7 +111,7 @@ class AttachmentFinishStateTest {
     }
 
     @Test
-    @DisplayName("ATA-028: a tail that is not the end segment is ARTIFACT_INCOMPLETE whatever the bit says, and the bytes stay")
+    @DisplayName("ATA-028 / ATA-038: a tail that is not the end segment is ARTIFACT_INCOMPLETE whatever the bit says, and the bytes stay")
     void aTailThatIsNoEndSegmentIsIncompleteWhateverTheBitSays() throws IOException {
         Appended up = appendTwoChunks();
         Path file = fixture.fileOf(up.key());

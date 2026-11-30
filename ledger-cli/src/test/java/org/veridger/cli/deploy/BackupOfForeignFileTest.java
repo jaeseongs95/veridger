@@ -33,7 +33,7 @@ class BackupOfForeignFileTest {
     private final ServicePlatform linux = DeployTestBeans.platforms().of(DeployLayout.Platform.LINUX);
 
     @Test
-    @DisplayName("REH2-INS-01 a file that this command did not render and a backup with the same bytes (what a rollback leaves): the writer goes on, the backup is kept as it is and told as kept, the file is the rendered one; the next run keeps the backup too")
+    @DisplayName("REH2-INS-01 / REH3-INS-02 a file that this command did not render and a backup with the same bytes (what a rollback leaves): the writer goes on, the backup is kept as it is and told as kept, the file is the rendered one; the next run keeps the backup too")
     void sameBytesAreKept() throws IOException {
         Path unit = tmp.resolve("etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service" + DeployFiles.BACKUP_SUFFIX);

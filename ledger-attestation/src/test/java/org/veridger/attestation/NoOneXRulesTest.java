@@ -19,13 +19,13 @@ class NoOneXRulesTest {
     Path tmp;
 
     @Test
-    @DisplayName("ARC-1X-04 a root that does not exist is a problem, not a silent pass (a rule that cannot find the sources checks nothing)")
+    @DisplayName("ARC-1X-04 / M1X-005 a root that does not exist is a problem, not a silent pass (a rule that cannot find the sources checks nothing)")
     void aMissingRootIsAProblem() {
         assertThat(NoOneXRules.oneXText(tmp.resolve("no-such-folder"))).hasSize(1).first().asString().contains("no-such-folder");
     }
 
     @Test
-    @DisplayName("ARC-1X-04 a Java, SQL, properties, YAML or HTML file that names 1.x is found with its file and line; other file types and clean files are not")
+    @DisplayName("ARC-1X-04 / M1X-005 a Java, SQL, properties, YAML or HTML file that names 1.x is found with its file and line; other file types and clean files are not")
     void textThatNamesOneXIsFound() throws IOException {
         Files.writeString(tmp.resolve("A.java"), "class A {\n    // as 1.x did\n}\n");
         Files.writeString(tmp.resolve("b.sql"), "-- the legacy table\n");

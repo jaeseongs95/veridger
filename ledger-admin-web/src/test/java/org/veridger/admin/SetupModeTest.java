@@ -45,7 +45,7 @@ class SetupModeTest {
     }
 
     @Test
-    @DisplayName("ADM-042/PSK-SET-01: in setup mode the login page (which says how to register a driver) and the health check are open; every other route goes to the login, also the driver page; no sign-in is offered")
+    @DisplayName("ADM-042/PSK-SET-01 / DRV-009: in setup mode the login page (which says how to register a driver) and the health check are open; every other route goes to the login, also the driver page; no sign-in is offered")
     void adm042_setupModeOpensOnlyTheLoginPage() throws Exception {
         Browser anonymous = new Browser(mvc);
 

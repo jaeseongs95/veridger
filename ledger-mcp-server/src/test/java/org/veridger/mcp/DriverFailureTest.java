@@ -23,7 +23,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class DriverFailureTest {
 
     @Test
-    @DisplayName("DRV (server start): without a registered driver the start fails with DRIVER_NOT_CONFIGURED and the "
+    @DisplayName("DRV-012: DRV (server start): without a registered driver the start fails with DRIVER_NOT_CONFIGURED and the "
             + "hint to register one")
     void theStartFailsWithTheHint(CapturedOutput output) {
         SpringApplicationBuilder application = new SpringApplicationBuilder(LedgerMcpServerApplication.class)

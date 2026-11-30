@@ -151,7 +151,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("a valid download ticket alone, with no bearer token, downloads the original")
+    @DisplayName("ATA-045: a valid download ticket alone, with no bearer token, downloads the original")
     void aTicketWithoutABearerTokenDownloadsTheOriginal(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-download", "issue");
@@ -166,7 +166,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("a missing, forged, upload or foreign-origin request to the download path is 403 and never echoes the ticket")
+    @DisplayName("ATA-045: a missing, forged, upload or foreign-origin request to the download path is 403 and never echoes the ticket")
     void aDownloadWithoutAValidTicketIsRefused(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-refused", "issue");
@@ -188,7 +188,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("each download ticket is bound to its file, and the author's live grant is checked again at transfer")
+    @DisplayName("ATA-045: each download ticket is bound to its file, and the author's live grant is checked again at transfer")
     void aDownloadTicketIsBoundToItsFileAndRechecksTheGrant(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-bound", "issue");
@@ -213,7 +213,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("an upload ticket alone uploads every chunk of a file, the MCP finish seals it and the original comes back")
+    @DisplayName("ATA-045: an upload ticket alone uploads every chunk of a file, the MCP finish seals it and the original comes back")
     void anUploadTicketWithoutABearerTokenTransfersChunksThatFinishSeals(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-upload", "issue");
@@ -248,7 +248,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("an upload without a valid ticket for that upload is 403: none, forged, a download ticket, another file's")
+    @DisplayName("ATA-045: an upload without a valid ticket for that upload is 403: none, forged, a download ticket, another file's")
     void anUploadWithoutAValidTicketIsRefused(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-upload-refused", "issue");
@@ -284,7 +284,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("a chunk that fails the checks of the upload is refused: wrong chunk hash, wrong order, too many bytes, empty")
+    @DisplayName("ATA-045: a chunk that fails the checks of the upload is refused: wrong chunk hash, wrong order, too many bytes, empty")
     void theUploadChecksSurviveTheTicketTransport(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-upload-checks", "issue");
@@ -309,7 +309,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("the author's live grant is checked again at every chunk: a revoked author's ticket is refused")
+    @DisplayName("ATA-045: the author's live grant is checked again at every chunk: a revoked author's ticket is refused")
     void aRevokedAuthorCannotUploadWithAnIssuedTicket(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("ticket-upload-revoked", "issue");
@@ -325,7 +325,7 @@ class AttachmentTicketTransferTest {
     }
 
     @Test
-    @DisplayName("the MCP endpoint and every other path still need the bearer token")
+    @DisplayName("ATA-045: the MCP endpoint and every other path still need the bearer token")
     void theBearerChainIsUnchanged(McpSession session, Scenario scenario, @Autowired Environment environment)
             throws Exception {
         String author = scenario.actorWith("ticket-regression", "issue");

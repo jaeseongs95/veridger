@@ -185,7 +185,7 @@ class NormTest {
 
     @ParameterizedTest
     @MethodSource("blankRequiredFields")
-    @DisplayName("SVC-NORM-02: a blank required field is refused and named; long descriptive texts that may be empty follow REH3-TXT-01")
+    @DisplayName("SVC-NORM-02 / SVC-CAS-03: a blank required field is refused and named; long descriptive texts that may be empty follow REH3-TXT-01")
     void norm02_blankRequiredFields(Required required, Scenario s) {
         LedgerException e = Expect.failure(() -> required.write().accept(s), required.code());
         assertThat(((ValidationException) e).issues().get(0).path()).isEqualTo(required.path());

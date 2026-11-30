@@ -34,6 +34,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -170,6 +171,7 @@ class SchemaMigratorTest {
         }
     }
 
+    @DisplayName("SCH-001: a fresh database gets every real file in order with its digest")
     @Test
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
@@ -295,6 +297,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-004: the declaration that the dialect of SqlBuilder gives for the placeholder on the test PostgreSQL holds a long text. */
+    @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
         String type = new SqlBuilder(pool).longTextType();
@@ -324,6 +327,7 @@ class SchemaMigratorTest {
      * that has no dialect (the database itself is the test PostgreSQL), and the migrator names a schema to create: it is refused with
      * DATABASE_PRODUCT_UNSUPPORTED and neither that schema nor the history table exists afterwards.
      */
+    @DisplayName("RUN-022: a product without a dialect is refused before any schema or table is made")
     @Test
     void run022_aProductWithoutADialectIsRefusedBeforeAnySchemaOrTableIsMade() throws SQLException {
         DataSource derby = org.mockito.Mockito.mock(DataSource.class);
@@ -343,6 +347,7 @@ class SchemaMigratorTest {
         assertThat(repository.tableExists()).as("the history table is not created").isFalse();
     }
 
+    @DisplayName("SCH-002: a second run does nothing")
     @Test
     void sch002_aSecondRunDoesNothing() {
         Path dir = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
@@ -435,6 +440,7 @@ class SchemaMigratorTest {
      * RUN-013 (SCH-003, SCH-021): a changed applied file stops the run before anything is applied, and adds no row to the history (the
      * change of a file is not an attempt). The history stays as it was, so the original files are still intact.
      */
+    @DisplayName("SCH-003 / SCH-021: a changed file stops before anything is applied and adds no row")
     @Test
     void sch003_021_run013_aChangedFileStopsBeforeAnythingIsAppliedAndAddsNoRow() {
         Path original = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -461,6 +467,7 @@ class SchemaMigratorTest {
      * RUN-015 (SCH-004, SCH-005, SCH-020): a failed file leaves a FAILED row of its attempt; the next run uses the next attempt for
      * the same version and keeps the earlier rows: attempt 1 and 2 stay FAILED, attempt 3 is SUCCEEDED.
      */
+    @DisplayName("SCH-004 / SCH-005 / SCH-020: a failed file is retried with the next attempt and every attempt is kept")
     @Test
     void sch004_005_020_run015_aFailedFileIsRetriedWithTheNextAttemptAndEveryAttemptIsKept() {
         Path broken = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", BROKEN_THREE,
@@ -519,6 +526,7 @@ class SchemaMigratorTest {
     }
 
     /** SCH-034: a failure while the failure is recorded does not hide the failure of the file. */
+    @DisplayName("SCH-034: the cause survives a failure to record the failure")
     @Test
     void sch034_theCauseSurvivesAFailureToRecordTheFailure() {
         // the statement of the file fails, the attempt is rolled back, and then the database cannot be reached any more, so the FAILED
@@ -540,6 +548,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-014 (SCH-006): a gap in the files is refused before the database is touched. */
+    @DisplayName("SCH-006 / RUN-014: a gap in the files is refused")
     @Test
     void sch006_run014_aGapInTheFilesIsRefused() {
         Path gap = files(Map.of("V1__one.sql", ONE, "V3__three.sql", THREE));
@@ -549,6 +558,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("t_one")).isFalse();
     }
 
+    @DisplayName("SCH-006 / RUN-014: a late file below an applied version is refused")
     @Test
     void sch006_run014_aLateFileBelowAnAppliedVersionIsRefused() {
         Path all = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -566,6 +576,7 @@ class SchemaMigratorTest {
      * points comes back whole, which the judgement accepts, and PostgreSQL has no probe of the schema character set. The real
      * database and the real {@code SqlBuilder} (the product name from the connection) answer; nothing is replaced.
      */
+    @DisplayName("RUN-029: the test database answers the encoding probe with the text whole")
     @Test
     void run029_theTestDatabaseAnswersTheEncodingProbeWithTheTextWhole() {
         SqlBuilder dialect = new SqlBuilder(pool);
@@ -599,6 +610,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-033 (a): a database that answers with the right length and a text that lost the Korean letters. */
+    @DisplayName("RUN-033: a lossy answer is refused before any ddl")
     @Test
     void run033_aLossyAnswerIsRefusedBeforeAnyDdl() {
         SqlBuilder lossy = new SqlBuilder(pool) {
@@ -614,6 +626,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-033 (b): a probe that fails on the real database with a data exception (22P05: the text has no equivalent in LATIN1). */
+    @DisplayName("RUN-033: a data exception of the probe is refused before any ddl")
     @Test
     void run033_aDataExceptionOfTheProbeIsRefusedBeforeAnyDdl() {
         SqlBuilder failing = new SqlBuilder(pool) {
@@ -634,6 +647,7 @@ class SchemaMigratorTest {
      * ({@code @@character_set_server}, {@code DATABASE()}) does not run on it; the test gives the text of the schema probe only, a query of
      * the same shape (three columns) that finds no row, so the real repository (the list) and the real judgement run.
      */
+    @DisplayName("RUN-033: no schema row is refused before any ddl")
     @Test
     void run033_noSchemaRowIsRefusedBeforeAnyDdl() {
         SqlBuilder noRow = new SqlBuilder(pool) {
@@ -650,6 +664,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-029: {@code migrate} runs the probe before anything is changed and applies the files on the test database. */
+    @DisplayName("RUN-029: migrate proves the encoding and applies")
     @Test
     void run029_migrateProvesTheEncodingAndApplies() {
         Path dir = files(Map.of("V1__one.sql", ONE));
@@ -659,6 +674,7 @@ class SchemaMigratorTest {
     }
 
 
+    @DisplayName("SCH-007: names that do not match are rejected not skipped")
     @ParameterizedTest
     @ValueSource(strings = {"v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql"})
     void sch007_namesThatDoNotMatchAreRejectedNotSkipped(String name) {
@@ -667,6 +683,7 @@ class SchemaMigratorTest {
                 .containsExactly(name);
     }
 
+    @DisplayName("SCH-008: comments blank lines and semicolons in literals are split correctly")
     @Test
     void sch008_commentsBlankLinesAndSemicolonsInLiteralsAreSplitCorrectly() {
         String text = "-- a comment with a semicolon; inside\n\nCREATE TABLE t_text (id INTEGER NOT NULL, "
@@ -685,6 +702,7 @@ class SchemaMigratorTest {
         return Parallel.all(List.of(migrate, migrate));
     }
 
+    @DisplayName("SCH-009: two migrations at once leave the schema whole with one success per version")
     @Test
     void sch009_twoMigrationsAtOnceLeaveTheSchemaWholeWithOneSuccessPerVersion() {
         List<List<Integer>> applied = twoMigrationsAtOnce();
@@ -749,6 +767,7 @@ class SchemaMigratorTest {
                 }).run();
     }
 
+    @DisplayName("SCH-003 / SCH-021: the application refuses to start on a schema that is not up to date")
     @ParameterizedTest
     @MethodSource("refusals")
     void sch003_010_theApplicationRefusesToStartOnASchemaThatIsNotUpToDate(Refusal refusal) {
@@ -775,6 +794,7 @@ class SchemaMigratorTest {
                 .verify(), InfrastructureCode.SCHEMA_HISTORY_MISSING);
     }
 
+    @DisplayName("SCH-011: line endings do not change the digest")
     @Test
     void sch011_lineEndingsDoNotChangeTheDigest() {
         Path lf = files(Map.of("V1__one.sql", ONE));
@@ -784,6 +804,7 @@ class SchemaMigratorTest {
         verifier(crlf).verify();
     }
 
+    @DisplayName("SCH-015: a neighbour schema is left untouched")
     @Test
     void sch015_aNeighbourSchemaIsLeftUntouched() {
         // the neighbour schema is another program's schema with a table of its own; the schema of the product is the one the

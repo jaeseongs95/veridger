@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -116,6 +117,7 @@ class QueryRepositoryTest {
                 new PageSize(30, 30, false), new PageSize(1000, 30, false));
     }
 
+    @DisplayName("REPO-025: one row more than the limit tells the list continues with the row limit of the product")
     @ParameterizedTest
     @MethodSource("pageSizes")
     void repo025_oneRowMoreThanTheLimitTellsTheListContinuesWithTheRowLimitOfTheProduct(PageSize size) {
@@ -138,6 +140,7 @@ class QueryRepositoryTest {
                 : here.toList();
     }
 
+    @DisplayName("REPO-026: seven rows with the same time are walked exactly once in every order")
     @ParameterizedTest
     @EnumSource(Order.class)
     void repo026_sevenRowsWithTheSameTimeAreWalkedExactlyOnceInEveryOrder(Order order) {
@@ -172,6 +175,7 @@ class QueryRepositoryTest {
                 new Search(List.of("'; DROP TABLE project; --"), KeywordMatch.ANY, List.of()));
     }
 
+    @DisplayName("REPO-027: search is case insensitive and escapes like characters")
     @ParameterizedTest
     @MethodSource("searches")
     void repo027_searchIsCaseInsensitiveAndEscapesLikeCharacters(Search search) {
@@ -212,6 +216,7 @@ class QueryRepositoryTest {
                 new Range("open end", Instant.parse("2026-11-05T15:00:00Z"), null, List.of("t3")));
     }
 
+    @DisplayName("REPO-028: day ranges are inclusive at both ends")
     @ParameterizedTest
     @MethodSource("ranges")
     void repo028_dayRangesAreInclusiveAtBothEnds(Range range) {
@@ -222,6 +227,7 @@ class QueryRepositoryTest {
                 .containsExactlyElementsOf(range.titles());
     }
 
+    @DisplayName("REPO-034: counts and the six attention kinds")
     @Test
     void repo034_countsAndTheSixAttentionKinds() {
         Project project = seed.project();
@@ -274,6 +280,7 @@ class QueryRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("issue attention kind");
     }
 
+    @DisplayName("REPO-036: a merge chain of depth50 is walked without recursive sql")
     @Test
     void repo036_aMergeChainOfDepth50IsWalkedWithoutRecursiveSql() {
         Project project = seed.project();

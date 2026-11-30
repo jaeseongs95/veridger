@@ -18,6 +18,7 @@ import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -69,6 +70,7 @@ class CounterTest {
         return Stream.generate(() -> work).limit(n).toList();
     }
 
+    @DisplayName("REPO-009: the next number is previous plus one and an unknown project updates nothing")
     @Test
     void repo009_theNextNumberIsPreviousPlusOneAndAnUnknownProjectUpdatesNothing() {
         Project project = seed.project();
@@ -95,6 +97,7 @@ class CounterTest {
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
+    @DisplayName("VRF-020: an explicit issue number is taken up to the next number only")
     @Test
     void vrf020_anExplicitIssueNumberIsTakenUpToTheNextNumberOnly() {
         Project project = seed.project();
@@ -118,6 +121,7 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @DisplayName("VRF-036: a number taken and not committed is not waited for")
     @Test
     void vrf036_aNumberTakenAndNotCommittedIsNotWaitedFor() throws InterruptedException {
         Project project = seed.project();
@@ -189,6 +193,7 @@ class CounterTest {
         }
     }
 
+    @DisplayName("VRF-039: a counter that changes between the two statements is a conflict")
     @Test
     void vrf039_aCounterThatChangesBetweenTheTwoStatementsIsAConflict() {
         Project project = seed.project();
@@ -207,6 +212,7 @@ class CounterTest {
         assertThat(issueCounter(project)).isEqualTo(5);
     }
 
+    @DisplayName("VRF-021: an explicit task number is taken up to the next number only")
     @Test
     void vrf021_anExplicitTaskNumberIsTakenUpToTheNextNumberOnly() {
         Project project = seed.project();
@@ -225,6 +231,7 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @DisplayName("REPO-010: concurrent allocations give every single number")
     @Test
     void repo010_640ConcurrentAllocationsGiveEverySingleNumber() {
         Project project = seed.project();
@@ -234,6 +241,7 @@ class CounterTest {
         assertThat(all).isEqualTo(oneTo(640));
     }
 
+    @DisplayName("REPO-011: a rolled back number is issued again")
     @Test
     void repo011_aRolledBackNumberIsIssuedAgain() {
         Project project = seed.project();
@@ -248,6 +256,7 @@ class CounterTest {
     private record Issued(String kind, long number) {
     }
 
+    @DisplayName("REPO-012: counters are independent per project and kind")
     @Test
     void repo012_countersAreIndependentPerProjectAndKind() {
         Project a = seed.project();
@@ -272,6 +281,7 @@ class CounterTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
+    @DisplayName("REPO-013: surrogate keys are unique gapless and ordered by insertion")
     @Test
     void repo013_surrogateKeysAreUniqueGaplessAndOrderedByInsertion() {
         Project project = seed.project();
@@ -302,6 +312,7 @@ class CounterTest {
     }
 
     /** 64 writers take a number of the counter at the same time; every eighth rolls back and gives its number back. */
+    @DisplayName("REPO-013: every counter issues distinct numbers without gaps after rollbacks")
     @ParameterizedTest
     @EnumSource(Counter.class)
     void repo013_everyCounterIssuesDistinctNumbersWithoutGapsAfterRollbacks(Counter counter) {
@@ -321,6 +332,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.next(counter))).isEqualTo(before + 57);
     }
 
+    @DisplayName("REPO-014: mixed workload in the fixed lock order never deadlocks")
     @Test
     void repo014_mixedWorkloadInTheFixedLockOrderNeverDeadlocks() {
         Project project = seed.project();
@@ -339,6 +351,7 @@ class CounterTest {
         assertThat(Parallel.all(work)).hasSize(100);
     }
 
+    @DisplayName("REPO-035: code revision grows by one per bump")
     @Test
     void repo035_codeRevisionGrowsByOnePerBump() {
         CodeRevisionRepository revision = ctx.bean(CodeRevisionRepository.class);

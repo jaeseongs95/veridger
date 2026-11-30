@@ -110,7 +110,7 @@ class SingleHostTest {
 
     @ParameterizedTest
     @MethodSource("badNames")
-    @DisplayName("PCS-020 a comma list, an empty entry or value, a name that is not plain, a name longer than 253 characters and a name of both options are refused naming the option, never the value")
+    @DisplayName("PCS-020 / REH4-OPT-03 a comma list, an empty entry or value, a name that is not plain, a name longer than 253 characters and a name of both options are refused naming the option, never the value")
     void pcs020_badNames(String option, String value) {
         Map<String, String> values = plain();
         values.put(DeployOptions.MCP_HOST, "mcp.example.org");

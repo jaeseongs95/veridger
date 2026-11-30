@@ -68,7 +68,7 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("a granted author writes with an attestation signed by the host key of its PC")
+    @DisplayName("SVC-GATE-20: a granted author writes with an attestation signed by the host key of its PC")
     void plainAuthorWritesDirectly(Scenario s) {
         String author = s.actorWith("issue");
         String operationKey = newOperationKey();
@@ -131,7 +131,7 @@ class AttestationGateTest {
     }
 
     @Test
-    @DisplayName("batch writes derive per-op keys from the batch operationKey and validate attestation before ops and key")
+    @DisplayName("OPK-023: batch writes derive per-op keys from the batch operationKey and validate attestation before ops and key")
     void batchChecksOrderAndDerivation(Scenario s) {
         String author = s.actorWith("issue");
         for (List<BatchOpInput> ops : List.of(oneSave(s), List.<BatchOpInput>of())) {
@@ -158,13 +158,13 @@ class AttestationGateTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "   ", "\t"})
-    @DisplayName("blank batch operationKey is refused VALIDATION_FAILED after attestation")
+    @DisplayName("OPK-023: blank batch operationKey is refused VALIDATION_FAILED after attestation")
     void blankBatchKeyRefused(String operationKey, Scenario s) {
         assertBatchKeyRefused(s, operationKey);
     }
 
     @Test
-    @DisplayName("129-character batch operationKey is refused VALIDATION_FAILED")
+    @DisplayName("OPK-023: 129-character batch operationKey is refused VALIDATION_FAILED")
     void longBatchKeyRefused(Scenario s) {
         assertBatchKeyRefused(s, "k".repeat(129));
     }

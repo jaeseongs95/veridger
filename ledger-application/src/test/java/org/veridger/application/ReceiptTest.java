@@ -321,7 +321,7 @@ class ReceiptTest {
     }
 
     @Test
-    @DisplayName("SVC-RCP-07: a case is replayed after its issue was merged")
+    @DisplayName("SVC-RCP-07 / SVC-CAS-09: a case is replayed after its issue was merged")
     void rcp07_caseAfterMerge(Scenario s) {
         SaveResult source = s.newIssue("source");
         SaveResult target = s.newIssue("target");
