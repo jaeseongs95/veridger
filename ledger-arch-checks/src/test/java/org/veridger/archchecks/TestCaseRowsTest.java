@@ -312,7 +312,7 @@ class TestCaseRowsTest {
     }
 
     @Test
-    @DisplayName("I0130-13: an id that ends in capital letters and a number (MCR-H07, R5-F2, R9-D0065) or in a hyphen and capital letters (R9-D0095-C, S-0006-RACE) is a row, and the end of it is not cut off")
+    @DisplayName("I0130-13: an id that ends in capital letters and a number, or in a hyphen and capital letters, is a row, and the end of it is not cut off")
     void aWiderIdIsARow(@TempDir Path directory) throws IOException {
         String catalogue = HEADER + """
                 | MCR-H07 | MCP | given | when | then |
