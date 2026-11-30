@@ -141,6 +141,41 @@ class AttachmentDownloadChunkTest {
                 + ticket.substring(split);
     }
 
+    /**
+     * The ticket with the same claims and a signature of the same length and form that is not its signature: one bit of the
+     * decoded signature is flipped. Replacing the last base64url character is no forgery: the last character of an unpadded
+     * signature carries bits that the decoder drops, so for one signature in sixteen the replacement decodes to the very
+     * same bytes and the ticket stays valid.
+     */
+    private static String withForgedSignature(String ticket) {
+        int split = ticket.indexOf('.');
+        byte[] signature = Base64.getUrlDecoder().decode(ticket.substring(split + 1));
+        signature[signature.length - 1] ^= 1;
+        return ticket.substring(0, split + 1) + Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
+    }
+
+    @Test
+    @DisplayName("a forged signature differs from the real one in its decoded bytes, whatever the last character is")
+    void aForgedSignatureIsAnotherSignature() {
+        // 43 characters decode to 32 bytes; the last character holds 4 data bits and 2 dropped bits, so 'A' and 'B' are one
+        // byte value: the replacement of the last character that this test used before is not a forgery
+        String claims = "e30";
+        String sameByte = claims + "." + "A".repeat(42) + "A";
+        String lastCharacterReplaced = claims + "." + "A".repeat(42) + "B";
+        assertThat(Base64.getUrlDecoder().decode(lastCharacterReplaced.substring(claims.length() + 1)))
+                .isEqualTo(Base64.getUrlDecoder().decode(sameByte.substring(claims.length() + 1)));
+
+        for (String last : List.of("A", "B", "g", "Q", "_", "-", "0")) {
+            String ticket = claims + "." + "A".repeat(42) + last;
+            String forged = withForgedSignature(ticket);
+            assertThat(forged).hasSameSizeAs(ticket).startsWith(claims + ".");
+            assertThat(Base64.getUrlDecoder().decode(forged.substring(claims.length() + 1)))
+                    .as("the forged signature of %s", ticket)
+                    .hasSameSizeAs(Base64.getUrlDecoder().decode(ticket.substring(claims.length() + 1)))
+                    .isNotEqualTo(Base64.getUrlDecoder().decode(ticket.substring(claims.length() + 1)));
+        }
+    }
+
     @Test
     @DisplayName("a tampered, truncated, malformed or re-claimed ticket is VALIDATION_FAILED at downloadTicket and returns no data")
     void aForgedTicketIsRefused(McpSession session, Scenario scenario) {
@@ -150,11 +185,10 @@ class AttachmentDownloadChunkTest {
         assertThat(page(session, ticket, 0, 16).size()).isEqualTo(16);
 
         int split = ticket.indexOf('.');
-        char last = ticket.charAt(ticket.length() - 1);
         List<String> forged = List.of(
                 "tampered." + ticket,
                 ticket + "aaaa",
-                ticket.substring(0, ticket.length() - 1) + (last == 'A' ? 'B' : 'A'),
+                withForgedSignature(ticket),
                 ticket.substring(0, split),
                 ticket.substring(0, split) + ".",
                 ticket.substring(split),
