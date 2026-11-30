@@ -97,7 +97,8 @@ function initializeAdminPage() {
         dialog.setAttribute("open", "");
       }
     }
-    const focusable = dialog.querySelector(
+    // a form that came back with marked inputs puts the cursor on the first one that is wrong
+    const focusable = dialog.querySelector('[aria-invalid="true"]') || dialog.querySelector(
       '.modal-body input:not([type="hidden"]):not([disabled]):not([readonly]), .modal-body textarea:not([disabled]), .modal-body select:not([disabled]), .modal-footer button[type="submit"]'
     );
     if (focusable) { focusable.focus(); }

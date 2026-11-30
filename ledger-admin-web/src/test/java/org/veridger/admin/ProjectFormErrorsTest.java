@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.domain.value.ProjectCode;
+import org.veridger.domain.value.ProjectId;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.MultiValueMap;
+
+/**
+ * I-0125: a failed project form names the input that is wrong, with a sentence for a person: no internal field name and
+ * no pattern on the page, the input marked (aria-invalid, aria-describedby) and the rule shown before anything is typed.
+ */
+@AdminTest
+class ProjectFormErrorsTest {
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private Seeds seeds;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    /** The start tag of the input or textarea with this id. */
+    private static String field(String html, String id) {
+        Matcher matcher = Pattern.compile("<(?:input|textarea)\\b[^>]*\\bid=\"" + Pattern.quote(id) + "\"[^>]*>")
+                .matcher(html);
+        assertThat(matcher.find()).as("the field " + id + " is on the page").isTrue();
+        return matcher.group();
+    }
+
+    private String submitInvalid(MultiValueMap<String, String> fields, String language) throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        return browser.perform(browser.form("/projects", fields, browser.csrfOf("/projects"))
+                .header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    @DisplayName("I0125-01: a code that is not in the format is marked on the code input with a sentence of the rule, in English, and the value is kept as typed")
+    void i0125_01_codeFormatMarksTheCodeInput() throws Exception {
+        String html = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "A title",
+                "displayName", "Translator"), "en");
+
+        assertThat(field(html, "code")).contains("aria-invalid=\"true\"").contains("aria-describedby=\"code-hint code-error\"")
+                .contains("value=\"sonarqube-ko-translator\"");
+        assertThat(html).contains("id=\"code-error\"")
+                .contains("The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 characters in all.")
+                .contains("Some entries need a change. Check the marked fields below.")
+                .contains("data-open-on-load=\"true\"");
+        assertThat(field(html, "id")).doesNotContain("aria-invalid");
+        assertThat(html).doesNotContain("id=\"id-error\"").doesNotContain("project_code").doesNotContain("must match");
+    }
+
+    @Test
+    @DisplayName("I0125-02: the same failure in Korean names the code input in Korean and shows neither the field name nor the pattern")
+    void i0125_02_codeFormatInKorean() throws Exception {
+        String html = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "제목",
+                "displayName", "번역기"), "ko");
+
+        assertThat(html).contains("id=\"code-error\"")
+                .contains("코드는 영문 대문자로 시작해야 하고")
+                .contains("고쳐야 할 입력이 있습니다")
+                .doesNotContain("project_code").doesNotContain("형식이어야 합니다");
+        assertThat(field(html, "code")).contains("aria-invalid=\"true\"");
+    }
+
+    @Test
+    @DisplayName("I0125-03: a project id that is not in the format is marked on the id input and the code input is left alone")
+    void i0125_03_idFormatMarksTheIdInput() throws Exception {
+        String html = submitInvalid(Form.of("id", "bad id", "code", "OKCODE", "title", "A title"), "en");
+
+        assertThat(field(html, "id")).contains("aria-invalid=\"true\"").contains("aria-describedby=\"id-hint id-error\"");
+        assertThat(html).contains("id=\"id-error\"")
+                .contains("The project id may use only letters, digits, underscores and hyphens, up to 64 characters, with no spaces.")
+                .doesNotContain("project_id").doesNotContain("must match").doesNotContain("id=\"code-error\"");
+        assertThat(field(html, "code")).doesNotContain("aria-invalid");
+    }
+
+    @Test
+    @DisplayName("I0125-04: a required input that is left empty is marked with the sentence of the reason, not with the name of the field")
+    void i0125_04_missingCode() throws Exception {
+        String html = submitInvalid(Form.of("id", "okid", "code", "", "title", "A title"), "en");
+
+        assertThat(field(html, "code")).contains("aria-invalid=\"true\"");
+        assertThat(html).contains("id=\"code-error\"").contains("Enter a value.");
+    }
+
+    @Test
+    @DisplayName("I0125-05: a text that is too long is marked on its input with the limit")
+    void i0125_05_titleTooLong() throws Exception {
+        String html = submitInvalid(Form.of("id", "okid", "code", "OKCODE", "title", "x".repeat(201)), "en");
+
+        assertThat(field(html, "title")).contains("aria-invalid=\"true\"");
+        assertThat(html).contains("id=\"title-error\"").contains("Use at most 200 characters.")
+                .doesNotContain("project_title");
+    }
+
+    @Test
+    @DisplayName("I0125-06: the add form shows the rule of the id and the code before anything is typed, with the same pattern and length as the domain rule, and marks no input")
+    void i0125_06_rulesBeforeInput() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+
+        String html = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        String code = field(html, "code");
+        assertThat(code).contains("pattern=\"" + ProjectCode.FORMAT.pattern() + "\"").contains("maxlength=\"32\"")
+                .contains("aria-describedby=\"code-hint\"").doesNotContain("aria-invalid");
+        String id = field(html, "id");
+        assertThat(id).contains("pattern=\"" + ProjectId.FORMAT.pattern().replace("_-]", "_\\-]") + "\"")
+                .contains("maxlength=\"64\"").contains("aria-describedby=\"id-hint\"").doesNotContain("aria-invalid");
+        assertThat(html).contains("id=\"code-hint\"")
+                .contains("Start with an uppercase letter, then use uppercase letters, digits or underscores, up to 32 characters in all.")
+                .contains("id=\"id-hint\"").doesNotContain("class=\"field-error\"");
+        String korean = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("영문 대문자로 시작하고, 이어서 영문 대문자, 숫자, 밑줄만 쓸 수 있으며");
+        assertThat(ProjectCode.FORMAT.pattern()).isEqualTo("[A-Z][A-Z0-9_]{0,31}");
+        assertThat(ProjectId.FORMAT.pattern()).isEqualTo("[A-Za-z0-9_-]{1,64}");
+    }
+
+    @Test
+    @DisplayName("I0125-07: a valid project is still added, and a code in upper case is kept as it is typed (the form never changes the value)")
+    void i0125_07_validProjectIsAdded() throws Exception {
+        long unique = System.nanoTime();
+        String id = "fe" + unique;
+        String code = "FE" + unique;
+        Browser browser = Browser.signedIn(mvc);
+
+        browser.perform(browser.form("/projects", Form.of("id", id, "code", code, "title", "A title"),
+                browser.csrfOf("/projects"))).andExpect(redirectedUrl("/projects"));
+
+        assertThat(jdbc.sql("SELECT code FROM project WHERE id = :id").param("id", id).query(String.class).single())
+                .isEqualTo(code);
+    }
+
+    @Test
+    @DisplayName("I0125-08: the edit form marks a description that is too long on its own textarea and the add form of the same page marks nothing")
+    void i0125_08_editFormMarksItsInput() throws Exception {
+        Seeded project = seeds.project();
+        Browser browser = Browser.signedIn(mvc);
+        String version = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
+                .query(Long.class).single().toString();
+
+        String html = browser.perform(browser.form("/projects/edit", Form.of("id", project.project(), "displayName",
+                "Name", "title", "y".repeat(201), "version", version), browser.csrfOf("/projects"))
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(field(html, "edit-project-description")).contains("aria-invalid=\"true\"")
+                .contains("aria-describedby=\"edit-project-description-error\"");
+        assertThat(html).contains("id=\"edit-project-description-error\"").contains("Use at most 200 characters.")
+                .doesNotContain("id=\"title-error\"").doesNotContain("project_title");
+        assertThat(field(html, "edit-project-name")).doesNotContain("aria-invalid");
+    }
+
+    @Test
+    @DisplayName("I0125-09: a script client that sends the same form still gets the problem detail with the path and the reason, unchanged")
+    void i0125_09_scriptClientKeepsTheProblemDetail() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+
+        String body = browser.perform(browser.form("/projects", Form.of("id", "okid", "code", "abc", "title", "t"),
+                browser.csrfOf("/projects")).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("\"code\":\"VALIDATION_FAILED\"").contains("project_code");
+    }
+}
