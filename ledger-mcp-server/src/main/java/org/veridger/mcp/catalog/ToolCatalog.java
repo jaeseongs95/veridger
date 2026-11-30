@@ -61,10 +61,6 @@ public class ToolCatalog implements SmartInitializingSingleton {
 
     private static final Logger LOG = LoggerFactory.getLogger(ToolCatalog.class);
 
-    /** What the line of a relation kind ends with: the order of its two ends matters (a is the subject), or does not. */
-    public static final String DIRECTED_NOTE = " [directed: a is the subject, b the object]";
-    public static final String UNDIRECTED_NOTE = " [no direction: a and b are interchangeable]";
-
     private static final Set<String> READ_ONLY_TOOLS = Stream.concat(
             ToolContract.READ.stream(),
             Stream.of("ledger_whoami", "artifact_status", "artifact_read", "artifact_download_chunk"))
@@ -204,7 +200,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         input.restrict(slot.path(), Stream.concat(slot.fixed().stream(), active.stream()
                 .map(code -> code.code().value())).distinct().toList());
         String listing = active.isEmpty() ? empty(slot.group())
-                : String.join("\n", active.stream().map(ToolCatalog::line).toList());
+                : String.join("\n", active.stream().map(this::line).toList());
         String described = input.description(slot.path()).orElse("");
         input.describe(slot.path(), described.isBlank() ? listing : described + "\n" + listing);
     }
@@ -213,17 +209,19 @@ public class ToolCatalog implements SmartInitializingSingleton {
      * {@code CODE name_ko (name_en): description_ko / description_en}, the texts exactly as stored; a relation kind ends with
      * whether its two ends are ordered (its direction), so a kind that is added later says it too.
      */
-    private static String line(CommonCode code) {
+    private String line(CommonCode code) {
         String description = code.descriptionKo() == null || code.descriptionKo().isBlank() ? ""
                 : ": " + code.descriptionKo() + " / " + code.descriptionEn();
         return code.code().value() + " " + code.nameKo() + " (" + code.nameEn() + ")" + description + directionNote(code);
     }
 
-    private static String directionNote(CommonCode code) {
+    /** What the line of a relation kind ends with: the order of its two ends matters (a is the subject), or does not. */
+    private String directionNote(CommonCode code) {
         if (code.group() != CodeGroup.RELATION_KIND) {
             return "";
         }
-        return code.direction() == CodeDirection.GIVEN ? DIRECTED_NOTE : UNDIRECTED_NOTE;
+        return " " + messages.getMessage(code.direction() == CodeDirection.GIVEN ? "catalog.directed"
+                : "catalog.undirected");
     }
 
     private String empty(CodeGroup group) {
