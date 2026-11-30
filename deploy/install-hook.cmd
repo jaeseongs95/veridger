@@ -4,7 +4,8 @@ rem Windows. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from 
 rem verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 rem installed when either fails), stops any running resident hook before copying into a
 rem versioned directory under %LOCALAPPDATA%\Programs\veridger-hook (preserving prior versions as rollback backup),
-rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), and runs a live
+rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), starts the resident hook
+rem program (a server: it runs until it is stopped, so an installation or an update leaves it running), and runs a live
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
@@ -364,6 +365,12 @@ try {
     [System.IO.File]::WriteAllText($agyFile, (($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine), $utf8NoBom)
     Write-Host ('Updated antigravity hook config: ' + $agyFile)
   }
+
+  # The resident program is a server: start it here and wait until it is ready, so that the first call of a host finds it running.
+  # It keeps running until 'java -jar ledger-client-hook.jar stop', a client of another build, or the end of its process (a
+  # restart of the PC: the first call after that starts it again). A start that fails stops the installation.
+  & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath start
+  if ($LASTEXITCODE -ne 0) { throw ('The resident hook program could not be started (exit code ' + $LASTEXITCODE + '; see the message above, and resident.log in the state folder under .veridger\resident of your user folder).') }
 
   function Test-HookClient($client, $eventJson, $expected) {
     # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the author is the second part in unpadded base64url

@@ -213,6 +213,16 @@ class InstallScriptsTest {
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
                 "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala4.", "host-key-register")
                 .doesNotContain("-AsHashtable");
+        // I-0122: the resident program is a server; the installation starts it (a failed start stops the installation) after the
+        // old one is stopped and before the smoke test of the first host
+        String startShell = "-jar \"$DEST/ledger-client-hook.jar\" start";
+        assertThat(sh).contains(startShell, "could not be started");
+        assertThat(sh.indexOf("ledger-client-hook.jar\" stop")).isLessThan(sh.indexOf(startShell));
+        assertThat(sh.indexOf(startShell)).isLessThan(sh.indexOf("smoke_hook codex"));
+        String startPowerShell = "-jar $jarPath start";
+        assertThat(cmd).contains(startPowerShell, "could not be started");
+        assertThat(cmd.indexOf("-jar $jarPath stop")).isLessThan(cmd.indexOf(startPowerShell));
+        assertThat(cmd.indexOf(startPowerShell)).isLessThan(cmd.indexOf("Test-HookClient 'codex'"));
     }
 
     @Test
