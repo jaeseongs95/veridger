@@ -104,9 +104,15 @@ final class InstalledInstance {
 
     /** The service definition of the MCP server as rendered: the WinSW file, or the systemd unit. */
     String serviceDefinition() throws IOException {
+        return serviceDefinition(false);
+    }
+
+    /** The service definition of the MCP server, or of the admin web ({@code <name>-admin}), as rendered. */
+    String serviceDefinition(boolean admin) throws IOException {
+        String suffix = admin ? "-admin" : "";
         return Files.readString(platform == Platform.LINUX
-                ? directory.resolve("etc").resolve("systemd").resolve("system").resolve(LINUX_NAME + ".service")
-                : lib().resolve(WINDOWS_NAME + ".xml"));
+                ? directory.resolve("etc").resolve("systemd").resolve("system").resolve(LINUX_NAME + suffix + ".service")
+                : lib().resolve(WINDOWS_NAME + suffix + ".xml"));
     }
 
     /**
@@ -116,7 +122,12 @@ final class InstalledInstance {
      * @throws AssertionError when the definition has no arguments of the server
      */
     List<String> serverArguments() throws IOException {
-        String definition = serviceDefinition();
+        return serverArguments(false);
+    }
+
+    /** Like {@link #serverArguments()}, for the admin web when {@code admin} is true. */
+    List<String> serverArguments(boolean admin) throws IOException {
+        String definition = serviceDefinition(admin);
         String line;
         if (platform == Platform.LINUX) {
             line = definition.lines().filter(text -> text.startsWith("ExecStart=")).findFirst()
