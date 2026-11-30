@@ -49,9 +49,9 @@ class LegacyRowMapperUnitTest {
         Map<String, ColumnRule> projRules = permissiveRules(LegacyTable.PROJECT);
         projRules.put("title", new ColumnRule(false, 5));
         LegacyRowMapper.Mapped projBad = mapper.map(LegacyTable.PROJECT,
-                row("id", "BAD ID!", "code", "bad!", "title", "", "created_by", "agent:antigravity:sess1"),
+                row("id", "BAD ID!", "code", "bad!", "title", "", "created_by", "agent:codex:sess1"),
                 projRules, counters);
-        assertThat(projBad.row().text("created_by")).isEqualTo("antigravity:sess1");
+        assertThat(projBad.row().text("created_by")).isEqualTo("codex:sess1");
         assertThat(projBad.violations()).extracting(LegacyViolation::column)
                 .contains("id", "code", "title");
 
@@ -186,7 +186,7 @@ class LegacyRowMapperUnitTest {
                 .contains("grant_scope", "author_id", "granted_by", "project_id");
 
         LegacyRowMapper.Mapped grantRevoked = mapper.map(LegacyTable.SESSION_GRANT,
-                row("id", 7L, "author_id", "antigravity:sess1", "project", "proj_a", "scope", "defect",
+                row("id", 7L, "author_id", "codex:sess1", "project", "proj_a", "scope", "defect",
                         "granted_by", "owner:admin", "granted_at", Instant.now(), "expires_at", Instant.now(),
                         "revoked_at", Instant.now(), "note", "done"),
                 permissiveRules(LegacyTable.SESSION_GRANT), counters);

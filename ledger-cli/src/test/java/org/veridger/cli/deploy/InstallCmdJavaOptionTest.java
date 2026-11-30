@@ -112,7 +112,7 @@ class InstallCmdJavaOptionTest {
     private static void requireWindows(Path tmp) {
         var views = tmp.getFileSystem().supportedFileAttributeViews();
         Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
-        Assumptions.assumeTrue(tmp.toString().matches("[A-Za-z]:[\\\\/]([A-Za-z0-9._+ -]+[\\\\/]?)+"),
+        Assumptions.assumeTrue(tmp.toString().matches("[A-Za-z]:[\\\\/][A-Za-z0-9._+ -]+(?:[\\\\/][A-Za-z0-9._+ -]+)*[\\\\/]?"),
                 "the temporary directory has a character that the installer refuses, so a path below it is no valid example");
     }
 

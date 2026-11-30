@@ -8,7 +8,7 @@
   configured `Bearer` token `ledger.mcp.token`, and every write call and `ledger_whoami` carries the reserved key `_hostAttestation`,
   a token that the client host hook signs with the host key of its PC and that models must omit. The token names the author
   `<vendor>:<session-id>` and is bound to the tool, the `operationKey` and the arguments of the call. For example, the author is `claude:1f2e3d4c`
-  or `gemini:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument. The server accepts a signature
+  or `codex:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument. The server accepts a signature
   only from a host key that the owner registered with `host-key-register`; a plain `<vendor>:<session-id>` is refused (`ATTESTATION_UNSIGNED`).
 - **Writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
   the admin web). Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,

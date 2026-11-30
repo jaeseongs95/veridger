@@ -225,12 +225,12 @@ class LabelsAndPasskeyUnitTest {
     @Test
     @DisplayName("ADM-GRT-01 GrantsController AuthorGrantForm and RevokeForm split/resolve cover all host/session/author branches")
     void grantsFormSplitAndResolveBranches() {
-        List<String> knownHosts = List.of("claude", "gemini");
+        List<String> knownHosts = List.of("codex", "claude", "gemini");
 
         GrantsController.AuthorGrantForm withHostAndSession = new GrantsController.AuthorGrantForm(
-                null, "gemini", null, "s1", "p1", List.of("issue"), null, null, null);
-        assertThat(withHostAndSession.split(knownHosts).hostSelect()).isEqualTo("gemini");
-        assertThat(withHostAndSession.resolvedAuthor()).isEqualTo("gemini:s1");
+                null, "codex", null, "s1", "p1", List.of("issue"), null, null, null);
+        assertThat(withHostAndSession.split(knownHosts).hostSelect()).isEqualTo("codex");
+        assertThat(withHostAndSession.resolvedAuthor()).isEqualTo("codex:s1");
 
         GrantsController.AuthorGrantForm withCustomAndAuthor = new GrantsController.AuthorGrantForm(
                 "claude:s2", null, "custom", null, "p1", List.of("issue"), null, null, null);
@@ -245,9 +245,9 @@ class LabelsAndPasskeyUnitTest {
         assertThat(emptyGrant.split(knownHosts).sessionId()).isEmpty();
 
         GrantsController.RevokeForm rHostAndSession = new GrantsController.RevokeForm(
-                null, "gemini", null, "s1", "p1", "issue");
-        assertThat(rHostAndSession.split(knownHosts).hostSelect()).isEqualTo("gemini");
-        assertThat(rHostAndSession.resolvedAuthor()).isEqualTo("gemini:s1");
+                null, "codex", null, "s1", "p1", "issue");
+        assertThat(rHostAndSession.split(knownHosts).hostSelect()).isEqualTo("codex");
+        assertThat(rHostAndSession.resolvedAuthor()).isEqualTo("codex:s1");
 
         GrantsController.RevokeForm rAuthor = new GrantsController.RevokeForm(
                 "gemini:s2", null, "x", null, "p1", "issue");

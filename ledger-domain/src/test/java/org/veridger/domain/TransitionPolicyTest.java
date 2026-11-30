@@ -35,7 +35,7 @@ class TransitionPolicyTest {
 
     private static final Evidence EVIDENCE = Evidence.of("https://ci.example/run/1", null);
     private static final AuthorId ME = AuthorId.of("claude:me");
-    private static final AuthorId OTHER = AuthorId.of("antigravity:other");
+    private static final AuthorId OTHER = AuthorId.of("codex:other");
     private static final IssueId SELF = IssueId.of("E2E-I-0001");
     private static final IssueId LIVE = IssueId.of("E2E-I-0002");
     private static final DeliverableHistory OTHER_DELIV = new DeliverableHistory(List.of(OTHER.sessionKey()), List.of());
@@ -107,8 +107,8 @@ class TransitionPolicyTest {
     void vrf011_theVerifierIsNoReporterEither() {
         IssueStatus resolved = IssueStatus.RESOLVED;
         AuthorId registrar = AuthorId.of("claude:registrar");
-        AuthorId observer = AuthorId.of("antigravity:observer");
-        AuthorId contributor = AuthorId.of("antigravity:contributor");
+        AuthorId observer = AuthorId.of("codex:observer");
+        AuthorId contributor = AuthorId.of("codex:contributor");
         AuthorId independent = AuthorId.of("claude:independent");
         DeliverableHistory facts = new DeliverableHistory(List.of(contributor.sessionKey()),
                 List.of(registrar.sessionKey(), observer.sessionKey()));
@@ -216,7 +216,7 @@ class TransitionPolicyTest {
     @Test
     void spec20_specLifecycleEnforcesCompletionEvidenceAndIndependentReview() {
         AuthorId owner = AuthorId.of("claude:owner");
-        AuthorId worker = AuthorId.of("antigravity:worker");
+        AuthorId worker = AuthorId.of("codex:worker");
         AuthorId reviewer = AuthorId.of("claude:reviewer");
         SpecReports reports = new SpecReports(List.of(
                 new SpecTransition(SpecStatus.ACTIVE, SpecStatus.COMPLETED, worker),
@@ -264,10 +264,10 @@ class TransitionPolicyTest {
     @Test
     void vrf014_theVerifierIsNoRegistrantAndNoReporterOfTheTaskAtAnyTime() {
         AuthorId creator = AuthorId.of("claude:creator");
-        AuthorId owner = AuthorId.of("antigravity:owner");
+        AuthorId owner = AuthorId.of("codex:owner");
         AuthorId first = AuthorId.of("claude:first");
-        AuthorId second = AuthorId.of("antigravity:second");
-        AuthorId reviewer = AuthorId.of("antigravity:reviewer");
+        AuthorId second = AuthorId.of("codex:second");
+        AuthorId reviewer = AuthorId.of("codex:reviewer");
         AuthorId independent = AuthorId.of("claude:independent");
         TaskReports history = new TaskReports(List.of(
                 new TaskTransition(TaskState.ACTIVE, TaskState.COMPLETED, first),

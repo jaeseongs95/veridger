@@ -1,5 +1,5 @@
 #!/bin/sh
-# deploy/install-hook.sh: one-stop Veridger client hook installer for Claude Code and Gemini/Antigravity on
+# deploy/install-hook.sh: one-stop Veridger client hook installer for Codex, Claude Code, and Gemini/Antigravity on
 # Linux/macOS. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
 # verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 # installed when either fails), installs into a versioned directory (preserving prior versions
@@ -7,7 +7,7 @@
 # hooks/settings, and runs a live smoke test on mcp__veridger__ledger_ledger_whoami.
 #
 # Usage:
-#   sh install-hook.sh [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=claude,antigravity]
+#   sh install-hook.sh [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
@@ -17,7 +17,7 @@ VERSION=v10.0.3
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
-HOSTS=claude,antigravity
+HOSTS=codex,claude,antigravity
 JAVA=
 TMP_DIR=
 
@@ -33,7 +33,7 @@ for arg in "$@"; do
     --hosts=*) HOSTS=${arg#*=} ;;
     --java=*) JAVA=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v10.0.3] [--jars=<dir>] [--hosts=claude,antigravity] [--java=<path>]"
+      echo "Usage: sh install-hook.sh [--version=latest|v10.0.3] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac
@@ -41,8 +41,8 @@ done
 
 for requested in $(printf '%s' "$HOSTS" | tr 'A-Z,' 'a-z '); do
   case $requested in
-    claude|antigravity|gemini) ;;
-    *) die "unknown host: $requested (expected claude, antigravity or gemini)" ;;
+    codex|claude|antigravity|gemini) ;;
+    *) die "unknown host: $requested (expected codex, claude, antigravity or gemini)" ;;
   esac
 done
 
@@ -233,6 +233,8 @@ def merge_pre_tool_use(path: pathlib.Path, client: str):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Updated {client} hook config: {path}")
 
+if "codex" in hosts:
+    merge_pre_tool_use(home / ".codex" / "hooks.json", "codex")
 if "claude" in hosts:
     merge_pre_tool_use(home / ".claude" / "settings.json", "claude")
 if "antigravity" in hosts or "gemini" in hosts:
@@ -270,6 +272,9 @@ smoke_hook() {
 }
 
 case ",$HOSTS," in
+  *,codex,*) smoke_hook codex '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke' ;;
+esac
+case ",$HOSTS," in
   *,claude,*) smoke_hook claude '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke' ;;
 esac
 case ",$HOSTS," in
@@ -278,3 +283,4 @@ esac
 echo "install-hook.sh: verified ($DEST/ledger-client-hook.jar)."
 echo "install-hook.sh: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,"
 echo "  who registers it with host-key-register: \"$JAVA\" -jar \"$DEST/ledger-client-hook.jar\" host-key <server>"
+echo "install-hook.sh: if you use Codex, run /hooks in Codex to review and trust the updated hook."

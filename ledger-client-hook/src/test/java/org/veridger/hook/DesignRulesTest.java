@@ -62,13 +62,13 @@ class DesignRulesTest {
     void mcpToolNameKnowsNoHost() {
         assertThat(patternFields(HOOK + ".McpToolName")).as("patterns of McpToolName").isEqualTo(1);
         assertThat(source("org/veridger/hook/McpToolName.java"))
-                .doesNotContainIgnoringCase("claude")
+                .doesNotContainIgnoringCase("claude").doesNotContainIgnoringCase("codex")
                 .doesNotContainIgnoringCase("antigravity").doesNotContainIgnoringCase("gemini")
                 .doesNotContain("call_mcp_tool").doesNotContain("mcp__").doesNotContain("mcp:");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ClaudeDialect", "AntigravityDialect"})
+    @ValueSource(strings = {"ClaudeDialect", "CodexDialect", "AntigravityDialect"})
     @DisplayName("HK-041 each dialect owns the tool name shape(s) of its host: at least one pattern, compiled once as a constant")
     void eachDialectOwnsItsShapes(String dialect) {
         assertThat(patternFields(HOOK + "." + dialect)).isGreaterThanOrEqualTo(1);
@@ -93,6 +93,7 @@ class DesignRulesTest {
     @DisplayName("HK-041 the dialect says nothing of the vendor of the author: Client holds the one pairing of a client with its vendor")
     void clientHoldsTheVendor() {
         assertThat(Client.CLAUDE.vendor()).isEqualTo(Vendor.CLAUDE);
+        assertThat(Client.CODEX.vendor()).isEqualTo(Vendor.CODEX);
         assertThat(Client.ANTIGRAVITY.vendor()).isEqualTo(Vendor.GEMINI);
         assertThat(Stream.of(Client.values()).map(Client::vendor)).doesNotHaveDuplicates();
         assertThat(hook.get(HOOK + ".HostDialect").getMethods().stream().map(method -> method.getName()))

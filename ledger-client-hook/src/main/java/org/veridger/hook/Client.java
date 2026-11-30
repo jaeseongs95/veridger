@@ -9,11 +9,12 @@ import java.util.stream.Collectors;
 
 /**
  * The host a hook invocation serves; the first command line argument of the jar. Each client carries the one vendor
- * that its authors are signed with ({@code claude:...}, {@code gemini:...}: the Antigravity host is Google's, hence
- * {@link Vendor#GEMINI}), so the pairing of client and vendor is stated here and nowhere else.
+ * that its authors are signed with ({@code claude:...}, {@code codex:...}, {@code gemini:...}: the Antigravity host is
+ * Google's, hence {@link Vendor#GEMINI}), so the pairing of client and vendor is stated here and nowhere else.
  */
 public enum Client {
     CLAUDE("claude", Vendor.CLAUDE),
+    CODEX("codex", Vendor.CODEX),
     ANTIGRAVITY("antigravity", Vendor.GEMINI);
 
     private final String argument;
@@ -39,7 +40,7 @@ public enum Client {
         return Arrays.stream(values()).filter(client -> Objects.equals(client.argument, argument)).findFirst();
     }
 
-    /** {@code claude|antigravity}, for the usage message. */
+    /** {@code claude|codex|antigravity}, for the usage message. */
     public static String choices() {
         return Arrays.stream(values()).map(Client::argument).collect(Collectors.joining("|"));
     }

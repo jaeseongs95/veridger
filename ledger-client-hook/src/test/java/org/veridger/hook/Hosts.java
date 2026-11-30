@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.provider.Arguments;
 
-/** The two hosts and the case sources built on them; one case is one invocation of a parameterized test. */
+/** The three hosts and the case sources built on them; one case is one invocation of a parameterized test. */
 final class Hosts {
 
     /** The thirteen write tools of the external contract, written out here and not taken from the product. */
@@ -22,7 +22,7 @@ final class Hosts {
     static final List<String> ARTIFACT_OPS = List.of(
             "artifact_begin", "artifact_chunk", "artifact_finish", "artifact_status", "artifact_read");
 
-    static final List<HostScenario> ALL = List.of(new ClaudeHost(), AntigravityHost.INSTANCE);
+    static final List<HostScenario> ALL = List.of(new ClaudeHost(), new CodexHost(), AntigravityHost.INSTANCE);
 
     private Hosts() {}
 

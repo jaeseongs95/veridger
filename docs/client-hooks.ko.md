@@ -8,10 +8,11 @@
 
 ## 훅 설치와 갱신
 
-에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. 설치기는 자신이 속한 릴리스를 설치하며, `--version=vX.Y.Z`(또는 `latest`)로 다른 릴리스를 지정할 수 있고 같은 방식으로 검증합니다.
+에이전트가 실행되는 호스트에서 Java 25를 `PATH`에 두고 설치기를 실행합니다. Linux에서는 `sh deploy/install-hook.sh --hosts=codex,claude,antigravity`, Windows에서는 `deploy\install-hook.cmd --hosts=codex,claude,antigravity`를 실행합니다. 목록에서 실제로 쓰는 호스트만 지정합니다. 설치기는 자신이 속한 릴리스를 설치하며, `--version=vX.Y.Z`(또는 `latest`)로 다른 릴리스를 지정할 수 있고 같은 방식으로 검증합니다.
 
 | 호스트 | 훅 설정과 세션 식별자 |
 |---|---|
+| [Codex](../clients/codex/README.ko.md) | `/hooks`에서 설치된 훅을 검토하고 신뢰합니다. 권한 부여에 `codex:<session_id>`를 사용합니다. |
 | [Claude Code](../clients/claude/README.ko.md) | Claude Code의 `PreToolUse` 설정에 훅을 불러옵니다. 권한 부여에 `claude:<session_id>`를 사용합니다. |
 | [Antigravity](../clients/antigravity/README.ko.md) | Antigravity 훅을 불러옵니다. 설치기에는 `antigravity`, 권한 부여에는 `gemini:<conversationId>`를 사용합니다. |
 
@@ -27,15 +28,15 @@
 ## 클라이언트 훅
 
 훅은 플러그인 폴더에 나란히 있는 두 프로그램입니다. 호스트는 **가벼운 클라이언트** `ledger-client-hook.jar`를 실행하며, 이 jar가
-모든 클라이언트를 처리하고 첫 인자로 클라이언트를 고릅니다: `java -jar ledger-client-hook.jar claude`, `antigravity`.
+모든 클라이언트를 처리하고 첫 인자로 클라이언트를 고릅니다: `java -jar ledger-client-hook.jar claude`, `codex`, `antigravity`.
 클라이언트는 `java.base`만 불러오며(Spring, Jackson, 로깅 라이브러리 없음) 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
 `ledger-hook-resident.jar`(Spring Boot 애플리케이션)에 보내고 그 답을 출력합니다. 호스트가 보는 것은 바뀌지 않았습니다. 표준 입력은
 호스트 JSON이고, 표준 출력에는 답만 나가며(JVM 줄도 로그 줄도 없음), 종료 코드와 실패의 의미도 같습니다. 플러그인 디렉터리는
-`clients/claude`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Claude·Antigravity 설정을 안전하게 병합한 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
+`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합한 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 쓰기는 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
-훅은 장부 도구 13종(쓰기 도구 12종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다. 읽기 도구에는 증명이 붙지 않습니다.
-`_hostAttestation`의 값은 서명한 토큰 `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`입니다. 작성자는 `<vendor>:<session-id>`(예: `claude:1f2e3d4c` 또는 `gemini:9a8b7c6d`)입니다.
+훅은 장부 도구 13종(쓰기 도구 12종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). 읽기 도구에는 증명이 붙지 않습니다.
+`_hostAttestation`의 값은 서명한 토큰 `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`입니다. 작성자는 `<vendor>:<session-id>`(예: `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`)입니다.
 서명은 작성자, 도구, `operationKey`, 인자의 digest(RFC 8785 정규형의 SHA-256), 발급 시각, 호스트 키의 지문인 `keyId`를 대상으로 합니다.
 모델이 `_hostAttestation`을 직접 넣으면 훅이 호출을 거부합니다(`RESERVED_FIELD`). 한 호출에 서명한 토큰은 다른 도구, 다른 `operationKey`, 다른 인자에 쓸 수 없습니다.
 

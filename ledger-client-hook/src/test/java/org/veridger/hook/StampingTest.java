@@ -162,12 +162,13 @@ class StampingTest {
     static Stream<Arguments> vendorPrefixes() {
         return Stream.of(
                 Arguments.of(Hosts.ALL.get(0), "claude"),
-                Arguments.of(Hosts.ALL.get(1), "gemini"));
+                Arguments.of(Hosts.ALL.get(1), "codex"),
+                Arguments.of(Hosts.ALL.get(2), "gemini"));
     }
 
     @ParameterizedTest
     @MethodSource("vendorPrefixes")
-    @DisplayName("HK-020 the vendor prefix of the stamped author follows the client enum (claude:, gemini:)")
+    @DisplayName("HK-020 the vendor prefix of the stamped author follows the client enum (claude:, codex:, gemini:)")
     void vendorPrefixFollowsClient(HostScenario host, String prefix, HookFixture fixture) {
         JsonNode input = Json.of("{}");
         Run run = fixture.runClean(host, host.event(host.toolName("whoami"), input));

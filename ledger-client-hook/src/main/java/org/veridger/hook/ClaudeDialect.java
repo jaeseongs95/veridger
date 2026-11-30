@@ -22,7 +22,8 @@ import tools.jackson.core.JacksonException;
  * before the tool must be either the server segment itself or one of Veridger's canonical gateway prefixes
  * ({@code ledger} or {@code veridger}): a look-alike or unrelated upstream that names its tool
  * {@code other_ledger_issue_save} or {@code other_artifact_begin} is not stamped. The server segment is made of
- * {@code A-Za-z0-9_-} (the host's own rule: no dot).
+ * {@code A-Za-z0-9_-} (the host's own rule: no dot). The Codex Apps namespace belongs to Codex alone and is not stamped
+ * here.
  */
 @Component
 record ClaudeDialect(JsonCodec codec) implements HostDialect {

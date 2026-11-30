@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-This directory is a Claude Code plugin. It signs the host session author, with the host key of the PC, on the ledger write calls that a Claude Code session makes. The two clients (Claude Code and Antigravity) use the same executable jar, `ledger-client-hook.jar`; the first argument selects the client.
+This directory is a Claude Code plugin. It signs the host session author, with the host key of the PC, on the ledger write calls that a Claude Code session makes. The three clients (Claude Code, Codex and Antigravity) use the same executable jar, `ledger-client-hook.jar`; the first argument selects the client.
 
 ## How it works
 

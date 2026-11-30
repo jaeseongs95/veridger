@@ -22,7 +22,7 @@ import tools.jackson.databind.JsonNode;
 class ToolSelectionTest {
 
     private static final AntigravityHost AGY = AntigravityHost.INSTANCE;
-    private static final ClaudeHost CLAUDE = new ClaudeHost();
+    private static final CodexHost CODEX = new CodexHost();
     private static final String ID = HookFixture.HOST_ID;
     private static final JsonNode EMPTY = Json.of("{}");
 
@@ -41,7 +41,7 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("untouchedNames")
-    @DisplayName("HK-007 read tools, near misses, other tools and unprefixed names are not touched (Claude answers {}, Antigravity stays silent)")
+    @DisplayName("HK-007 read tools, near misses, other tools and unprefixed names are not touched (Claude answers {}, the others stay silent)")
     void leavesOtherToolsAlone(HostScenario host, String name, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, "model:value"));
         Run run = fixture.runClean(host, host.event(name, input, Json.of("null")));
@@ -94,8 +94,14 @@ class ToolSelectionTest {
                 Arguments.argumentSet("claude upper case", new ClaudeHost(), "mcp__ledger__artifact_Begin"),
                 Arguments.argumentSet("claude hyphenated", new ClaudeHost(), "mcp__ledger__artifact-begin"),
                 Arguments.argumentSet("claude codex apps namespace", new ClaudeHost(), "mcp__codex_apps__app_ledger_artifact_begin"),
-                Arguments.argumentSet("claude unrelated upstream on portal", new ClaudeHost(), "mcp__veridger__sennard_artifact_begin"),
-                Arguments.argumentSet("claude another pseudo server", new ClaudeHost(), "mcp__other__app_ledger_artifact_begin"),
+                Arguments.argumentSet("codex look-alike prefix", CODEX, "mcp__test__other_artifact_begin"),
+                Arguments.argumentSet("codex unrelated upstream on portal", CODEX, "mcp__veridger__sennard_artifact_begin"),
+                Arguments.argumentSet("codex no server", CODEX, "mcp__artifact_chunk"),
+                Arguments.argumentSet("codex another tool", CODEX, "mcp__test__artifact_delete"),
+                Arguments.argumentSet("codex a suffix", CODEX, "mcp__test__artifact_read_extra"),
+                Arguments.argumentSet("codex apps: no app", CODEX, "mcp__codex_apps__app_artifact_begin"),
+                Arguments.argumentSet("codex apps: another tool", CODEX, "mcp__codex_apps__app_ledger_artifact_delete"),
+                Arguments.argumentSet("codex apps: another pseudo server", CODEX, "mcp__other__app_ledger_artifact_begin"),
                 Arguments.argumentSet("antigravity look-alike prefix", AGY, "mcp:test:other_artifact_begin"),
                 Arguments.argumentSet("antigravity unrelated upstream on portal", AGY, "mcp:veridger:sennard_artifact_begin"),
                 Arguments.argumentSet("antigravity no server", AGY, "mcp:artifact_begin"),
@@ -148,92 +154,101 @@ class ToolSelectionTest {
         return Hosts.WRITE_OPS.stream();
     }
 
-    /** The gateway form: the tool name carries the name of its upstream, which is the server segment. */
-    private static String gateway(String op) {
-        return "mcp__ledger__ledger_ledger_" + op;
+    /** The gateway form of Codex: the tool name carries the name of its upstream, which is the server segment. */
+    private static String codexGateway(String op) {
+        return "mcp__test__test_ledger_" + op;
     }
 
-    /** The namespace of the Codex Apps, which the hook no longer knows: the name is no ledger tool of any host. */
-    private static String formerCodexAppsNamespace(String op) {
+    /** The Codex Apps namespace (a real path): the audience is the app, so the server identity is codex_apps.<app>. */
+    private static String codexAppsNamespace(String op) {
         return "mcp__codex_apps__app_ledger_ledger_" + op;
     }
 
+    private static final String CODEX_APP_SERVER = "codex_apps.ledger";
+
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 gateway name mcp__ledger__ledger_ledger_<op> (prefix = server segment): all ten are stamped")
-    void gatewayIsStamped(String op, HookFixture fixture) {
+    @DisplayName("HK-013 Codex gateway name mcp__test__test_ledger_<op> (prefix = server segment): all ten are stamped")
+    void codexGatewayIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "namespace"));
-        Run run = fixture.runClean(CLAUDE, CLAUDE.event(gateway(op), input));
-        Attestations.Stamp stamp = fixture.stamp(CLAUDE, op, input, run);
+        Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), input));
+        Attestations.Stamp stamp = fixture.stamp(CODEX, op, input, run);
         assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
-        assertThat(run.document()).isEqualTo(CLAUDE.allowed(input, stamp.token()));
+        assertThat(run.document()).isEqualTo(CODEX.allowed(input, stamp.token()));
     }
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 gateway name: a reserved key is denied for all ten")
-    void gatewayDeniesReservedKey(String op, HookFixture fixture) {
+    @DisplayName("HK-013 Codex gateway name: a reserved key is denied for all ten")
+    void codexGatewayDeniesReservedKey(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
-        Run run = fixture.runClean(CLAUDE, CLAUDE.event(gateway(op), input));
-        assertThat(run.document()).isEqualTo(CLAUDE.denied(Refusal.RESERVED_FIELD));
+        Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), input));
+        assertThat(run.document()).isEqualTo(CODEX.denied(Refusal.RESERVED_FIELD));
     }
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 the former Codex Apps namespace mcp__codex_apps__app_ledger_ledger_<op> is no ledger tool any more: not stamped, even with a reserved key")
-    void formerCodexAppsNamespaceIsNotStamped(String op, HookFixture fixture) {
-        for (JsonNode input : List.of(Json.tree(Map.of("marker", "codex apps")),
-                Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null"))))) {
-            Run run = fixture.runClean(CLAUDE, CLAUDE.event(formerCodexAppsNamespace(op), input));
-            assertThat(run.document()).isEqualTo(CLAUDE.untouched());
-        }
+    @DisplayName("HK-013 Codex Apps namespace mcp__codex_apps__app_ledger_ledger_<op>: all ten are stamped, with the key of the server identity codex_apps.ledger")
+    void codexAppsNamespaceIsStamped(String op, HookFixture fixture) {
+        JsonNode input = Json.tree(Map.of("marker", "codex apps"));
+        Run run = fixture.runClean(CODEX, CODEX.event(codexAppsNamespace(op), input));
+        Attestations.Stamp stamp = fixture.stampCarrier(CODEX_APP_SERVER, CODEX.author(ID), op, input, CODEX.stampedPart(run));
+        assertThat(run.document()).isEqualTo(CODEX.allowed(input, stamp.token()));
     }
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 the former Codex client is refused as an unknown client, so its Codex Apps calls are never stamped: exit 2, the usage on stderr, nothing on stdout")
-    void formerCodexClientStampsNothing(String op, HookFixture fixture) {
-        byte[] event = CLAUDE.event(formerCodexAppsNamespace(op), Json.tree(Map.of("marker", "codex apps")));
-        Run run = fixture.run(new String[] {"codex"}, event);
-        assertThat(run.exit()).isEqualTo(2);
-        assertThat(run.stdout()).isEmpty();
-        assertThat(run.err()).startsWith("usage: java -jar ledger-client-hook.jar <claude|antigravity>");
-        assertThat(run.out()).doesNotContain(Json.RESERVED_KEY);
+    @DisplayName("HK-013 Codex Apps namespace: a reserved key is denied for all ten")
+    void codexAppsNamespaceDeniesReservedKey(String op, HookFixture fixture) {
+        JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
+        Run run = fixture.runClean(CODEX, CODEX.event(codexAppsNamespace(op), input));
+        assertThat(run.document()).isEqualTo(CODEX.denied(Refusal.RESERVED_FIELD));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mcp__codex_apps__app_ledger_ledger_get", "mcp__codex_apps__app_ledger_ledger_history",
+            "mcp__codex_apps__app_ledger_ledger_issue_save_extra", "mcp__codex_apps__app_ledger_issue_save",
+            "mcp__codex_apps__app_ledger_ledger_Issue_save", "mcp__codex_apps__app_.ledger_issue_save",
+            "mcp__other__app_ledger_ledger_issue_save", "mcp__codex_apps__ledger_ledger_get", "mcp__codex_apps__apps_ledger_ledger_issue_save"})
+    @DisplayName("HK-013 Codex Apps namespace: a non-ledger or read operation, a malformed app segment, or another pseudo server is not touched")
+    void codexAppsNamespaceOtherNamesAreUntouched(String name, HookFixture fixture) {
+        Run run = fixture.runClean(CODEX, CODEX.event(name, EMPTY));
+        assertThat(run.document()).isEqualTo(CODEX.untouched());
     }
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 gateway name with mismatched server alias (mcp__veridger__ledger_ledger_<op> and mcp__portal__veridger_ledger_<op>): all write tools are stamped and deny reserved key")
-    void gatewayCanonicalPrefixIsStamped(String op, HookFixture fixture) {
+    @DisplayName("HK-013 Codex gateway name with mismatched server alias (mcp__veridger__ledger_ledger_<op> and mcp__portal__veridger_ledger_<op>): all write tools are stamped and deny reserved key")
+    void codexGatewayCanonicalPrefixIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "portal"));
         for (String toolName : List.of("mcp__veridger__ledger_ledger_" + op, "mcp__portal__veridger_ledger_" + op)) {
             String server = toolName.split("__")[1];
-            Run run = fixture.runClean(CLAUDE, CLAUDE.event(toolName, input));
-            Attestations.Stamp stamp = fixture.stampCarrier(server, CLAUDE.author(ID), op, input,
-                    CLAUDE.stampedPart(run));
-            assertThat(run.document()).as(toolName).isEqualTo(CLAUDE.allowed(input, stamp.token()));
+            Run run = fixture.runClean(CODEX, CODEX.event(toolName, input));
+            Attestations.Stamp stamp = fixture.stampCarrier(server, CODEX.author(ID), op, input,
+                    CODEX.stampedPart(run));
+            assertThat(run.document()).as(toolName).isEqualTo(CODEX.allowed(input, stamp.token()));
 
             JsonNode forged = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
-            Run denied = fixture.runClean(CLAUDE, CLAUDE.event(toolName, forged));
-            assertThat(denied.document()).as(toolName + " reserved key").isEqualTo(CLAUDE.denied(Refusal.RESERVED_FIELD));
+            Run denied = fixture.runClean(CODEX, CODEX.event(toolName, forged));
+            assertThat(denied.document()).as(toolName + " reserved key").isEqualTo(CODEX.denied(Refusal.RESERVED_FIELD));
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"mcp__veridger__other_ledger_whoami", "mcp__veridger__other_ledger_issue_save",
             "mcp__veridger__ledger_ledger_get", "mcp__veridger__ledger_ledger_issues"})
-    @DisplayName("HK-013 gateway name: unrecognised upstream prefixes and gateway-prefixed read tools are untouched")
-    void gatewayUnrecognisedPrefixAndReadToolsUntouched(String name, HookFixture fixture) {
-        Run run = fixture.runClean(CLAUDE, CLAUDE.event(name, EMPTY));
-        assertThat(run.document()).isEqualTo(CLAUDE.untouched());
+    @DisplayName("HK-013 Codex gateway name: unrecognised upstream prefixes and gateway-prefixed read tools are untouched")
+    void codexGatewayUnrecognisedPrefixAndReadToolsUntouched(String name, HookFixture fixture) {
+        Run run = fixture.runClean(CODEX, CODEX.event(name, EMPTY));
+        assertThat(run.document()).isEqualTo(CODEX.untouched());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"get", "history", "search", "issues", "specs"})
-    @DisplayName("HK-013 gateway name: read tool names are not handled")
-    void gatewayLeavesReadToolsAlone(String op, HookFixture fixture) {
-        Run run = fixture.runClean(CLAUDE, CLAUDE.event(gateway(op), EMPTY));
-        assertThat(run.document()).isEqualTo(CLAUDE.untouched());
+    @DisplayName("HK-013 Codex gateway name: read tool names are not handled")
+    void codexGatewayLeavesReadToolsAlone(String op, HookFixture fixture) {
+        Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), EMPTY));
+        assertThat(run.document()).isEqualTo(CODEX.untouched());
     }
 
     // ---- HK-012: call_mcp_tool envelope ----

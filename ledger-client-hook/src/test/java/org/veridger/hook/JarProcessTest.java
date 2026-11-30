@@ -78,7 +78,7 @@ class JarProcessTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Antigravity denies on stdout, exit 0")
+    @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Codex and Antigravity deny on stdout, exit 0")
     void malformedThroughTheJar(HostScenario host, HookJar jar) throws IOException {
         InputErrorTest.assertMalformedAnswer(host, jar.run(bytes("{"), host.client().argument()));
     }
@@ -128,12 +128,12 @@ class JarProcessTest {
     @ValueSource(ints = {1, 2, 3})
     @DisplayName("HK-017 first call (changed by the user decision of 2026-11-22): no resident program is running, so the call starts it and is answered, all inside the 5 s host hook limit; the measured time of each start is recorded")
     void firstCallStartsTheResidentProgramInsideTheLimit(int start, HookJar jar) throws IOException {
-        ClaudeHost claude = new ClaudeHost();
+        CodexHost codex = new CodexHost();
         assertThat(Residents.running(jar.home())).as("nothing runs before the first call").isEmpty();
-        HookJar.Timed timed = jar.start(claude.event(claude.toolName("issue_save"), KOREAN_INPUT), "claude");
+        HookJar.Timed timed = jar.start(codex.event(codex.toolName("issue_save"), KOREAN_INPUT), "codex");
         assertThat(timed.run().err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(claude, "issue_save", KOREAN_INPUT, timed.run());
-        assertThat(timed.run().document()).isEqualTo(claude.allowed(KOREAN_INPUT, stamp.token()));
+        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, timed.run());
+        assertThat(timed.run().document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
         assertThat(Residents.running(jar.home())).as("the resident program is left running").hasSize(1);
         record("hk-017-first-call", start, timed, "first call (resident program started)");
         assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
@@ -143,14 +143,14 @@ class JarProcessTest {
     @ValueSource(ints = {1, 2, 3, 4, 5})
     @DisplayName("HK-017 later calls (changed by the user decision of 2026-11-22): the resident program is running, so a call is the light client and one request, inside the 5 s host hook limit; the measured time of each call is recorded")
     void callsToARunningResidentProgramAreInsideTheLimit(int call, HookJar jar) throws IOException {
-        ClaudeHost claude = new ClaudeHost();
-        byte[] stdin = claude.event(claude.toolName("issue_save"), KOREAN_INPUT);
-        jar.run(stdin, "claude");
+        CodexHost codex = new CodexHost();
+        byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
+        jar.run(stdin, "codex");
         ResidentAddress running = Residents.running(jar.home()).getFirst();
-        HookJar.Timed timed = jar.start(stdin, "claude");
+        HookJar.Timed timed = jar.start(stdin, "codex");
         assertThat(timed.run().err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(claude, "issue_save", KOREAN_INPUT, timed.run());
-        assertThat(timed.run().document()).isEqualTo(claude.allowed(KOREAN_INPUT, stamp.token()));
+        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, timed.run());
+        assertThat(timed.run().document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
         assertThat(Residents.running(jar.home())).as("the same program answered").containsExactly(running);
         record("hk-017-running", call, timed, "call to a running resident program");
         assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
@@ -182,10 +182,10 @@ class JarProcessTest {
                 Arguments.argumentSet("gemini", List.of("gemini")),
                 Arguments.argumentSet("empty", List.of("")),
                 Arguments.argumentSet("none", List.of()),
-                Arguments.argumentSet("two", List.of("claude", "antigravity")),
-                Arguments.argumentSet("codex (no longer a client)", List.of("codex")),
+                Arguments.argumentSet("two", List.of("claude", "codex")),
                 Arguments.argumentSet("CODEX", List.of("CODEX")),
                 Arguments.argumentSet("leading space", List.of(" claude")),
+                Arguments.argumentSet("leading space before codex", List.of(" codex")),
                 Arguments.argumentSet("host-key without operands", List.of("host-key")),
                 Arguments.argumentSet("host-key with two operands", List.of("host-key", "ledger", "claude:a")),
                 Arguments.argumentSet("host-key with three operands", List.of("host-key", "ledger", "claude:a", "claude:b")),
@@ -195,14 +195,14 @@ class JarProcessTest {
     }
 
     static final String USAGE =
-            "usage: java -jar ledger-client-hook.jar <claude|antigravity> | host-key <server>";
+            "usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>";
 
     @ParameterizedTest
     @MethodSource("invalidArguments")
-    @DisplayName("HK-020 the argument must be exactly claude or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
+    @DisplayName("HK-020 the argument must be exactly claude, codex or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
     void argumentIsAnEnum(List<String> arguments, HookJar jar, HookFixture fixture) throws IOException {
-        ClaudeHost claude = new ClaudeHost();
-        byte[] stdin = claude.event(claude.toolName("issue_save"), Json.of("{}"));
+        CodexHost codex = new CodexHost();
+        byte[] stdin = codex.event(codex.toolName("issue_save"), Json.of("{}"));
         String[] args = arguments.toArray(String[]::new);
         Run process = jar.run(stdin, args);
         Run inProcess = fixture.run(args, stdin);
@@ -234,8 +234,8 @@ class JarProcessTest {
         String olderJava = System.getenv("LEDGER_HOOK_OLDER_JAVA");
         Assumptions.assumeTrue(olderJava != null && !olderJava.isBlank(),
                 "NOT_RUN: no JDK older than 25 on this host (set LEDGER_HOOK_OLDER_JAVA to its java executable)");
-        ClaudeHost claude = new ClaudeHost();
-        Run run = jar.start(Path.of(olderJava), List.of(), Map.of(), claude.event(claude.toolName("issue_save"), Json.of("{}")), "claude").run();
+        CodexHost codex = new CodexHost();
+        Run run = jar.start(Path.of(olderJava), List.of(), Map.of(), codex.event(codex.toolName("issue_save"), Json.of("{}")), "codex").run();
         assertThat(run.exit()).isNotZero();
         assertThat(run.stdout()).isEmpty();
         assertThat(run.err()).contains("UnsupportedClassVersionError").containsPattern("class file version 69\\.0");
@@ -249,7 +249,7 @@ class JarProcessTest {
             for (int i = 0; i < starts; i++) {
                 futures.add(pool.submit(() -> {
                     ready.await();
-                    return jar.start(stdin, "claude");
+                    return jar.start(stdin, "codex");
                 }));
             }
             List<HookJar.Timed> results = new ArrayList<>();
@@ -263,8 +263,8 @@ class JarProcessTest {
     @Test
     @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by the user decision of 2026-11-22): 4 concurrent first calls, with no resident program running, start exactly one resident program, and each is answered with a valid attested answer inside the 5 s limit; 4 more concurrent calls are answered by the same program")
     void rem008_concurrentFirstCallsStartOneResidentProgramInsideTheLimit(HookJar jar) throws Exception {
-        ClaudeHost claude = new ClaudeHost();
-        byte[] stdin = claude.event(claude.toolName("issue_save"), KOREAN_INPUT);
+        CodexHost codex = new CodexHost();
+        byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
         assertThat(Residents.startsOf(jar.home())).as("no resident program before the calls").isZero();
 
         for (HookJar.Timed timed : concurrentCalls(jar, 4, stdin)) {

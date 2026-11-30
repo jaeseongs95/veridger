@@ -36,7 +36,7 @@ class InputErrorTest {
 
     @ParameterizedTest
     @MethodSource("malformedTexts")
-    @DisplayName("HK-008 malformed JSON: Claude exits 2 with a message on stderr and nothing on stdout; Antigravity denies explicitly and exits 0")
+    @DisplayName("HK-008 malformed JSON: Claude exits 2 with a message on stderr and nothing on stdout; Codex and Antigravity deny explicitly and exit 0")
     void malformedJson(HostScenario host, String stdin, HookFixture fixture) {
         assertMalformedAnswer(host, fixture.run(host, stdin.getBytes(StandardCharsets.UTF_8)));
     }
