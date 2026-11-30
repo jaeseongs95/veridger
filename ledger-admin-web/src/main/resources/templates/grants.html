@@ -53,7 +53,7 @@
         <label for="grant-host-filter" th:text="#{grants.filter.host}">Host</label>
         <select id="grant-host-filter">
           <option value="" th:text="#{common.any}">Any</option>
-          <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}">claude</option>
+          <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}">codex</option>
         </select>
       </div>
       <div class="filter-field">
@@ -104,7 +104,7 @@
         <div class="session-card-header">
           <div class="session-identity">
             <div class="session-name-row">
-              <span th:if="${!s.host().isEmpty()}" class="badge badge-host" th:text="${s.host()}">claude</span>
+              <span th:if="${!s.host().isEmpty()}" class="badge badge-host" th:text="${s.host()}">codex</span>
               <span class="session-author-name" th:text="${sessionLabel}">Session</span>
               <button type="button" class="ghost btn-sm" th:attr="data-copy=${s.author()}" th:text="#{common.copy}">Copy</button>
             </div>

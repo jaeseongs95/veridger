@@ -91,10 +91,11 @@ class ContractVectorsTest {
     }
 
     @Test
-    @DisplayName("HK-042 the author of a vendor and a host id is <vendor prefix>:<host id>, and the two prefixes are claude, gemini")
+    @DisplayName("HK-042 the author of a vendor and a host id is <vendor prefix>:<host id>, and the three prefixes are claude, codex, gemini")
     void authorOfAVendorAndAHostId() {
         HostId id = new HostId("parent-1234_ab.cd");
         assertThat(Author.of(Vendor.CLAUDE, id).value()).isEqualTo("claude:parent-1234_ab.cd");
+        assertThat(Author.of(Vendor.CODEX, id).value()).isEqualTo("codex:parent-1234_ab.cd");
         assertThat(Author.of(Vendor.GEMINI, id).value()).isEqualTo("gemini:parent-1234_ab.cd");
         for (Vendor vendor : Vendor.values()) {
             assertThat(Author.parse(Author.of(vendor, id).value())).as(vendor.name()).isPresent();

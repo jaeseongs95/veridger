@@ -12,7 +12,7 @@ sealed interface HostDocument {
     /** {@code {}}: the host carries on unchanged. */
     record Empty() implements HostDocument {}
 
-    /** Claude Code: {@code hookSpecificOutput}. */
+    /** Claude Code and Codex: {@code hookSpecificOutput}. */
     record PreToolUse(Specific hookSpecificOutput) implements HostDocument {
 
         /**

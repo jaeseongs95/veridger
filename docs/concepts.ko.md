@@ -7,7 +7,7 @@
 - **작성자 신원은 모델의 주장이 아니라 호스트 훅의 서명으로 확인합니다.** 모든 MCP 요청은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`으로 인증하며,
   모든 쓰기와 `ledger_whoami` 호출에는 예약 키 `_hostAttestation`이 붙습니다. 이 값은 클라이언트의 호스트 훅이 PC의 호스트 키로 서명한 토큰이며 모델은 이를 생략해야 합니다.
   토큰은 작성자 `<vendor>:<session-id>`를 담고 호출의 도구, `operationKey`, 인자에 묶여 있습니다.
-  작성자는 예를 들어 `claude:1f2e3d4c` 또는 `gemini:9a8b7c6d`이고 장부 소유자는 `user:owner`입니다. 도구에는 `author_id` 인자가 없습니다. 서버는 소유자가
+  작성자는 예를 들어 `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`이고 장부 소유자는 `user:owner`입니다. 도구에는 `author_id` 인자가 없습니다. 서버는 소유자가
   `host-key-register`로 등록한 호스트 키의 서명만 받아들이며, 평문 `<vendor>:<session-id>`는 거절합니다(`ATTESTATION_UNSIGNED`).
 - **쓰기에는 유효한 부여가 필요합니다.** 소유자는 `ledger-cli grant`(또는 관리 웹의 부여 화면)로 작성자에게 프로젝트의 범위를 부여합니다.
   `issue_create`와 `issue_update`처럼 생성과 수정에 각각 권한을 부여합니다. 명세, 작업, 출시 기준, 산출물, 프로젝트 버전도 같은 방식입니다.

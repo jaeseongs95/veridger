@@ -242,7 +242,7 @@ class SchemaMigratorTest {
         migrator(dir).migrate();
         JdbcClient jdbc = JdbcClient.create(pool);
         jdbc.sql("INSERT INTO session_alias (author_id, alias) VALUES "
-                + "('antigravity:closed', 'Archived colleague'), ('antigravity:alias-only', 'Named colleague')").update();
+                + "('codex:closed', 'Archived colleague'), ('codex:alias-only', 'Named colleague')").update();
         jdbc.sql("""
                 INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by)
                 VALUES ('upgrade', 'UPGRADE', 'Upgrade', 'Upgrade', 0, 1, 'user:owner')
@@ -250,8 +250,8 @@ class SchemaMigratorTest {
         jdbc.sql("""
                 INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, revoked_at, active_key)
                 VALUES
-                  (80, 'antigravity:closed', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, :at, 'revoked:80'),
-                  (81, 'antigravity:active', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, NULL, 'antigravity:active|upgrade|issue_create')
+                  (80, 'codex:closed', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, :at, 'revoked:80'),
+                  (81, 'codex:active', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, NULL, 'codex:active|upgrade|issue_create')
                 """).param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
         for (var file : shipped) {
             if (file.version() > 22) {
@@ -261,11 +261,11 @@ class SchemaMigratorTest {
         assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
-                        row -> assertThat(row).containsEntry("author_id", "antigravity:active").containsEntry("use_yn", "Y")
+                        row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
                                 .containsEntry("del_yn", "N").containsEntry("session_no", 1L).containsEntry("alias", null),
-                        row -> assertThat(row).containsEntry("author_id", "antigravity:alias-only").containsEntry("use_yn", "N")
+                        row -> assertThat(row).containsEntry("author_id", "codex:alias-only").containsEntry("use_yn", "N")
                                 .containsEntry("alias", "Named colleague"),
-                        row -> assertThat(row).containsEntry("author_id", "antigravity:closed").containsEntry("use_yn", "N")
+                        row -> assertThat(row).containsEntry("author_id", "codex:closed").containsEntry("use_yn", "N")
                                 .containsEntry("del_yn", "N").containsEntry("alias", "Archived colleague"));
         assertThat(jdbc.sql("SELECT session_no FROM session_grant ORDER BY id").query(Long.class).list())
                 .containsExactly(1L, 1L);

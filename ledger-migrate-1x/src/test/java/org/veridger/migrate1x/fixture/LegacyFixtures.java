@@ -30,7 +30,7 @@ public final class LegacyFixtures {
     /** The session that wrote the old data. */
     public static final String SEED = "claude:e2e-seed";
     /** The session that re-linked rows. */
-    public static final String RELINK = "antigravity:e2e-relink";
+    public static final String RELINK = "codex:e2e-relink";
     /** The owner, who created the rows the old functions did not stamp. */
     public static final String OWNER = "user:owner";
     /** A creator that the backfill could not determine. */

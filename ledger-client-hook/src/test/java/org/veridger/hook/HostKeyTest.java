@@ -42,7 +42,7 @@ class HostKeyTest {
     /** The tool name of the host for another MCP server: the same call, the key of another file. */
     private static String toolNameFor(HostScenario host, String server, String op) {
         return switch (host.client()) {
-            case CLAUDE -> "mcp__" + server + "__ledger_" + op;
+            case CLAUDE, CODEX -> "mcp__" + server + "__ledger_" + op;
             case ANTIGRAVITY -> "mcp:" + server + ":ledger_" + op;
         };
     }
