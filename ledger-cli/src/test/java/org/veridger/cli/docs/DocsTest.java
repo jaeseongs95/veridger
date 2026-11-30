@@ -1081,7 +1081,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0095 f the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
+    @DisplayName("R9-D0095-F the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
     void r9d0095_theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
         String readme = language.guide().text();
 

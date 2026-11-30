@@ -51,7 +51,7 @@ class FileKindTest {
     }
 
     @Test
-    @DisplayName("R9-D0095 c: the account of the process is the one the JDK names for the process, with the lookup of the file system turning it into a principal that equals the owner of a file")
+    @DisplayName("R9-D0095-C: the account of the process is the one the JDK names for the process, with the lookup of the file system turning it into a principal that equals the owner of a file")
     void theAccountOfTheProcessIsTheOneOfProcessHandle() throws IOException {
         String name = ProcessAccount.name().orElseThrow();
         assertThat(name).isEqualTo(ProcessHandle.current().info().user().orElseThrow());
