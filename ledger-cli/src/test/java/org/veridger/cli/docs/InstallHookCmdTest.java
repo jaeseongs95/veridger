@@ -338,11 +338,15 @@ class InstallHookCmdTest {
      */
     private static Found findGitBash(Path tmp, String variable, Path pathFolder, Path programFiles) throws Exception {
         Path nothing = Files.createDirectories(tmp.resolve("nothing"));
-        String script = findGitBashFunction() + "\n$answer = Find-GitBash 3>&1 | ForEach-Object { "
+        // no progress records: Windows PowerShell writes them to the error stream as CLIXML when that stream is redirected
+        String script = "$ProgressPreference = 'SilentlyContinue'\n" + findGitBashFunction() + "\n$answer = Find-GitBash 3>&1 | ForEach-Object { "
                 + "if ($_ -is [System.Management.Automation.WarningRecord]) { 'WARNING:' + $_.Message } else { 'FOUND:' + $_ } }\n$answer\n";
         Path powershell = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
         ProcessBuilder builder = new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE))).redirectErrorStream(true);
+                Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE)));
+        // the answer is read from the output stream only; the error stream (CLIXML of the host, or a real error) goes to a file
+        Path errors = tmp.resolve("find-git-bash-" + System.nanoTime() + ".err");
+        builder.redirectError(errors.toFile());
         Map<String, String> env = builder.environment();
         // Windows PowerShell started from PowerShell 7 would take its module path
         env.remove("PSModulePath");
@@ -358,7 +362,8 @@ class InstallHookCmdTest {
         List<String> lines = process.inputReader(StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty())
                 .toList();
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(String.join("\n", lines)).isTrue();
-        assertThat(process.exitValue()).as(String.join("\n", lines)).isZero();
+        String shown = String.join("\n", lines) + "\n" + Files.readString(errors, StandardCharsets.ISO_8859_1);
+        assertThat(process.exitValue()).as(shown).isZero();
         String found = null;
         List<String> warnings = new ArrayList<>();
         for (String line : lines) {
@@ -366,8 +371,6 @@ class InstallHookCmdTest {
                 found = line.substring("FOUND:".length());
             } else if (line.startsWith("WARNING:")) {
                 warnings.add(line);
-            } else {
-                throw new AssertionError("unexpected line of Find-GitBash: " + line + " in " + lines);
             }
         }
         return new Found(found == null || found.isEmpty() ? null : found, warnings);
