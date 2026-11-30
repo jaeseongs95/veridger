@@ -121,13 +121,16 @@ class InstallCmdJavaOptionTest {
         Path harness = tmp.resolve("harness.cmd");
         Files.writeString(harness, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
         Path launcher = tmp.resolve("launcher.cmd");
-        Files.writeString(launcher, "@echo off\r\n\"" + harness + "\" " + commandLine + "\r\n", StandardCharsets.US_ASCII);
+        // chcp 65001: a name outside ASCII reaches the script and the screen unchanged (the launcher is ASCII, the path is in the
+        // environment of the process)
+        Files.writeString(launcher, "@echo off\r\nchcp 65001>nul\r\n\"" + harness + "\" " + commandLine + "\r\n",
+                StandardCharsets.US_ASCII);
         ProcessBuilder builder = new ProcessBuilder(
                 Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c", launcher.toString())
                 .redirectErrorStream(true);
         builder.environment().putAll(environment);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -155,7 +158,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("validPaths")
-    @DisplayName("R9-D0095 e: an existing java.exe is taken, written with / for the installer, and the options after it keep their place")
+    @DisplayName("R9-D0095 e / D0095E-06: an existing java.exe is taken (a path with parentheses or letters outside ASCII too), written with / for the installer, and the options after it keep their place")
     void anExistingJavaIsTaken(String name, String[] directories, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = file(tmp, directories);
@@ -170,7 +173,10 @@ class InstallCmdJavaOptionTest {
         return Stream.of(
                 Arguments.of("a space in a name", new String[] { "jdk 25", "bin", "java.exe" }),
                 Arguments.of("a hyphen and a dot", new String[] { "jdk-25.0.2", "bin", "java.exe" }),
-                Arguments.of("a name with + and _", new String[] { "jdk_25+36", "bin", "java.exe" }));
+                Arguments.of("a name with + and _", new String[] { "jdk_25+36", "bin", "java.exe" }),
+                Arguments.of("D0095E-06 parentheses (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
+                Arguments.of("D0095E-06 letters outside ASCII (a folder of Korean letters)", new String[] { "\ud55c\uae00 \ud3f4\ub354", "jdk", "bin", "java.exe" }),
+                Arguments.of("D0095E-06 accents and parentheses together", new String[] { "caf\u00e9 (2)", "j\u00fcrgen", "bin", "java.exe" }));
     }
 
     @Test
@@ -242,7 +248,7 @@ class InstallCmdJavaOptionTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("refusedForms")
-    @DisplayName("R9-D0095 e: a path with a parenthesis, a character outside ASCII, & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
+    @DisplayName("R9-D0095 e / D0095E-07: a path with an apostrophe, ! ; = , & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
     void aRefusedFormIsRefused(String name, String[] names, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         String given;
@@ -265,8 +271,10 @@ class InstallCmdJavaOptionTest {
 
     static Stream<Arguments> refusedForms() {
         return Stream.of(
-                Arguments.of("a parenthesis (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
-                Arguments.of("a character outside ASCII", new String[] { "\ud55c\uae00", "bin", "java.exe" }),
+                Arguments.of("an apostrophe", new String[] { "o'dd", "bin", "java.exe" }),
+                Arguments.of("an exclamation mark", new String[] { "a!b", "bin", "java.exe" }),
+                Arguments.of("a semicolon", new String[] { "a;b", "bin", "java.exe" }),
+                Arguments.of("an equals sign and a comma", new String[] { "a=b,c", "bin", "java.exe" }),
                 Arguments.of("an ampersand that hides a command", new String[] { "x&echo PWNED&y", "bin", "java.exe" }),
                 Arguments.of("a caret", new String[] { "a^b", "bin", "java.exe" }),
                 Arguments.of("a percent sign", new String[] { "%TEMP%", "bin", "java.exe" }),
@@ -305,5 +313,77 @@ class InstallCmdJavaOptionTest {
         assertThat(path.output()).contains("JAVA=[" + onPath.toString().replace('\\', '/') + "]");
         assertThat(none.exit()).as(none.output()).isEqualTo(1);
         assertThat(none.output()).contains("install.cmd: java is not installed").doesNotContain("stale");
+    }
+
+    // ---- cmd.exe: the answers of the installer defaults (D0095E-08) ----
+
+    /** A copy of cmd.exe named java.exe, in the directory of the names. {@code ask} runs it with the options of the test. */
+    private static Path fakeJava(Path tmp, String... names) throws IOException {
+        Path java = tmp;
+        for (String name : names) {
+            java = java.resolve(name);
+        }
+        Files.createDirectories(java.getParent());
+        Files.copy(Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe"), java);
+        return java;
+    }
+
+    private record Answer(Run run, String environmentTemp) {
+    }
+
+    /**
+     * The routine {@code :ask} of install.cmd (cut out of the real file) with a JAVA that is a copy of cmd.exe: the options
+     * {@code jvmOptions} make it print or fail instead of starting the CLI. JAVA is written with / as install.cmd does.
+     */
+    private static Run ask(Path tmp, Path java, String jvmOptions, String allowed) throws Exception {
+        List<String> code = code();
+        Path temp = Files.createDirectories(tmp.resolve("temp (x)"));
+        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
+                "set \"JAVA=%VI_TEST_JAVA:\\=/%\"", "set \"JVMOPTS=" + jvmOptions + "\"",
+                "set \"CLIJAR=C:/nonexistent/ledger-cli.jar\"",
+                "call :ask instance-name NAME " + allowed + " || exit /b 1",
+                "echo NAME=[%NAME%]", "set \"LEFT=0\"", "for %%F in (\"%TEMP%\\veridger-ask-*.txt\") do set /a LEFT+=1",
+                "echo LEFT=[%LEFT%]", "exit /b 0"));
+        script.addAll(routine(code, ":ask"));
+        return cmd(tmp, script, Map.of("VI_TEST_JAVA", java.toString(), "TEMP", temp.toString()), "");
+    }
+
+    static Stream<Arguments> askJavas() {
+        return Stream.of(
+                Arguments.of("parentheses (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
+                Arguments.of("letters outside ASCII", new String[] { "\ud55c\uae00 \ud3f4\ub354", "jdk", "bin", "java.exe" }),
+                Arguments.of("a plain path", new String[] { "jdk", "bin", "java.exe" }));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("askJavas")
+    @DisplayName("D0095E-08 the routine that asks the installer defaults runs a java whose path has parentheses or letters outside ASCII, takes its answer from a file in a TEMP that has parentheses too, and leaves no file behind")
+    void theAnswerComesThroughAFile(String name, String[] names, @TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path java = fakeJava(tmp, names);
+
+        Run run = ask(tmp, java, "/c echo veridger^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("NAME=[veridger]");
+        assertThat(run.output()).as("no answer file is left in TEMP").contains("LEFT=[0]");
+    }
+
+    @Test
+    @DisplayName("D0095E-08 a java that fails, and an answer with a character that the value does not have, stop the installer with exit 1 and a message (and leave no file behind)")
+    void aFailureAndABadAnswerStopTheInstaller(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path java = fakeJava(tmp, "Program Files (x86)", "jdk", "bin", "java.exe");
+
+        Run failed = ask(tmp, java, "/c exit 3^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
+        Run bad = ask(tmp, java, "/c echo Bad_Name^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
+        Run silent = ask(tmp, java, "/c rem^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
+
+        assertThat(failed.exit()).as(failed.output()).isEqualTo(1);
+        assertThat(failed.output()).contains("install.cmd: install-default instance-name failed").doesNotContain("NAME=[");
+        assertThat(bad.exit()).as(bad.output()).isEqualTo(1);
+        assertThat(bad.output()).contains("install.cmd: install-default instance-name is not of the form its value has");
+        assertThat(silent.exit()).as(silent.output()).isEqualTo(1);
+        assertThat(silent.output()).contains("install.cmd: install-default instance-name gave no value");
     }
 }
