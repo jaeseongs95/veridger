@@ -2,11 +2,11 @@
 
 [한국어](README.ko.md)
 
-This directory is a Codex plugin. It stamps the host session author on the ledger write calls that a Codex session makes. The three clients (Claude Code, Codex and Antigravity) use the same executable jar, `ledger-client-hook.jar`; the first argument selects the client. The plugin contains no MCP connection settings and no credentials.
+This directory is a Codex plugin. It signs the host session author, with the host key of the PC, on the ledger write calls that a Codex session makes. The three clients (Claude Code, Codex and Antigravity) use the same executable jar, `ledger-client-hook.jar`; the first argument selects the client. The plugin contains no MCP connection settings and no credentials.
 
 ## How it works
 
-`extensions.com.openai.hooks` of `plugin.json` points to `hooks/hooks.json`. Its `PreToolUse` hook runs `java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "${PLUGIN_ROOT}/lib/ledger-client-hook.jar" codex` before each call of a ledger write tool (on Windows: `cmd.exe /d /c java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "%PLUGIN_ROOT%/lib/ledger-client-hook.jar" codex`). The hook handles only the thirteen write tools (`issue_save`, `spec_save`, `task_save`, `criterion_save`, `transition`, `record_deliverable`, `record_case`, `link`, `correct`, `batch`, `review`, `review_correct` and `whoami`) and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status` and `artifact_read`). It stamps a call whose tool name is one of these forms, with `<tool>` being `ledger_<op>` or `artifact_<op>`:
+`extensions.com.openai.hooks` of `plugin.json` points to `hooks/hooks.json`. Its `PreToolUse` hook runs `java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "${PLUGIN_ROOT}/lib/ledger-client-hook.jar" codex` before each call of a ledger write tool (on Windows: `cmd.exe /d /c java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "%PLUGIN_ROOT%/lib/ledger-client-hook.jar" codex`). The hook handles only the thirteen write tools (`issue_save`, `spec_save`, `task_save`, `criterion_save`, `transition`, `record_deliverable`, `record_case`, `link`, `correct`, `batch`, `review`, `review_correct` and `whoami`) and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status` and `artifact_read`). It signs a call whose tool name is one of these forms, with `<tool>` being `ledger_<op>` or `artifact_<op>`:
 
 - `mcp__<server>__<tool>`
 - `mcp__<server>__<prefix>_<tool>`, where `<prefix>` is `<server>`, `ledger`, or `veridger` (used by a gateway that prefixes tools with its upstream name)
@@ -14,13 +14,13 @@ This directory is a Codex plugin. It stamps the host session author on the ledge
 
 Read tools, unknown operations and names of any other shape pass unchanged.
 
-For a write or attachment call the hook adds the reserved argument `_hostAttestation` with the value `codex:<session_id>`. The other arguments are kept. The hook answers `allow` together with `updatedInput`; a refusal answers `deny`. The call is denied when the model supplies `_hostAttestation` itself or when the `session_id` of the host is not valid. Malformed JSON is also denied explicitly, with exit code 0, because a failing hook process is not a reliable block. The hook gives no other permission decision.
+For a write or attachment call the hook adds the reserved argument `_hostAttestation`, a token that the host key of this PC signs for the author `codex:<session_id>`, the tool, the `operationKey` and the arguments of the call. The other arguments are kept. A call through the Codex Apps namespace is signed with the key of the server identity `codex_apps.<app>`. The hook answers `allow` together with `updatedInput`; a refusal answers `deny`. The call is denied when the model supplies `_hostAttestation` itself or when the `session_id` of the host is not valid. Malformed JSON is also denied explicitly, with exit code 0, because a failing hook process is not a reliable block. The hook gives no other permission decision.
 
 Codex supplies the `session_id` of the parent session to the hooks of subagents. The hook does not look for another identifier and adds no layer of its own for the subagent.
 
 ## Requirements
 
-The hook command looks up `java` on the `PATH`, so the host that runs Codex needs JDK 25 or later on its `PATH`. Without `java` the command fails, and with an older JDK the JVM refuses the jar with `UnsupportedClassVersionError`. In both cases no `_hostAttestation` is added, and the server refuses the write with `HOST_ATTESTATION_REQUIRED`. A failing hook therefore never lets a write without a host-stamped author be stored.
+The hook command looks up `java` on the `PATH`, so the host that runs Codex needs JDK 25 or later on its `PATH`. Without `java` the command fails, and with an older JDK the JVM refuses the jar with `UnsupportedClassVersionError`. In both cases no `_hostAttestation` is added, and the server refuses the write with `HOST_ATTESTATION_REQUIRED`. A failing hook therefore never lets a write without a host-signed author be stored.
 
 ## Installation
 
@@ -28,11 +28,12 @@ The jar is not committed to the repository. `./gradlew :ledger-client-hook:assem
 
 To use the hook as a project hook, merge the same entry into `<repo>/.codex/hooks.json` and replace the path of the jar with its absolute path. Do not overwrite an existing hook and do not install the hook twice.
 
-## Granting access to a session
+## The host key and the access of a session
 
 1. Configure Codex's MCP client to authenticate with the server's `ledger.mcp.token` Bearer token.
-2. In the admin console (`/grants`) or with `ledger-cli grant`, grant project scopes to `codex:<session_id>`.
-3. No per-session key registration or per-session Bearer token is needed; the session can call write tools immediately once granted.
+2. On this PC, run `java -jar lib/ledger-client-hook.jar host-key ledger`; the last word is the name that Codex uses for the MCP server (`ledger` in `mcp__ledger__...`; for the Codex Apps namespace it is `codex_apps.<app>`). The hook creates one Ed25519 host key for this PC account and that server name and prints the lines `server:`, `public-key:` and `fingerprint:`. The private key stays in `~/.veridger/host-keys` (`LEDGER_HOOK_KEY_DIR` selects another absolute path), owner-only; a server with another name gets its own key.
+3. The owner registers the key on the server: `ledger-cli host-key-register work-pc "<the three lines>" <fingerprint>`. Until then every write and `ledger_whoami` of this PC returns `ATTESTATION_SIGNATURE_INVALID`, and a hook of an older version that sends the plain author gets `ATTESTATION_UNSIGNED`.
+4. In the admin console (`/grants`) or with `ledger-cli grant`, grant project scopes to `codex:<session_id>`. The key belongs to the PC, not to the session: every session of this PC signs with it, no per-session key registration or per-session Bearer token is needed, and `grant` decides what each session may do.
 
 ## The resident program
 
@@ -45,7 +46,7 @@ The light client forwards the input of the host over the loopback to the residen
 
 ## Limits
 
-The hook prevents the model from spoofing `_hostAttestation` locally, while `ledger.mcp.token` protects the MCP endpoint on the network. Keep `ledger.mcp.token` restricted to trusted owner hosts. The hook answers with exit code 0 for an allowance and for a denial. It cannot block a call when the hook process fails or when a call path avoids the hook; the refusal `HOST_ATTESTATION_REQUIRED` of the server is the defence in those cases.
+The hook prevents the model from spoofing `_hostAttestation` locally, while `ledger.mcp.token` protects the MCP endpoint on the network and the host key proves the PC. Another process of the same PC account can read the key file, so keep `ledger.mcp.token` and the key folder restricted to trusted owner hosts and accounts. The hook answers with exit code 0 for an allowance and for a denial. It cannot block a call when the hook process fails or when a call path avoids the hook; the refusal `HOST_ATTESTATION_REQUIRED` of the server is the defence in those cases.
 
 ## References
 
