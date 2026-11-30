@@ -3,7 +3,6 @@
 package org.veridger.mcp.tool;
 
 import java.util.List;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.CorrectCommand;
 import org.veridger.application.write.CorrectService;
@@ -29,7 +28,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.Patch;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -69,15 +67,6 @@ public class WriteTools implements ToolAdapter {
         this.whoami = whoami;
     }
 
-    private static Patch<String> patch(String value) {
-        return value == null ? Patch.absent() : Patch.set(value);
-    }
-
-    /** The operations of a {@code ledger_batch} call as the application takes them; a missing entry stays missing. */
-    private static List<BatchOpInput> batchInputs(List<BatchOp> ops, String defaultReason) {
-        return ops.stream().map(op -> op == null ? null : op.toInput(defaultReason)).toList();
-    }
-
     @McpTool(name = "ledger_issue_save", description = "tool.ledger_issue_save", generateOutputSchema = true)
     public WriteOutputs.Saved saveIssue(
             @McpToolParam(description = "field.project_id", required = false) String project_id,
@@ -94,12 +83,10 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        FieldsInput fields = new FieldsInput(patch(project_id), Patch.absent(), patch(title), patch(category),
-                patch(severity), patch(symptom), patch(root_cause), Patch.absent(), Patch.absent(), Patch.absent(),
-                patch(owner_actor_id), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent());
         return WriteOutputs.saved(save.save(_hostAttestation,
-                new SaveCommand(operationKey, HistoryEntity.ISSUE.token(), id, expected_version, fields, reason)));
+                new SaveCommand(operationKey, HistoryEntity.ISSUE.token(), id, expected_version,
+                        FieldsInput.issue(project_id, title, category, severity, symptom, root_cause, owner_actor_id),
+                        reason)));
     }
 
     @McpTool(name = "ledger_spec_save", description = "tool.ledger_spec_save", generateOutputSchema = true)
@@ -118,12 +105,11 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        FieldsInput fields = new FieldsInput(patch(project_id), patch(parent_id), patch(title), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent(), patch(summary), patch(acceptance_criteria),
-                patch(priority), patch(owner_actor_id), Patch.absent(), Patch.absent(), patch(origin_ref),
-                patch(origin_quote), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent());
         return WriteOutputs.saved(save.save(_hostAttestation,
-                new SaveCommand(operationKey, HistoryEntity.SPEC.token(), id, expected_version, fields, reason)));
+                new SaveCommand(operationKey, HistoryEntity.SPEC.token(), id, expected_version,
+                        FieldsInput.spec(project_id, parent_id, title, summary, acceptance_criteria, priority,
+                                owner_actor_id, origin_ref, origin_quote),
+                        reason)));
     }
 
     @McpTool(name = "ledger_task_save", description = "tool.ledger_task_save", generateOutputSchema = true)
@@ -140,12 +126,11 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        FieldsInput fields = new FieldsInput(patch(project_id), Patch.absent(), patch(title), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                patch(owner_actor_id), patch(purpose), patch(success_condition), patch(origin_ref),
-                patch(origin_quote), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent());
         return WriteOutputs.saved(save.save(_hostAttestation,
-                new SaveCommand(operationKey, HistoryEntity.TASK.token(), id, expected_version, fields, reason)));
+                new SaveCommand(operationKey, HistoryEntity.TASK.token(), id, expected_version,
+                        FieldsInput.task(project_id, title, purpose, success_condition, owner_actor_id, origin_ref,
+                                origin_quote),
+                        reason)));
     }
 
     @McpTool(name = "ledger_criterion_save", description = "tool.ledger_criterion_save", generateOutputSchema = true)
@@ -160,12 +145,9 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        FieldsInput fields = new FieldsInput(patch(project_id), Patch.absent(), Patch.absent(), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
-                patch(milestone_name), patch(goal_label), patch(code), patch(criterion_text));
         return WriteOutputs.saved(save.save(_hostAttestation,
-                new SaveCommand(operationKey, HistoryEntity.CRITERION.token(), id, expected_version, fields, reason)));
+                new SaveCommand(operationKey, HistoryEntity.CRITERION.token(), id, expected_version,
+                        FieldsInput.criterion(project_id, milestone_name, goal_label, code, criterion_text), reason)));
     }
 
     @McpTool(name = "ledger_transition", description = "tool.ledger_transition", generateOutputSchema = true)
@@ -263,7 +245,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.batch_default_reason", required = false) String default_reason,
             @McpToolParam(description = "param.batch_operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return WriteOutputs.of(batch.batch(_hostAttestation, operationKey, batchInputs(ops, default_reason)));
+        return WriteOutputs.of(batch.batch(_hostAttestation, operationKey, BatchOp.inputs(ops, default_reason)));
     }
 
     @McpTool(name = "ledger_review", description = "tool.ledger_review", generateOutputSchema = true)

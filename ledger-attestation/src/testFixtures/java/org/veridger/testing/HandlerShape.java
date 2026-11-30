@@ -60,10 +60,10 @@ public final class HandlerShape {
      */
     public record Options(boolean followHelpers, Predicate<String> collaborator) {
 
-        /** The lambdas of the handler only, and no collaborator: what the tools of the MCP server are held to. */
-        public static final Options LAMBDAS_ONLY = new Options(false, name -> false);
-
-        /** The helpers of the handler class too, and the collaborators that {@code collaborator} names. */
+        /**
+         * The helpers of the handler class too, and the collaborators that {@code collaborator} names: what the tools of the MCP
+         * server and the handlers of the console are held to.
+         */
         public static Options strict(Predicate<String> collaborator) {
             return new Options(true, collaborator);
         }

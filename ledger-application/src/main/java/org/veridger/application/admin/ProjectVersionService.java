@@ -43,14 +43,12 @@ public class ProjectVersionService {
             String symptom, String rootCause, String summary, String acceptanceCriteria, String purpose,
             String successCondition, String milestone, String goal, String code, String criterionText, String reason) {
         private FieldsInput fields(String project) {
-            return new FieldsInput(Patch.set(project), null, provided(title), provided(category), provided(severity),
-                    provided(symptom), provided(rootCause), provided(summary), provided(acceptanceCriteria), null, null,
-                    provided(purpose), provided(successCondition), null, null, provided(milestone), provided(goal),
-                    provided(code), provided(criterionText));
-        }
-
-        private static Patch<String> provided(String value) {
-            return value == null ? Patch.absent() : Patch.set(value);
+            return new FieldsInput(Patch.set(project), null, FieldsInput.text(title), FieldsInput.text(category),
+                    FieldsInput.text(severity), FieldsInput.text(symptom), FieldsInput.text(rootCause),
+                    FieldsInput.text(summary), FieldsInput.text(acceptanceCriteria), null, null,
+                    FieldsInput.text(purpose), FieldsInput.text(successCondition), null, null,
+                    FieldsInput.text(milestone), FieldsInput.text(goal), FieldsInput.text(code),
+                    FieldsInput.text(criterionText));
         }
     }
 
