@@ -121,6 +121,22 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # the notes link to the documents with paths that work in the repository and break on the page of a release: here, with no
+      # secret, the links become links to the files of the tag, and the sign job takes the text and runs no script of the repository
+      - name: Fix the links of the release notes to the tag
+        run: |
+          set -euo pipefail
+          python3 -B .github/scripts/release_notes_links.py "docs/release-notes/${TAG#v}.md" "$TAG" \
+            --repo "$GITHUB_REPOSITORY" -o "$RUNNER_TEMP/release-notes/RELEASE_NOTES.md"
+
+      - name: Hand the release notes over
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          if-no-files-found: error
+          retention-days: 1
+
   sign:
     name: sign SHA256SUMS and draft the release (no repository code runs here)
     needs: build
@@ -162,6 +178,22 @@ jobs:
         with:
           name: release-assets
           path: ${{ runner.temp }}/release-assets
+
+      - name: Take over the release notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+
+      - name: Require the release notes to be one file with no relative link left
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes"
+          [[ "$(ls -A "$notes")" == "RELEASE_NOTES.md" ]]
+          if grep -nE '\]\(\.{1,2}/' "$notes/RELEASE_NOTES.md"; then
+            echo "The release notes still link with a relative path."
+            exit 1
+          fi
 
       - name: Compute SHA256SUMS again and require it to be the one that was handed over
         run: |
@@ -225,4 +257,4 @@ jobs:
           set -euo pipefail
           dist="$RUNNER_TEMP/release-assets"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" \
-            --notes-file "docs/release-notes/${TAG#v}.md" "$dist"/*
+            --notes-file "$RUNNER_TEMP/release-notes/RELEASE_NOTES.md" "$dist"/*

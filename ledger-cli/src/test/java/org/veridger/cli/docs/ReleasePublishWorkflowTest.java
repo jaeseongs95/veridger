@@ -55,7 +55,7 @@ class ReleasePublishWorkflowTest {
                 .doesNotContain("contents: write");
         assertThat(job(text, "sign")).contains("    if: github.ref == 'refs/heads/main'\n", "    permissions:\n      contents: write\n");
         assertThat(Pattern.compile("(?m)^\\s*(?:-\\s+)?permissions:").matcher(text).results().count()).isEqualTo(3);
-        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(6)
+        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(8)
                 .allSatisfy(line -> assertThat(line).matches(".*uses: [A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9.]+"));
         assertThat(job(text, "build")).contains("^v[0-9]+\\.[0-9]+\\.[0-9]+$", "git merge-base --is-ancestor HEAD origin/main",
                 "build.gradle.kts", "docs/release-notes/${TAG#v}.md", "echo \"# veridger-release $TAG\"");
