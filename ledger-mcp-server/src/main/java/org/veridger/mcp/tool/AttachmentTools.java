@@ -31,6 +31,15 @@ public class AttachmentTools implements ToolAdapter {
             @JsonProperty("mediaType") @JsonPropertyDescription("param.artifact_media_type") String mediaType,
             @JsonProperty("size") @JsonPropertyDescription("param.artifact_size") long size,
             @JsonProperty("sha256") @JsonPropertyDescription("param.artifact_sha256") String sha256) {
+
+        /** The files of an {@code artifact_begin} call as the application takes them; a missing list or entry stays missing. */
+        public static UploadCommands.Begin command(String operationKey, List<BeginFileInput> files, String purpose) {
+            List<UploadCommands.BeginFile> commandFiles = files == null ? null : files.stream()
+                    .map(f -> f == null ? null
+                            : new UploadCommands.BeginFile(f.fileName(), f.mediaType(), f.size(), f.sha256()))
+                    .toList();
+            return new UploadCommands.Begin(operationKey, commandFiles, purpose);
+        }
     }
 
     private final AttachmentFlow flow;
@@ -58,8 +67,9 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_files", required = true) List<BeginFileInput> files,
             @McpToolParam(description = "param.artifact_purpose", required = false) String purpose,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return AttachmentOutputs.begun(flow.begin(_hostAttestation, beginCommand(operationKey, files, purpose)),
-                uploads, transfer.url());
+        return AttachmentOutputs.begun(
+                flow.begin(_hostAttestation, BeginFileInput.command(operationKey, files, purpose)), uploads,
+                transfer.url());
     }
 
     @McpTool(name = "artifact_chunk", description = "tool.artifact_chunk", generateOutputSchema = true)
@@ -105,14 +115,6 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.downloadChunk(
                 flow.readWithTicket(offsetBytes, maxBytes, () -> ticketedRead(downloadTicket)));
-    }
-
-    /** The files of an {@code artifact_begin} call as the application takes them; a missing list or entry stays missing. */
-    private static UploadCommands.Begin beginCommand(String operationKey, List<BeginFileInput> files, String purpose) {
-        List<UploadCommands.BeginFile> commandFiles = files == null ? null : files.stream()
-                .map(f -> f == null ? null : new UploadCommands.BeginFile(f.fileName(), f.mediaType(), f.size(), f.sha256()))
-                .toList();
-        return new UploadCommands.Begin(operationKey, commandFiles, purpose);
     }
 
     /** What the download ticket says, or the failure of a ticket that is not live (the ticket is signed by this server). */

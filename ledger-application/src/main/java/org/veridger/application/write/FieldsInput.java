@@ -60,6 +60,44 @@ public record FieldsInput(
         return patch == null ? Patch.absent() : patch;
     }
 
+    /** A text of a flat tool as a patch: a text (an empty one clears an optional field) is set, no text is not mentioned. */
+    private static Patch<String> text(String value) {
+        return value == null ? Patch.absent() : Patch.set(value);
+    }
+
+    /**
+     * The fields of {@code ledger_issue_save}: each text that is given is set (an empty text clears an optional field), the
+     * others are not mentioned, and so are the keys that an issue has no use for.
+     */
+    public static FieldsInput issue(String projectId, String title, String category, String severity, String symptom,
+            String rootCause, String ownerActorId) {
+        return new FieldsInput(text(projectId), null, text(title), text(category), text(severity), text(symptom),
+                text(rootCause), null, null, null, text(ownerActorId), null, null, null, null, null, null, null, null);
+    }
+
+    /** The fields of {@code ledger_spec_save}, as {@link #issue} reads the texts of an issue. */
+    public static FieldsInput spec(String projectId, String parentId, String title, String summary,
+            String acceptanceCriteria, String priority, String ownerActorId, String originRef, String originQuote) {
+        return new FieldsInput(text(projectId), text(parentId), text(title), null, null, null, null, text(summary),
+                text(acceptanceCriteria), text(priority), text(ownerActorId), null, null, text(originRef),
+                text(originQuote), null, null, null, null);
+    }
+
+    /** The fields of {@code ledger_task_save}, as {@link #issue} reads the texts of an issue. */
+    public static FieldsInput task(String projectId, String title, String purpose, String successCondition,
+            String ownerActorId, String originRef, String originQuote) {
+        return new FieldsInput(text(projectId), null, text(title), null, null, null, null, null, null, null,
+                text(ownerActorId), text(purpose), text(successCondition), text(originRef), text(originQuote), null,
+                null, null, null);
+    }
+
+    /** The fields of {@code ledger_criterion_save}, as {@link #issue} reads the texts of an issue. */
+    public static FieldsInput criterion(String projectId, String milestoneName, String goalLabel, String code,
+            String criterionText) {
+        return new FieldsInput(text(projectId), null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, text(milestoneName), text(goalLabel), text(code), text(criterionText));
+    }
+
     /** Mentioned keys in contract order. */
     Map<String, Patch<String>> mentioned() {
         Map<String, Patch<String>> keys = new LinkedHashMap<>();

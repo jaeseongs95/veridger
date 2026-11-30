@@ -91,4 +91,46 @@ class FieldsInputTest {
         assertThat(fields.projectId().mentioned()).isTrue();
         assertThat(fields.ownerActorId().mentioned()).isTrue();
     }
+
+    @Test
+    @DisplayName("I0132-09: the fields of the flat save tools set the texts that are given (an empty one clears) and leave the "
+            + "others and the keys of another kind of record absent")
+    void theFieldsOfTheFlatTools() {
+        assertThat(FieldsInput.issue("p", "t", "cat", "sev", "sym", "root", "own")).isEqualTo(new FieldsInput(
+                Patch.set("p"), Patch.absent(), Patch.set("t"), Patch.set("cat"), Patch.set("sev"), Patch.set("sym"),
+                Patch.set("root"), Patch.absent(), Patch.absent(), Patch.absent(), Patch.set("own"), Patch.absent(),
+                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
+                Patch.absent()));
+        assertThat(FieldsInput.spec("p", "par", "t", "sum", "acc", "pri", "own", "ref", "quote")).isEqualTo(
+                new FieldsInput(Patch.set("p"), Patch.set("par"), Patch.set("t"), Patch.absent(), Patch.absent(),
+                        Patch.absent(), Patch.absent(), Patch.set("sum"), Patch.set("acc"), Patch.set("pri"),
+                        Patch.set("own"), Patch.absent(), Patch.absent(), Patch.set("ref"), Patch.set("quote"),
+                        Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent()));
+        assertThat(FieldsInput.task("p", "t", "purpose", "success", "own", "ref", "quote")).isEqualTo(new FieldsInput(
+                Patch.set("p"), Patch.absent(), Patch.set("t"), Patch.absent(), Patch.absent(), Patch.absent(),
+                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.set("own"), Patch.set("purpose"),
+                Patch.set("success"), Patch.set("ref"), Patch.set("quote"), Patch.absent(), Patch.absent(),
+                Patch.absent(), Patch.absent()));
+        assertThat(FieldsInput.criterion("p", "m", "goal", "code", "text")).isEqualTo(new FieldsInput(Patch.set("p"),
+                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
+                Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent(),
+                Patch.absent(), Patch.absent(), Patch.set("m"), Patch.set("goal"), Patch.set("code"),
+                Patch.set("text")));
+    }
+
+    @Test
+    @DisplayName("I0132-09: a text that is not given is not mentioned and an empty text is, in each flat tool")
+    void noTextIsNotMentionedAndAnEmptyTextIs() {
+        FieldsInput nothing = new FieldsInput(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null);
+
+        assertThat(FieldsInput.issue(null, null, null, null, null, null, null)).isEqualTo(nothing);
+        assertThat(FieldsInput.spec(null, null, null, null, null, null, null, null, null)).isEqualTo(nothing);
+        assertThat(FieldsInput.task(null, null, null, null, null, null, null)).isEqualTo(nothing);
+        assertThat(FieldsInput.criterion(null, null, null, null, null)).isEqualTo(nothing);
+        assertThat(FieldsInput.issue("", null, null, null, null, null, "").projectId()).isEqualTo(Patch.set(""));
+        assertThat(FieldsInput.issue("", null, null, null, null, null, "").ownerActorId()).isEqualTo(Patch.set(""));
+        assertThat(FieldsInput.criterion(null, "", null, null, null).milestoneName().mentioned()).isTrue();
+        assertThat(FieldsInput.criterion(null, "", null, null, null).projectId().mentioned()).isFalse();
+    }
 }
