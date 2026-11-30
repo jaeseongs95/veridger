@@ -115,13 +115,13 @@ class RepositoryTreeRowsTest {
 
         assertThat(filesUnder(ROOT).stream().map(RepositoryTreeRowsTest::relative).filter(name -> name.endsWith(".mjs")))
                 .as("no *.mjs file").isEmpty();
-        assertThat(ROOT.resolve("mcp/dbhub.toml")).doesNotExist();
+        assertThat(ROOT.resolve("mcp/dbhub.toml")).as("mcp/dbhub.toml of 1.x").doesNotExist();
         assertThat(ROOT.resolve("deploy/render-tools.sh")).doesNotExist();
         assertThat(filesUnder(ROOT.resolve("web"))).as("web/").isEmpty();
         assertThat(filesUnder(ROOT.resolve("sql")).stream().map(RepositoryTreeRowsTest::relative)
-                .filter(name -> name.endsWith(".sql"))).as("sql/*.sql").isEmpty();
+                .filter(name -> name.endsWith(".sql"))).as("sql/*.sql of 1.x").isEmpty();
         assertThat(filesUnder(ROOT.resolve("tests")).stream().map(RepositoryTreeRowsTest::relative)
-                .filter(name -> name.endsWith(".mjs") || name.endsWith(".sh"))).as("tests/*.mjs and tests/*.sh").isEmpty();
+                .filter(name -> name.endsWith(".mjs") || name.endsWith(".sh"))).as("tests/*.mjs and tests/*.sh of 1.x").isEmpty();
         assertThat(scripts).as("the scan found the scripts, the unit texts and the build files").contains("deploy/install.sh",
                 "deploy/install.cmd", "build.gradle.kts", "ledger-cli/src/main/java/org/veridger/cli/deploy/SystemdUnits.java");
         assertThat(problems).isEmpty();

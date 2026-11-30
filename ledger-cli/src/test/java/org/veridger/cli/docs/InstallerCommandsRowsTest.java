@@ -20,32 +20,64 @@ class InstallerCommandsRowsTest {
 
     private static final Pattern NOT_A_WORD = Pattern.compile("[^A-Za-z0-9_.-]+");
 
-    private static List<String> words(String script, String commentStart) {
-        List<String> words = new ArrayList<>();
+    /** The lines of the code of the script: no blank line and no comment line. */
+    private static List<String> codeLines(String script, String commentStart) {
+        List<String> lines = new ArrayList<>();
         for (String line : Repository.read(script).lines().toList()) {
             String stripped = line.strip();
-            if (stripped.isEmpty() || stripped.toLowerCase(Locale.ROOT).startsWith(commentStart)) {
-                continue;
+            if (!stripped.isEmpty() && !stripped.toLowerCase(Locale.ROOT).startsWith(commentStart)) {
+                lines.add(stripped);
             }
-            for (String word : NOT_A_WORD.split(stripped)) {
+        }
+        return lines;
+    }
+
+    /** The words of the code of the script, in the case they are written. */
+    private static List<String> wordsAsWritten(String script, String commentStart) {
+        List<String> words = new ArrayList<>();
+        for (String line : codeLines(script, commentStart)) {
+            for (String word : NOT_A_WORD.split(line)) {
                 if (!word.isEmpty()) {
-                    words.add(word.toLowerCase(Locale.ROOT));
+                    words.add(word);
                 }
             }
         }
         return words;
     }
 
+    private static List<String> words(String script, String commentStart) {
+        return wordsAsWritten(script, commentStart).stream().map(word -> word.toLowerCase(Locale.ROOT)).toList();
+    }
+
+    /**
+     * The one use of the name pg_dump that the option --pg-dump of 6.0.0 allows (docs/installation.md): the variable
+     * PG_DUMP carries the absolute path that the script hands to host-update provision of ledger-cli.jar; the script
+     * itself never starts pg_dump.
+     */
+    private static final Pattern PG_DUMP_VARIABLE_LINE = Pattern.compile(
+            "PG_DUMP=\\$\\{VERIDGER_PG_DUMP:-\\}"
+                    + "|--pg-dump=\\*\\) PG_DUMP=\\$\\{arg#\\*=\\} ;;"
+                    + "|(el)?if \\[ -n \"\\$PG_DUMP\" \\]; then"
+                    + "|\"\\$JAVA\" \\$JVM_OPTS -jar \"\\$LIB/ledger-cli\\.jar\" host-update provision \"\\$LIB\" \"\\$ETC\" \"\\$DRIVER_JAR\" \"\\$PG_DUMP\" .*");
+
     @Test
     @DisplayName("INS-023: install.sh starts no wget, git, apt, yum, dnf, zypper, pip, npm, psql, pg_dump, createuser, createdb, certbot or cloudflared, names no Cloudflare, and installs no database or package (no apt-get, rpm, dpkg, apk, brew, snap)")
     void ins023_theShellInstallerStartsNoForbiddenCommand() {
         Set<String> forbidden = Set.of("wget", "git", "apt", "apt-get", "yum", "dnf", "zypper", "pip", "pip3", "npm", "psql",
-                "pg_dump", "createuser", "createdb", "certbot", "cloudflared", "rpm", "dpkg", "apk", "brew", "snap");
+                "createuser", "createdb", "certbot", "cloudflared", "rpm", "dpkg", "apk", "brew", "snap");
         List<String> code = words("deploy/install.sh", "#");
 
         assertThat(code).as("the scan read the code of the script").contains("systemctl", "useradd", "runuser");
         assertThat(code.stream().filter(forbidden::contains)).isEmpty();
         assertThat(Repository.read("deploy/install.sh").toLowerCase(Locale.ROOT)).doesNotContain("cloudflare");
+
+        // pg_dump: the command in lower case is never started; the variable PG_DUMP (the path of the option --pg-dump)
+        // stands only where the option allows it
+        assertThat(wordsAsWritten("deploy/install.sh", "#")).doesNotContain("pg_dump");
+        List<String> pgDumpLines = codeLines("deploy/install.sh", "#").stream()
+                .filter(line -> line.contains("PG_DUMP")).toList();
+        assertThat(pgDumpLines).as("the code lines with the variable PG_DUMP").isNotEmpty()
+                .allSatisfy(line -> assertThat(PG_DUMP_VARIABLE_LINE.matcher(line).matches()).as(line).isTrue());
     }
 
     @Test
