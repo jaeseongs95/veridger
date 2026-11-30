@@ -91,7 +91,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("SEC-003 only the privileged host updater may launch a backup or migration process")
+    @DisplayName("INS-028 / SEC-003 only the privileged host updater may launch a backup or migration process, and no code reads the environment")
     void sec003_noEnvironmentOrProcess() {
         noClasses().should().callMethod(System.class, "getenv")
                 .orShould().callMethod(System.class, "getenv", String.class)
@@ -102,7 +102,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("SEC-003 (changed by install, SEC-023) standard input is touched by one class only, StandardInput: the command line option --stdin is the one opt-in way to give a secret without a terminal")
+    @DisplayName("INS-028 / SEC-003 (changed by install, SEC-023) standard input is touched by one class only, StandardInput: the command line option --stdin is the one opt-in way to give a secret without a terminal")
     void sec003_onlyStandardInputTouchesStandardInput() {
         noClasses().that().doNotHaveFullyQualifiedName(StandardInput.class.getName()).should()
                 .accessField(System.class, "in").orShould().accessField(FileDescriptor.class, "in")
@@ -166,7 +166,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("The code of the module does not touch JDBC or a DataSource: the database is reached only through the application services and the configuration of the database module")
+    @DisplayName("INS-028: the code of the module does not touch JDBC or a DataSource: the database is reached only through the application services and the configuration of the database module")
     void noJdbcDependency() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.sql..", "javax.sql..", "org.springframework.jdbc..")
                 .check(MAIN);

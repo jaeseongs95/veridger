@@ -372,6 +372,7 @@ class TransitionPolicyTest {
                         none));
     }
 
+    @DisplayName("VRF-017: the registrant and the completer of a criterion do not judge it; another session or no known registrant may; evidence comes first")
     @Test
     void vrf017_theSessionThatRegisteredOrCompletedACriterionDoesNotJudgeIt() {
         List<SessionKey> registrants = List.of(ME.sessionKey());
@@ -392,5 +393,15 @@ class TransitionPolicyTest {
                 ME.sessionKey(), registrants, completedByOther)).doesNotThrowAnyException();
         Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(
                 CriterionState.MET, Evidence.NONE, ME.sessionKey(), registrants, completedByOther));
+        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(
+                CriterionState.NOT_MET, Evidence.NONE, ME.sessionKey(), registrants, completedByOther));
+        // no registrant is known and nobody reported the completion: any session may judge it
+        CriterionReports unreported = new CriterionReports(List.of());
+        for (CriterionState to : List.of(CriterionState.MET, CriterionState.NOT_MET)) {
+            assertThatCode(() -> CriterionState.UNKNOWN.requireTransitionTo(to, EVIDENCE, ME.sessionKey(), List.of(),
+                    unreported)).doesNotThrowAnyException();
+            assertThatCode(() -> CriterionState.COMPLETED.requireTransitionTo(to, EVIDENCE, OTHER.sessionKey(),
+                    List.of(), unreported)).doesNotThrowAnyException();
+        }
     }
 }

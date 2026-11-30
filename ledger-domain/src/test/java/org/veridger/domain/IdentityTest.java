@@ -149,7 +149,7 @@ class IdentityTest {
         assertThat(SpecId.of("E2E-T-0003").numberIn(e2e)).isEmpty();
     }
 
-    @DisplayName("DOM-007: operation key rules and derived keys")
+    @DisplayName("OPK-014 / DOM-007: operation key rules and derived keys: a derived key is deterministic, differs per index and per batch key, and is a UUID text of 36 characters")
     @Test
     void dom007_opk014_operationKeyRulesAndDerivedKeys() {
         ValidationIssue required = onlyIssue(Expect.invalid(() -> OperationKey.parse(null)));
@@ -177,6 +177,14 @@ class IdentityTest {
         OperationKey other = OperationKey.parse(UUID.randomUUID().toString());
         assertThat(batch.derive(0)).isNotEqualTo(other.derive(0));
         assertThat(OperationKey.parse("k".repeat(128)).derive(3).value()).hasSizeLessThanOrEqualTo(128);
+        for (OperationKey key : List.of(batch, other, OperationKey.parse("k"), OperationKey.parse("k".repeat(128)))) {
+            for (int index : new int[] {0, 1, 3}) {
+                String derived = key.derive(index).value();
+                assertThat(derived).as("derive(%d) of %s", index, key).hasSize(36);
+                assertThat(UUID.fromString(derived)).as("a UUID text").hasToString(derived);
+                assertThat(key.derive(index)).hasToString(derived);
+            }
+        }
     }
 
     private static ValidationIssue onlyIssue(LedgerException e) {

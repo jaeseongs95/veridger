@@ -69,7 +69,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("SVC-IDS-02 / D-0049: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
+    @DisplayName("E-11 / SVC-IDS-02 / D-0049: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
     void ids02_prefixMismatch(Scenario s) {
         Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, "OTHER-I-0009", "x")),
                 ValidationCode.ID_PREFIX_MISMATCH);
