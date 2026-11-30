@@ -384,6 +384,7 @@ class SchemaCatalogTest {
      * code hash are unique, no column is a boolean or a BLOB) and lets the owner's audit trail carry the four passkey operations.
      */
     @Test
+    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a flag of 2 and a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
     void sch038_thePasskeyTablesAndTheirAuditOperations() {
         String credential = "cred-" + java.util.UUID.randomUUID();
         String insert = "INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "

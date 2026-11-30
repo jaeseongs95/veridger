@@ -75,7 +75,7 @@ class ColdStartCostTest {
     }
 
     @Test
-    @DisplayName("R9-D0096 the context of the hook has one message source, the one of the hook, and it is not a MessageSourceSupport")
+    @DisplayName("R9-D0096-B the context of the hook has one message source, the one of the hook, and it is not a MessageSourceSupport")
     void theContextHasTheMessageSourceOfTheHook() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
@@ -86,7 +86,7 @@ class ColdStartCostTest {
     }
 
     @Test
-    @DisplayName("R9-D0096 the message source has no bundle: a default message comes back as it is, any other code is unknown")
+    @DisplayName("R9-D0096-C the message source has no bundle: a default message comes back as it is, any other code is unknown")
     void theMessageSourceHasNoBundle() {
         HookMessages messages = new HookMessages();
 

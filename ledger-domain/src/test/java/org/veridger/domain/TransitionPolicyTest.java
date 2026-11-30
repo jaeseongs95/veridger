@@ -355,6 +355,7 @@ class TransitionPolicyTest {
     }
 
     @Test
+    @DisplayName("DOM-019: a criterion moves to COMPLETED, MET or NOT_MET only with evidence (EVIDENCE_REQUIRED), leaving MET to UNKNOWN needs evidence too, and a move to the same state is TRANSITION_INVALID")
     void dom019_criterionPolicy() {
         CriterionReports none = new CriterionReports(List.of());
         for (CriterionState to : List.of(CriterionState.COMPLETED, CriterionState.MET, CriterionState.NOT_MET)) {

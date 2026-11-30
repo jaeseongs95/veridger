@@ -104,7 +104,7 @@ class InstallCmdFailureTest {
      * services that ran. Only the numbers are the same in every language.
      */
     @Test
-    @DisplayName("R9-D0095 e: the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
+    @DisplayName("R9-D0095-E: the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
     void r9D0095_theNoteOfRunningServicesIsLanguageFree(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
         java.nio.file.FileSystem files = tmp.getFileSystem();
         org.junit.jupiter.api.Assumptions.assumeTrue(files.supportedFileAttributeViews().contains("acl")

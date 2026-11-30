@@ -145,7 +145,7 @@ class PasskeyRaceTest {
     }
 
     @Test
-    @DisplayName("S-0006: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
+    @DisplayName("S-0006-RACE / S-0006: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
     void onlyOnePasskeyIsLiveWhenTwoAreRegisteredTogether(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         livePasskeys(s, 0);
