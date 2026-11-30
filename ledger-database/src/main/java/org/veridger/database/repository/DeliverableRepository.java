@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.veridger.domain.model.Deliverable;
@@ -24,4 +25,8 @@ public interface DeliverableRepository
             DeliverableTarget targetEntity, String targetId, CodeValue kind, String deliverableRef);
 
     List<Deliverable> findByTargetEntityAndTargetIdOrderById(DeliverableTarget targetEntity, String targetId);
+
+    /** The deliverables of several targets of one kind in id order; every one holds its target id. */
+    List<Deliverable> findByTargetEntityAndTargetIdInOrderById(DeliverableTarget targetEntity,
+            Collection<String> targetIds);
 }

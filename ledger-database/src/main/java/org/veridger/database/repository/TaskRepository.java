@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,4 +40,7 @@ public interface TaskRepository extends Repository<Task, TaskId>, TaskPin {
     Optional<Task> findByIdKey(String key);
 
     List<Task> findByProjectIdAndState(ProjectId projectId, TaskState state);
+
+    /** Raw fetch of several tasks; like {@link #findOneById} it may return a differently cased row, compare the id. */
+    List<Task> findByIdIn(Collection<TaskId> ids);
 }

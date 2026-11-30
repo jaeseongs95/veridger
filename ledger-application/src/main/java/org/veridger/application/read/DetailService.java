@@ -8,11 +8,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
@@ -32,7 +34,7 @@ import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueCase;
-import org.veridger.domain.model.IssueTaskLink;
+import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -155,138 +157,267 @@ public class DetailService {
     }
 
     public Details details(List<GetService.Item> items) {
-        return new Details(detailsOf(items, HistoryEntity.ISSUE, this::issue),
-                detailsOf(items, HistoryEntity.SPEC, this::spec), detailsOf(items, HistoryEntity.TASK, this::task),
-                detailsOf(items, HistoryEntity.CRITERION, this::criterion));
+        return new Details(detailsOf(items, HistoryEntity.ISSUE, this::issuesById),
+                detailsOf(items, HistoryEntity.SPEC, this::specsById),
+                detailsOf(items, HistoryEntity.TASK, this::tasksById),
+                detailsOf(items, HistoryEntity.CRITERION, this::criteriaById));
     }
 
+    /**
+     * The details of the items of one kind in the order of the request (a repeated id repeats its detail): the kind is
+     * read for all of its ids at once, so the statements follow the kinds and not the ids.
+     */
     private static <T> List<T> detailsOf(List<GetService.Item> items, HistoryEntity entity,
-            Function<String, T> read) {
-        return items.stream().filter(item -> Objects.equals(entity.token(), item.entity()))
-                .map(item -> read.apply(item.id())).toList();
+            Function<List<String>, Map<String, T>> read) {
+        List<String> ids = items.stream().filter(item -> Objects.equals(entity.token(), item.entity()))
+                .map(GetService.Item::id).toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<String, T> byId = read.apply(ids.stream().distinct().toList());
+        return ids.stream().map(byId::get).toList();
     }
 
     public IssueDetail issue(String rawId) {
-        IssueId id = IssueId.of(rawId);
-        Issue i = issues.findById(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                List.of(HistoryEntity.ISSUE.token(), rawId)));
-        List<Deliverable> delivRows = deliverables.findByTargetEntityAndTargetIdOrderById(
-                DeliverableTarget.ISSUE, rawId);
-        Deliverable lastDeliv = delivRows.isEmpty() ? null : delivRows.getLast();
-        List<TaskRef> taskRefs = taskRefsOf(links.tasksOf(id));
-        List<RelationView> relations = links.relationsOf(id).stream().map(r -> new RelationView(r.relation().value(),
-                (Objects.equals(r.a(), id) ? r.b() : r.a()).value(),
-                Objects.equals(r.a(), id) ? RelationEnd.A : RelationEnd.B)).toList();
-        HistoryDigest digest = recentDigest(HistoryEntity.ISSUE, rawId);
-        return new IssueDetail(rawId, i.projectId().value(), i.title(), i.category().value(), i.severity().value(),
-                i.status().name(), i.mergedInto() == null ? null : i.mergedInto().value(), Texts.orEmpty(i.symptom()),
-                Texts.orEmpty(i.rootCause()), i.ownerActorId() != null ? i.ownerActorId().value()
-                        : lastDeliv == null ? null : lastDeliv.recordedBy().value(),
-                i.version(), i.updatedAt(), i.createdBy().value(),
-                lastDeliv == null ? null : lastDeliv.recordedBy().value(),
-                lastDeliv == null ? null : lastDeliv.recordedAt(), digest.lastChange(),
-                toDeliverableViews(delivRows), taskRefs, links.specsOfIssue(id), links.criteriaOfIssue(id),
-                cases(i), relations, digest.recentChanges(),
-                projectVersions.namesForIssue(i.projectId().value(), id.value()), i.createdAt());
+        return issuesById(List.of(rawId)).get(rawId);
     }
 
     public SpecDetail spec(String rawId) {
-        SpecId id = SpecId.of(rawId);
-        Spec s = specs.findById(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                List.of(HistoryEntity.SPEC.token(), rawId)));
-        List<Deliverable> delivRows = deliverables.findByTargetEntityAndTargetIdOrderById(
-                DeliverableTarget.SPEC, rawId);
-        List<SpecTransition> transitions = historyQueries.transitionsOfEntity(HistoryEntity.SPEC, rawId).stream()
-                .flatMap(row -> Tokens.find(row.fromState(), SpecStatus.values())
-                        .flatMap(from -> Tokens.find(row.toState(), SpecStatus.values())
-                                .map(to -> new SpecTransition(from, to, row.authorId())))
-                        .stream())
-                .toList();
-        String completedBy = new SpecReports(transitions)
-                .latestCompletion()
-                .map(t -> t.author().value())
-                .orElse(delivRows.isEmpty() ? null : delivRows.getLast().recordedBy().value());
-        HistoryDigest digest = recentDigest(HistoryEntity.SPEC, rawId);
-        List<String> children = specs.findByParentId(id).stream().map(child -> child.id().value()).sorted().toList();
-        return new SpecDetail(rawId, s.projectId().value(), s.parentId() == null ? null : s.parentId().value(),
-                s.title(), Texts.orEmpty(s.summary()), Texts.orEmpty(s.acceptanceCriteria()), s.priority(),
-                s.status().name(), s.ownerActorId() == null ? null : s.ownerActorId().value(), s.originRef(),
-                s.originQuote(), s.version(), s.createdAt(), s.updatedAt(), s.createdBy().value(), completedBy,
-                digest.lastChange(), toDeliverableViews(delivRows), children,
-                links.tasksOfSpec(id), links.issuesOfSpec(id), links.criteriaOfSpec(id),
-                digest.recentChanges(), relatedVersions(s.projectId().value(), HistoryEntity.SPEC, id.value()));
+        return specsById(List.of(rawId)).get(rawId);
     }
 
     public TaskDetail task(String rawId) {
-        TaskId id = TaskId.of(rawId);
-        Task t = tasks.findById(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                List.of(HistoryEntity.TASK.token(), rawId)));
-        List<Deliverable> delivRows = deliverables.findByTargetEntityAndTargetIdOrderById(
-                DeliverableTarget.TASK, rawId);
-        List<TaskTransition> transitions = historyQueries.transitionsOfEntity(HistoryEntity.TASK, rawId).stream()
-                .flatMap(row -> Tokens.find(row.fromState(), TaskState.values())
-                        .flatMap(from -> Tokens.find(row.toState(), TaskState.values())
-                                .map(to -> new TaskTransition(from, to, row.authorId())))
-                        .stream())
-                .toList();
-        String completedBy = new TaskReports(transitions)
-                .latestReport()
-                .map(report -> report.author().value())
-                .orElse(delivRows.isEmpty() ? null : delivRows.getLast().recordedBy().value());
-        return new TaskDetail(rawId, t.projectId().value(), t.title(), Texts.orEmpty(t.purpose()),
-                Texts.orEmpty(t.successCondition()), t.originRef(), t.originQuote(), t.state().name(),
-                t.ownerActorId() == null ? null : t.ownerActorId().value(), t.version(), t.createdAt(),
-                t.updatedAt(), t.createdBy().value(), completedBy, toDeliverableViews(delivRows),
-                links.issuesOfTask(id), links.specsOfTask(id), links.criteriaOfTask(id),
-                relatedVersions(t.projectId().value(), HistoryEntity.TASK, id.value()));
+        return tasksById(List.of(rawId)).get(rawId);
     }
 
     public CriterionDetail criterion(String rawId) {
-        CriterionId id = CriterionId.of(rawId);
-        Criterion c = criteria.findById(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                List.of(HistoryEntity.CRITERION.token(), rawId)));
-        List<CriterionLink> linked = links.linksOf(id);
-        List<String> linkedIssues = linked.stream().filter(l -> l.issueId() != null)
-                .map(l -> l.issueId().value()).sorted().toList();
-        List<String> linkedSpecs = linked.stream().filter(l -> l.specId() != null)
-                .map(l -> l.specId().value()).sorted().toList();
-        List<String> linkedTasks = linked.stream().filter(l -> l.taskId() != null)
-                .map(l -> l.taskId().value()).sorted().toList();
-        HistoryDigest digest = recentDigest(HistoryEntity.CRITERION, rawId);
-        return new CriterionDetail(rawId, c.projectId().value(), c.milestone(), c.goalLabel(), c.code(),
-                Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
-                digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
-                relatedVersions(c.projectId().value(), HistoryEntity.CRITERION, id.value()),
-                historyQueries.firstCreationAt(HistoryEntity.CRITERION, rawId));
+        return criteriaById(List.of(rawId)).get(rawId);
     }
 
-    private List<VersionRef> relatedVersions(String project, HistoryEntity kind, String id) {
-        return projectVersions.versionsForItem(project, kind, id).stream()
+    /** The details of the issues with the given distinct ids; the first id without an issue (in the order given) is refused. */
+    private Map<String, IssueDetail> issuesById(List<String> rawIds) {
+        List<IssueId> ids = rawIds.stream().map(IssueId::of).toList();
+        Map<String, Issue> rows = byId(readInChunks(ids, issues::findByIdIn), row -> row.id().value());
+        requireAll(HistoryEntity.ISSUE, rawIds, rows);
+        Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.ISSUE, rawIds);
+        Map<String, List<String>> taskIds = links.tasksOfIssues(rawIds);
+        Map<String, EntityLookupRepository.TaskSummaryRow> taskRows = taskSummariesOf(taskIds);
+        Map<String, List<IssueRelation>> relationRows = links.relationsOfIssues(rawIds);
+        Map<String, List<String>> specIds = links.specsOfIssues(rawIds);
+        Map<String, List<String>> criterionIds = links.criteriaOfIssues(rawIds);
+        Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.ISSUE, rawIds);
+        Map<String, List<CaseView>> caseViews = casesOf(rawIds.stream().map(rows::get).toList());
+        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.ISSUE,
+                projectsOf(rawIds, rows, row -> row.projectId().value()));
+        Map<String, IssueDetail> out = new LinkedHashMap<>();
+        for (String rawId : rawIds) {
+            Issue i = rows.get(rawId);
+            IssueId id = i.id();
+            List<Deliverable> deliv = delivRows.getOrDefault(rawId, List.of());
+            Deliverable lastDeliv = deliv.isEmpty() ? null : deliv.getLast();
+            List<TaskRef> taskRefs = taskIds.getOrDefault(rawId, List.of()).stream().map(taskRows::get)
+                    .filter(Objects::nonNull).map(row -> new TaskRef(row.id(), row.state(), row.ownerActorId()))
+                    .toList();
+            List<RelationView> relations = relationRows.getOrDefault(rawId, List.of()).stream()
+                    .map(r -> new RelationView(r.relation().value(),
+                            (Objects.equals(r.a(), id) ? r.b() : r.a()).value(),
+                            Objects.equals(r.a(), id) ? RelationEnd.A : RelationEnd.B))
+                    .toList();
+            HistoryDigest digest = digests.get(rawId);
+            out.put(rawId, new IssueDetail(rawId, i.projectId().value(), i.title(), i.category().value(),
+                    i.severity().value(), i.status().name(), i.mergedInto() == null ? null : i.mergedInto().value(),
+                    Texts.orEmpty(i.symptom()), Texts.orEmpty(i.rootCause()),
+                    i.ownerActorId() != null ? i.ownerActorId().value()
+                            : lastDeliv == null ? null : lastDeliv.recordedBy().value(),
+                    i.version(), i.updatedAt(), i.createdBy().value(),
+                    lastDeliv == null ? null : lastDeliv.recordedBy().value(),
+                    lastDeliv == null ? null : lastDeliv.recordedAt(), digest.lastChange(),
+                    toDeliverableViews(deliv), taskRefs, specIds.getOrDefault(rawId, List.of()),
+                    criterionIds.getOrDefault(rawId, List.of()), caseViews.get(rawId), relations,
+                    digest.recentChanges(),
+                    versions.getOrDefault(rawId, List.of()).stream().map(ProjectVersionRepository.Stored::name)
+                            .toList(),
+                    i.createdAt()));
+        }
+        return out;
+    }
+
+    /** The details of the specs with the given distinct ids; the first id without a spec (in the order given) is refused. */
+    private Map<String, SpecDetail> specsById(List<String> rawIds) {
+        List<SpecId> ids = rawIds.stream().map(SpecId::of).toList();
+        Map<String, Spec> rows = byId(readInChunks(ids, specs::findByIdIn), row -> row.id().value());
+        requireAll(HistoryEntity.SPEC, rawIds, rows);
+        Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.SPEC, rawIds);
+        Map<String, List<HistoryQueryRepository.TransitionRow>> transitionRows = historyQueries
+                .transitionsOfEntities(HistoryEntity.SPEC, rawIds);
+        Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.SPEC, rawIds);
+        Map<String, List<String>> children = new HashMap<>();
+        for (Spec child : readInChunks(ids, specs::findByParentIdIn)) {
+            children.computeIfAbsent(child.parentId().value(), key -> new ArrayList<>()).add(child.id().value());
+        }
+        Map<String, List<String>> taskIds = links.tasksOfSpecs(rawIds);
+        Map<String, List<String>> issueIds = links.issuesOfSpecs(rawIds);
+        Map<String, List<String>> criterionIds = links.criteriaOfSpecs(rawIds);
+        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.SPEC,
+                projectsOf(rawIds, rows, row -> row.projectId().value()));
+        Map<String, SpecDetail> out = new LinkedHashMap<>();
+        for (String rawId : rawIds) {
+            Spec s = rows.get(rawId);
+            List<Deliverable> deliv = delivRows.getOrDefault(rawId, List.of());
+            List<SpecTransition> transitions = transitionRows.getOrDefault(rawId, List.of()).stream()
+                    .flatMap(row -> Tokens.find(row.fromState(), SpecStatus.values())
+                            .flatMap(from -> Tokens.find(row.toState(), SpecStatus.values())
+                                    .map(to -> new SpecTransition(from, to, row.authorId())))
+                            .stream())
+                    .toList();
+            String completedBy = new SpecReports(transitions)
+                    .latestCompletion()
+                    .map(t -> t.author().value())
+                    .orElse(deliv.isEmpty() ? null : deliv.getLast().recordedBy().value());
+            HistoryDigest digest = digests.get(rawId);
+            out.put(rawId, new SpecDetail(rawId, s.projectId().value(),
+                    s.parentId() == null ? null : s.parentId().value(), s.title(), Texts.orEmpty(s.summary()),
+                    Texts.orEmpty(s.acceptanceCriteria()), s.priority(), s.status().name(),
+                    s.ownerActorId() == null ? null : s.ownerActorId().value(), s.originRef(), s.originQuote(),
+                    s.version(), s.createdAt(), s.updatedAt(), s.createdBy().value(), completedBy,
+                    digest.lastChange(), toDeliverableViews(deliv),
+                    children.getOrDefault(rawId, List.of()).stream().sorted().toList(),
+                    taskIds.getOrDefault(rawId, List.of()), issueIds.getOrDefault(rawId, List.of()),
+                    criterionIds.getOrDefault(rawId, List.of()), digest.recentChanges(),
+                    versionRefs(versions, rawId)));
+        }
+        return out;
+    }
+
+    /** The details of the tasks with the given distinct ids; the first id without a task (in the order given) is refused. */
+    private Map<String, TaskDetail> tasksById(List<String> rawIds) {
+        List<TaskId> ids = rawIds.stream().map(TaskId::of).toList();
+        Map<String, Task> rows = byId(readInChunks(ids, tasks::findByIdIn), row -> row.id().value());
+        requireAll(HistoryEntity.TASK, rawIds, rows);
+        Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.TASK, rawIds);
+        Map<String, List<HistoryQueryRepository.TransitionRow>> transitionRows = historyQueries
+                .transitionsOfEntities(HistoryEntity.TASK, rawIds);
+        Map<String, List<String>> issueIds = links.issuesOfTasks(rawIds);
+        Map<String, List<String>> specIds = links.specsOfTasks(rawIds);
+        Map<String, List<String>> criterionIds = links.criteriaOfTasks(rawIds);
+        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.TASK,
+                projectsOf(rawIds, rows, row -> row.projectId().value()));
+        Map<String, TaskDetail> out = new LinkedHashMap<>();
+        for (String rawId : rawIds) {
+            Task t = rows.get(rawId);
+            List<Deliverable> deliv = delivRows.getOrDefault(rawId, List.of());
+            List<TaskTransition> transitions = transitionRows.getOrDefault(rawId, List.of()).stream()
+                    .flatMap(row -> Tokens.find(row.fromState(), TaskState.values())
+                            .flatMap(from -> Tokens.find(row.toState(), TaskState.values())
+                                    .map(to -> new TaskTransition(from, to, row.authorId())))
+                            .stream())
+                    .toList();
+            String completedBy = new TaskReports(transitions)
+                    .latestReport()
+                    .map(report -> report.author().value())
+                    .orElse(deliv.isEmpty() ? null : deliv.getLast().recordedBy().value());
+            out.put(rawId, new TaskDetail(rawId, t.projectId().value(), t.title(), Texts.orEmpty(t.purpose()),
+                    Texts.orEmpty(t.successCondition()), t.originRef(), t.originQuote(), t.state().name(),
+                    t.ownerActorId() == null ? null : t.ownerActorId().value(), t.version(), t.createdAt(),
+                    t.updatedAt(), t.createdBy().value(), completedBy, toDeliverableViews(deliv),
+                    issueIds.getOrDefault(rawId, List.of()), specIds.getOrDefault(rawId, List.of()),
+                    criterionIds.getOrDefault(rawId, List.of()), versionRefs(versions, rawId)));
+        }
+        return out;
+    }
+
+    /** The details of the criteria with the given distinct ids; the first id without a criterion (in the order given) is refused. */
+    private Map<String, CriterionDetail> criteriaById(List<String> rawIds) {
+        List<CriterionId> ids = rawIds.stream().map(CriterionId::of).toList();
+        Map<String, Criterion> rows = byId(readInChunks(ids, criteria::findByIdIn), row -> row.id().value());
+        requireAll(HistoryEntity.CRITERION, rawIds, rows);
+        Map<String, List<CriterionLink>> linkRows = links.linksOfCriteria(rawIds);
+        Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.CRITERION, rawIds);
+        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.CRITERION,
+                projectsOf(rawIds, rows, row -> row.projectId().value()));
+        Map<String, Instant> createdAt = historyQueries.firstCreationsAt(HistoryEntity.CRITERION, rawIds);
+        Map<String, CriterionDetail> out = new LinkedHashMap<>();
+        for (String rawId : rawIds) {
+            Criterion c = rows.get(rawId);
+            List<CriterionLink> linked = linkRows.getOrDefault(rawId, List.of());
+            List<String> linkedIssues = linked.stream().filter(l -> l.issueId() != null)
+                    .map(l -> l.issueId().value()).sorted().toList();
+            List<String> linkedSpecs = linked.stream().filter(l -> l.specId() != null)
+                    .map(l -> l.specId().value()).sorted().toList();
+            List<String> linkedTasks = linked.stream().filter(l -> l.taskId() != null)
+                    .map(l -> l.taskId().value()).sorted().toList();
+            HistoryDigest digest = digests.get(rawId);
+            out.put(rawId, new CriterionDetail(rawId, c.projectId().value(), c.milestone(), c.goalLabel(), c.code(),
+                    Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
+                    digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
+                    versionRefs(versions, rawId), createdAt.get(rawId)));
+        }
+        return out;
+    }
+
+    /** The rows by their id as the row holds it: an id that only differs in case from the one asked is another row. */
+    private static <R> Map<String, R> byId(List<R> rows, Function<R, String> id) {
+        Map<String, R> out = new HashMap<>();
+        rows.forEach(row -> out.put(id.apply(row), row));
+        return out;
+    }
+
+    private static void requireAll(HistoryEntity entity, List<String> rawIds, Map<String, ?> rows) {
+        for (String rawId : rawIds) {
+            if (!rows.containsKey(rawId)) {
+                throw new LookupException(LookupCode.NOT_FOUND, List.of(entity.token(), rawId));
+            }
+        }
+    }
+
+    /** One read per chunk of at most {@link #IN_CHUNK_SIZE} distinct ids; the rows of one id come from one chunk. */
+    private static <I, R> List<R> readInChunks(Collection<I> ids, Function<List<I>, List<R>> read) {
+        List<I> distinct = List.copyOf(new LinkedHashSet<>(ids));
+        List<R> out = new ArrayList<>();
+        for (int start = 0; start < distinct.size(); start += IN_CHUNK_SIZE) {
+            out.addAll(read.apply(distinct.subList(start, Math.min(start + IN_CHUNK_SIZE, distinct.size()))));
+        }
+        return out;
+    }
+
+    private Map<String, List<Deliverable>> deliverablesOf(DeliverableTarget target, List<String> rawIds) {
+        Map<String, List<Deliverable>> out = new HashMap<>();
+        for (Deliverable deliverable : readInChunks(rawIds,
+                chunk -> deliverables.findByTargetEntityAndTargetIdInOrderById(target, chunk))) {
+            out.computeIfAbsent(deliverable.targetId(), key -> new ArrayList<>()).add(deliverable);
+        }
+        return out;
+    }
+
+    private Map<String, EntityLookupRepository.TaskSummaryRow> taskSummariesOf(Map<String, List<String>> taskIds) {
+        List<String> all = taskIds.values().stream().flatMap(List::stream).distinct().toList();
+        return byId(entityLookup.taskSummaries(all), EntityLookupRepository.TaskSummaryRow::id);
+    }
+
+    /** The project of each id, for the one read of the versions of each project. */
+    private static <R> Map<String, List<String>> projectsOf(List<String> rawIds, Map<String, R> rows,
+            Function<R, String> project) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (String rawId : rawIds) {
+            out.computeIfAbsent(project.apply(rows.get(rawId)), key -> new ArrayList<>()).add(rawId);
+        }
+        return out;
+    }
+
+    /** The versions that hold each item, by one read for each project of the items. */
+    private Map<String, List<ProjectVersionRepository.Stored>> versionsOf(HistoryEntity kind,
+            Map<String, List<String>> idsByProject) {
+        Map<String, List<ProjectVersionRepository.Stored>> out = new HashMap<>();
+        for (Map.Entry<String, List<String>> project : idsByProject.entrySet()) {
+            out.putAll(projectVersions.versionsForItems(project.getKey(), kind, project.getValue()));
+        }
+        return out;
+    }
+
+    private static List<VersionRef> versionRefs(Map<String, List<ProjectVersionRepository.Stored>> versions,
+            String id) {
+        return versions.getOrDefault(id, List.of()).stream()
                 .map(version -> new VersionRef(version.id(), version.name())).toList();
-    }
-
-    private List<TaskRef> taskRefsOf(List<IssueTaskLink> taskLinks) {
-        if (taskLinks.isEmpty()) {
-            return List.of();
-        }
-        if (entityLookup != null) {
-            List<String> ids = taskLinks.stream().map(link -> link.taskId().value()).toList();
-            Map<String, EntityLookupRepository.TaskSummaryRow> byId = new HashMap<>();
-            for (EntityLookupRepository.TaskSummaryRow row : entityLookup.taskSummaries(ids)) {
-                byId.put(row.id(), row);
-            }
-            List<TaskRef> refs = new ArrayList<>(taskLinks.size());
-            for (IssueTaskLink link : taskLinks) {
-                EntityLookupRepository.TaskSummaryRow row = byId.get(link.taskId().value());
-                if (row != null) {
-                    refs.add(new TaskRef(row.id(), row.state(), row.ownerActorId()));
-                }
-            }
-            return refs;
-        }
-        return taskLinks.stream().map(link -> tasks.findById(link.taskId()))
-                .flatMap(java.util.Optional::stream).map(t -> new TaskRef(t.id().value(), t.state().name(),
-                        t.ownerActorId() == null ? null : t.ownerActorId().value())).toList();
     }
 
     private static List<DeliverableView> toDeliverableViews(List<Deliverable> rows) {
@@ -295,9 +426,19 @@ public class DetailService {
                 d.attachmentId(), d.recordedBy().value(), d.recordedAt())).toList();
     }
 
-    private HistoryDigest recentDigest(HistoryEntity entity, String rawId) {
-        List<HistoryQueryRepository.SummaryRow> rows = historyQueries.newestSummariesOfEntity(entity, rawId, false,
-                RECENT_CHANGES);
+    /** The digest of each id: the newest rows come from one read; only an id whose newest rows are all imports is read again. */
+    private Map<String, HistoryDigest> recentDigests(HistoryEntity entity, List<String> rawIds) {
+        Map<String, List<HistoryQueryRepository.SummaryRow>> newest = historyQueries
+                .newestSummariesOfEntities(entity, rawIds, RECENT_CHANGES);
+        Map<String, HistoryDigest> out = new HashMap<>();
+        for (String rawId : rawIds) {
+            out.put(rawId, recentDigest(entity, rawId, newest.getOrDefault(rawId, List.of())));
+        }
+        return out;
+    }
+
+    private HistoryDigest recentDigest(HistoryEntity entity, String rawId,
+            List<HistoryQueryRepository.SummaryRow> rows) {
         if (rows.isEmpty()) {
             return new HistoryDigest(null, List.of());
         }
@@ -320,14 +461,16 @@ public class DetailService {
     }
 
     /**
-     * The cases of an issue and of the issues merged into it: the cases of all the sources and the merged issues are read
-     * with one select for each (more only for a source list of more than {@link #IN_CHUNK_SIZE}), sorted by the observed
-     * instant (the instant of a merged symptom is its creation), the case id and the issue.
+     * The cases of each issue, with those of the issues merged into it: the merge chains of all the roots are followed
+     * level by level at once, and the cases, the merged issues and the attachments of the cases are read once for all of
+     * them. Each list is sorted by the observed instant (the instant of a merged symptom is its creation), the case id
+     * and the issue.
      */
-    private List<CaseView> cases(Issue root) {
-        List<CaseView> out = new ArrayList<>();
-        List<IssueId> sources = new ArrayList<>(List.of(root.id()));
-        sources.addAll(mergeChain.mergedInto(root.id()));
+    private Map<String, List<CaseView>> casesOf(List<Issue> roots) {
+        List<IssueId> rootIds = roots.stream().map(Issue::id).toList();
+        Map<IssueId, Set<IssueId>> chains = mergeChain.mergedIntoEach(rootIds);
+        Set<IssueId> sources = new LinkedHashSet<>(rootIds);
+        chains.values().forEach(sources::addAll);
         Map<IssueId, List<IssueCase>> observations = new HashMap<>();
         List<String> caseKeys = new ArrayList<>();
         for (IssueCase observed : readInChunks(sources, cases::findByIssueIdInOrderById)) {
@@ -335,33 +478,32 @@ public class DetailService {
             caseKeys.add(observed.issueId().value() + "|" + observed.id());
         }
         Map<String, String> attachments = historyQueries.caseAttachments(caseKeys);
-        Map<IssueId, Issue> merged = new HashMap<>();
-        List<IssueId> mergedIds = sources.stream().filter(source -> !Objects.equals(source, root.id())).toList();
-        readInChunks(mergedIds, issues::findByIdIn).forEach(issue -> merged.put(issue.id(), issue));
-        for (IssueId source : sources) {
-            for (IssueCase c : observations.getOrDefault(source, List.of())) {
-                out.add(new CaseView("case", source.value(), c.id(), c.observation(), c.evidence(), c.sourceQuote(),
-                        c.observedAt(), c.recordedBy().value(), c.recordedAt(),
-                        attachments.get(source.value() + "|" + c.id())));
+        Map<IssueId, Issue> known = new HashMap<>();
+        roots.forEach(root -> known.put(root.id(), root));
+        List<IssueId> merged = sources.stream().filter(source -> !known.containsKey(source)).toList();
+        readInChunks(merged, issues::findByIdIn).forEach(issue -> known.put(issue.id(), issue));
+        Map<String, List<CaseView>> out = new HashMap<>();
+        for (Issue root : roots) {
+            List<CaseView> views = new ArrayList<>();
+            List<IssueId> own = new ArrayList<>(List.of(root.id()));
+            own.addAll(chains.get(root.id()));
+            for (IssueId source : own) {
+                for (IssueCase c : observations.getOrDefault(source, List.of())) {
+                    views.add(new CaseView("case", source.value(), c.id(), c.observation(), c.evidence(),
+                            c.sourceQuote(), c.observedAt(), c.recordedBy().value(), c.recordedAt(),
+                            attachments.get(source.value() + "|" + c.id())));
+                }
+                if (!Objects.equals(source, root.id())) {
+                    Issue mergedIssue = Optional.ofNullable(known.get(source)).orElseThrow();
+                    views.add(new CaseView("merged_symptom", source.value(), null,
+                            Texts.orEmpty(mergedIssue.symptom()), null, null, null, null, mergedIssue.createdAt(),
+                            null));
+                }
             }
-            if (!Objects.equals(source, root.id())) {
-                Issue mergedIssue = Optional.ofNullable(merged.get(source)).orElseThrow();
-                out.add(new CaseView("merged_symptom", source.value(), null, Texts.orEmpty(mergedIssue.symptom()),
-                        null, null, null, null, mergedIssue.createdAt(), null));
-            }
-        }
-        out.sort(Comparator.comparing((CaseView c) -> c.observedAt() != null ? c.observedAt() : c.at())
-                .thenComparing(c -> c.caseId() == null ? Long.MIN_VALUE : c.caseId())
-                .thenComparing(CaseView::issue));
-        return out;
-    }
-
-    /** One read for each chunk of at most {@link #IN_CHUNK_SIZE} distinct ids; the rows of one id come from one chunk. */
-    private static <I, R> List<R> readInChunks(Collection<I> ids, Function<List<I>, List<R>> read) {
-        List<I> distinct = List.copyOf(new LinkedHashSet<>(ids));
-        List<R> out = new ArrayList<>();
-        for (int start = 0; start < distinct.size(); start += IN_CHUNK_SIZE) {
-            out.addAll(read.apply(distinct.subList(start, Math.min(start + IN_CHUNK_SIZE, distinct.size()))));
+            views.sort(Comparator.comparing((CaseView c) -> c.observedAt() != null ? c.observedAt() : c.at())
+                    .thenComparing(c -> c.caseId() == null ? Long.MIN_VALUE : c.caseId())
+                    .thenComparing(CaseView::issue));
+            out.put(root.id().value(), views);
         }
         return out;
     }
