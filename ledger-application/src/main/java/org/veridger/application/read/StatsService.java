@@ -62,8 +62,9 @@ public class StatsService {
             }
             withDays = true;
         }
-        Map<String, Long> issuesByStatus = fillEnum(IssueStatus.values(), queries.issuesByStatus(project));
-        Map<String, Long> issuesBySeverity = fillSeverities(queries.issuesBySeverity(project));
+        StatsQueryRepository.IssueBreakdown issues = queries.issueBreakdown(project);
+        Map<String, Long> issuesByStatus = fillEnum(IssueStatus.values(), issues.byStatus());
+        Map<String, Long> issuesBySeverity = fillSeverities(issues.bySeverity());
         Map<String, Long> specsByStatus = fillEnum(SpecStatus.values(), queries.specsByStatus(project));
         Map<String, Long> tasksByState = fillEnum(TaskState.values(), queries.tasksByState(project));
         Map<String, Long> criteriaByState = fillEnum(CriterionState.values(), queries.criteriaByState(project));
