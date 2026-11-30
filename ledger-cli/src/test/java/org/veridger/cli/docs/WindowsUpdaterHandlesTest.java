@@ -27,10 +27,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * I-0135 (SEC-02): the Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
- * modify the folder {@code etc\update} and everything below it. The updater used to look at a path and then use the path, so the
- * service could put a directory junction where the staged folder had been between the two steps. It now holds the folders
- * {@code etc\update} and {@code etc\update\staged} open without {@code FILE_SHARE_DELETE} and works on their files only through
- * handles that it has checked.
+ * modify the {@code update} folder in {@code etc} and everything below it. The updater used to look at a path and then use the
+ * path, so the service could put a directory junction where the staged folder had been between the two steps. It now holds
+ * the folder {@code update} and its {@code staged} folder open without {@code FILE_SHARE_DELETE} and works on their files only
+ * through handles that it has checked.
  *
  * <p>I0135-20 .. I0135-25 read the script. I0135-30 .. I0135-37 run the helper part of the script (the lines between its two marker
  * comments) with Windows PowerShell in a temporary folder: no administrator, no service, no scheduled task and no ProgramData are
