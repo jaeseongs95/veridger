@@ -61,7 +61,7 @@ public record FieldsInput(
     }
 
     /** A text of a flat tool as a patch: a text (an empty one clears an optional field) is set, no text is not mentioned. */
-    private static Patch<String> text(String value) {
+    public static Patch<String> text(String value) {
         return value == null ? Patch.absent() : Patch.set(value);
     }
 
