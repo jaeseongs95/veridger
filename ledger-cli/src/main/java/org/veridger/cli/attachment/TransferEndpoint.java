@@ -2,12 +2,11 @@
 
 package org.veridger.cli.attachment;
 
-import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.util.Locale;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.net.WebAddress;
 import org.veridger.cli.seed.InstallDefaults;
 import org.springframework.stereotype.Component;
 
@@ -57,71 +56,10 @@ class TransferEndpoint {
         } catch (IllegalArgumentException notAUri) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, notAUri);
         }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        boolean web = "https".equals(scheme) || "http".equals(scheme) && uri.getHost() != null && isLoopback(uri.getHost());
-        if (!web || uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null
+        if (!WebAddress.isAllowed(uri) || uri.getUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        return URI.create(scheme + "://" + uri.getRawAuthority());
-    }
-
-    /** A loopback host by its name or literal address; an address that is no literal is never looked up. */
-    private static boolean isLoopback(String host) {
-        String name = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
-        if ("localhost".equalsIgnoreCase(name)) {
-            return true;
-        }
-        if (!isLiteral(name)) {
-            return false;
-        }
-        try {
-            return InetAddress.getByName(name).isLoopbackAddress();
-        } catch (UnknownHostException notALiteral) {
-            return false;
-        }
-    }
-
-    /**
-     * An IPv4 dotted quad or an IPv6 literal (hex digits and colons, maybe with an embedded IPv4): nothing that needs a
-     * lookup. One pass over the characters, so no input can make it slow.
-     */
-    static boolean isLiteral(String name) {
-        return isDottedQuad(name) || isColonLiteral(name);
-    }
-
-    /** Four groups of one to three ASCII digits, separated by dots. */
-    private static boolean isDottedQuad(String name) {
-        int groups = 1;
-        int digits = 0;
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c >= '0' && c <= '9') {
-                digits++;
-                if (digits > 3) {
-                    return false;
-                }
-            } else if (c == '.' && digits > 0) {
-                groups++;
-                digits = 0;
-            } else {
-                return false;
-            }
-        }
-        return groups == 4 && digits > 0;
-    }
-
-    /** Only hex digits, colons and dots, with at least one colon. */
-    private static boolean isColonLiteral(String name) {
-        boolean colon = false;
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c == ':') {
-                colon = true;
-            } else if (!(c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F')) {
-                return false;
-            }
-        }
-        return colon;
+        return URI.create(uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority());
     }
 }
