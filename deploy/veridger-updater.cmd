@@ -3,10 +3,14 @@ rem deploy\veridger-updater.cmd: least-privilege Windows host updater triggered 
 rem when ledger-admin-web stages release JARs and writes C:\ProgramData\<name>\etc\update\request.properties.
 rem Security model: never trusts SHA256SUMS from the service-writable directory, checks ReparsePoint on every segment
 rem (including dangling symlinks/junctions), enforces a monotonic version floor against SYSTEM-owned .installed-version,
+rem holds the service-writable folders etc\update and etc\update\staged open (without FILE_SHARE_DELETE, so that neither can be
+rem renamed, deleted or swapped for a junction while the updater runs) and reads, copies, deletes and writes the files in them
+rem only through handles that were checked (a regular file, no reparse point, one link, the expected final path),
 rem copies request.properties and staged JARs into a SYSTEM-private temp directory before fetching authoritative
 rem SHA256SUMS and its SSH signature over HTTPS-only allowlisted redirects from the pinned repository, verifying the
 rem signature with the pinned release key and then every digest, backs up
 rem existing JARs, restarts WinSW services, and verifies both /healthz endpoints.
+rem The compiler of the handle helper and the signature check write only into that SYSTEM-private directory (TMP and TEMP point to it).
 rem Schema updates require a database backup. JAR-only rollback ends when the database migration begins.
 setlocal EnableExtensions DisableDelayedExpansion
 set "VU_NAME=%~1"
@@ -39,13 +43,15 @@ $lib = Join-Path $homeDir 'lib'
 $upd = Join-Path $etcDir 'update'
 $staged = Join-Path $upd 'staged'
 $reqFile = Join-Path $upd 'request.properties'
-$statusFile = Join-Path $upd 'status.properties'
 
 function Test-IsReparse($p) {
   $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
   return ($null -ne $it) -and (($it.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
+# The early look: the path is only read here, to decide that there is nothing to do or that the layout is refused. Nothing is
+# changed through a path in the folders that the service can write (etc\update and below); from the helper below on, every
+# operation there goes through a pinned folder and a checked handle.
 foreach ($seg in @($homeDir, $lib, $etcDir, $upd, $staged, $reqFile)) {
   if (Test-IsReparse $seg) {
     Write-Error ('Refused reparse point: ' + $seg)
@@ -61,6 +67,425 @@ try {
 } catch [System.IO.IOException] {
   exit 0
 }
+
+# --- begin pinned file helpers
+# The service (LocalService) can modify etc\update and everything below it: it can delete a file there and put a directory
+# junction of the same name in its place. SYSTEM therefore never works on a path in those folders. VeridgerPinnedFolder holds a
+# folder open with a share mode that has no FILE_SHARE_DELETE (the folder cannot be renamed, deleted or replaced by a junction
+# while it is held; a file inside it can still be created, renamed and deleted by the service), checks on the handle that it is a
+# folder, no reparse point, and that its final path is the expected one, and then does every operation on a child through a
+# handle that is opened without following a link (FILE_FLAG_OPEN_REPARSE_POINT) and checked: a regular file, no reparse point,
+# one link, and the final path is the folder and the name. A file that fails a check is neither read nor deleted. The code is C#
+# 5, the one that Windows PowerShell 5.1 compiles. Win32 references: CreateFileW, GetFileInformationByHandle,
+# GetFinalPathNameByHandleW, SetFileInformationByHandle with FILE_DISPOSITION_INFO (FileDispositionInfo = 4), MoveFileExW.
+$pinSource = @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public sealed class VeridgerPinnedFolder : IDisposable
+{
+    private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
+    private const uint DeleteAccess = 0x00010000;
+    private const uint ReadAttributesAccess = 0x00000080;
+    private const uint ShareRead = 1;
+    private const uint ShareWrite = 2;
+    private const uint ShareAny = 7;
+    private const uint DispositionCreateNew = 1;
+    private const uint DispositionOpenExisting = 3;
+    private const uint FlagBackupSemantics = 0x02000000;
+    private const uint FlagOpenReparsePoint = 0x00200000;
+    private const uint AttributeDirectory = 0x00000010;
+    private const uint AttributeReparsePoint = 0x00000400;
+    private const int FileDispositionInfoClass = 4;
+    private const uint ReplaceExisting = 1;
+    private const int ErrorFileNotFound = 2;
+    private const int ErrorPathNotFound = 3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileTime
+    {
+        public uint Low;
+        public uint High;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public FileTime CreationTime;
+        public FileTime LastAccessTime;
+        public FileTime LastWriteTime;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileDispositionInformation
+    {
+        public byte DeleteFile;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path, uint length, uint flags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass, ref FileDispositionInformation information, uint size);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileExW(string existingName, string newName, uint flags);
+
+    private readonly SafeFileHandle handle;
+    private readonly string folder;
+
+    private VeridgerPinnedFolder(SafeFileHandle handle, string folder)
+    {
+        this.handle = handle;
+        this.folder = folder;
+    }
+
+    public string Folder
+    {
+        get { return folder; }
+    }
+
+    public static VeridgerPinnedFolder Open(string expectedPath)
+    {
+        SafeFileHandle opened = CreateFileW(expectedPath, GenericRead, ShareRead | ShareWrite, IntPtr.Zero, DispositionOpenExisting, FlagBackupSemantics | FlagOpenReparsePoint, IntPtr.Zero);
+        if (opened.IsInvalid)
+        {
+            int error = Marshal.GetLastWin32Error();
+            opened.Dispose();
+            throw new Win32Exception(error, "Cannot open the folder " + expectedPath);
+        }
+        bool kept = false;
+        try
+        {
+            ByHandleFileInformation information = ReadInformation(opened);
+            if ((information.FileAttributes & AttributeDirectory) == 0)
+            {
+                throw new IOException("Not a folder: " + expectedPath);
+            }
+            if ((information.FileAttributes & AttributeReparsePoint) != 0)
+            {
+                throw new IOException("Refused reparse point: " + expectedPath);
+            }
+            string finalPath = FinalPath(opened);
+            if (!SamePath(finalPath, expectedPath))
+            {
+                throw new IOException("Refused reparse point: " + expectedPath + " resolves to " + finalPath);
+            }
+            kept = true;
+            return new VeridgerPinnedFolder(opened, finalPath);
+        }
+        finally
+        {
+            if (!kept)
+            {
+                opened.Dispose();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        handle.Dispose();
+    }
+
+    // DELETED, MISSING, NOT_REGULAR (a folder, a reparse point, a file with other links, or another path) or ERROR:<reason>.
+    public string DeleteChild(string name)
+    {
+        SafeFileHandle file = null;
+        long size = 0;
+        string state = "OK";
+        try
+        {
+            file = OpenRegular(name, DeleteAccess | ReadAttributesAccess, ShareRead, out size, out state);
+        }
+        catch (Win32Exception problem)
+        {
+            return "ERROR:" + problem.Message;
+        }
+        if (file == null)
+        {
+            return state;
+        }
+        using (file)
+        {
+            FileDispositionInformation disposition = new FileDispositionInformation();
+            disposition.DeleteFile = 1;
+            if (!SetFileInformationByHandle(file, FileDispositionInfoClass, ref disposition, (uint)Marshal.SizeOf(typeof(FileDispositionInformation))))
+            {
+                return "ERROR:" + new Win32Exception(Marshal.GetLastWin32Error()).Message;
+            }
+        }
+        return "DELETED";
+    }
+
+    // OK, MISSING, NOT_REGULAR or TOO_LARGE. The destination is a new file (CreateNew) in a folder that only SYSTEM can write.
+    public string CopyChild(string name, string destination, long maxBytes)
+    {
+        long size;
+        string state;
+        SafeFileHandle file = OpenRegular(name, GenericRead, ShareRead, out size, out state);
+        if (file == null)
+        {
+            return state;
+        }
+        using (file)
+        {
+            if (size > maxBytes)
+            {
+                return "TOO_LARGE";
+            }
+            using (FileStream input = new FileStream(file, FileAccess.Read, 65536, false))
+            using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                byte[] buffer = new byte[65536];
+                long total = 0;
+                int count = input.Read(buffer, 0, buffer.Length);
+                while (count > 0)
+                {
+                    total += count;
+                    if (total > maxBytes)
+                    {
+                        return "TOO_LARGE";
+                    }
+                    output.Write(buffer, 0, count);
+                    count = input.Read(buffer, 0, buffer.Length);
+                }
+            }
+        }
+        return "OK";
+    }
+
+    // Creates a new file (CREATE_NEW, a link of that name is not followed: the call fails) and writes the content.
+    public void WriteNewChild(string name, byte[] content)
+    {
+        CheckName(name);
+        string full = folder + "\\" + name;
+        SafeFileHandle created = CreateFileW(full, GenericWrite, 0, IntPtr.Zero, DispositionCreateNew, FlagOpenReparsePoint, IntPtr.Zero);
+        if (created.IsInvalid)
+        {
+            int error = Marshal.GetLastWin32Error();
+            created.Dispose();
+            throw new Win32Exception(error, "Cannot create " + name);
+        }
+        using (created)
+        {
+            if (!SamePath(FinalPath(created), full))
+            {
+                throw new IOException("Refused, the new file resolves to another path: " + name);
+            }
+            using (FileStream output = new FileStream(created, FileAccess.Write, 4096, false))
+            {
+                output.Write(content, 0, content.Length);
+                output.Flush(true);
+            }
+        }
+    }
+
+    // MISSING, FILE, FOLDER or REPARSE (the entry itself, a link is not followed).
+    public string InspectChild(string name)
+    {
+        CheckName(name);
+        SafeFileHandle entry = CreateFileW(folder + "\\" + name, ReadAttributesAccess, ShareAny, IntPtr.Zero, DispositionOpenExisting, FlagBackupSemantics | FlagOpenReparsePoint, IntPtr.Zero);
+        if (entry.IsInvalid)
+        {
+            int error = Marshal.GetLastWin32Error();
+            entry.Dispose();
+            if (error == ErrorFileNotFound || error == ErrorPathNotFound)
+            {
+                return "MISSING";
+            }
+            throw new Win32Exception(error, "Cannot inspect " + name);
+        }
+        using (entry)
+        {
+            ByHandleFileInformation information = ReadInformation(entry);
+            if ((information.FileAttributes & AttributeReparsePoint) != 0)
+            {
+                return "REPARSE";
+            }
+            if ((information.FileAttributes & AttributeDirectory) != 0)
+            {
+                return "FOLDER";
+            }
+            return "FILE";
+        }
+    }
+
+    // Renames a file of this folder over another name of it (an existing file is replaced, a folder is refused by Windows).
+    public void ReplaceChild(string fromName, string toName)
+    {
+        CheckName(fromName);
+        CheckName(toName);
+        if (!MoveFileExW(folder + "\\" + fromName, folder + "\\" + toName, ReplaceExisting))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot replace " + toName);
+        }
+    }
+
+    private SafeFileHandle OpenRegular(string name, uint access, uint share, out long size, out string state)
+    {
+        CheckName(name);
+        size = 0;
+        state = "OK";
+        string full = folder + "\\" + name;
+        SafeFileHandle file = CreateFileW(full, access, share, IntPtr.Zero, DispositionOpenExisting, FlagBackupSemantics | FlagOpenReparsePoint, IntPtr.Zero);
+        if (file.IsInvalid)
+        {
+            int error = Marshal.GetLastWin32Error();
+            file.Dispose();
+            if (error == ErrorFileNotFound || error == ErrorPathNotFound)
+            {
+                state = "MISSING";
+                return null;
+            }
+            throw new Win32Exception(error, "Cannot open " + name);
+        }
+        bool kept = false;
+        try
+        {
+            ByHandleFileInformation information = ReadInformation(file);
+            bool regular = (information.FileAttributes & (AttributeDirectory | AttributeReparsePoint)) == 0
+                && information.NumberOfLinks == 1
+                && SamePath(FinalPath(file), full);
+            if (!regular)
+            {
+                state = "NOT_REGULAR";
+                return null;
+            }
+            size = ((long)information.FileSizeHigh << 32) | information.FileSizeLow;
+            kept = true;
+            return file;
+        }
+        finally
+        {
+            if (!kept)
+            {
+                file.Dispose();
+            }
+        }
+    }
+
+    private static void CheckName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name == "." || name == ".." || name.IndexOfAny(new char[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0)
+        {
+            throw new ArgumentException("Invalid file name: " + name);
+        }
+    }
+
+    private static ByHandleFileInformation ReadInformation(SafeFileHandle file)
+    {
+        ByHandleFileInformation information;
+        if (!GetFileInformationByHandle(file, out information))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        return information;
+    }
+
+    private static string FinalPath(SafeFileHandle file)
+    {
+        StringBuilder text = new StringBuilder(1024);
+        uint length = GetFinalPathNameByHandleW(file, text, (uint)text.Capacity, 0);
+        if (length == 0)
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        if (length >= text.Capacity)
+        {
+            text = new StringBuilder((int)length + 1);
+            length = GetFinalPathNameByHandleW(file, text, (uint)text.Capacity, 0);
+            if (length == 0 || length >= text.Capacity)
+            {
+                throw new IOException("The final path of a handle could not be read");
+            }
+        }
+        string result = text.ToString();
+        if (result.StartsWith("\\\\?\\UNC\\", StringComparison.Ordinal))
+        {
+            return "\\\\" + result.Substring(8);
+        }
+        if (result.StartsWith("\\\\?\\", StringComparison.Ordinal))
+        {
+            return result.Substring(4);
+        }
+        return result;
+    }
+
+    private static bool SamePath(string left, string right)
+    {
+        return string.Equals(left.TrimEnd('\\'), right.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    }
+}
+'@
+
+# Initialize-PinnedHelper <folder only SYSTEM can write>: compiles the helper. The compiler writes its temporary files to TMP and
+# TEMP, so they point to that folder first; the folder of the process of SYSTEM (C:\Windows\Temp) is writable for every user.
+function Initialize-PinnedHelper($tempDir) {
+  $env:TMP = $tempDir
+  $env:TEMP = $tempDir
+  if ($null -eq ('VeridgerPinnedFolder' -as [type])) {
+    Add-Type -TypeDefinition $pinSource -Language CSharp
+  }
+}
+
+function Open-PinnedFolder($path) {
+  try { return [VeridgerPinnedFolder]::Open($path) } catch { throw $_.Exception.GetBaseException().Message }
+}
+
+# Copy-PinnedFile <pinned folder> <name> <new file in the work folder> <max bytes>: OK, MISSING, NOT_REGULAR or TOO_LARGE.
+function Copy-PinnedFile($pin, $childName, $destination, $maxBytes) {
+  try { return $pin.CopyChild($childName, $destination, [long]$maxBytes) } catch { throw $_.Exception.GetBaseException().Message }
+}
+
+# Remove-PinnedFile <pinned folder> <name>: DELETED, MISSING, NOT_REGULAR or ERROR:<reason>; it never throws and never deletes
+# anything that is not a regular file with one link directly in the pinned folder.
+function Remove-PinnedFile($pin, $childName) {
+  try { return $pin.DeleteChild($childName) } catch { return 'ERROR:' + $_.Exception.GetBaseException().Message }
+}
+
+function Remove-RequestFile {
+  if ($null -ne $updPin) { $null = Remove-PinnedFile $updPin 'request.properties' }
+}
+
+# Write-Status: a new file (CREATE_NEW) in the pinned etc\update, renamed over status.properties. A status.properties that is a
+# folder or a reparse point is left alone and nothing is written.
+function Write-Status($st, $ver, $detail) {
+  if ($null -eq $updPin) { return }
+  $clean = ([string]$detail).Replace([string][char]13, ' ').Replace([string][char]10, ' ').Replace('\', '\\')
+  $now = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  $lines = @("state=$st", "targetVersion=$ver", "updatedAt=$now", "detail=$clean")
+  $content = [System.Text.UTF8Encoding]::new($false).GetBytes(($lines -join [Environment]::NewLine) + [Environment]::NewLine)
+  $target = $updPin.InspectChild('status.properties')
+  if ($target -eq 'REPARSE' -or $target -eq 'FOLDER') { return }
+  $tmpName = '.status-' + [guid]::NewGuid().ToString('N') + '.tmp'
+  $updPin.WriteNewChild($tmpName, $content)
+  try {
+    $updPin.ReplaceChild($tmpName, 'status.properties')
+  } catch {
+    $null = Remove-PinnedFile $updPin $tmpName
+    throw
+  }
+}
+# --- end pinned file helpers
 
 function Invoke-HttpsDownload($url, $dest, $maxBytes) {
   $allowed = @('github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com')
@@ -120,7 +545,9 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
 # taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
-# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline). The files that
+# ssh-keygen needs and writes have fixed names in $work, the folder that only SYSTEM and the administrators can use (the
+# updater runs as SYSTEM: a file of the shared temporary folder could be planted by any user).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
   $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
@@ -129,9 +556,9 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
   if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
     throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
   }
-  $allowed = [System.IO.Path]::GetTempFileName()
-  $stdout = [System.IO.Path]::GetTempFileName()
-  $stderr = [System.IO.Path]::GetTempFileName()
+  $allowed = Join-Path $work 'allowed-signers'
+  $stdout = Join-Path $work 'ssh-keygen.out'
+  $stderr = Join-Path $work 'ssh-keygen.err'
   try {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
@@ -192,18 +619,7 @@ function Get-InstalledVersion($libDir) {
   return ''
 }
 
-function Write-Status($st, $ver, $detail) {
-  foreach ($seg in @($homeDir, $etcDir, $upd, $statusFile)) { if (Test-IsReparse $seg) { return } }
-  $clean = ([string]$detail).Replace([string][char]13, ' ').Replace([string][char]10, ' ').Replace('\', '\\')
-  $now = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-  $lines = @("state=$st", "targetVersion=$ver", "updatedAt=$now", "detail=$clean")
-  $tmpSt = Join-Path $upd ('.status-' + [guid]::NewGuid().ToString('N') + '.tmp')
-  if (Test-IsReparse $tmpSt) { return }
-  [System.IO.File]::WriteAllLines($tmpSt, $lines, [System.Text.UTF8Encoding]::new($false))
-  if (Test-IsReparse $statusFile) { Remove-Item -LiteralPath $tmpSt -Force -ErrorAction SilentlyContinue; return }
-  Move-Item -LiteralPath $tmpSt -Destination $statusFile -Force
-}
-
+# Remove-SafeFile: for files of the lib folder only, which the service cannot write (the recovery marker).
 function Remove-SafeFile($p) {
   if (-not (Test-IsReparse $p) -and (Test-Path -LiteralPath $p -PathType Leaf)) {
     Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
@@ -212,6 +628,8 @@ function Remove-SafeFile($p) {
 
 $work = Join-Path $lib ('.veridger-upd-' + [guid]::NewGuid().ToString('N'))
 $targetVer = ''
+$updPin = $null
+$stagedPin = $null
 try {
   New-Item -ItemType Directory -Force -Path $work | Out-Null
   $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -220,9 +638,14 @@ try {
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
   Set-Acl -Path $work -AclObject $acl
 
-  if ((Get-Item -LiteralPath $reqFile -Force).Length -gt 65536) { throw 'request.properties exceeds size cap' }
+  # the work folder is closed: the compiler of the helper and the signature check write only there from now on
+  Initialize-PinnedHelper $work
+  $updPin = Open-PinnedFolder $upd
+
   $reqCopy = Join-Path $work 'request.properties'
-  Copy-Item -LiteralPath $reqFile -Destination $reqCopy -Force
+  $reqCopied = Copy-PinnedFile $updPin 'request.properties' $reqCopy 65536
+  if ($reqCopied -eq 'TOO_LARGE') { throw 'request.properties exceeds size cap' }
+  if ($reqCopied -ne 'OK') { throw 'request.properties is missing or is not a regular file' }
   $props = @{}
   foreach ($l in Get-Content -LiteralPath $reqCopy) {
     if ($l -match '^([^#][^=]*)=(.*)$') { $props[$Matches[1].Trim()] = $Matches[2].Trim() }
@@ -234,7 +657,7 @@ try {
   $recovery = Join-Path $lib '.schema-update-in-progress'
   if (Test-Path -LiteralPath $recovery) {
     Write-Status 'RECOVERY_REQUIRED' $targetVer "Resolve the previous schema update using $recovery before retrying"
-    Remove-SafeFile $reqFile
+    Remove-RequestFile
     exit 1
   }
 
@@ -262,15 +685,13 @@ try {
   }
 
   $jars = @('ledger-cli.jar', 'ledger-mcp-server.jar', 'ledger-admin-web.jar')
+  # the staged folder is held for the rest of the run: it cannot be renamed, deleted or replaced by a junction
+  try { $stagedPin = Open-PinnedFolder $staged } catch { throw ('Missing or symlinked staged directory: ' + $_.Exception.Message) }
   foreach ($j in $jars) {
-    foreach ($seg in @($homeDir, $etcDir, $upd, $staged)) {
-      if (Test-IsReparse $seg) { throw ('Refused reparse point: ' + $seg) }
-    }
-    $sf = Join-Path $staged $j
-    if ((Test-IsReparse $sf) -or -not (Test-Path -LiteralPath $sf -PathType Leaf)) { throw ('Missing or symlinked staged jar: ' + $j) }
-    if ((Get-Item -LiteralPath $sf -Force).Length -gt 268435456) { throw ('Oversized staged jar: ' + $j) }
     $wf = Join-Path $work $j
-    Copy-Item -LiteralPath $sf -Destination $wf -Force
+    $copied = Copy-PinnedFile $stagedPin $j $wf 268435456
+    if ($copied -eq 'TOO_LARGE') { throw ('Oversized staged jar: ' + $j) }
+    if ($copied -ne 'OK') { throw ('Missing or symlinked staged jar: ' + $j) }
     if (-not $sums.ContainsKey($j)) { throw ('SHA256SUMS missing entry for ' + $j) }
     $actual = (Get-FileHash -LiteralPath $wf -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne ([string]$props['sha256.' + $j]).ToLowerInvariant() -or $actual -ne $sums[$j]) { throw ('SHA-256 mismatch for ' + $j) }
@@ -355,24 +776,26 @@ try {
       if ($replacing) { Write-Status 'ROLLED_BACK' $targetVer $err }
       else { Write-Status 'FAILED' $targetVer $err }
     }
-    Remove-SafeFile $reqFile
+    Remove-RequestFile
     exit 1
   }
   try {
     Write-Status 'SUCCEEDED' $targetVer 'Updated and verified both /healthz endpoints'
-    if (-not (Test-IsReparse $upd) -and -not (Test-IsReparse $staged)) {
-      foreach ($f in ($jars + @('SHA256SUMS'))) { Remove-SafeFile (Join-Path $staged $f) }
-    }
-    Remove-SafeFile $reqFile
+    foreach ($f in ($jars + @('SHA256SUMS'))) { $null = Remove-PinnedFile $stagedPin $f }
+    Remove-RequestFile
   } catch {
     Write-Warning ('Update succeeded but could not finalize the queue: ' + $_.Exception.Message)
-    Remove-SafeFile $reqFile
+    Remove-RequestFile
   }
 } catch {
+  # without the held etc\update nothing there may be touched (no status, no removal of the request): the task result shows it
+  if ($null -eq $updPin) { [Console]::Error.WriteLine('Veridger host updater: ' + $_.Exception.Message) }
   Write-Status 'FAILED' $targetVer $_.Exception.Message
-  Remove-SafeFile $reqFile
+  Remove-RequestFile
   exit 1
 } finally {
+  if ($null -ne $stagedPin) { $stagedPin.Dispose() }
+  if ($null -ne $updPin) { $updPin.Dispose() }
   if ([IO.Path]::GetDirectoryName($work) -eq $lib -and -not (Test-IsReparse $work) -and (Test-Path -LiteralPath $work)) {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
   }

@@ -228,6 +228,16 @@ The release files are run with the rights of the host (the installers as root or
   installer of 11.0.0 or later has been run once again on that host: run it after you have upgraded, and do not rely on the
   Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it and
   it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
+- **The folders of the service.** The service account can modify the update folder (`etc\update` on Windows, with the folder
+  `etc\update\staged` below it) and could put a directory junction where the staged folder was between two steps of the updater.
+  The Windows host updater (`veridger-updater.cmd`, which runs as `SYSTEM`) therefore holds `etc\update` and `etc\update\staged`
+  open without `FILE_SHARE_DELETE` for the whole run: neither folder can be renamed, deleted or replaced by a junction while it
+  runs, and the service can still create, rename and delete files in them. It reads, copies and deletes the files in them only
+  through handles that it has checked (a regular file, no reparse point, one link, the expected path), and it writes the status
+  as a new file that it renames over `status.properties`; a file that fails a check is neither read nor deleted. The Linux
+  updater gives the same guarantee with file descriptors that do not follow links. The compiler of the small helper and the
+  signature check write only into a folder that only `SYSTEM` and the administrators can use, never into the shared temporary
+  folder. When there is no request, the updater ends at once and compiles nothing.
 - **Your own jars.** With `--jars` a directory with no `SHA256SUMS` and no `SHA256SUMS.sig` is used as it is: a build of your own
   is not signed. A directory that carries either file has to carry both, and the signature and every digest are verified.
 - **By hand.** To check a download yourself (on Windows run the second command in `cmd.exe`, whose `<` passes the file unchanged):
