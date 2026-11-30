@@ -6,10 +6,11 @@
 -- entity itself (ISSUE, SPEC, TASK, CRITERION) has none: its entity_id is the id. The id of a spec, task or criterion is free text
 -- (it may hold | and @), so without the column the owner of a row is the longest id that is a prefix of its key, found by
 -- comparing the key with every id of the project; with the column the history list reads owner_key IN (the ids of the project).
--- NULL means that the owner is not stored: the rows written before this schema, or imported from 1.x, whose owner the statements
--- below cannot tell for sure. The list reads those rows by the rule of the key as before. The import of a 1.x ledger runs the
--- UPDATE statements below on the history it has copied (HistoryOwnerKeyFill reads them from this file), so an imported database
--- has the owners that a migrated one has; keep every UPDATE of the file a statement that fills only the rows without an owner.
+-- NULL means that the owner is not stored: the rows written before this schema, or copied in by the import of an older ledger, whose
+-- owner the statements below cannot tell for sure. The list reads those rows by the rule of the key as before. That import runs the
+-- fill statements below on the history it has copied (HistoryOwnerKeyFill reads them from this file), so an imported database has
+-- the owners that a migrated one has. HistoryOwnerKeyFill takes every statement of the file that has the guard owner_key IS NULL,
+-- so keep each fill statement a statement that fills only the rows without an owner, and keep the other statements free of it.
 --
 -- The statements below fill an existing row only when its owner is certain: the issue id has a fixed syntax without | or @, and
 -- a spec_task or criterion_link row is filled only when exactly one id of the spec or criterion table is followed by | and by the
