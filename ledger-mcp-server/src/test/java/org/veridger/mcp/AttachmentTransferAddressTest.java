@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +16,7 @@ import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.Chunk;
+import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Status;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -37,15 +37,18 @@ class AttachmentTransferAddressTest {
     private static final String ADDRESS = "https://ledger.example.org";
     private static final byte[] BODY = "evidence of the transfer address".getBytes(StandardCharsets.UTF_8);
 
-    /** A sealed attachment of one file, made through the application (the tool that sends bytes is off on this server). */
-    private static String sealed(Scenario scenario, String author) {
-        AttachmentFlow flow = scenario.bean(AttachmentFlow.class);
-        UploadCommands.Begun begun = flow.begin(author, new UploadCommands.Begin(UUID.randomUUID().toString(),
-                List.of(new UploadCommands.BeginFile("evidence.txt", "text/plain", BODY.length, AttachmentCalls.sha256(BODY))),
-                null));
-        flow.chunk(author, new UploadCommands.Chunk(begun.files().getFirst().uploadId(), 0,
+    /**
+     * A sealed attachment of one file. The tool that sends bytes is off on this server, so the bytes go to the application the way
+     * the transfer endpoint of the server does it (the upload id is the capability); {@code artifact_begin} and
+     * {@code artifact_finish} are the signed calls of the session.
+     */
+    private static String sealed(McpSession session, Scenario scenario, String author) {
+        AttachmentOutputs.Begun begun = session.ok("artifact_begin",
+                Begin.of(UUID.randomUUID().toString(), "evidence.txt", "text/plain", BODY, author), AttachmentOutputs.Begun.class);
+        scenario.bean(AttachmentFlow.class).chunk(null, new UploadCommands.Chunk(begun.files().getFirst().uploadId(), 0,
                 Base64.getEncoder().encodeToString(BODY), AttachmentCalls.sha256(BODY)));
-        return flow.finish(author, begun.attachmentId()).attachmentId();
+        return session.ok("artifact_finish", new Finish(begun.attachmentId(), author), AttachmentOutputs.Finished.class)
+                .attachmentId();
     }
 
     @Test
@@ -56,7 +59,7 @@ class AttachmentTransferAddressTest {
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",
                 Begin.of(UUID.randomUUID().toString(), "evidence.txt", "text/plain", BODY, author), AttachmentOutputs.Begun.class);
         AttachmentOutputs.Download plan = session.ok("artifact_read",
-                AttachmentCalls.Read.of(sealed(scenario, author), author), AttachmentOutputs.Download.class);
+                AttachmentCalls.Read.of(sealed(session, scenario, author), author), AttachmentOutputs.Download.class);
 
         assertThat(begun.transferUrl()).isEqualTo(ADDRESS);
         assertThat(plan.transferUrl()).isEqualTo(ADDRESS);
