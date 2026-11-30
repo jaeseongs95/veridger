@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.TaskId;
 /** DOM-001 .. DOM-008 and DOM-036: identities and ids. */
 class IdentityTest {
 
+    @DisplayName("DOM-001: valid author ids are accepted")
     @Test
     void dom001_validAuthorIdsAreAccepted() {
         for (String ok : List.of("claude:1234abcd", "a:x", "user:owner", "a".repeat(32) + ":x",
@@ -38,6 +40,7 @@ class IdentityTest {
         }
     }
 
+    @DisplayName("DOM-002: invalid author ids are rejected and absent is a different failure")
     @Test
     void dom002_invalidAuthorIdsAreRejectedAndAbsentIsADifferentFailure() {
         for (String bad : List.of("claude", "user:someone", "Claude:x", ":x", "a:", "a".repeat(33) + ":x",
@@ -47,6 +50,7 @@ class IdentityTest {
         Expect.failsWith(TrustCode.HOST_ATTESTATION_REQUIRED, () -> AuthorId.of(null));
     }
 
+    @DisplayName("DOM-003: session key keeps the client")
     @Test
     void dom003_sessionKeyKeepsTheClient() {
         assertThat(new SessionKey("claude:1")).isEqualTo(new SessionKey("claude:1"));
@@ -57,6 +61,7 @@ class IdentityTest {
         assertThat(ActorId.ofStored("claude:1").sessionKey()).isEqualTo(AuthorId.of("claude:1").sessionKey());
     }
 
+    @DisplayName("DOM-004: project codes")
     @Test
     void dom004_projectCodes() {
         for (String ok : List.of("E2E", "A", "A" + "B".repeat(31))) {
@@ -70,6 +75,7 @@ class IdentityTest {
         Expect.invalid(() -> ProjectId.of("x".repeat(65)));
     }
 
+    @DisplayName("DOM-005: issue ids")
     @Test
     void dom005_issueIds() {
         assertThat(IssueId.of("E2E-I-0001").number()).isEqualTo(1);
@@ -83,6 +89,7 @@ class IdentityTest {
         assertThat(IssueId.of(ProjectCode.of("E2E"), 10000).value()).isEqualTo("E2E-I-10000");
     }
 
+    @DisplayName("DOM-006: task and spec ids are free text with issued pattern")
     @Test
     void dom006_taskAndSpecIdsAreFreeTextWithIssuedPattern() {
         for (String ok : List.of("E2E-T-0001", "E2E-T-1", "E2E-T|PIPE")) {
@@ -96,6 +103,7 @@ class IdentityTest {
         assertThat(SpecId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-S-0007");
     }
 
+    @DisplayName("DOM-046: issue number has an upper bound of eighteen digits")
     @Test
     void dom005_issueNumberHasAnUpperBoundOfEighteenDigits() {
         String eighteen = "E2E-I-" + "9".repeat(18);
@@ -114,6 +122,7 @@ class IdentityTest {
         Expect.invalid(() -> SpecId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
     }
 
+    @DisplayName("DOM-047 / VRF-048: task and spec number of a server issued id")
     @Test
     void dom006_taskAndSpecNumberOfAServerIssuedId() {
         ProjectCode e2e = ProjectCode.of("E2E");
@@ -140,6 +149,7 @@ class IdentityTest {
         assertThat(SpecId.of("E2E-T-0003").numberIn(e2e)).isEmpty();
     }
 
+    @DisplayName("DOM-007: operation key rules and derived keys")
     @Test
     void dom007_opk014_operationKeyRulesAndDerivedKeys() {
         ValidationIssue required = onlyIssue(Expect.invalid(() -> OperationKey.parse(null)));
@@ -176,6 +186,7 @@ class IdentityTest {
         return issues.get(0);
     }
 
+    @DisplayName("DOM-008: reason length counts characters after trim")
     @Test
     void dom008_reasonLengthCountsCharactersAfterTrim() {
         assertThat(Reason.of("x".repeat(10)).text()).hasSize(10);
@@ -188,6 +199,7 @@ class IdentityTest {
         Expect.failsWith(ValidationCode.REASON_INVALID, () -> Reason.of(null));
     }
 
+    @DisplayName("DOM-036 / REH3-ID-01: reh3 id01 free text ids are kept")
     @Test
     void dom036_reh3Id01_freeTextIdsAreKept() {
         for (String ok : List.of("E2E-I-0001", "E2E-T-1", "E2E-T|PIPE", "OLD-PIPE-C|A", "OLD-C-1", "E2E-t-1", "Abc",
@@ -219,6 +231,7 @@ class IdentityTest {
         assertThat(lower.issues().getFirst().reason().name()).isEqualTo("ISSUE_ID_FORMAT");
     }
 
+    @DisplayName("REH3-ID-02: reh3 id02 equality of ids is exact")
     @Test
     void reh3Id02_equalityOfIdsIsExact() {
         assertThat(TaskId.of("AGS:A07-a")).isNotEqualTo(TaskId.of("AGS:A07-A")).isEqualTo(TaskId.of("AGS:A07-a"));

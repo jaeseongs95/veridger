@@ -180,6 +180,23 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
   carry the neutral names `IMPORT`, `IMPORTED_NOTE`, `IMPORTED_CHANGE`, `IMPORTED_LOGIN`, `IMPORTED_SHARED` and `IMPORTED_UNKNOWN`, and the field `legacy_ref` of 1.x is
   `source_ref` in the read tools.
 
+### Importing again
+
+`import-1x` runs once. On a schema that already holds ledger data, a session key or an earlier import it refuses with `IMPORT_TARGET_NOT_EMPTY`, names the
+tables and changes nothing. The tool does not undo a committed import, and `ledger-cli` has no command that empties the schema of 2.0. To import again,
+for example after you corrected the 1.x data, give the import a schema that only `migrate` and `setup` have prepared:
+
+1. Stop the two services of 2.0 and make a `pg_dump` backup of the database. The next step removes everything in the schema of 2.0: the ledger, the
+   grants, the host keys, the history and the audit rows. Do it only when nothing of 2.0 has to be kept.
+2. When `ledger.schema.name` names a schema of its own, drop that schema with the tools of your database system, as the DDL account
+   (`DROP SCHEMA <name> CASCADE`; it is a statement of the database system and not a command of the product). When `ledger.schema.name` is not set, the
+   tables are in the default schema of the account and the product has no schema to drop for you: put the new ledger in a schema of its own
+   (`ledger.schema.name`, the option `--schema=<name>` of the installer) and run `setup` there.
+3. Run `setup` (or the installer, which runs it). `migrate` creates the missing schema, and `setup` applies the grants and adds the seed codes; this is the
+   state that `import-1x` accepts. As on the first setup, `setup` stops with exit code `3` until the application account may use the new schema: give it that
+   privilege with the tools of your database system and run `setup` again.
+4. Start the two services, run `import-1x` again, and check with `import-1x --verify-only`.
+
 ### Settings of the 1.x source
 
 The rows `ledger.import.source.*` belong to the commands `import-1x` and `retire-1x` and to no other part of 2.0. Put them in `local.yaml` of the settings

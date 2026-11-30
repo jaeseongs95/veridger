@@ -53,7 +53,7 @@ class BuildScriptRulesTest {
     }
 
     @Test
-    @DisplayName("ARC-BLD-01: no module build.gradle.kts pins a version on a BOM-managed coordinate")
+    @DisplayName("ARC-BLD-01 / REM-014: no module build.gradle.kts pins a version on a BOM-managed coordinate")
     void noManualVersionsOnBomManagedDependencies() throws IOException {
         List<String> problems = new ArrayList<>();
         for (Path script : moduleBuildScripts()) {
@@ -67,7 +67,7 @@ class BuildScriptRulesTest {
     }
 
     @Test
-    @DisplayName("ARC-BLD-02: no module build.gradle.kts declares a banned ORM, migration, Lombok, or CLI dependency")
+    @DisplayName("ARC-BLD-02 / REM-014: no module build.gradle.kts declares a banned ORM, migration, Lombok, or CLI dependency")
     void noBannedDependenciesInBuildScripts() throws IOException {
         List<String> problems = new ArrayList<>();
         for (Path script : moduleBuildScripts()) {

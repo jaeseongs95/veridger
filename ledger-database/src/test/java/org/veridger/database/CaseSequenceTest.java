@@ -10,6 +10,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.support.DatabaseTest;
@@ -54,6 +55,7 @@ class CaseSequenceTest {
                         LedgerTestContext.START.plusSeconds(60)))));
     }
 
+    @DisplayName("REPO-039: next case seq works on live issues and leaves version and time alone")
     @Test
     void repo039_nextCaseSeqWorksOnLiveIssuesAndLeavesVersionAndTimeAlone() {
         Project project = seed.project();
@@ -73,6 +75,7 @@ class CaseSequenceTest {
         assertThat(caseSeq(live)).as("the read-only counter is not overwritten by a save").isEqualTo(2);
     }
 
+    @DisplayName("REPO-040: a merge waits for the case that wrote the row")
     @Test
     void repo040_aMergeWaitsForTheCaseThatWroteTheRow() throws Exception {
         Project project = seed.project();

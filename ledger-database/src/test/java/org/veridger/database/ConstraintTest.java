@@ -10,6 +10,7 @@ import static org.assertj.core.groups.Tuple.tuple;
 import java.sql.SQLException;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -62,6 +63,7 @@ class ConstraintTest {
 
     private static final AuthorId BY = Seed.ALICE;
 
+    @DisplayName("REPO-021: task issue and spec with the same id text are distinct targets of a criterion")
     @Test
     void repo021_taskIssueAndSpecWithTheSameIdTextAreDistinctTargetsOfACriterion() {
         Project project = seed.project();
@@ -81,6 +83,7 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> links.remove(toTask))).isFalse();
     }
 
+    @DisplayName("REPO-021: a pipe in an id never makes two different pairs collide")
     @Test
     void repo021_aPipeInAnIdNeverMakesTwoDifferentPairsCollide() {
         Project project = seed.project();
@@ -92,6 +95,7 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> links.add(CriterionLink.toTask(second.id(), plainTask.id(), BY)))).isTrue();
     }
 
+    @DisplayName("REPO-021: the link key is never null and an sql duplicate is refused by it")
     @Test
     void repo021_theLinkKeyIsNeverNullAndAnSqlDuplicateIsRefusedByIt() {
         Project project = seed.project();
@@ -107,6 +111,7 @@ class ConstraintTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @DisplayName("REPO-022: deliverable is unique per target kind and ref")
     @Test
     void repo022_deliverableIsUniquePerTargetKindAndRef() {
         Project project = seed.project();
@@ -136,6 +141,7 @@ class ConstraintTest {
                 CheckResult.PASSED, null, null, BY, LedgerTestContext.START)))).isNotNull();
     }
 
+    @DisplayName("REPO-022: a criterion is unique per project milestone and code")
     @Test
     void repo022_aCriterionIsUniquePerProjectMilestoneAndCode() {
         Project project = seed.project();
@@ -146,6 +152,7 @@ class ConstraintTest {
                 .isPresent();
     }
 
+    @DisplayName("REPO-022 / LDIR-03: relations and spec links enforce uniqueness and direction")
     @Test
     void repo022_relationsAndSpecLinksEnforceUniquenessAndDirection() {
         Project project = seed.project();
@@ -215,6 +222,7 @@ class ConstraintTest {
                 "UPDATE issue SET merged_into = id WHERE id = :issue");
     }
 
+    @DisplayName("REPO-022: a child without its parent or an impossible row is refused with class23")
     @ParameterizedTest
     @MethodSource("orphansAndBrokenChecks")
     void repo022_aChildWithoutItsParentOrAnImpossibleRowIsRefusedWithClass23(String sql) {

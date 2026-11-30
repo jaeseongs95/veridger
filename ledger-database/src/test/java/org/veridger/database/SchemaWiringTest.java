@@ -49,7 +49,7 @@ class SchemaWiringTest {
     }
 
     @Test
-    @DisplayName("SCH-031 the schema configuration makes the four services and no guard")
+    @DisplayName("SCH-031 / TXD-011 / RUN-029 the schema configuration makes the four services and no guard")
     void theServicesAreComponentsAndThereIsNoGuard() {
         try (Databases databases = new Databases()) {
             DataSource pool = databases.newDataSource();

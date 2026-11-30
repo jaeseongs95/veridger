@@ -40,7 +40,7 @@ class InstallDefaultCommandTest {
 
     @ParameterizedTest
     @MethodSource("defaults")
-    @DisplayName("SET-007 install-default <name> prints the value of the bundle on one line and nothing else, without a driver and without a database bean")
+    @DisplayName("SET-007 / SET-018 install-default <name> prints the value of the bundle on one line and nothing else, without a driver and without a database bean")
     void printsTheDefault(String name, String value, Cli cli) {
         RecordingOutput output = new RecordingOutput();
 

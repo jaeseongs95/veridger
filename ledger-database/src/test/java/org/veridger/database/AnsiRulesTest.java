@@ -130,7 +130,7 @@ class AnsiRulesTest {
     }
 
     @Test
-    @DisplayName("SQB-007: the row-limit clause of the products is written in SqlBuilder only, no other repository holds one")
+    @DisplayName("SQB-007 / RUN-031: the row-limit clause of the products is written in SqlBuilder only, no other repository holds one")
     void onlyTheSqlBuilderHoldsRowLimitSyntax() {
         Pattern rowLimit = Pattern.compile("\\b(LIMIT|FETCH|TOP|ROWNUM|OFFSET)\\b", Pattern.CASE_INSENSITIVE);
         assertThat(repositorySources().filter(s -> rowLimit.matcher(s.stripped()).find()).map(SqlText::name))
@@ -139,7 +139,7 @@ class AnsiRulesTest {
 
     @ParameterizedTest
     @MethodSource("sqlOfTheApplication")
-    @DisplayName("ANSI-001/002: no vendor syntax in repository SQL and schema files")
+    @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax in repository SQL and schema files")
     void noVendorSyntax(SqlText sql) {
         assertThat(sql.findings(Group.VENDOR_SYNTAX)).as(sql.name()).isEmpty();
     }
@@ -257,7 +257,7 @@ class AnsiRulesTest {
 
     @ParameterizedTest
     @MethodSource("repositorySources")
-    @DisplayName("ANSI-009: values are bind parameters, never pasted into the SQL text")
+    @DisplayName("ANSI-009 / RUN-031: values are bind parameters, never pasted into the SQL text")
     void noValueIsPastedIntoSql(SqlText sql) {
         assertThat(read(REPOSITORY.resolve(sql.name()))).as(sql.name())
                 .doesNotContainPattern("'\"\\s*\\+\\s*\\w");
@@ -288,7 +288,7 @@ class AnsiRulesTest {
 
     @ParameterizedTest
     @MethodSource("sqlLiteralsOutsideTheRepositoryPackage")
-    @DisplayName("ARC-012 (text part): SQL strings live only in the repository package")
+    @DisplayName("ARC-012 / RUN-031 (text part): SQL strings live only in the repository package")
     void sqlOnlyInTheRepositoryPackage(Path file) {
         assertThat(read(file)).doesNotContainPattern("\"\\s*(SELECT|INSERT INTO|UPDATE|DELETE FROM|CREATE TABLE)\\s");
     }

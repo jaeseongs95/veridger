@@ -97,7 +97,7 @@ class OwnerAccountPropertySourceTest {
     }
 
     @Test
-    @DisplayName("INS-012 the post-processor adds the source only for --owner-account=<account> of migrate or setup on the command line, never from the environment, and not for a blank value")
+    @DisplayName("INS-012 / SET-017 the post-processor adds the source only for --owner-account=<account> of migrate or setup on the command line, never from the environment, and not for a blank value")
     void ins012_thePostProcessor() {
         OwnerAccountEnvironmentPostProcessor processor = new OwnerAccountEnvironmentPostProcessor();
 

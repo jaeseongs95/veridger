@@ -197,7 +197,7 @@ class PrepareHostCommandTest {
 
     @Test
     @RequiresPosixPermissions
-    @DisplayName("REH2-INS-01 Linux: after a rollback the foreign unit is in place again and its backup <unit>.backup is still there with the same bytes: prepare-host goes on, the backup is kept as it is and the rendered unit is written")
+    @DisplayName("REH2-INS-01 / REH3-INS-02 Linux: after a rollback the foreign unit is in place again and its backup <unit>.backup is still there with the same bytes: prepare-host goes on, the backup is kept as it is and the rendered unit is written")
     void reh2Ins01_aBackupOfTheSameBytesIsKept(Cli cli) throws IOException {
         Path unit = tmp.resolve("root/etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service.backup");

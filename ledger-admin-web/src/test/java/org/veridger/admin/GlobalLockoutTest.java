@@ -64,7 +64,7 @@ class GlobalLockoutTest {
     }
 
     @Test
-    @DisplayName("ADM-050 (changed by audit2 N1): after the budget of three checks from three addresses, the right token of a fourth address still logs in, delayed; it is never 429; the delay ends with the window")
+    @DisplayName("ADM-050 / LGN-004 (changed by audit2 N1): after the budget of three checks from three addresses, the right token of a fourth address still logs in, delayed; it is never 429; the delay ends with the window")
     void adm050_theBudgetSlowsDownAndNeverLocks() throws Exception {
         for (int i = 0; i < 3; i++) {
             bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());
@@ -82,7 +82,7 @@ class GlobalLockoutTest {
     }
 
     @Test
-    @DisplayName("ADM-050: checks older than the window do not add up across clients: the budget is not used up")
+    @DisplayName("ADM-050 / LGN-004: checks older than the window do not add up across clients: the budget is not used up")
     void adm050_theWindowAppliesToTheBudgetToo() throws Exception {
         clock.advance(Duration.ofSeconds(120));
         bearer(new Browser(mvc), WRONG).andExpect(status().isUnauthorized());

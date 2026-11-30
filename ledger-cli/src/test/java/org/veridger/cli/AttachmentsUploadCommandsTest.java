@@ -136,7 +136,7 @@ class AttachmentsUploadCommandsTest {
     }
 
     @Test
-    @DisplayName("a bundle is planned locally and sent with the upload tickets alone, each file resumed at its server offset")
+    @DisplayName("ATA-046: a bundle is planned locally and sent with the upload tickets alone, each file resumed at its server offset")
     void plansAndSendsABundleWithTheTicketsAlone(Cli cli) throws Exception {
         byte[] first = "the original report".getBytes(StandardCharsets.UTF_8);
         byte[] second = new byte[] {1, 2, 3, 4, 5};
@@ -250,7 +250,7 @@ class AttachmentsUploadCommandsTest {
     }
 
     @Test
-    @DisplayName("attachments-send sends a multi-chunk file with the ticket, resuming from the server position")
+    @DisplayName("ATA-046: attachments-send sends a multi-chunk file with the ticket, resuming from the server position")
     void sendsAMultiChunkFileAndResumes(Cli cli) throws Exception {
         byte[] body = new byte[AttachmentProperties.CHUNK_BYTES + 12345];
         new Random(42).nextBytes(body);
@@ -314,6 +314,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @DisplayName("ATA-046: a refusal of the server is named and never retried")
     @Test
     void aRefusalOfTheServerIsNamedAndNeverRetried(Cli cli) throws Exception {
         byte[] proof = "proof".getBytes(StandardCharsets.UTF_8);
@@ -339,6 +340,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @DisplayName("ATA-046: an interrupted chunk probes the server and either stops with resume coordinates or finds the file complete")
     @Test
     void anInterruptedChunkProbesTheServerAndEitherStopsWithResumeCoordinatesOrFindsTheFileComplete(Cli cli)
             throws Exception {

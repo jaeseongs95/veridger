@@ -145,7 +145,7 @@ class BatchTest {
     }
 
     @Test
-    @DisplayName("SVC-BAT-08 & OPK-005/019: derived operation keys, batch replay, and operation conflicts")
+    @DisplayName("SVC-BAT-08 / SVC-BAT-02 / SVC-BAT-11 & OPK-005/019: derived operation keys, batch replay, and operation conflicts")
     void bat08_opk005_019_derivedKeysReplayAndConflicts(Scenario s) {
         String batchId = Scenario.uuid();
         OperationKey batchKey = OperationKey.parse(batchId);
