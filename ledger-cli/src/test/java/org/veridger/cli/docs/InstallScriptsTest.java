@@ -421,11 +421,15 @@ class InstallScriptsTest {
      * What the runs of the hook installer need so that they touch nothing of this machine: the environment of the sandbox (a
      * {@code schtasks.cmd} of the test first on the one PATH variable: the installer registers a Scheduled Task, and a run must never
      * reach the real one), and no Git Bash (the fake Java of these runs is a {@code .cmd} file, which Git Bash cannot run; with no
-     * Git Bash Claude Code runs its command in PowerShell, and the installer verifies it there).
+     * Git Bash Claude Code runs its command in PowerShell, and the installer verifies it there). A variable that names no file is
+     * ignored by Claude Code and by the installer (I-0136), so "no Git Bash" is made by taking the Git of this PC out of the places
+     * that the installer searches ({@link GitBashIsolation}); the variable stays, as a user that has a stale one.
      */
-    private static void isolateHookInstaller(ProcessBuilder builder, InstallerSandbox sandbox, java.nio.file.Path tmp) {
+    private static void isolateHookInstaller(ProcessBuilder builder, InstallerSandbox sandbox, java.nio.file.Path tmp)
+            throws IOException {
         sandbox.apply(builder);
         builder.environment().put("CLAUDE_CODE_GIT_BASH_PATH", tmp.resolve("no-git-bash/bash.exe").toString());
+        GitBashIsolation.apply(builder, tmp);
     }
 
     @Test
