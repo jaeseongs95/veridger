@@ -135,10 +135,10 @@ class PlatformBoundaryTest {
             }
         }
         assertThat(JvmPreset.OPTIONS).isEqualTo("-Duser.timezone=UTC");
-        assertThat(JvmPreset.SERVICE_OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError");
+        assertThat(JvmPreset.SERVICE_OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1");
         assertThat(JvmPreset.jar("/opt/x/y.jar")).isEqualTo("-Duser.timezone=UTC -jar /opt/x/y.jar");
         assertThat(JvmPreset.serviceJar("/opt/x/y.jar"))
-                .isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -jar /opt/x/y.jar");
+                .isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar /opt/x/y.jar");
         assertThat(Service.mcp(linux).arguments(linux))
                 .startsWith(JvmPreset.serviceJar(linux.lib() + "/" + DeployLayout.MCP_JAR) + " ");
 

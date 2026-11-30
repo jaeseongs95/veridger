@@ -8,13 +8,13 @@
 # leaves it running) and runs a live smoke test on mcp__veridger__ledger_ledger_whoami.
 #
 # Usage:
-#   sh install-hook.sh [--version=latest|v11.0.1] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
+#   sh install-hook.sh [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
 umask 077
 
-VERSION=v11.0.1
+VERSION=v11.0.2
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
@@ -34,7 +34,7 @@ for arg in "$@"; do
     --hosts=*) HOSTS=${arg#*=} ;;
     --java=*) JAVA=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v11.0.1] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>]"
+      echo "Usage: sh install-hook.sh [--version=latest|v11.0.2] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac

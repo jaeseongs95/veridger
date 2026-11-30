@@ -8,10 +8,10 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * An id of a task or condition: 1 to {@value #MAX_LENGTH} characters with no whitespace (any Unicode
+ * An id of a task, specification or milestone criterion: 1 to {@value #MAX_LENGTH} characters with no whitespace (any Unicode
  * separator) and no control or format character, in any case. Ids are kept as given, so this is all the rule
- * there is; the id of a defect has its own format ({@link DefectId}). This record is the plain form; {@link TaskId} and
- * {@link ConditionId} add their own rules on top of {@link #PATTERN}.
+ * there is; the id of an issue has its own format ({@link IssueId}). This record is the plain form; {@link TaskId},
+ * {@link SpecId} and {@link CriterionId} add their own rules on top of {@link #PATTERN}.
  *
  * <p>Case does not depend on the DBMS collation: ids are compared exactly in Java ({@code equals}), an id that equals an
  * existing one when the case is ignored is refused when it is created, and the database keeps the upper-case {@link #key}

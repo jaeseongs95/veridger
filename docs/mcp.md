@@ -17,7 +17,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_whoami` | author | verify caller identity and list live project grants (read only) |
 | `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `id`, `expected_version`, `reason`) |
 | `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`) |
-| `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`) |
+| `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
 | `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone_name`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`) |
 | `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable |
@@ -47,8 +47,8 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` and recent history |
 | `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
 | `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes |
-| `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state and linked tasks, issues and specs |
-| `ledger_history` | append-only history and receipts by ids, id range, entity, project, operation, author or time range; `include_before` adds `before_data` |
+| `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`) |
+| `ledger_history` | append-only history and receipts by ids, id range, entity, project, operation, author or time range, oldest first (ascending id); `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>|<number>`), so find them with `project` or `entity` |
 | `ledger_search` | find IDs across record types by keyword or by `project` and `project_version`. Keywords use `ANY` (default) or `ALL` |
 | `ledger_issues` | issues of a project, filtered by status, severity, category, attention kind, owner and `project_version` |
 | `ledger_specs` | specifications by status, parent ID, priority, owner, attention or `project_version` |
@@ -59,7 +59,7 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, description `title` and current `display_name`. Use `include_versions=true` for version names |
 | `ledger_codes` | common codes; retired codes included with `include_inactive` |
 
-The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing).
+The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
 The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: use the read tools above.
 
 All MCP tools accept `fields` to return up to 16 selected paths inside `data`. For example, use
@@ -68,7 +68,7 @@ Paths apply to each array element. Selecting `items` on a page also returns `tru
 `ledger_get` retains `not_found`. Attachment content retains its byte-range information.
 Use `structured_only=true` when the client consumes MCP `structuredContent`. The default also includes the JSON text copy.
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
-their own `reason`. For attachment text, request `["text","size","totalBytes"]` with the needed byte range.
+their own `reason`. For attachment text, request `["data","size","totalBytes"]` with the needed byte range (`data` is the base64 page).
 
 Use `ledger_batch` with `op=project_version` and `version_create` to register a version. Renaming it or changing its
 description requires `version_update`. For existing records, pass `link_items` or `unlink_items` grouped by kind:
@@ -171,7 +171,7 @@ The session that opened an issue can review a fix made by someone else. An owner
 | `SESSION_NOT_GRANTED` | Confirm the session's live scope on the target project. |
 | `VERSION_CONFLICT` | Read the latest row version and review the changes before trying again. |
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
-| `VERIFY_NEEDS_REVIEWER_LOGIN` | Submit through the reviewer channel with its required permission. |
+| `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
 
 ## Attachments

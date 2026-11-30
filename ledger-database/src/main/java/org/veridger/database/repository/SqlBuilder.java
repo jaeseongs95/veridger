@@ -145,7 +145,7 @@ public class SqlBuilder {
 
     /**
      * The long text column type of {@code database}: the type of a column that holds far more than the longest text of the ledger
-     * (a field is at most 20000 characters, see {@code TextRule}, and the history keeps a JSON of the record). It is decided by the
+     * (a field holds at most 20000 characters, only {@code origin_ref}, the other fields 4000 or fewer, see {@code TextRule}, and the history keeps a JSON of the record). It is decided by the
      * dialect, as the row limit is, and not read from the driver: the MariaDB driver reports {@code [CHARACTER SET charset_name]
      * [COLLATE collation_name]} as the {@code CREATE_PARAMS} of LONGTEXT, so what the driver says cannot be judged. A DBMS whose default
      * limit is small when the length is omitted gets a length.

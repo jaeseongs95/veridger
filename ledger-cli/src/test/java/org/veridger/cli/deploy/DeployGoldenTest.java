@@ -129,10 +129,11 @@ class DeployGoldenTest {
      * 4.2.0: {@code Service.arguments} emits {@code -XX:+ExitOnOutOfMemoryError} via {@code JvmPreset.serviceJar} so
      * systemd and WinSW automatically restart the JVM after heap exhaustion instead of leaving a zombie process alive.
      * Stripping that single flag here proves nothing else in the rendered files changed while the assertions below
-     * verify that every rendered service unit carries it.
+     * verify that every rendered service unit carries it. I-0127: {@code -XX:TieredStopAtLevel=1} follows it in
+     * {@code JvmPreset.SERVICE_OPTIONS} and is stripped with it for the same reason.
      */
     private static String withoutExitOnOom(String content) {
-        return content.replace("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -jar ", "-Duser.timezone=UTC -jar ");
+        return content.replace("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar ", "-Duser.timezone=UTC -jar ");
     }
 
     /**
@@ -197,7 +198,7 @@ class DeployGoldenTest {
                     .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
             assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
                     .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                            .contains("-XX:+ExitOnOutOfMemoryError")
+                            .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
                             .contains("/driver-state/jdbc-driver.yaml"));
         });
     }
@@ -228,7 +229,7 @@ class DeployGoldenTest {
                     .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
             assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
                     .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                            .contains("-XX:+ExitOnOutOfMemoryError")
+                            .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
                             .contains("/driver-state/jdbc-driver.yaml"));
         });
                 });
