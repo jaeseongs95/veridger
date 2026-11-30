@@ -52,12 +52,14 @@ public class AttachmentFileRepository {
                 .param(attachmentId).param(seq).query(MAPPER).optional();
     }
 
-    public List<AttachmentFile> all() {
-        return jdbc.sql("SELECT attachment_id, seq, file_name, media_type, size_bytes, content_sha256 "
-                + "FROM attachment_file ORDER BY attachment_id, seq")
-                .query(MAPPER).list();
+    /** The files of the bundles with {@code afterId < attachment_id <= uptoId}, in key order (a range of the primary key). */
+    public List<AttachmentFile> inRange(String afterId, String uptoId) {
+        return jdbc.sql("SELECT attachment_id, seq, file_name, media_type, size_bytes, content_sha256 FROM attachment_file "
+                + "WHERE attachment_id > ? AND attachment_id <= ? ORDER BY attachment_id, seq")
+                .param(afterId).param(uptoId).query(MAPPER).list();
     }
 
+    /** The sum that the kept-bytes counter of the quota gate counts: a scan of every file, for the check that compares the two. */
     public long totalBytes() {
         return jdbc.sql("SELECT COALESCE(SUM(size_bytes), 0) FROM attachment_file")
                 .query(Long.class).single();

@@ -5,7 +5,7 @@ package org.veridger.admin.console;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,10 +61,9 @@ public final class SessionAccessView {
     private SessionAccessView() {
     }
 
-    /** Aggregates active grants by author id into sorted session cards. */
+    /** Aggregates active grants by author id into session cards, in the order of {@code visibleAuthors} (the order of the page). */
     public static List<SessionCard> build(List<SessionGrant> grants, List<String> allProjectIds, List<String> visibleAuthors) {
-        Map<String, Map<String, List<SessionGrant>>> grantsByAuthor = new TreeMap<>(
-                String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder()));
+        Map<String, Map<String, List<SessionGrant>>> grantsByAuthor = new LinkedHashMap<>();
         for (String author : visibleAuthors) {
             grantsByAuthor.put(author, new TreeMap<>());
         }

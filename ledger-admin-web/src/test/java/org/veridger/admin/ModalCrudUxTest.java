@@ -116,7 +116,7 @@ class ModalCrudUxTest {
                 project.project(), "scopes", "issue", "scopes", "task"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+        String enHtml = browser.perform(browser.get("/grants").param("q", session).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(enHtml)
                 .contains("id=\"session-search\"", "data-session-toolbar")
