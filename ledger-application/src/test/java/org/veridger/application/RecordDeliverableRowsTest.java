@@ -31,9 +31,8 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 
 /**
- * SVC-FIX-05 .. SVC-FIX-16: the rows of the old {@code record_fix} (the defect, its commit and its CI check), asserted for
- * what the one deliverable recording does now ({@code record_deliverable}: the "fix" is a deliverable of an issue, the
- * commit is its {@code deliverable_ref}, the CI check is {@code check_ref}/{@code check_result}/{@code checked_at}). The
+ * SVC-FIX-05 .. SVC-FIX-16: the rows of the recording of a deliverable of an issue ({@code record_deliverable}: its
+ * {@code deliverable_ref}, and the external check {@code check_ref}/{@code check_result}/{@code checked_at}). The
  * cases {@code DLV-04 .. DLV-08} of {@code DeliverableTest} assert the same behaviour under their own ids; the rows are
  * asserted here one by one with all the facts they name.
  */
@@ -58,8 +57,8 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-05: a second deliverable by another session on a RESOLVED issue makes that session the owner (EDIT history owner_actor_id [old,new]), the version goes up by one (3), the status stays")
-    void fix05_otherSessionRecordsANewCommit(Scenario s) {
+    @DisplayName("SVC-FIX-05: a second deliverable (another deliverable_ref) by another session on a RESOLVED issue makes that session the owner (EDIT history owner_actor_id [old,new]), the version goes up by one (3), the status stays")
+    void fix05_otherSessionRecordsAnotherDeliverable(Scenario s) {
         SaveResult issue = s.resolvedIssue("fixed");
         assertThat(s.issue(issue.id()).version()).isEqualTo(2);
 
@@ -78,8 +77,8 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-07: the same commit with a changed CI result is a DELIVERABLE EDIT with the changes, the version goes to 3, owner and status stay, and no history row of the issue is written for it")
-    void fix07_sameCommitWithChangedCheck(Scenario s) {
+    @DisplayName("SVC-FIX-07: the same deliverable_ref with a changed check_result is a DELIVERABLE EDIT with the changes, the version goes to 3, owner and status stay, and no history row of the issue is written for it")
+    void fix07_sameDeliverableWithChangedCheck(Scenario s) {
         SaveResult issue = s.newIssue("amend the check");
         String ref = Scenario.ref('a');
         RecordDeliverableResult first = record(s, Scenario.AUTHOR, command(issue.id(), ref, "https://ci.example/1",
@@ -103,8 +102,8 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-08: the same commit with identical CI facts is NOTHING_CHANGES and writes nothing")
-    void fix08_sameCommitWithIdenticalCheck(Scenario s) {
+    @DisplayName("SVC-FIX-08: the same deliverable_ref with identical check facts is NOTHING_CHANGES and writes nothing")
+    void fix08_sameDeliverableWithIdenticalCheck(Scenario s) {
         SaveResult issue = s.newIssue("identical check");
         String ref = Scenario.ref('a');
         record(s, Scenario.AUTHOR, command(issue.id(), ref, "https://ci.example/1", "passed", "2026-11-05T09:00:00Z",
@@ -123,7 +122,7 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-09: a deliverable with mark_completed=false on an OPEN issue leaves it OPEN, makes the recorder the owner with an EDIT history, and the version goes up by one")
+    @DisplayName("SVC-FIX-09: a deliverable with mark_done=false on an OPEN issue leaves it OPEN, makes the recorder the owner with an EDIT history, and the version goes up by one")
     void fix09_noMarkKeepsTheIssueOpen(Scenario s) {
         SaveResult issue = s.newIssue("not marked");
         assertThat(s.issue(issue.id()).version()).isEqualTo(1);
@@ -183,7 +182,7 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-15: ci_completed_at (checked_at) with +09:00 and with Z store the same UTC instant, one without a zone is VALIDATION_FAILED")
+    @DisplayName("SVC-FIX-15: checked_at with +09:00 and with Z store the same UTC instant, one without a zone is VALIDATION_FAILED")
     void fix15_checkedAtIsNormalisedToUtc(Scenario s) {
         SaveResult issue = s.newIssue("zones");
         record(s, Scenario.AUTHOR, command(issue.id(), Scenario.ref('a'), "https://ci.example/a", "passed",
