@@ -21,9 +21,11 @@ public class AttachmentRepository {
             UtcTime.read(rs, "created_at"));
 
     private final JdbcClient jdbc;
+    private final SqlBuilder sql;
 
-    public AttachmentRepository(JdbcClient jdbc) {
+    public AttachmentRepository(JdbcClient jdbc, SqlBuilder sql) {
         this.jdbc = jdbc;
+        this.sql = sql;
     }
 
     public void insert(Attachment attachment) {
@@ -39,9 +41,14 @@ public class AttachmentRepository {
                 .param(id).query(MAPPER).optional();
     }
 
-    public List<Attachment> all() {
-        return jdbc.sql("SELECT id, created_by, created_at FROM attachment ORDER BY created_at, id")
-                .query(MAPPER).list();
+    /**
+     * The next {@code limit} bundle records after {@code afterId} in id order (a keyset page; an empty {@code afterId} starts at
+     * the first). The id is the primary key, so a page reads only its own rows.
+     */
+    public List<Attachment> pageAfter(String afterId, int limit) {
+        String statement = sql.applyLimit(
+                "SELECT id, created_by, created_at FROM attachment WHERE id > :after ORDER BY id", ":row_count");
+        return jdbc.sql(statement).param("after", afterId).param("row_count", limit).query(MAPPER).list();
     }
 
     public List<String> unreferencedIds() {

@@ -97,7 +97,7 @@ class PagesTest {
         assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task");
         assertThat(page(browser, "/criteria?project=" + project.project())).contains("criterion C1", "2.0");
         assertThat(page(browser, "/history?project=" + project.project())).contains(issue, "CREATE");
-        assertThat(page(browser, "/grants")).contains(Seeds.AUTHOR, project.project());
+        assertThat(page(browser, "/grants?q=" + Seeds.AUTHOR)).contains(Seeds.AUTHOR, project.project());
         assertThat(page(browser, "/codes")).contains("ISSUE_CATEGORY", "ARC", "RETIRED");
         browser.perform(browser.get("/api/overview?project=" + project.project()).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.stats.issues").value(1))

@@ -3,8 +3,10 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
@@ -60,10 +62,24 @@ public class AttachmentStorageRepository {
                 .param(attachmentId).param(seq).query(Integer.class).single();
     }
 
-    public List<AttachmentStorage> currents() {
-        return jdbc.sql("SELECT s.attachment_id, s.seq, s.rev, s.storage_key, s.key_id, s.created_at, s.storage_directory "
-                + "FROM attachment_storage s WHERE " + CURRENT_FILTER + " ORDER BY s.attachment_id, s.seq")
-                .query(MAPPER).list();
+    /**
+     * The current (highest revision) copy of every file of the bundles with {@code afterId < attachment_id <= uptoId}, in key order.
+     * One range of the primary key is read and the last copy of each file is kept, so the rows are not looked up one by one.
+     */
+    public List<AttachmentStorage> currentsInRange(String afterId, String uptoId) {
+        List<AttachmentStorage> copies = jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory "
+                + "FROM attachment_storage WHERE attachment_id > ? AND attachment_id <= ? ORDER BY attachment_id, seq, rev")
+                .param(afterId).param(uptoId).query(MAPPER).list();
+        List<AttachmentStorage> currents = new ArrayList<>(copies.size());
+        for (AttachmentStorage copy : copies) {
+            AttachmentStorage last = currents.isEmpty() ? null : currents.getLast();
+            if (last != null && last.seq() == copy.seq() && Objects.equals(last.attachmentId(), copy.attachmentId())) {
+                currents.set(currents.size() - 1, copy);
+            } else {
+                currents.add(copy);
+            }
+        }
+        return List.copyOf(currents);
     }
 
     public List<AttachmentStorage> currentsOfKey(String keyId) {

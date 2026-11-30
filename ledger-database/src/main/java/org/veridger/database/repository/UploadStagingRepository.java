@@ -63,11 +63,49 @@ public class UploadStagingRepository {
      */
     // ceiling: single-row ANSI gate serializing upload begin quota checks; shard by owner if begin throughput requires it.
     public void lockQuotaGate() {
-        int rows = jdbc.sql("UPDATE upload_quota_gate SET revision = revision + 1 WHERE id = 1").update();
+        requireGateRow(jdbc.sql("UPDATE upload_quota_gate SET revision = revision + 1 WHERE id = 1").update());
+    }
+
+    /**
+     * The two sums of the quota gate: the declared bytes of the open uploads and the bytes of the kept files. Read after
+     * {@link #lockQuotaGate()} inside the serialized section, or without the lock for a pre-flight that may be stale.
+     */
+    public QuotaCounters quotaCounters() {
+        return jdbc.sql("SELECT staging_bytes, kept_bytes FROM upload_quota_gate WHERE id = 1")
+                .query((rs, rowNum) -> new QuotaCounters(rs.getLong("staging_bytes"), rs.getLong("kept_bytes")))
+                .single();
+    }
+
+    /** Adds {@code delta} (negative to release) to the bytes that open uploads hold; call in the transaction that changes the rows. */
+    public void addStagingBytes(long delta) {
+        changeCounters(delta, 0L);
+    }
+
+    /** Moves {@code bytes} from the open uploads to the kept files; call in the transaction that completes the rows. */
+    public void moveStagingToKept(long bytes) {
+        changeCounters(-bytes, bytes);
+    }
+
+    /** Replaces both counters (the correction of the attachment check); call after {@link #lockQuotaGate()}. */
+    public void setQuotaCounters(QuotaCounters counters) {
+        requireGateRow(jdbc.sql("UPDATE upload_quota_gate SET staging_bytes = ?, kept_bytes = ? WHERE id = 1")
+                .param(counters.stagingBytes()).param(counters.keptBytes()).update());
+    }
+
+    private void changeCounters(long stagingDelta, long keptDelta) {
+        requireGateRow(jdbc.sql("UPDATE upload_quota_gate SET staging_bytes = staging_bytes + ?, kept_bytes = kept_bytes + ? "
+                + "WHERE id = 1").param(stagingDelta).param(keptDelta).update());
+    }
+
+    private static void requireGateRow(int rows) {
         if (rows != 1) {
             throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
                     List.of("upload_quota_gate row missing"));
         }
+    }
+
+    /** The bytes held by open uploads and by kept files, as the gate counts them. */
+    public record QuotaCounters(long stagingBytes, long keptBytes) {
     }
 
     public int manifestLimitKiB() {
@@ -127,6 +165,7 @@ public class UploadStagingRepository {
                 .param(owner).query(Long.class).single();
     }
 
+    /** The sum that {@link QuotaCounters#stagingBytes()} counts: a scan of the open rows, for the check that compares the two. */
     public long declaredOpenBytes() {
         return jdbc.sql("SELECT COALESCE(SUM(declared_size), 0) FROM upload_staging WHERE state = 'STAGING'")
                 .query(Long.class).single();
