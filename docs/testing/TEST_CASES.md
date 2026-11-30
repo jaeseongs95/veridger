@@ -630,6 +630,7 @@ The direction is a property of the code of the relation kind (`common_code.direc
 | SVC-BAT-10 | SERVICE | batch containing record_fix, correct, record_case | batch | each op uses the same gates as its single tool (grants per op) | sql batch | no |
 | SVC-BAT-11 | SERVICE | batch id with different ops than first time | batch | `OPERATION_CONFLICT` (changed by opkey round 2: detected by the digest of all operations in the receipt of the batch key, so added, removed, changed or moved operations are all conflicts and nothing is written, OPK-019) | sql batch | no |
 | SVC-BAT-12 | SERVICE | two ops edit the same row | batch | second op's `before_data` is the intermediate state; version +2 | user decision 3 | no |
+| T0023-01 | SERVICE | **edition 11.1.0 (PG_LEDGER_MCP-T-0023):** an issue, a specification, a task and a criterion; 1, 10 and 33 rounds of five operations that name them (record_case, transition, record_deliverable, two links) | `BatchLockPlanner.acquireLocks` inside one transaction, with the statements counted; then one operation that names an issue that does not exist | the four entities are pinned after each run; the planner issues as many statements for 10 and 33 rounds as for 1 round (an id that an earlier operation found is not read again); the unknown issue is not pinned | T-0023 | PostgreSQL |
 
 ### 6.12 SVC-PRV: provenance
 | ID | Level | Given | When | Then | Source | DBMS |

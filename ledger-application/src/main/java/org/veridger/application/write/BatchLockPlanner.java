@@ -547,27 +547,29 @@ class BatchLockPlanner {
         return projects.findByCode(ProjectCode.of(prefix)).map(Project::id);
     }
 
+    // An id that an earlier operation of the batch already found is not read again: the discovery is read-only and runs before any
+    // operation, so the row cannot change between the two reads (T-0023).
     private void addIssueIfPresent(String raw, TreeSet<IssueId> ids) {
         if (raw != null && !raw.isBlank()) {
-            IssueId.parse(raw).flatMap(rows::findIssue).ifPresent(row -> ids.add(row.id()));
+            IssueId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findIssue).ifPresent(row -> ids.add(row.id()));
         }
     }
 
     private void addSpecIfPresent(String raw, TreeSet<SpecId> ids) {
         if (raw != null && !raw.isBlank()) {
-            SpecId.parse(raw).flatMap(rows::findSpec).ifPresent(row -> ids.add(row.id()));
+            SpecId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findSpec).ifPresent(row -> ids.add(row.id()));
         }
     }
 
     private void addTaskIfPresent(String raw, TreeSet<TaskId> ids) {
         if (raw != null && !raw.isBlank()) {
-            TaskId.parse(raw).flatMap(rows::findTask).ifPresent(row -> ids.add(row.id()));
+            TaskId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findTask).ifPresent(row -> ids.add(row.id()));
         }
     }
 
     private void addCriterionIfPresent(String raw, TreeSet<CriterionId> ids) {
         if (raw != null && !raw.isBlank()) {
-            CriterionId.parse(raw).flatMap(rows::findCriterion).ifPresent(row -> ids.add(row.id()));
+            CriterionId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findCriterion).ifPresent(row -> ids.add(row.id()));
         }
     }
 
