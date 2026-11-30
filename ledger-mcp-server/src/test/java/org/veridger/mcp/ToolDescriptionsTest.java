@@ -36,6 +36,7 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
+import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
@@ -331,10 +332,8 @@ class ToolDescriptionsTest {
 
     @Test
     @DisplayName("MCR-014: the numbers of the detail tools are the code constants: 10 IDs of include_details, the last 5 changes")
-    void detailToolsQuoteTheirLimits() throws ReflectiveOperationException {
-        var maxDetailIds = ReadTools.class.getDeclaredField("MAX_DETAIL_IDS");
-        maxDetailIds.setAccessible(true);
-        int detailIds = maxDetailIds.getInt(null);
+    void detailToolsQuoteTheirLimits() {
+        int detailIds = GetWithDetailsService.MAX_DETAIL_IDS;
         assertThat(detailIds).isEqualTo(10);
         assertThat(DetailService.RECENT_CHANGES).isEqualTo(5);
         for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec", "tool.ledger_task", "tool.ledger_criterion")) {

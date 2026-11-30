@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Chunk;
@@ -80,6 +81,17 @@ public class AttachmentFlow {
             throw ValidationException.invalid("chunk", ValidationReason.REQUIRED);
         }
         return chunkBytes(actor, command.uploadId(), command.sequence(), decodeChunk(command.data()), command.chunkSha256());
+    }
+
+    /**
+     * Uploads one chunk from the fields of a tool call: {@code sequence} is required (a missing one is REQUIRED on
+     * {@code sequence}, before anything else is looked at), the rest is as in {@link #chunk(String, Chunk)}.
+     */
+    public Received chunk(String actor, String uploadId, Long sequence, String data, String chunkSha256) {
+        if (sequence == null) {
+            throw ValidationException.invalid("sequence", ValidationReason.REQUIRED);
+        }
+        return chunk(actor, new Chunk(uploadId, sequence, data, chunkSha256));
     }
 
     /** Receives one decoded chunk for the MCP adapter; {@code actor} may be null (the upload id is the capability). */
@@ -180,6 +192,10 @@ public class AttachmentFlow {
 
     /** Dispatches {@code artifact-status} on {@code uploadId} XOR {@code attachmentId}. */
     public Status status(String actor, String uploadId, String attachmentId) {
+        if ((uploadId == null) == (attachmentId == null)) {
+            throw ValidationException.invalid("uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "uploadId",
+                    "attachmentId");
+        }
         boolean hasUpload = uploadId != null && !uploadId.isBlank();
         boolean hasAttachment = attachmentId != null && !attachmentId.isBlank();
         if (hasUpload == hasAttachment) {
@@ -195,6 +211,11 @@ public class AttachmentFlow {
         var file = authorized.view().file();
         return new DownloadMetadata(authorized.reader(), new KeptFile(file.seq(), file.fileName(), file.mediaType(),
                 file.sizeBytes(), file.contentSha256().hex()));
+    }
+
+    /** As {@link #downloadMetadata(String, String, int)} for a tool call: a missing {@code seq} is the first file (0). */
+    public DownloadMetadata requestDownload(String actor, String attachmentId, Integer seq) {
+        return downloadMetadata(actor, attachmentId, seq == null ? 0 : seq);
     }
 
     public record DownloadMetadata(AuthorId reader, KeptFile file) {
@@ -224,6 +245,27 @@ public class AttachmentFlow {
     public Page read(AuthorId reader, String attachmentId, int seq, long offsetBytes, int maxBytes) {
         checkPage(offsetBytes, maxBytes);
         return page(service.downloadView(reader, attachmentId, seq), offsetBytes, maxBytes);
+    }
+
+    /** What a verified download ticket says: the author that asked, and the file of the attachment it was issued for. */
+    public record TicketedRead(String author, String attachmentId, int seq) {
+    }
+
+    /**
+     * One page of a file read with a download ticket, in the order a tool call checks it: {@code offsetBytes} is required
+     * (REQUIRED on {@code offsetBytes}), then {@code ticket} is asked for what the ticket says (it fails when the ticket is not
+     * valid), then the page is read as in {@link #read(AuthorId, String, int, long, int)}. A missing {@code maxBytes} is a
+     * whole chunk ({@link AttachmentProperties#CHUNK_BYTES}).
+     *
+     * @param ticket verifies the ticket and answers its claims, or throws the failure of a ticket that is not valid
+     */
+    public Page readWithTicket(Long offsetBytes, Integer maxBytes, Supplier<TicketedRead> ticket) {
+        if (offsetBytes == null) {
+            throw ValidationException.invalid("offsetBytes", ValidationReason.REQUIRED);
+        }
+        TicketedRead claims = ticket.get();
+        int pageBytes = maxBytes == null ? AttachmentProperties.CHUNK_BYTES : maxBytes;
+        return read(AuthorId.of(claims.author()), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
     }
 
     private static void checkPage(long offsetBytes, int maxBytes) {
