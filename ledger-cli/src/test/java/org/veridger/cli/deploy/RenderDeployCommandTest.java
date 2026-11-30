@@ -275,7 +275,8 @@ class RenderDeployCommandTest {
 
     static Stream<Arguments> refusals() {
         return Stream.of(
-                Arguments.of(new String[] { JAVA, "--jdbc-url=jdbc:postgresql://h/db?password=x", ACCOUNT }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
+                // I0131-09: a URL with a password is refused by the runner (before render-deploy checks its values), whatever the option
+                Arguments.of(new String[] { JAVA, "--jdbc-url=jdbc:postgresql://h/db?password=x", ACCOUNT }, ErrorCode.SECRET_ON_COMMAND_LINE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, "--app-account=a;b" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--platform=macos" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=80" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),

@@ -40,8 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
  * runs on) over Streamable HTTP, lists its tools and checks that every tool of {@link ToolContract} is there; it prints
  * how many tools the server lists. The URL defaults to the local server (loopback and the MCP port of the install defaults); it is
  * {@code scheme://host[:port][/path]} without user information, query or fragment, so that nothing secret can be part of
- * it. The bearer token is the setting {@code ledger.mcp.token} ({@link McpCheckProperties}: the secret store, or
- * {@code --ledger.mcp.token=<token>}). The command needs no database.
+ * it. The bearer token is the setting {@code ledger.mcp.token} ({@link McpCheckProperties}: the secret store, stored with
+ * {@code secret-set ledger.mcp.token}; the runner refuses a token given as an option). The command needs no database.
  *
  * <p>Every failure is exit code 1 with a message that never contains the token or the text of an exception of the client
  * (those can hold request headers): the token is missing, the URL cannot be reached, the server refused the request (a
