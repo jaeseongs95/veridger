@@ -71,7 +71,7 @@ class TransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-TRN-02: RESOLVED needs a recorded deliverable")
+    @DisplayName("E-15 / SVC-TRN-02: RESOLVED needs a recorded deliverable")
     void trn02_deliverableRequired(Scenario s) {
         SaveResult i = s.newIssue("i");
         Expect.failure(() -> author(s, "issue", i.id(), 1, "RESOLVED", null), TransitionCode.DELIVERABLE_REQUIRED);
