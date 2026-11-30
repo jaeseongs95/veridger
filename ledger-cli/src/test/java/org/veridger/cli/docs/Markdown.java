@@ -115,6 +115,20 @@ record Markdown(List<String> lines) {
         return sections;
     }
 
+    /** The non-blank prose lines before the first level-3 heading: the summary paragraph of a release note part. */
+    List<String> lead() {
+        List<String> lead = new ArrayList<>();
+        for (String line : prose()) {
+            if (line.startsWith("### ")) {
+                break;
+            }
+            if (!line.isBlank()) {
+                lead.add(line);
+            }
+        }
+        return lead;
+    }
+
     /** The texts inside single backticks in the prose, without duplicates, in sorted order. */
     Set<String> codeSpans() {
         Set<String> spans = new TreeSet<>();
