@@ -185,7 +185,8 @@ final class BatchBuffer {
                 String entityId = pc.issueId().value() + "|" + caseId;
                 pendingHistories.get(pc.historyIndex()).entry = HistoryWriter.Entry
                         .of(HistoryEntity.ISSUE_CASE, entityId, HistoryOp.CREATE, pc.changes())
-                        .withAttachment(pc.attachment());
+                        .withAttachment(pc.attachment())
+                        .withOwner(pc.issueId().value());
             }
         }
         List<HistoryWriter.BatchItem> historyItems = new ArrayList<>(pendingHistories.size());

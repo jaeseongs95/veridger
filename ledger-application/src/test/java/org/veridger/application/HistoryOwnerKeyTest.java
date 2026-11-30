@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.history.HistoryKey;
+import org.veridger.application.read.HistoryService;
+import org.veridger.application.read.HistoryService.HistoryQuery;
+import org.veridger.application.read.HistoryService.HistoryView;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
+import org.veridger.application.write.CorrectCommand;
+import org.veridger.application.write.CorrectService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
+import org.veridger.application.write.RecordCaseCommand;
+import org.veridger.application.write.RecordCaseService;
+import org.veridger.application.write.RecordDeliverableCommand;
+import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.SaveService;
+import org.veridger.database.repository.DateQuery;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.HistoryEntity;
+
+/**
+ * T-0013 (13b): the history row stores the id of the entity it belongs to ({@code history.owner_key}), written from the command
+ * and never read from the key, and the filter by project or version reads that id for the rows that store it and the key for the
+ * rows that do not (the rows of a database before migration V28, imported rows). The result of the filter is the same whichever
+ * rows store the owner.
+ */
+@LedgerServiceTest
+class HistoryOwnerKeyTest {
+
+    private static String save(Scenario s, String entity, String id, Map<String, String> fields, String project) {
+        fields.put("project_id", project);
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
+    }
+
+    /** A second project on which the author may write. */
+    private static String otherProject(Scenario s) {
+        String other = s.otherProject();
+        s.grant(Scenario.AUTHOR, other, "issue", "spec", "task", "deliverable");
+        return other;
+    }
+
+    private static long link(Scenario s, String kind, String a, String b) {
+        return s.bean(LinkService.class)
+                .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null)).historyId();
+    }
+
+    private static long unlink(Scenario s, String kind, String a, String b) {
+        return s.bean(LinkService.class)
+                .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, true)).historyId();
+    }
+
+    private static long recordCase(Scenario s, String issue) {
+        return s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
+                new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
+    }
+
+    private static long deliver(Scenario s, String target, String id, String ref) {
+        return s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, s.deliverableCommand(target, id, ref))).historyId();
+    }
+
+    /** The second call of the same deliverable with check facts: an EDIT row of the same key. */
+    private static long amend(Scenario s, String target, String id, String ref) {
+        return s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                new RecordDeliverableCommand(Scenario.uuid(), target, id, "code_change", ref, Scenario.REASON,
+                        "repo/e2e", "Deliverable for " + id, "ci/1", "passed", null, Boolean.FALSE))).historyId();
+    }
+
+    private static String ownerOf(Scenario s, long historyId) {
+        return s.historyRow(historyId).ownerKey();
+    }
+
+    @Test
+    @DisplayName("T0013B-04: a case, a link and a deliverable row store the entity of the command as owner (also an id that holds | or @), a row of an entity itself stores none")
+    void aRowStoresTheOwnerOfItsCommand(Scenario s) {
+        String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
+        String spec = save(s, "spec", s.code() + "-sp|1@x", s.specFields("s"), s.projectId());
+        String task = save(s, "task", null, s.taskFields("t"), s.projectId());
+        String criterion = save(s, "criterion", s.code() + "-c|1", s.criterionFields("m", "c"), s.projectId());
+        String second = save(s, "task", null, s.taskFields("t2"), s.projectId());
+
+        assertThat(ownerOf(s, recordCase(s, issue))).as("a case: the issue").isEqualTo(issue);
+        assertThat(ownerOf(s, link(s, "issue_task", issue, task))).as("issue_task: the issue").isEqualTo(issue);
+        assertThat(ownerOf(s, link(s, "issue_spec", issue, spec))).as("issue_spec: the issue").isEqualTo(issue);
+        assertThat(ownerOf(s, link(s, "spec_task", spec, task))).as("spec_task: the spec").isEqualTo(spec);
+        assertThat(ownerOf(s, link(s, "criterion_task", criterion, task))).as("criterion_task: the criterion")
+                .isEqualTo(criterion);
+        assertThat(ownerOf(s, link(s, "criterion_spec", criterion, spec))).as("criterion_spec: the criterion")
+                .isEqualTo(criterion);
+        assertThat(ownerOf(s, link(s, "criterion_issue", criterion, issue))).as("criterion_issue: the criterion")
+                .isEqualTo(criterion);
+        assertThat(ownerOf(s, link(s, "spec_task", spec, second))).isEqualTo(spec);
+        assertThat(ownerOf(s, unlink(s, "spec_task", spec, second))).as("the unlink row of a link").isEqualTo(spec);
+        assertThat(ownerOf(s, deliver(s, "issue", issue, Scenario.ref('i')))).as("a deliverable of an issue")
+                .isEqualTo(issue);
+        assertThat(ownerOf(s, deliver(s, "spec", spec, Scenario.ref('s')))).as("a deliverable of a spec")
+                .isEqualTo(spec);
+        assertThat(ownerOf(s, deliver(s, "task", task, "abc@def"))).as("a deliverable of a task").isEqualTo(task);
+        assertThat(ownerOf(s, amend(s, "spec", spec, Scenario.ref('s')))).as("the amendment of a deliverable")
+                .isEqualTo(spec);
+        String key = HistoryKey.deliverableEntityId("spec", spec, "code_change", Scenario.ref('s'));
+        assertThat(s.history(HistoryEntity.DELIVERABLE, key)).extracting(HistoryEntry::ownerKey)
+                .containsExactly(spec, spec);
+        assertHasNoOwner(s, HistoryEntity.ISSUE, issue);
+        assertHasNoOwner(s, HistoryEntity.SPEC, spec);
+        assertHasNoOwner(s, HistoryEntity.TASK, task);
+        assertHasNoOwner(s, HistoryEntity.CRITERION, criterion);
+    }
+
+    private static void assertHasNoOwner(Scenario s, HistoryEntity entity, String id) {
+        assertThat(s.history(entity, id)).as("the rows of the entity " + id).isNotEmpty()
+                .extracting(HistoryEntry::ownerKey).containsOnlyNulls();
+    }
+
+    @Test
+    @DisplayName("T0013B-05: the rows of a batch (a case that is written when the batch flushes, a link) store their owner too")
+    void theRowsOfABatchStoreTheirOwner(Scenario s) {
+        String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
+        String spec = save(s, "spec", s.code() + "-sb", s.specFields("s"), s.projectId());
+        String task = save(s, "task", null, s.taskFields("t"), s.projectId());
+
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.RecordCase(issue, "seen", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.Link("spec_task", spec, task, Scenario.REASON, null)));
+
+        assertThat(s.history(HistoryEntity.SPEC_TASK, spec + "|" + task)).extracting(HistoryEntry::ownerKey)
+                .containsExactly(spec);
+        assertThat(s.ctx().jdbc().sql("SELECT owner_key FROM history WHERE entity = 'ISSUE_CASE' AND entity_id LIKE :key")
+                .param("key", issue + "|%").query(String.class).list()).containsExactly(issue);
+    }
+
+    @Test
+    @DisplayName("T0013B-06: the row that corrects a case, a link or a deliverable row has the owner of the row it corrects")
+    void aCorrectionKeepsTheOwnerOfTheRowItCorrects(Scenario s) {
+        String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
+        String spec = save(s, "spec", s.code() + "-sc", s.specFields("s"), s.projectId());
+        String task = save(s, "task", null, s.taskFields("t"), s.projectId());
+        CorrectService corrections = s.bean(CorrectService.class);
+
+        for (long row : List.of(recordCase(s, issue), link(s, "spec_task", spec, task), deliver(s, "spec", spec, "abc"))) {
+            long correction = corrections.correct(Scenario.AUTHOR,
+                    new CorrectCommand(Scenario.uuid(), row, Scenario.REASON)).historyId();
+            assertThat(ownerOf(s, row)).isNotNull();
+            assertThat(ownerOf(s, correction)).isEqualTo(ownerOf(s, row));
+            assertThat(s.historyRow(correction).entity()).isEqualTo(s.historyRow(row).entity());
+        }
+    }
+
+    private static List<Long> historyIds(Scenario s, String project, String version) {
+        return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
+                null, null, null, 1000, null), DateQuery.NONE, false, version).items().stream().map(HistoryView::id)
+                .toList();
+    }
+
+    /** The rows of the project whose list of versions (the page list of the history) names the version. */
+    private static List<Long> namedVersion(Scenario s, String project, String version) {
+        List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
+                project, null, null, null, null, null, 1000, null)).items();
+        Map<Long, List<String>> versions = s.bean(HistoryService.class).projectVersions(all);
+        return all.stream().map(HistoryView::id).filter(id -> versions.getOrDefault(id, List.of()).contains(version))
+                .toList();
+    }
+
+    /** What the filter by project and by version returns for the two projects: four lists, then the two lists of the page list. */
+    private static List<List<Long>> readAll(Scenario s, String a, String b, String versionOfA, String versionOfB) {
+        return List.of(historyIds(s, a, null), historyIds(s, b, null), historyIds(s, a, versionOfA),
+                historyIds(s, b, versionOfB), namedVersion(s, a, versionOfA), namedVersion(s, b, versionOfB));
+    }
+
+    private static BatchOpInput.VersionItems items(List<String> issue, List<String> spec, List<String> task,
+            List<String> criterion) {
+        return new BatchOpInput.VersionItems(issue, spec, task, criterion);
+    }
+
+    @Test
+    @DisplayName("T0013B-07: the filter by project and by version returns the same rows when every row stores its owner, when half of them do, and when none does (the rule of the key); ids of the other project that continue an id of this one keep their rows")
+    void theFilterIsTheSameWhicheverRowsStoreTheirOwner(Scenario s) {
+        String other = otherProject(s);
+        String scopes = "version_create";
+        String actor = s.actorWith(scopes, "issue_update", "spec_update", "task_update", "criterion_update");
+        s.grant(actor, other, scopes, "issue_update", "spec_update", "task_update", "criterion_update");
+        // ids of the other project that continue an id of this project with | or @: the key of a row of this project also
+        // starts with the shorter id
+        String specA = save(s, "spec", s.code() + "-sp", s.specFields("a"), s.projectId());
+        String specB = save(s, "spec", specA + "|x", s.specFields("b"), other);
+        String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
+        String taskB = save(s, "task", null, s.taskFields("b"), other);
+        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("m", "a"), s.projectId());
+        String criterionB = save(s, "criterion", criterionA + "|x", s.criterionFields("m", "b"), other);
+        String plainSpec = s.code() + "-dp";
+        String longSpec = plainSpec + "@code_change:abc";
+        save(s, "spec", plainSpec, s.specFields("plain"), s.projectId());
+        save(s, "spec", longSpec, s.specFields("long"), other);
+        String plainTask = s.code() + "-tp";
+        String longTask = plainTask + "@code_change:abc";
+        save(s, "task", plainTask, s.taskFields("plain"), s.projectId());
+        save(s, "task", longTask, s.taskFields("long"), other);
+        String issueA = save(s, "issue", null, s.issueFields("a"), s.projectId());
+        String issueB = save(s, "issue", null, s.issueFields("b"), other);
+
+        List<Long> rowsA = new ArrayList<>(List.of(recordCase(s, issueA), link(s, "issue_task", issueA, taskA),
+                link(s, "spec_task", specA, taskA), link(s, "criterion_task", criterionA, taskA),
+                deliver(s, "issue", issueA, Scenario.ref('a')), deliver(s, "spec", plainSpec, "abc@def"),
+                deliver(s, "task", plainTask, "abc@def")));
+        List<Long> rowsB = new ArrayList<>(List.of(recordCase(s, issueB), link(s, "issue_task", issueB, taskB),
+                link(s, "spec_task", specB, taskB), link(s, "criterion_task", criterionB, taskB),
+                deliver(s, "issue", issueB, Scenario.ref('b')), deliver(s, "spec", longSpec, "zzz"),
+                deliver(s, "task", longTask, "zzz")));
+        rowsA.add(amend(s, "spec", plainSpec, "abc@def"));
+        rowsB.add(amend(s, "task", longTask, "zzz"));
+        BatchService batch = s.bean(BatchService.class);
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "6.0.0",
+                Scenario.REASON, true, null, null, null, null,
+                items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask), List.of(criterionA)),
+                null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "7.0.0", Scenario.REASON,
+                true, null, null, null, null,
+                items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask), List.of(criterionB)),
+                null)));
+
+        List<List<Long>> stored = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
+        assertThat(stored.get(0)).as("the rows of the project A").containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
+        assertThat(stored.get(1)).as("the rows of the project B").containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
+        assertThat(stored.get(2)).as("the rows of the version of A").containsAll(rowsA)
+                .doesNotContainAnyElementsOf(rowsB);
+        assertThat(stored.get(3)).as("the rows of the version of B").containsAll(rowsB)
+                .doesNotContainAnyElementsOf(rowsA);
+        assertThat(stored.get(4)).as("the page list names the version of A for the rows of the filter")
+                .containsExactlyInAnyOrderElementsOf(stored.get(2));
+        assertThat(stored.get(5)).containsExactlyInAnyOrderElementsOf(stored.get(3));
+        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isPositive();
+
+        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE MOD(id, 2) = 0").update();
+        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NULL AND entity IN ('SPEC_TASK', "
+                + "'CRITERION_LINK', 'DELIVERABLE')")).as("some of the rows of the filter no longer store it").isPositive();
+        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL AND entity IN ('SPEC_TASK', "
+                + "'CRITERION_LINK', 'DELIVERABLE')")).as("and some still do").isPositive();
+        assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0")).as("half of the rows store the owner")
+                .isEqualTo(stored);
+
+        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL").update();
+        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isZero();
+        assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0")).as("no row stores the owner (the rule of the key)")
+                .isEqualTo(stored);
+    }
+}

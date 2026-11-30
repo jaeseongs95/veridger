@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -34,6 +35,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -174,7 +176,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -208,7 +210,9 @@ class SchemaMigratorTest {
                 succeeded(23, 1, "V23__ledger_sessions.sql", resource("db/V23__ledger_sessions.sql"), T0),
                 succeeded(24, 1, "V24__remove_session_aliases.sql", resource("db/V24__remove_session_aliases.sql"), T0),
                 succeeded(25, 1, "V25__attachment_manifest_limit.sql", resource("db/V25__attachment_manifest_limit.sql"), T0),
-                succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0)));
+                succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0),
+                succeeded(27, 1, "V27__upload_quota_counters.sql", resource("db/V27__upload_quota_counters.sql"), T0),
+                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("project_version")).isTrue();
@@ -258,7 +262,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
@@ -292,6 +296,99 @@ class SchemaMigratorTest {
         assertThat(jdbc.sql("SELECT code, title, display_name, next_issue_no, version FROM project WHERE id = 'old'")
                 .query().singleRow()).containsEntry("code", "OLD").containsEntry("title", "Original description")
                 .containsEntry("display_name", "OLD").containsEntry("next_issue_no", 7L).containsEntry("version", 2L);
+    }
+
+    /**
+     * T0013B-01 (V28): a database that has history rows when the column owner_key arrives. The rows whose owner is certain get it
+     * (the issue before the first |; the one spec or criterion id that is followed by | and an existing task, issue or spec; the one
+     * target that has a deliverable of the key, also when the key was shortened to the column), the rows that two readings fit or
+     * that name no existing entity stay NULL, and the rows of an entity itself have none.
+     */
+    @Test
+    @DisplayName("T0013B-01: V28 stores the owner of the history rows of an existing database whose owner is certain and leaves the others NULL")
+    void v28BackfillsTheOwnerOfTheHistoryRowsWhoseOwnerIsCertain() throws IOException {
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        Map<String, String> beforeV28 = new LinkedHashMap<>();
+        for (var file : shipped) {
+            if (file.version() < 28) {
+                beforeV28.put(file.fileName(), file.text());
+            }
+        }
+        Path dir = files(beforeV28);
+        migrator(dir).migrate();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by) "
+                + "VALUES ('p1', 'P1', 'One', 'One', 0, 1, 'user:owner')").update();
+        for (String issue : List.of("P1-I-0001", "P1-I-0002")) {
+            jdbc.sql("INSERT INTO issue (id, project_id, title, category, severity, status, version, created_at, "
+                    + "updated_at, created_by) VALUES (:id, 'p1', 't', 'bug', 'minor', 'OPEN', 1, "
+                    + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', 'claude:a')")
+                    .param("id", issue).update();
+        }
+        for (String spec : List.of("sa", "sx", "sx|ty", "sp", "sp|q", "sd", "sd@code_change:abc")) {
+            jdbc.sql("INSERT INTO spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
+                    + "VALUES (:id, :key, 'p1', 't', 'DRAFT', 1, TIMESTAMP '2026-11-05 10:00:00', "
+                    + "TIMESTAMP '2026-11-05 10:00:00', 'claude:a')")
+                    .param("id", spec).param("key", spec.toUpperCase(Locale.ROOT)).update();
+        }
+        for (String task : List.of("ta", "ty|tz", "tz", "tk")) {
+            jdbc.sql("INSERT INTO task (id, id_key, project_id, title, state, version, created_at, updated_at, created_by) "
+                    + "VALUES (:id, :key, 'p1', 't', 'PLANNED', 1, TIMESTAMP '2026-11-05 10:00:00', "
+                    + "TIMESTAMP '2026-11-05 10:00:00', 'claude:a')")
+                    .param("id", task).param("key", task.toUpperCase(Locale.ROOT)).update();
+        }
+        jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, state, version, created_by) "
+                + "VALUES ('ca', 'CA', 'p1', 'm', 'c1', 'PLANNED', 1, 'claude:a')").update();
+        String longRef = "r".repeat(290);
+        long deliverableId = 1;
+        for (String[] d : new String[][] {{"SPEC", "sa", "code_change", "abc@def"}, {"SPEC", "sa", "code_change", longRef},
+                {"TASK", "ta", "document", "r1"}, {"ISSUE", "P1-I-0001", "code_change", "i1"},
+                {"SPEC", "sd", "code_change", "abc@document:r"}, {"SPEC", "sd@code_change:abc", "document", "r"}}) {
+            jdbc.sql("INSERT INTO deliverable (id, target_entity, target_id, kind, deliverable_ref, summary, recorded_by, "
+                    + "recorded_at, origin) VALUES (:id, :target, :targetId, :kind, :ref, 's', 'claude:a', "
+                    + "TIMESTAMP '2026-11-05 10:00:00', 'NATIVE')")
+                    .param("id", deliverableId++).param("target", d[0]).param("targetId", d[1]).param("kind", d[2])
+                    .param("ref", d[3]).update();
+        }
+        String shortenedKey = ("spec:sa@code_change:" + longRef).substring(0, 235) + "#" + "f".repeat(64);
+        assertThat(shortenedKey).hasSize(300);
+        // entity, entity_id, the owner that V28 must store (null: none)
+        String[][] rows = {
+                {"ISSUE", "P1-I-0001", null}, {"SPEC", "sa", null},
+                {"ISSUE_CASE", "P1-I-0001|1", "P1-I-0001"}, {"ISSUE_TASK", "P1-I-0001|ta", "P1-I-0001"},
+                {"ISSUE_SPEC", "P1-I-0001|sa", "P1-I-0001"}, {"ISSUE_RELATION", "P1-I-0001|P1-I-0002|blocks", "P1-I-0001"},
+                {"ISSUE_CASE", "P9-I-0009|1", null},
+                {"SPEC_TASK", "sa|ta", "sa"}, {"SPEC_TASK", "sx|ty|tz", null}, {"SPEC_TASK", "sp|q|tk", "sp|q"},
+                {"SPEC_TASK", "sa|nobody", null},
+                {"CRITERION_LINK", "ca|ta", "ca"}, {"CRITERION_LINK", "ca|P1-I-0001", "ca"},
+                {"CRITERION_LINK", "ca|sa", "ca"}, {"CRITERION_LINK", "ca|nobody", null},
+                {"DELIVERABLE", "spec:sa@code_change:abc@def", "sa"}, {"DELIVERABLE", "spec:sa@code_change:abc@def", "sa"},
+                {"DELIVERABLE", shortenedKey, "sa"}, {"DELIVERABLE", "task:ta@document:r1", "ta"},
+                {"DELIVERABLE", "issue:P1-I-0001@code_change:i1", "P1-I-0001"},
+                {"DELIVERABLE", "P1-I-0001@fix:legacy", "P1-I-0001"},
+                {"DELIVERABLE", "spec:sd@code_change:abc@document:r", null},
+                {"DELIVERABLE", "spec:nobody@code_change:x", null}, {"DELIVERABLE", "task:nobody@code_change:x", null}};
+        long historyId = 1;
+        for (String[] row : rows) {
+            jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
+                    + "changes, reason, operation_key) VALUES (:id, TIMESTAMP '2026-11-05 10:00:00', 'claude:a', "
+                    + "'ledger_author', 'DECLARED', :entity, :entityId, 'CREATE', '{}', 'seed', :key)")
+                    .param("id", historyId).param("entity", row[0]).param("entityId", row[1])
+                    .param("key", "k" + historyId).update();
+            historyId++;
+        }
+        String v28 = "V28__history_owner_key.sql";
+        Files.writeString(dir.resolve(v28), resource("db/" + v28));
+
+        assertThat(migrator(dir).migrate()).containsExactly(28);
+
+        List<String> stored = jdbc.sql("SELECT id, owner_key FROM history ORDER BY id")
+                .query((rs, n) -> rs.getString("owner_key") == null ? "-" : rs.getString("owner_key")).list();
+        assertThat(stored).containsExactly(Stream.of(rows).map(row -> row[2] == null ? "-" : row[2]).toArray(String[]::new));
+        jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
+                + "reason, operation_key, owner_key) VALUES (900, TIMESTAMP '2026-11-05 10:00:00', 'claude:a', "
+                + "'ledger_author', 'DECLARED', 'SPEC_TASK', 'sa|tk', 'CREATE', '{}', 'seed', 'k900', 'sa')").update();
+        assertThat(jdbc.sql("SELECT owner_key FROM history WHERE id = 900").query(String.class).single()).isEqualTo("sa");
     }
 
     /** RUN-004: the declaration that the dialect of SqlBuilder gives for the placeholder on the test PostgreSQL holds a long text. */

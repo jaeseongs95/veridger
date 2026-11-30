@@ -133,7 +133,7 @@ class SchemaCatalogTest {
         assertThat(tableNames("VIEW")).as("no views").isEmpty();
         assertThat(columns().stream().filter(c -> "issue".equals(c.table())).map(Column::name)).contains("case_seq");
         assertThat(columns().stream().filter(c -> "history".equals(c.table())).map(Column::name))
-                .contains("source_ref");
+                .contains("source_ref", "owner_key");
     }
 
     @ParameterizedTest

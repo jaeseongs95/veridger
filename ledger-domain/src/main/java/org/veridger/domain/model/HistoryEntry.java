@@ -34,7 +34,7 @@ import org.veridger.domain.value.Sha256;
 public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
         HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState, JsonDocument changes,
         JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256, Long correctsId,
-        OperationKey operationKey, String sourceRef, String attachmentId) {
+        OperationKey operationKey, String sourceRef, String attachmentId, String ownerKey) {
 
     /** The longest {@code entity_id}, in characters (code points): the length of the column {@code history.entity_id}. */
     public static final int MAX_ENTITY_ID_LENGTH = 300;
@@ -56,6 +56,20 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
                 reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, null);
     }
 
+    /**
+     * A row that does not store its owner ({@code owner_key} null): a row of an entity itself, an imported row and every row written
+     * before the column existed. {@code ownerKey} is the id of the entity that a case, link or deliverable row belongs to, a plain
+     * column without a foreign key that the write fills from its command and the history list reads to find the project and the
+     * version of the row.
+     */
+    public HistoryEntry(Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
+            HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
+            JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256,
+            Long correctsId, OperationKey operationKey, String sourceRef, String attachmentId) {
+        this(id, at, authorId, login, actorAssurance, entity, entityId, op, fromState, toState, changes, beforeData,
+                reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, attachmentId, null);
+    }
+
     @PersistenceCreator
     public HistoryEntry {
         if (changes == null) {
@@ -71,6 +85,9 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
                 ValidationReason.EXISTS_ONLY_FOR, OPS_WITH_BEFORE_DATA_TEXT);
         require(entityId != null && !entityId.isBlank()
                 && entityId.codePointCount(0, entityId.length()) <= MAX_ENTITY_ID_LENGTH, "entity_id",
+                ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
+        require(ownerKey == null || (!ownerKey.isBlank()
+                && ownerKey.codePointCount(0, ownerKey.length()) <= MAX_ENTITY_ID_LENGTH), "owner_key",
                 ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
         require(reason != null && !reason.isBlank(), "reason", ValidationReason.REQUIRED);
         if (sourceRef == null) {

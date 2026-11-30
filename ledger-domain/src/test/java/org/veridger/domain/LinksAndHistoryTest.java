@@ -159,4 +159,41 @@ class LinksAndHistoryTest {
         assertThat(deliverableEntry(astral).entityId()).isEqualTo(astral);
         Expect.invalid(() -> deliverableEntry(astral + "x"));
     }
+
+    /** T0013B-02: a link names the entity its history rows belong to from its own ends, not from the text of the key. */
+    @Test
+    void t0013b02_aLinkNamesTheEntityItsHistoryRowsBelongTo() {
+        CodeValue kind = CodeValue.of("caused_by");
+        assertThat(new IssueTaskLink(I1, TaskId.of("E2E-T-0001"), AuthorId.OWNER).historyOwner()).isEqualTo("E2E-I-0001");
+        assertThat(new IssueSpecLink(I1, SpecId.of("E2E-S-0001"), AuthorId.OWNER).historyOwner()).isEqualTo("E2E-I-0001");
+        assertThat(IssueRelation.between(I2, I1, kind, CodeDirection.GIVEN, AuthorId.OWNER).historyOwner())
+                .as("the first end of a directed relation, as its key starts with it").isEqualTo("E2E-I-0002");
+        // the ids of a spec, a task and a criterion are free text: the owner is the end, not the part of the key before a |
+        assertThat(new SpecTaskLink(SpecId.of("S|1"), TaskId.of("T|2"), AuthorId.OWNER).historyOwner()).isEqualTo("S|1");
+        assertThat(CriterionLink.toTask(CriterionId.of("C|1"), TaskId.of("X"), AuthorId.OWNER).historyOwner())
+                .isEqualTo("C|1");
+        assertThat(CriterionLink.toIssue(CriterionId.of("C1"), I1, AuthorId.OWNER).historyOwner()).isEqualTo("C1");
+        assertThat(CriterionLink.toSpec(CriterionId.of("C1"), SpecId.of("S1"), AuthorId.OWNER).historyOwner())
+                .isEqualTo("C1");
+    }
+
+    private static HistoryEntry ownedEntry(String ownerKey) {
+        return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.of("claude:me"), Channel.AUTHOR.login(),
+                ActorAssurance.DECLARED, HistoryEntity.SPEC_TASK, "S1|T1", HistoryOp.LINK, null, null, null, null,
+                REASON, null, null, null, REQUEST, null, null, ownerKey);
+    }
+
+    /** T0013B-03: the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
+    @Test
+    void t0013b03_theOwnerOfAHistoryRowIsOneEntityIdOrNone() {
+        assertThat(ownedEntry("S1").ownerKey()).isEqualTo("S1");
+        assertThat(ownedEntry(null).ownerKey()).isNull();
+        assertThat(ownedEntry("r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH)).ownerKey())
+                .hasSize(HistoryEntry.MAX_ENTITY_ID_LENGTH);
+        Expect.invalid(() -> ownedEntry(""));
+        Expect.invalid(() -> ownedEntry("  "));
+        Expect.invalid(() -> ownedEntry("r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH + 1)));
+        assertThat(deliverableEntry("spec:S1@code_change:r").ownerKey()).isNull();
+        assertThat(author(HistoryOp.CREATE, null, null, null).ownerKey()).isNull();
+    }
 }

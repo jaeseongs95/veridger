@@ -22,7 +22,9 @@ import org.springframework.stereotype.Repository;
 /**
  * History lists. The ids come in order from a keyset query ({@code id > ?}, ascending); the rows are read through
  * {@link HistoryRepository}. A history row has no project column: the project of a row is the project of the entity
- * it is about (a fix, case or link row belongs to the defect or condition its id starts with).
+ * it is about (a fix, case or link row belongs to the defect or condition its id starts with). A spec_task, criterion_link or
+ * spec or task deliverable row that stores its owner ({@code history.owner_key}) is read by that id (migration V28 and every
+ * write since); the rows that store none are read by the key as before.
  */
 @Repository
 public class HistoryQueryRepository {
@@ -90,6 +92,20 @@ public class HistoryQueryRepository {
         return "EXISTS (SELECT 1 FROM issue p WHERE p.id = " + issueId + " AND p.project_id = :project)";
     }
 
+    /**
+     * The row is of an entity of {@code table} in the project. A row that stores its owner ({@code owner_key}, written by the
+     * application from the command) is read by that id, with no reading of the key: the ids of the entities of the project are
+     * looked up in the index of {@code (entity, owner_key, id)}. A row that does not store it (a row written before the column,
+     * an imported row, a row whose owner the migration could not tell for sure) is read as before by {@code byKey}, the rule that
+     * reads the owner from the key.
+     *
+     * @param byKey the condition that reads the owner of the row from its key
+     */
+    private static String ownedByStoredOwner(String table, String byKey) {
+        return "(h.owner_key IN (SELECT p.id FROM " + table + " p WHERE p.project_id = :project) "
+                + "OR (h.owner_key IS NULL AND " + byKey + "))";
+    }
+
     /** Prefixed deliverable condition gated on the literal prefix before evaluating the table EXISTS subquery. */
     private static String deliverableOf(String prefixLiteral, String existsPredicate) {
         int length = prefixLiteral.length() - 2;
@@ -133,8 +149,10 @@ public class HistoryQueryRepository {
     private static final String CRITERION_DIRECT = "h.entity_id IN (SELECT c.id FROM milestone_criterion c "
             + "WHERE c.project_id = :project)";
     private static final String ISSUE_CHILD = issueOfInProject(beforeFirstSeparator("h.entity_id"));
-    private static final String SPEC_CHILD = ownedInProject("spec", HistoryQueryRepository::childOf);
-    private static final String CRITERION_CHILD = ownedInProject("milestone_criterion", HistoryQueryRepository::childOf);
+    private static final String SPEC_CHILD = ownedByStoredOwner("spec",
+            ownedInProject("spec", HistoryQueryRepository::childOf));
+    private static final String CRITERION_CHILD = ownedByStoredOwner("milestone_criterion",
+            ownedInProject("milestone_criterion", HistoryQueryRepository::childOf));
     /**
      * A deliverable row of a spec or task is owned by its key {@code <target>:<id>@<kind>:<ref>} alone, never by the
      * {@code childOf} reading of a link or case row: the id of a spec or task is free text, so a spec of another project
@@ -149,10 +167,10 @@ public class HistoryQueryRepository {
     private static final String DELIVERABLE_IN_PROJECT = "("
             + deliverableOf("'issue:'", issueOfInProject(afterPrefixBeforeAt("h.entity_id", 6))) + " "
             + "OR " + ISSUE_CHILD + " "
-            + "OR " + deliverableOf("'spec:'",
-                    ownedInProject("spec", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'SPEC'", "'spec:'"))) + " "
-            + "OR " + deliverableOf("'task:'",
-                    ownedInProject("task", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'TASK'", "'task:'")))
+            + "OR " + deliverableOf("'spec:'", ownedByStoredOwner("spec",
+                    ownedInProject("spec", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'SPEC'", "'spec:'")))) + " "
+            + "OR " + deliverableOf("'task:'", ownedByStoredOwner("task",
+                    ownedInProject("task", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'TASK'", "'task:'"))))
             + ")";
 
     private static final String IN_PROJECT = "("
@@ -293,42 +311,72 @@ public class HistoryQueryRepository {
             + itemWithoutLongerOwner("milestone_criterion") + ")";
 
     /**
-     * The row {@code ref} is an item of the kind that the history row is about: its direct row or one of the arms. The
-     * kind and the direct entity are the fixed SQL literals of the kind (for example {@code 'issue'}, {@code 'ISSUE'}),
-     * so that every kind has its own fixed text and the planner reads the kind as a constant.
+     * The row {@code ref} is an item of the kind that the history row is about: its direct row, the row that stores the item as its
+     * owner, or one of the arms (read for a row that stores no owner). The kind and the direct entity are the fixed SQL literals of
+     * the kind (for example {@code 'issue'}, {@code 'ISSUE'}), so that every kind has its own fixed text and the planner reads the
+     * kind as a constant.
+     *
+     * @param gate       the rows that store the owner of this kind (null for the kind issue, which reads its rows by the key)
+     * @param ownerTable the table of the entities of this kind (null for the kind issue)
      */
-    private static String versionOwner(String kindLiteral, String directEntityLiteral, String arms) {
+    private static String versionOwner(String kindLiteral, String directEntityLiteral, String arms, String gate,
+            String ownerTable) {
+        String keyRows = ownerTable == null ? arms : "(h.owner_key IS NULL AND (" + arms + "))";
+        String storedRows = ownerTable == null ? "" : " OR (" + gate + " AND h.owner_key = ref.item_id AND EXISTS "
+                + "(SELECT 1 FROM " + ownerTable + " p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))";
         return "(ref.item_kind = " + kindLiteral + " AND ((h.entity = " + directEntityLiteral
-                + " AND h.entity_id = ref.item_id) OR " + arms + "))";
+                + " AND h.entity_id = ref.item_id) OR " + keyRows + storedRows + "))";
     }
 
     /**
-     * The history row is the direct row of an item of the kind or belongs to it by one of the arms (read behind
-     * {@code gate}); the kind and the direct entity are fixed SQL literals as in {@link #versionOwner}.
+     * The history row is the direct row of an item of the kind, or a row that stores an item of the kind as its owner (read behind
+     * {@code gate}), or belongs to it by one of the arms (a row that stores no owner, read behind {@code gate}); the kind and the
+     * direct entity are fixed SQL literals as in {@link #versionOwner}. The owner of a stored row is looked up in the items of the
+     * kind that are entities of {@code ownerTable} of their project, as the arms require; the kind issue has no stored reading.
      */
-    private static String inVersion(String kindLiteral, String directEntityLiteral, String arms, String gate) {
+    private static String inVersion(String kindLiteral, String directEntityLiteral, String arms, String gate,
+            String ownerTable) {
         String items = "SELECT 1 FROM project_version_item ref WHERE ref.project_id = :project "
                 + "AND ref.version_id = :projectVersionId AND ref.item_kind = " + kindLiteral;
-        return "((h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM project_version_item "
-                + "ref WHERE ref.project_id = :project AND ref.version_id = :projectVersionId AND ref.item_kind = "
-                + kindLiteral + ")) OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
+        String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM "
+                + "project_version_item ref WHERE ref.project_id = :project AND ref.version_id = :projectVersionId "
+                + "AND ref.item_kind = " + kindLiteral + "))";
+        if (ownerTable == null) {
+            return "(" + direct + " OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
+        }
+        String owners = "SELECT ref.item_id FROM project_version_item ref JOIN " + ownerTable
+                + " p ON p.id = ref.item_id AND p.project_id = ref.project_id WHERE ref.project_id = :project "
+                + "AND ref.version_id = :projectVersionId AND ref.item_kind = " + kindLiteral;
+        return "(" + direct + " OR (" + gate + " AND (h.owner_key IN (" + owners + ") OR (h.owner_key IS NULL AND EXISTS ("
+                + items + " AND (" + arms + "))))))";
     }
 
+    /** The rows of an issue that are read by the key (the rows of the kind issue store no owner for the version filter). */
+    private static final String ISSUE_ROWS = "h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', "
+            + "'DELIVERABLE')";
+    /** The rows that store a spec as their owner: its links to tasks and its deliverables. */
+    private static final String SPEC_ROWS = "(h.entity = 'SPEC_TASK' OR (h.entity = 'DELIVERABLE' "
+            + "AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))";
+    /** The rows that store a task as their owner: its deliverables. */
+    private static final String TASK_ROWS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')";
+    /** The rows that store a criterion as their owner: its links. */
+    private static final String CRITERION_ROWS = "h.entity = 'CRITERION_LINK'";
+
     /** The history row belongs to an item of the row {@code ref} of project_version_item (any kind). */
-    private static final String VERSION_OWNER = "(" + versionOwner("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS) + " OR "
-            + versionOwner("'spec'", "'SPEC'", VERSION_SPEC_ARMS) + " OR "
-            + versionOwner("'task'", "'TASK'", VERSION_TASK_ARMS) + " OR "
-            + versionOwner("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS) + ")";
+    private static final String VERSION_OWNER = "("
+            + versionOwner("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS, null, null) + " OR "
+            + versionOwner("'spec'", "'SPEC'", VERSION_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
+            + versionOwner("'task'", "'TASK'", VERSION_TASK_ARMS, TASK_ROWS, "task") + " OR "
+            + versionOwner("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS, CRITERION_ROWS,
+                    "milestone_criterion") + ")";
 
     /** The history row belongs to an item of the version {@code :projectVersionId} of the project {@code :project}. */
     private static final String IN_VERSION = "("
-            + inVersion("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS,
-                    "h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'DELIVERABLE')") + " OR "
-            + inVersion("'spec'", "'SPEC'", VERSION_SPEC_ARMS,
-                    "(h.entity = 'SPEC_TASK' OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))")
-            + " OR " + inVersion("'task'", "'TASK'", VERSION_TASK_ARMS,
-                    "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')") + " OR "
-            + inVersion("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS, "h.entity = 'CRITERION_LINK'") + ")";
+            + inVersion("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
+            + inVersion("'spec'", "'SPEC'", VERSION_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
+            + inVersion("'task'", "'TASK'", VERSION_TASK_ARMS, TASK_ROWS, "task") + " OR "
+            + inVersion("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS, CRITERION_ROWS, "milestone_criterion")
+            + ")";
 
     private static final String PROJECT_VERSIONS = "SELECT DISTINCT h.id, pv.name FROM history h "
             + "JOIN project_version_item ref ON " + VERSION_OWNER

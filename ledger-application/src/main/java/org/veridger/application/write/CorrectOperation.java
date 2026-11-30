@@ -512,7 +512,8 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             }
             pinAndAuthorize(ctx, plan.endpoints());
             long newId = ctx.appendHistory(history, HistoryWriter.Entry.of(row.entity(), row.entityId(),
-                    HistoryOp.CORRECT, ChangeSet.empty()).correcting(id).withAttachment(c.attachmentId()));
+                    HistoryOp.CORRECT, ChangeSet.empty()).correcting(id).withAttachment(c.attachmentId())
+                    .withOwner(row.ownerKey()));
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
     }
