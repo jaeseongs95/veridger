@@ -121,15 +121,14 @@ class GradleWrapperIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0118-04: the validation action is pinned as the other actions of its workflow are: by commit SHA with the version in the signing workflow, by major tag in the two checks")
+    @DisplayName("I0118-04: the validation action is pinned by commit SHA with the version as a comment in all three workflows (I-0135 pinned the two checks like the signing workflow)")
     void theValidationActionIsPinnedLikeItsNeighbours() {
-        String publish = Repository.read(".github/workflows/release-publish.yml");
-        assertThat(publish.lines().filter(line -> line.contains(VALIDATION)).toList()).hasSize(1)
-                .allSatisfy(line -> assertThat(line).matches(".*uses: gradle/actions/wrapper-validation@[0-9a-f]{40} # v[0-9.]+"));
+        assertThat(Repository.read(".github/workflows/release-publish.yml").lines().filter(line -> line.contains(VALIDATION)).toList())
+                .hasSize(1).allSatisfy(line -> assertThat(line).matches(".*uses: gradle/actions/wrapper-validation@[0-9a-f]{40} # v[0-9.]+"));
         for (String workflow : List.of(".github/workflows/repository-checks.yml",
                 ".github/workflows/release-candidate-verification.yml")) {
             assertThat(Repository.read(workflow).lines().filter(line -> line.contains(VALIDATION)).toList())
-                    .isNotEmpty().allSatisfy(line -> assertThat(line.strip()).isEqualTo("uses: gradle/actions/wrapper-validation@v5"));
+                    .isNotEmpty().allSatisfy(line -> assertThat(line).matches(".*uses: gradle/actions/wrapper-validation@[0-9a-f]{40} # v[0-9.]+"));
         }
     }
 }

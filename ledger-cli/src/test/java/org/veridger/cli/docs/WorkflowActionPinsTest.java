@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.docs;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * I-0135 (SEC-03): every action of every workflow of the repository is pinned to a full commit, as the signing workflow always
+ * did, so that a moved or stolen tag of an action cannot change what the checks and the release verification run. The rule is
+ * read from the text of the files; the same helpers run on small samples, so that the rule is shown to catch what it says.
+ */
+class WorkflowActionPinsTest {
+
+    private static final String WORKFLOWS = ".github/workflows";
+
+    private static final Pattern USES = Pattern.compile("(?m)^[ \\t]*(?:-[ \\t]+)?uses:[ \\t]*(.*?)[ \\t]*$");
+
+    /** An external action: owner/repository with an optional path, a full commit in lower case hex, the version as a comment. */
+    private static final Pattern PINNED = Pattern.compile(
+            "([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_./-]+)?@([0-9a-f]{40}) # v\\d+\\.\\d+\\.\\d+");
+
+    /** The value of every {@code uses:} of a workflow that is not a local path ({@code ./...}). */
+    static List<String> externalUses(String workflow) {
+        List<String> uses = new ArrayList<>();
+        Matcher matcher = USES.matcher(workflow);
+        while (matcher.find()) {
+            String value = matcher.group(1);
+            if (!value.startsWith("./")) {
+                uses.add(value);
+            }
+        }
+        return uses;
+    }
+
+    /** The external actions that are not pinned to a full commit with a version comment. */
+    static List<String> unpinned(String workflow) {
+        return externalUses(workflow).stream().filter(value -> !PINNED.matcher(value).matches()).toList();
+    }
+
+    /** The commits that the pinned actions of the texts use, by action repository ({@code gradle/actions}). */
+    static Map<String, Set<String>> commitsByRepository(List<String> workflows) {
+        Map<String, Set<String>> commits = new TreeMap<>();
+        for (String workflow : workflows) {
+            for (String value : externalUses(workflow)) {
+                Matcher matcher = PINNED.matcher(value);
+                if (matcher.matches()) {
+                    commits.computeIfAbsent(matcher.group(1), key -> new TreeSet<>()).add(matcher.group(2));
+                }
+            }
+        }
+        return commits;
+    }
+
+    private static List<Path> workflowFiles() {
+        return Repository.files(WORKFLOWS, ".yml");
+    }
+
+    @Test
+    @DisplayName("I0135-40: every external action of every workflow file is pinned to a full commit with its version as a comment")
+    void everyActionOfEveryWorkflowIsPinned() {
+        List<Path> files = workflowFiles();
+        assertThat(files).extracting(file -> file.getFileName().toString()).contains("repository-checks.yml",
+                "release-candidate-verification.yml", "release-publish.yml");
+        for (Path file : files) {
+            String text = Repository.read(file);
+            assertThat(externalUses(text)).as("%s uses actions", file.getFileName()).isNotEmpty();
+            assertThat(unpinned(text)).as("%s: actions that are not pinned to a commit", file.getFileName()).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-41: one repository of actions is pinned to one commit in all workflows")
+    void oneActionRepositoryHasOneCommit() {
+        List<String> texts = workflowFiles().stream().map(Repository::read).toList();
+        Map<String, Set<String>> commits = commitsByRepository(texts);
+        assertThat(commits).containsKeys("actions/checkout", "actions/setup-java", "actions/upload-artifact",
+                "actions/download-artifact", "actions/setup-python", "gradle/actions");
+        commits.forEach((repository, shas) -> assertThat(shas).as("commits of %s", repository).hasSize(1));
+    }
+
+    @Test
+    @DisplayName("I0135-42: a tag, a branch, a short or upper case commit, a missing or incomplete version comment and a docker image are named, a pinned action, a local workflow and the list form are not")
+    void unpinnedActionsAreNamed() {
+        String workflow = """
+                jobs:
+                  a:
+                    steps:
+                      - uses: actions/checkout@v5
+                      - name: branch
+                        uses: actions/setup-java@main
+                      - name: short
+                        uses: actions/setup-python@ece7cb0 # v6.3.0
+                      - name: upper
+                        uses: actions/upload-artifact@EA165F8D65B6E75B540449E92B4886F43607FA02 # v4.6.2
+                      - name: no comment
+                        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+                      - name: no version
+                        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # latest
+                      - name: major only
+                        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5
+                      - name: image
+                        uses: docker://alpine:3
+                      - name: pinned
+                        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+                      - name: pinned with path
+                        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+                  b:
+                    uses: ./.github/workflows/repository-checks.yml
+                """;
+
+        assertThat(externalUses(workflow)).hasSize(10);
+        assertThat(unpinned(workflow)).containsExactly("actions/checkout@v5", "actions/setup-java@main",
+                "actions/setup-python@ece7cb0 # v6.3.0",
+                "actions/upload-artifact@EA165F8D65B6E75B540449E92B4886F43607FA02 # v4.6.2",
+                "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+                "gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # latest",
+                "gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5", "docker://alpine:3");
+        assertThat(unpinned("jobs: {}\n")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("I0135-43: the commits are grouped by action repository, a path of an action does not split it, two commits of one repository are visible")
+    void commitsAreGroupedByRepository() {
+        String first = """
+                steps:
+                  - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+                  - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+                  - uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+                  - uses: actions/setup-java@v5
+                """;
+        String second = """
+                steps:
+                  - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+                  - uses: ./.github/workflows/repository-checks.yml
+                """;
+
+        assertThat(commitsByRepository(List.of(first))).containsOnlyKeys("actions/checkout", "gradle/actions")
+                .allSatisfy((repository, shas) -> assertThat(shas).hasSize(1));
+        assertThat(commitsByRepository(List.of(first, second))).containsEntry("actions/checkout",
+                Set.of("08c6903cd8c0fde910a37f88322edcfb5dd907a8", "93cb6efe18208431cddfb8368fd83d5badbf9bfd"));
+        assertThat(commitsByRepository(List.of())).isEmpty();
+    }
+}
