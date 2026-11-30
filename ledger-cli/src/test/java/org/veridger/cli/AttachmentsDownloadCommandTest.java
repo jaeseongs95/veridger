@@ -39,6 +39,7 @@ class AttachmentsDownloadCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
+    @DisplayName("ATA-046: saves the verified original with the ticket alone")
     @ParameterizedTest(name = "url path={0}")
     @ValueSource(strings = {"", "/", "/mcp"})
     void savesTheVerifiedOriginalWithTheTicketAlone(String suffix, Cli cli) throws Exception {
@@ -68,6 +69,7 @@ class AttachmentsDownloadCommandTest {
         CORRUPT, SHORT, LONG
     }
 
+    @DisplayName("ATA-046: a download with the wrong bytes leaves no file and prints nothing of the payload")
     @ParameterizedTest
     @EnumSource(Failure.class)
     void aDownloadWithTheWrongBytesLeavesNoFileAndPrintsNothingOfThePayload(Failure failure, Cli cli) throws Exception {
@@ -86,6 +88,7 @@ class AttachmentsDownloadCommandTest {
         }
     }
 
+    @DisplayName("ATA-046: a refused download names the status and never follows a redirect")
     @Test
     void aRefusedDownloadNamesTheStatusAndNeverFollowsARedirect(Cli cli) throws Exception {
         Path plan = plan();
@@ -104,6 +107,7 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @DisplayName("ATA-046: a server failure or an unreachable server is a failed transfer")
     @Test
     void aServerFailureOrAnUnreachableServerIsAFailedTransfer(Cli cli) throws Exception {
         Path plan = plan();
@@ -144,6 +148,7 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @DisplayName("ATA-046: an oauth option and an unusable url are refused")
     @Test
     void anOauthOptionAndAnUnusableUrlAreRefused(Cli cli) throws Exception {
         Path plan = plan();

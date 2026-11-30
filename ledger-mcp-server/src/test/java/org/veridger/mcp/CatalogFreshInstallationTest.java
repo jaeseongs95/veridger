@@ -19,7 +19,7 @@ import org.springframework.context.MessageSource;
 class CatalogFreshInstallationTest {
 
     @Test
-    @DisplayName("MCC-013: with no active category the tools are still listed and the category text says how to add one")
+    @DisplayName("MCC-013 / CLI-041: with no active category the tools are still listed and the category text says how to add one")
     void theEmptyCategoryGroupExplainsItself(McpSession session, @Autowired MessageSource messages) {
         SchemaView category = SchemaView.of(session.mapper(), session.tool("ledger_issue_save").inputSchema())
                 .at("category").orElseThrow();

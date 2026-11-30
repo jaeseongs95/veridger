@@ -227,7 +227,7 @@ class RenderDeployCommandTest {
     }
 
     @Test
-    @DisplayName("REH2-INS-03 a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
+    @DisplayName("REH2-INS-03 / REH3-INS-02 a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
     void reh2Ins03_aBackupOfTheSameBytesIsKept(Cli cli) throws IOException {
         Path root = tmp.resolve("root");
         Path unit = root.resolve("etc/systemd/system/veridger.service");

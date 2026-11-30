@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -86,6 +87,7 @@ class GrantStateTest {
                         false, false));
     }
 
+    @DisplayName("REPO-015: the conditional update admits only live grants")
     @ParameterizedTest
     @MethodSource("admissions")
     void repo015_theConditionalUpdateAdmitsOnlyLiveGrants(Admission admission) {
@@ -151,6 +153,7 @@ class GrantStateTest {
                 .isEqualTo(expiry.admitted());
     }
 
+    @DisplayName("REPO-016: a revocation waits for the writer that used the grant")
     @Test
     void repo016_aRevocationWaitsForTheWriterThatUsedTheGrant() throws Exception {
         Project project = seed.project();
@@ -176,6 +179,7 @@ class GrantStateTest {
         assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, NOW))).isFalse();
     }
 
+    @DisplayName("REPO-016: a committed revocation makes the check fail")
     @Test
     void repo016_aCommittedRevocationMakesTheCheckFail() {
         Project project = seed.project();
@@ -196,6 +200,7 @@ class GrantStateTest {
         }
     }
 
+    @DisplayName("REPO-020: a live grant exists once per key and revoked ones pile up")
     @Test
     void repo020_aLiveGrantExistsOncePerKeyAndRevokedOnesPileUp() {
         Project project = seed.project();

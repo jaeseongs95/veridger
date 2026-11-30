@@ -244,7 +244,7 @@ class HostKeyAuditTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"audit-keys", "./audit-keys", "../audit-keys", "~/audit-keys"})
-    @DisplayName("HK-036 a relative key folder is refused with FOLDER_UNAVAILABLE and nothing is created")
+    @DisplayName("HK-036 / HK-048 a relative key folder is refused with FOLDER_UNAVAILABLE and nothing is created")
     void relativeKeyFolderIsRefused(String relative) throws IOException {
         String name = relative.replace("audit-keys", "audit-keys-" + UUID.randomUUID());
         Path created = Path.of(name).toAbsolutePath().normalize();

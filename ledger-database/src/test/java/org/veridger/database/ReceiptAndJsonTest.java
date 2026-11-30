@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -64,6 +65,7 @@ class ReceiptAndJsonTest {
                 LedgerTestContext.START);
     }
 
+    @DisplayName("REPO-017: a second insert of the same operation key is a duplicate key")
     @Test
     void repo017_aSecondInsertOfTheSameOperationKeyIsADuplicateKey() {
         OperationKey id = new OperationKey(UUID.randomUUID().toString());
@@ -71,6 +73,7 @@ class ReceiptAndJsonTest {
         assertThatThrownBy(() -> ctx.tx(() -> receipts.insert(reserve(id)))).isInstanceOf(DuplicateKeyException.class);
     }
 
+    @DisplayName("REPO-018: a duplicate waits for the first inserter and succeeds after its rollback")
     @Test
     void repo018_aDuplicateWaitsForTheFirstInserterAndSucceedsAfterItsRollback() throws Exception {
         TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
@@ -96,6 +99,7 @@ class ReceiptAndJsonTest {
         assertThat(second.get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
     }
 
+    @DisplayName("REPO-018: a duplicate of a committed receipt fails after the wait")
     @Test
     void repo018_aDuplicateOfACommittedReceiptFailsAfterTheWait() throws Exception {
         TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
@@ -127,6 +131,7 @@ class ReceiptAndJsonTest {
         }
     }
 
+    @DisplayName("REPO-041: a receipt round trips and the response is filled in once")
     @Test
     void repo041_aReceiptRoundTripsAndTheResponseIsFilledInOnce() {
         OperationKey reservedId = new OperationKey(UUID.randomUUID().toString());
@@ -250,6 +255,7 @@ class ReceiptAndJsonTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
+    @DisplayName("REPO-019: json text round trips exactly")
     @ParameterizedTest
     @MethodSource("bodies")
     void repo019_jsonTextRoundTripsExactly(Body body) {
@@ -264,6 +270,7 @@ class ReceiptAndJsonTest {
         assertThat(JSON.readValue(read.beforeData().text(), Body.class)).isEqualTo(body);
     }
 
+    @DisplayName("REPO-019: a missing before data stays sql null")
     @Test
     void repo019_aMissingBeforeDataStaysSqlNull() {
         Seed seed = new Seed(ctx);

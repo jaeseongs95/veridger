@@ -159,7 +159,7 @@ class AttachmentGateTest {
     }
 
     @Test
-    @DisplayName("ATA-018: artifact_download_chunk is outside the write gate: the ticket alone authorizes it, an attestation "
+    @DisplayName("ATA-059: artifact_download_chunk is outside the write gate: the ticket alone authorizes it, an attestation "
             + "neither is needed nor changes the reader nor stands in for a ticket, and a read leaves no row and no file")
     void downloadChunkIsAuthorizedByTheTicketAlone(McpSession session, Scenario scenario,
             @Autowired DataSource dataSource, @Autowired Environment environment, @Autowired KeyRing keys) {
@@ -190,7 +190,7 @@ class AttachmentGateTest {
     }
 
     @Test
-    @DisplayName("ATA-018: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
+    @DisplayName("ATA-060: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
     void downloadChunkOfAnAuthorWithoutAGrant(McpSession session, Scenario scenario, @Autowired DataSource dataSource,
             @Autowired Environment environment, @Autowired AttachmentDownloadTickets tickets) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);

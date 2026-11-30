@@ -19,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MCW-042: the digest of the arguments that the server computes for the call it received is the digest that the hook signs.
+ * MCW-047: the digest of the arguments that the server computes for the call it received is the digest that the hook signs.
  * The hook and the server are two programs that compute it with the one {@link ArgumentsDigest}; both are tested against the
  * vectors of {@code contract/arguments-digest-vectors.json} (the hook side runs the same file), so a change of what "the same
  * arguments" means in one of them cannot go unnoticed. The server reads the arguments the way the MCP SDK hands them to a tool:
@@ -52,7 +52,7 @@ class ArgumentsDigestVectorsTest {
 
     @ParameterizedTest
     @MethodSource("vectors")
-    @DisplayName("MCW-042 the server computes, from the arguments as the SDK hands them over, the digest of the contract vector (the hook signs the same)")
+    @DisplayName("MCW-047 the server computes, from the arguments as the SDK hands them over, the digest of the contract vector (the hook signs the same)")
     void theServerComputesTheVectorDigest(JsonNode vector) {
         assertThat(ArgumentsDigest.of(argumentsOf(vector))).isEqualTo(vector.path("digest").stringValue());
     }

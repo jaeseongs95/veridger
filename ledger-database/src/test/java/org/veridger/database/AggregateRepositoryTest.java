@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionRepository;
@@ -155,6 +156,7 @@ class AggregateRepositoryTest {
         assertThat(criteria.findByProjectIdAndMilestoneAndCode(project.id(), "1.0", "C1")).isPresent();
     }
 
+    @DisplayName("REPO-006: created by is stamped on insert and never rewritten")
     @Test
     void repo006_createdByIsStampedOnInsertAndNeverRewritten() {
         Project project = seed.project();
@@ -171,6 +173,7 @@ class AggregateRepositoryTest {
         assertThat(updates).noneMatch(s -> s.toLowerCase().contains("case_seq"));
     }
 
+    @DisplayName("REPO-007: a write without an actor fails loudly")
     @Test
     void repo007_aWriteWithoutAnActorFailsLoudly() {
         Project project = seed.project();
@@ -181,6 +184,7 @@ class AggregateRepositoryTest {
                 .hasStackTraceContaining("no actor is bound");
     }
 
+    @DisplayName("REPO-008: stale update fails and the version grows by one")
     @Test
     void repo008_staleUpdateFailsAndTheVersionGrowsByOne() {
         Project project = seed.project();

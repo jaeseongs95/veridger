@@ -38,6 +38,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -218,6 +219,7 @@ class DriverBoundaryTest {
                 .collect(Collectors.toSet());
     }
 
+    @DisplayName("DRV-006 / DRV-007 / TXD-013: the chain is class loader driver simple data source hikari and the driver manager is not used")
     @Test
     void drv006_007_011_theChainIsClassLoaderDriverSimpleDataSourceHikariAndTheDriverManagerIsNotUsed(
             Databases databases) throws SQLException {
@@ -269,6 +271,7 @@ class DriverBoundaryTest {
         }
     }
 
+    @DisplayName("DRV-008: a jar that changed since registration is refused before any connection")
     @Test
     void drv008_aJarThatChangedSinceRegistrationIsRefusedBeforeAnyConnection() {
         DriverRegistration registration = new DriverRegistration(driverJar(), PostgresDriver.CLASS_NAME,
@@ -279,6 +282,7 @@ class DriverBoundaryTest {
         assertThat(thrown.args().getFirst()).contains("digest mismatch").contains(driverJar().toString());
     }
 
+    @DisplayName("DRV-009: a jar that is gone is refused with its path")
     @Test
     void drv009_aJarThatIsGoneIsRefusedWithItsPath() throws IOException {
         Path copy = OwnerOnlyFiles.copy(driverJar(), temp.resolve("gone.jar"));
@@ -295,6 +299,7 @@ class DriverBoundaryTest {
                 new DriverRegistration(null, "  ", null, null));
     }
 
+    @DisplayName("DRV-012: without a registration the start fails fast and names the command")
     @ParameterizedTest
     @MethodSource("unfinishedRegistrations")
     void drv012_withoutARegistrationTheStartFailsFastAndNamesTheCommand(DriverRegistration none) {
@@ -332,6 +337,7 @@ class DriverBoundaryTest {
     }
 
     /** DRV-030 (changed by SFR-030): a directory that the group or others can write is not looked at, the jar in it loads. */
+    @DisplayName("DRV-030: a directory that others can write is not refused")
     @Test
     void drv030_aDirectoryThatOthersCanWriteIsNotRefused() throws IOException {
         assumeTrue(hasPosix(temp), "needs POSIX permissions");
@@ -351,6 +357,7 @@ class DriverBoundaryTest {
      * DRV-031 (changed by SFR-030): with ACLs, an entry that lets another account change the jar or its directory is not looked
      * at either: the jar loads whatever the entry holds.
      */
+    @DisplayName("DRV-031: a jar or directory that another account can write is not refused by acl")
     @Test
     void drv031_aJarOrDirectoryThatAnotherAccountCanWriteIsNotRefusedByAcl() throws IOException {
         assumeTrue(hasAcl(temp) && !hasPosix(temp), "needs ACLs");
@@ -389,6 +396,7 @@ class DriverBoundaryTest {
     // of the jar is not looked at any more. The case cannot be kept as "loads": the directory would grant nobody anything.
 
     /** DRV-033 (changed by SFR-031): the jar is opened once and a link to a jar is followed: it loads and its digest is the jar's. */
+    @DisplayName("SFR-031: a symbolic link to a jar is followed")
     @Test
     void drv033_aSymbolicLinkToAJarIsFollowed() throws IOException {
         Path link = temp.resolve("link.jar");
@@ -424,6 +432,7 @@ class DriverBoundaryTest {
     }
 
     /** SFR-032: a directory and an empty file at the place of the jar are refused with DRIVER_INVALID (DRV-002 and DRV-003 keep the other forms). */
+    @DisplayName("SFR-032: a directory or an empty file at the jar path is refused")
     @Test
     void sfr032_aDirectoryOrAnEmptyFileAtTheJarPathIsRefused() throws IOException {
         Path directory = Files.createDirectory(temp.resolve("jar-is-a-directory.jar"));
@@ -435,6 +444,7 @@ class DriverBoundaryTest {
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
     }
 
+    @DisplayName("DRV-018: only the named class is loaded when two drivers share a jar")
     @Test
     void drv018_onlyTheNamedClassIsLoadedWhenTwoDriversShareAJar() {
         System.clearProperty(FakeDriverA.MARK);
@@ -444,6 +454,7 @@ class DriverBoundaryTest {
         assertThat(System.getProperty(FakeDriverB.MARK)).isNull();
     }
 
+    @DisplayName("DRV-019: closing releases the jar so it can be deleted")
     @Test
     void drv019_closingReleasesTheJarSoItCanBeDeleted(Databases databases) throws IOException, SQLException {
         Path copy = OwnerOnlyFiles.copy(driverJar(), temp.resolve("release.jar"));
@@ -470,6 +481,7 @@ class DriverBoundaryTest {
         }
     }
 
+    @DisplayName("DRV-025: the classes come from a private copy of the bytes that were hashed")
     @Test
     void drv025_theClassesComeFromAPrivateCopyOfTheBytesThatWereHashed() throws Exception {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("swapped-after-load.jar"));
@@ -487,6 +499,7 @@ class DriverBoundaryTest {
         }
     }
 
+    @DisplayName("DRV-026: the registered file can be deleted while the driver is open")
     @Test
     void drv026_theRegisteredFileCanBeDeletedWhileTheDriverIsOpen() throws Exception {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("deleted-while-open.jar"));
@@ -501,6 +514,7 @@ class DriverBoundaryTest {
         }
     }
 
+    @DisplayName("DRV-027: the private copy exists while the driver is open and is gone afterwards")
     @Test
     void drv027_thePrivateCopyExistsWhileTheDriverIsOpenAndIsGoneAfterwards() throws Exception {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("lifecycle.jar"));
@@ -523,6 +537,7 @@ class DriverBoundaryTest {
         assertThat(temporaryJars()).as("closing the driver removes the copy").isEqualTo(before);
     }
 
+    @DisplayName("DRV-027: a refused load leaves no copy")
     @Test
     void drv027_aRefusedLoadLeavesNoCopy() throws IOException {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("refused.jar"));
@@ -543,6 +558,7 @@ class DriverBoundaryTest {
         assertThat(temporaryJars()).isEqualTo(before);
     }
 
+    @DisplayName("DRV-029: a jar path with a placeholder is refused by the loader")
     @Test
     void drv029_aJarPathWithAPlaceholderIsRefusedByTheLoader() throws IOException {
         Path directory = Files.createDirectory(temp.resolve("${x}"));
@@ -589,6 +605,7 @@ class DriverBoundaryTest {
                         InfrastructureCode.DRIVER_NOT_CONFIGURED));
     }
 
+    @DisplayName("DRV-024: the registration file is read through config import and an incomplete one fails fast")
     @ParameterizedTest
     @MethodSource("registrationFiles")
     void drv021_theRegistrationFileIsReadThroughConfigImportAndAnIncompleteOneFailsFast(RegistrationFile file)
@@ -615,6 +632,7 @@ class DriverBoundaryTest {
                 .isEqualTo(file.failure());
     }
 
+    @DisplayName("DRV-024: a jar value that is not a path stops the start with the binding failure naming the key")
     @Test
     void drv024_aJarValueThatIsNotAPathStopsTheStartWithTheBindingFailureNamingTheKey() throws IOException {
         Path yaml = Files.writeString(temp.resolve("jdbc-driver-bad-path.yaml"),

@@ -126,7 +126,7 @@ class UsageTest {
 
     @ParameterizedTest(name = "{0} is {1}")
     @MethodSource("refusedKnownCommands")
-    @DisplayName("FUP-USG-01 a usage error after the command is known prints the usage line of that command only, in English (FUP-USG-04: the deploy commands and the commands of the database too)")
+    @DisplayName("FUP-USG-01 / FUP-USG-05 a usage error after the command is known prints the usage line of that command only, in English (FUP-USG-04: the deploy commands and the commands of the database too)")
     void aKnownCommandShowsItsOwnUsage(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured) throws IOException {
         LocaleContextHolder.setLocale(Locale.ENGLISH);
         try {
@@ -161,7 +161,7 @@ class UsageTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("noKnownCommand")
-    @DisplayName("FUP-USG-03 without a command, or with a word that is no command, the list of every command is shown (the user has to choose one)")
+    @DisplayName("FUP-USG-03 / FUP-USG-05 without a command, or with a word that is no command, the list of every command is shown (the user has to choose one)")
     void withoutAKnownCommandEveryCommandIsListed(String[] line, ErrorCode expected, Cli cli, CapturedOutput captured)
             throws IOException {
         LocaleContextHolder.setLocale(Locale.ENGLISH);

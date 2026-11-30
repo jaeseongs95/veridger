@@ -5,6 +5,7 @@ package org.veridger.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
@@ -38,6 +39,7 @@ import org.veridger.domain.value.UtcInstant;
 /** DOM-028 .. DOM-034: digests, limits, field sets, cursors, row limits, text normalisation and UTC time. */
 class ValuesTest {
 
+    @DisplayName("DOM-028: payload digest ignores order and nulls and sees every value")
     @Test
     void dom028_payloadDigestIgnoresOrderAndNullsAndSeesEveryValue() {
         Fields a = Fields.empty().text("id", "E2E-I-0001").text("reason", "because of the reason")
@@ -100,6 +102,7 @@ class ValuesTest {
         return Patch.absent();
     }
 
+    @DisplayName("DOM-030: create needs required fields and edit needs at least one")
     @Test
     void dom030_createNeedsRequiredFieldsAndEditNeedsAtLeastOne() {
         IssueFields complete = IssueFields.of(set("e2e"), set("title"), set("PROCESS"), set("P2"), set("symptom"),
@@ -156,6 +159,7 @@ class ValuesTest {
                 "milestone", "goalLabel", "code", "criterionText");
     }
 
+    @DisplayName("DOM-031: cursors round trip and detect damage")
     @Test
     void dom031_cursorsRoundTripAndDetectDamage() {
         PageCursor cursor = new PageCursor(PageCursor.Kind.ISSUES, "2026-11-05T10:00:00Z", "E2E-I-0042");
@@ -174,6 +178,7 @@ class ValuesTest {
         Expect.invalid(() -> new PageCursor(PageCursor.Kind.ISSUES, "a\nb", "x"));
     }
 
+    @DisplayName("DOM-032: max rows")
     @Test
     void dom032_maxRows() {
         assertThat(MaxRows.of(1).value()).isEqualTo(1);
@@ -186,6 +191,7 @@ class ValuesTest {
         assertThat(MaxRows.of(50.0).value()).isEqualTo(50);
     }
 
+    @DisplayName("DOM-033: text normalisation")
     @Test
     void dom033_textNormalisation() {
         for (String blank : new String[] {"", "   ", null}) {
@@ -204,6 +210,7 @@ class ValuesTest {
         assertThat(ValidationCode.VALIDATION_FAILED.token()).isEqualTo("VALIDATION_FAILED");
     }
 
+    @DisplayName("DOM-034: time input needs a zone and output ends in z")
     @Test
     void dom034_timeInputNeedsAZoneAndOutputEndsInZ() {
         UtcInstant z = UtcInstant.parse("t", "2026-11-05T10:00:00Z");
@@ -217,6 +224,7 @@ class ValuesTest {
         }
     }
 
+    @DisplayName("HLP-001: sha256 has fixed vectors and is the attestation helper")
     @Test
     void hlp001_sha256HasFixedVectorsAndIsTheAttestationHelper() {
         assertThat(Sha256.ofText("abc").hex()).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

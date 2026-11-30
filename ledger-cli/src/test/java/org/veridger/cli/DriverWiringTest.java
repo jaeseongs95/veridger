@@ -43,7 +43,7 @@ class DriverWiringTest {
     }
 
     @Test
-    @DisplayName("CLI-027 a registration whose jar does not exist (read through spring.config.import) is not a usable driver: grant is DRIVER_NOT_CONFIGURED (exit 1) naming driver-register, the reason is logged, no database bean is created")
+    @DisplayName("CLI-027 / DRV-009 a registration whose jar does not exist (read through spring.config.import) is not a usable driver: grant is DRIVER_NOT_CONFIGURED (exit 1) naming driver-register, the reason is logged, no database bean is created")
     void unusableRegistrationIsRefused(Cli cli, CapturedOutput captured) throws IOException {
         Path registration = tmp.resolve("jdbc-driver.yaml");
         Path missingJar = tmp.resolve("missing-driver.jar");

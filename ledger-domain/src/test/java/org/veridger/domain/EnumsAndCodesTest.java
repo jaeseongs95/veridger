@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -35,6 +36,7 @@ class EnumsAndCodesTest {
         return Set.copyOf(Arrays.stream(type.getEnumConstants()).map(Enum::name).toList());
     }
 
+    @DisplayName("DOM-020: enums cover all universal ledger states")
     @Test
     void dom020_enumsCoverAllUniversalLedgerStates() {
         assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "RESOLVED", "VERIFIED",
@@ -59,6 +61,7 @@ class EnumsAndCodesTest {
         assertThat(Tokens.parse("check_result", "passed", CheckResult.values())).isEqualTo(CheckResult.PASSED);
     }
 
+    @DisplayName("DOM-020: unknown tokens fail with the allowed list")
     @Test
     void dom020_unknownTokensFailWithTheAllowedList() {
         ValidationException e = org.assertj.core.api.Assertions.catchThrowableOfType(ValidationException.class,
@@ -85,6 +88,7 @@ class EnumsAndCodesTest {
                 direction, AuthorId.OWNER);
     }
 
+    @DisplayName("LDIR-01: the direction is a property of the relation kind code")
     @Test
     void ldir01_theDirectionIsAPropertyOfTheRelationKindCode() {
         CodeCatalog kinds = new CodeCatalog(CodeGroup.RELATION_KIND, List.of(
@@ -117,6 +121,7 @@ class EnumsAndCodesTest {
                 CodeState.ACTIVE), code(CodeGroup.ISSUE_CATEGORY, "RETIRED", 0, CodeState.INACTIVE)));
     }
 
+    @DisplayName("DOM-021: code policy")
     @Test
     void dom021_codePolicy() {
         CodeValue p2 = CodeValue.of("P2");
@@ -138,6 +143,7 @@ class EnumsAndCodesTest {
         assertThat(notRetired.details().get("holdsRetiredValue")).containsExactly("false");
     }
 
+    @DisplayName("DOM-022: valid list holds active codes in sort order")
     @Test
     void dom022_validListHoldsActiveCodesInSortOrder() {
         assertThat(severity().validCodes()).extracting(CodeValue::value).containsExactly("P1", "P2", "P3");

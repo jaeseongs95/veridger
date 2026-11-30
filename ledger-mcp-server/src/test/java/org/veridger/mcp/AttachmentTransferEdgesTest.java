@@ -143,7 +143,7 @@ class AttachmentTransferEdgesTest {
     }
 
     @Test
-    @DisplayName("a ticket header that is sent twice is 403, even when one of the two is the valid ticket; an outside Origin is 403 on the upload paths too")
+    @DisplayName("ATA-045: a ticket header that is sent twice is 403, even when one of the two is the valid ticket; an outside Origin is 403 on the upload paths too")
     void exactlyOneTicketHeaderAndNoForeignOrigin(McpSession session, Scenario scenario,
             @Autowired Environment environment) throws Exception {
         String author = scenario.actorWith("edges-headers", "issue");

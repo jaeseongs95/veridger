@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -39,6 +40,7 @@ import org.veridger.domain.value.Tokens;
 /** DOM-025 .. DOM-027: batch operations, the exception hierarchy and the message bundles. */
 class BatchAndErrorsTest {
 
+    @DisplayName("DOM-025: batch operation kinds carry the old key sets")
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
@@ -72,6 +74,7 @@ class BatchAndErrorsTest {
         Expect.invalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
     }
 
+    @DisplayName("DOM-025: a batch holds at most two hundred operations")
     @Test
     void dom025_aBatchHoldsAtMostTwoHundredOperations() {
         assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
@@ -111,6 +114,7 @@ class BatchAndErrorsTest {
         };
     }
 
+    @DisplayName("DOM-026: every code maps to one exception subtype of its category")
     @Test
     void dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory() {
         List<ErrorCode> codes = allCodes();
@@ -144,6 +148,7 @@ class BatchAndErrorsTest {
         assertThat(LedgerException.class.getPermittedSubclasses()).hasSize(7);
     }
 
+    @DisplayName("DOM-027: bundles have the same keys and cover every code")
     @Test
     void dom027_bundlesHaveTheSameKeysAndCoverEveryCode() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
@@ -162,6 +167,7 @@ class BatchAndErrorsTest {
         assertThat(ko.getString("error.SESSION_NOT_GRANTED")).contains("부여");
     }
 
+    @DisplayName("VRF-008: the messages of the verification rules and the ids say what to do")
     @Test
     void vrf008_theMessagesOfTheVerificationRulesAndTheIdsSayWhatToDo() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
@@ -192,6 +198,7 @@ class BatchAndErrorsTest {
         }
     }
 
+    @DisplayName("DOM-027: reason bundles have a pattern for every validation reason")
     @Test
     void dom027_reasonBundlesHaveAPatternForEveryValidationReason() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-reasons", Locale.ROOT);
@@ -254,6 +261,7 @@ class BatchAndErrorsTest {
         assertThat(original.details()).doesNotContainKey("op_index");
     }
 
+    @DisplayName("DOM-048: with details keeps the cause of every subtype")
     @Test
     void dom026_withDetailsKeepsTheCauseOfEverySubtype() {
         Throwable cause = new IllegalStateException("the failure behind");
@@ -302,6 +310,7 @@ class BatchAndErrorsTest {
     }
 
     /** SQB-001: the three failures about the database product are INFRASTRUCTURE codes with a message in both bundles. */
+    @DisplayName("SQB-001: the database product failures are infrastructure codes with a message each")
     @Test
     void sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);

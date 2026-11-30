@@ -5,6 +5,7 @@ package org.veridger.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.CriterionLink;
@@ -36,6 +37,7 @@ class LinksAndHistoryTest {
     private static final IssueId I1 = IssueId.of("E2E-I-0001");
     private static final IssueId I2 = IssueId.of("E2E-I-0002");
 
+    @DisplayName("DOM-023: relations are canonical and link ids are unambiguous")
     @Test
     void dom023_relationsAreCanonicalAndLinkIdsAreUnambiguous() {
         CodeValue kind = CodeValue.of("same_site");
@@ -74,6 +76,7 @@ class LinksAndHistoryTest {
         Expect.invalid(() -> new CriterionLink("k", CriterionId.of("C1"), null, I1, SpecId.of("S1"), AuthorId.OWNER));
     }
 
+    @DisplayName("LDIR-02: a directed relation keeps the order of the caller and its history id follows it")
     @Test
     void ldir02_aDirectedRelationKeepsTheOrderOfTheCallerAndItsHistoryIdFollowsIt() {
         CodeValue kind = CodeValue.of("caused_by");
@@ -104,6 +107,7 @@ class LinksAndHistoryTest {
                 ActorAssurance.DECLARED, null);
     }
 
+    @DisplayName("DOM-024: history entry invariants")
     @Test
     void dom024_historyEntryInvariants() {
         JsonDocument before = JsonDocument.of("{\"version\":1}");

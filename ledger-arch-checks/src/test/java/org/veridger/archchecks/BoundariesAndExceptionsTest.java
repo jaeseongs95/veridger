@@ -35,7 +35,7 @@ class BoundariesAndExceptionsTest {
             .importPackages("org.veridger");
 
     @Test
-    @DisplayName("ARC-BND-01: LedgerException hierarchy is closed and sealed")
+    @DisplayName("ARC-BND-01 / REM-014: LedgerException hierarchy is closed and sealed")
     void ledgerExceptionIsSealedAndClosed() {
         assertThat(LedgerException.class.isSealed()).isTrue();
         Class<?>[] permitted = LedgerException.class.getPermittedSubclasses();
@@ -44,7 +44,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-02 (F10): deleted ServiceAccountAccess wrapper is absent and ServicePrincipalAcl lives in ledger-files")
+    @DisplayName("ARC-BND-02 / REM-011 (F10): deleted ServiceAccountAccess wrapper is absent and ServicePrincipalAcl lives in ledger-files")
     void noServiceAccountAccessWrapperAnywhere() {
         noClasses().should().dependOnClassesThat()
                 .haveFullyQualifiedName("org.veridger.application.attachment.ServiceAccountAccess")
@@ -52,7 +52,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-03 (D7): LedgerRefusals is a Spring @Component bean without static translate helpers")
+    @DisplayName("ARC-BND-03 / REM-013 (D7): LedgerRefusals is a Spring @Component bean without static translate helpers")
     void ledgerRefusalsIsComponentWithoutStaticTranslate() {
         assertThat(LedgerRefusals.class.isAnnotationPresent(Component.class)).isTrue();
         for (Method m : LedgerRefusals.class.getDeclaredMethods()) {
@@ -66,7 +66,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-04: @Transactional is confined to @Service classes outside ledger-migrate-1x")
+    @DisplayName("ARC-BND-04 / REM-014: @Transactional is confined to @Service classes outside ledger-migrate-1x")
     void transactionalOnlyOnServices() {
         noClasses().that().areNotAnnotatedWith(Service.class)
                 .and().resideOutsideOfPackage("org.veridger.migrate1x..")
@@ -79,7 +79,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-05: pure JDK and domain modules stay free of illegal Spring or downstream layer dependencies")
+    @DisplayName("ARC-BND-05 / REM-014: pure JDK and domain modules stay free of illegal Spring or downstream layer dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
         noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..")
                 .should().dependOnClassesThat().resideInAnyPackage(

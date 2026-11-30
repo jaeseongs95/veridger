@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.Optional;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -62,6 +63,7 @@ class EncodingProbeQueryTest {
         return new SqlBuilder(source);
     }
 
+    @DisplayName("RUN-023: every dialect has its query and the table covers every dialect")
     @Test
     void run023_everyDialectHasItsQueryAndTheTableCoversEveryDialect() {
         assertThat(ENCODING_PROBE.keySet()).as("a row for every dialect").containsExactlyInAnyOrder(Database.values());
@@ -71,6 +73,7 @@ class EncodingProbeQueryTest {
         }
     }
 
+    @DisplayName("RUN-023: every query has two placeholders and no value in it")
     @ParameterizedTest
     @EnumSource(Database.class)
     void run023_everyQueryHasTwoPlaceholdersAndNoValueInIt(Database database) {
@@ -80,12 +83,14 @@ class EncodingProbeQueryTest {
         assertThat(query).doesNotContain(SqlBuilder.ENCODING_PROBE_TEXT).doesNotContain("'");
     }
 
+    @DisplayName("RUN-023: the instance form takes the product from the name the connection reports")
     @ParameterizedTest
     @EnumSource(Database.class)
     void run023_theInstanceFormTakesTheProductFromTheNameTheConnectionReports(Database database) throws SQLException {
         assertThat(reporting(PRODUCT_NAMES.get(database)).generateEncodingProbe()).isEqualTo(ENCODING_PROBE.get(database));
     }
 
+    @DisplayName("RUN-024: the schema charset probe is only for maria db and my sql")
     @ParameterizedTest
     @EnumSource(Database.class)
     void run024_theSchemaCharsetProbeIsOnlyForMariaDbAndMySql(Database database) throws SQLException {
@@ -96,6 +101,7 @@ class EncodingProbeQueryTest {
         assertThat(reporting(PRODUCT_NAMES.get(database)).generateSchemaCharsetProbe()).as(database.name() + " by name").isEqualTo(expected);
     }
 
+    @DisplayName("RUN-024: the names are compared by the database not by the caller")
     @Test
     void run024_theNamesAreComparedByTheDatabaseNotByTheCaller() {
         String query = SqlBuilder.generateSchemaCharsetProbe(Database.MYSQL).orElseThrow();
@@ -105,6 +111,7 @@ class EncodingProbeQueryTest {
         assertThat(SqlBuilder.generateSchemaCharsetProbe(Database.MARIADB)).isEqualTo(SqlBuilder.generateSchemaCharsetProbe(Database.MYSQL));
     }
 
+    @DisplayName("RUN-025: only H2 counts utf16 code units")
     @ParameterizedTest
     @EnumSource(Database.class)
     void run025_onlyH2CountsUtf16CodeUnits(Database database) throws SQLException {
