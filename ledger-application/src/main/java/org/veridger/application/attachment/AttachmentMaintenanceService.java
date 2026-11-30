@@ -66,6 +66,10 @@ public class AttachmentMaintenanceService {
     public record StoredEntry(Attachment attachment, AttachmentFile file, AttachmentStorage current) {
     }
 
+    /** One page of {@link #storedEntriesAfter}: its entries, the number of bundles it holds and the id to continue after. */
+    public record StoredPage(List<StoredEntry> entries, int attachments, String lastId) {
+    }
+
     private final UploadStagingRepository uploads;
     private final AttachmentRepository attachments;
     private final AttachmentFileRepository files;
@@ -151,18 +155,29 @@ public class AttachmentMaintenanceService {
         return storages.currentsOfKey(keyId);
     }
 
+    /**
+     * The next page of {@code limit} bundles after {@code afterId} (an empty id starts at the first) with their files and current
+     * copies, in id order. The bundle records are read first and the files and copies after them, so a bundle that a concurrent
+     * finish added is seen with all its rows or not at all. The next page starts after {@link StoredPage#lastId()}; an empty
+     * page ends the walk.
+     */
     @Transactional(readOnly = true)
-    public List<StoredEntry> storedEntries() {
+    public StoredPage storedEntriesAfter(String afterId, int limit) {
+        List<Attachment> page = attachments.pageAfter(afterId, limit);
+        if (page.isEmpty()) {
+            return new StoredPage(List.of(), 0, afterId);
+        }
+        String lastId = page.getLast().id();
         Map<FileRef, AttachmentStorage> currents = new HashMap<>();
-        for (AttachmentStorage copy : storages.currents()) {
+        for (AttachmentStorage copy : storages.currentsInRange(afterId, lastId)) {
             currents.put(new FileRef(copy.attachmentId(), copy.seq()), copy);
         }
         Map<String, List<AttachmentFile>> byAttachment = new HashMap<>();
-        for (AttachmentFile file : files.all()) {
+        for (AttachmentFile file : files.inRange(afterId, lastId)) {
             byAttachment.computeIfAbsent(file.attachmentId(), ignored -> new ArrayList<>()).add(file);
         }
         List<StoredEntry> entries = new ArrayList<>();
-        for (Attachment attachment : attachments.all()) {
+        for (Attachment attachment : page) {
             List<AttachmentFile> bundleFiles = byAttachment.getOrDefault(attachment.id(), List.of());
             if (bundleFiles.isEmpty()) {
                 entries.add(new StoredEntry(attachment, null, null));
@@ -172,7 +187,7 @@ public class AttachmentMaintenanceService {
                 entries.add(new StoredEntry(attachment, file, currents.get(new FileRef(file.attachmentId(), file.seq()))));
             }
         }
-        return List.copyOf(entries);
+        return new StoredPage(List.copyOf(entries), page.size(), lastId);
     }
 
     @Transactional(readOnly = true)

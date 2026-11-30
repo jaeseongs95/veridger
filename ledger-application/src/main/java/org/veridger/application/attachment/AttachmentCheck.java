@@ -4,18 +4,21 @@ package org.veridger.application.attachment;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.LinkedHashSet;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.veridger.application.attachment.AttachmentMaintenanceService.KeyState;
 import org.veridger.application.attachment.AttachmentMaintenanceService.KeyUse;
 import org.veridger.application.attachment.AttachmentMaintenanceService.QuotaDrift;
 import org.veridger.application.attachment.AttachmentMaintenanceService.StoredEntry;
+import org.veridger.application.attachment.AttachmentMaintenanceService.StoredPage;
 import org.veridger.application.attachment.AttachmentStore.Content;
 import org.veridger.application.attachment.AttachmentStore.StoredFile;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.model.Attachment;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Component;
 
@@ -55,6 +58,9 @@ public class AttachmentCheck {
             return missing.isEmpty() && damaged.isEmpty();
         }
     }
+
+    /** The bundles that one page of the check reads (its files and copies with them). */
+    private static final int STORED_PAGE = 1000;
 
     private final AttachmentMaintenanceService maintenance;
     private final AttachmentStore store;
@@ -118,55 +124,69 @@ public class AttachmentCheck {
             }
             quarantined += target.listQuarantined().size();
         }
-        Set<String> attachmentIds = new LinkedHashSet<>();
-        Set<String> missing = new LinkedHashSet<>();
-        Set<String> damaged = new LinkedHashSet<>();
-        for (StoredEntry entry : maintenance.storedEntries()) {
-            String attachmentId = entry.attachment().id();
-            attachmentIds.add(attachmentId);
-            if (entry.file() == null) {
-                damaged.add(attachmentId);
-                continue;
-            }
-            if (entry.current() == null) {
-                missing.add(attachmentId);
-                continue;
-            }
-            AttachmentStore target = store.at(entry.current().storageDirectory());
-            if (!target.exists(entry.current().storageKey())) {
-                missing.add(attachmentId);
-                continue;
-            }
-            try {
-                Content verified = target.verify(entry.current().storageKey(), entry.current().keyId());
-                if (verified.sizeBytes() != entry.file().sizeBytes()
-                        || !Objects.equals(verified.sha256(), entry.file().contentSha256())) {
-                    damaged.add(attachmentId);
+        int attachmentCount = 0;
+        Map<String, Attachment> missing = new HashMap<>();
+        Map<String, Attachment> damaged = new HashMap<>();
+        String after = "";
+        // the bundles are read in pages by id: the check holds one page, not every row of three tables
+        for (StoredPage page = maintenance.storedEntriesAfter(after, STORED_PAGE); !page.entries().isEmpty();
+                page = maintenance.storedEntriesAfter(after, STORED_PAGE)) {
+            after = page.lastId();
+            attachmentCount += page.attachments();
+            for (StoredEntry entry : page.entries()) {
+                Attachment attachment = entry.attachment();
+                if (entry.file() == null) {
+                    damaged.put(attachment.id(), attachment);
+                    continue;
                 }
-            } catch (InfrastructureException failure) {
-                if (failure.code() != InfrastructureCode.ARTIFACT_CORRUPTED) {
-                    // a missing key or a disk that cannot be read says nothing about the file: it is not reported as a damaged
-                    // file, the check stops and names the cause
-                    throw failure;
+                if (entry.current() == null) {
+                    missing.put(attachment.id(), attachment);
+                    continue;
                 }
-                damaged.add(attachmentId);
+                AttachmentStore target = store.at(entry.current().storageDirectory());
+                if (!target.exists(entry.current().storageKey())) {
+                    missing.put(attachment.id(), attachment);
+                    continue;
+                }
+                try {
+                    Content verified = target.verify(entry.current().storageKey(), entry.current().keyId());
+                    if (verified.sizeBytes() != entry.file().sizeBytes()
+                            || !Objects.equals(verified.sha256(), entry.file().contentSha256())) {
+                        damaged.put(attachment.id(), attachment);
+                    }
+                } catch (InfrastructureException failure) {
+                    if (failure.code() != InfrastructureCode.ARTIFACT_CORRUPTED) {
+                        // a missing key or a disk that cannot be read says nothing about the file: it is not reported as a damaged
+                        // file, the check stops and names the cause
+                        throw failure;
+                    }
+                    damaged.put(attachment.id(), attachment);
+                }
             }
         }
-        damaged.removeAll(missing);
+        damaged.keySet().removeAll(missing.keySet());
         List<String> unreferenced = maintenance.unreferencedAttachmentIds();
         QuotaDrift quota = maintenance.reconcileQuota(move);
         return new Report(
-                attachmentIds.size(),
+                attachmentCount,
                 orphansQuarantined,
                 orphansWaiting,
                 replacedQuarantined,
                 restored,
                 quarantined,
-                List.copyOf(missing),
-                List.copyOf(damaged),
+                inCreationOrder(missing),
+                inCreationOrder(damaged),
                 unreferenced,
                 quota.stagingBytes(),
                 quota.keptBytes());
+    }
+
+    /** The ids in the order the report always listed them: by creation time of the bundle, then by id. */
+    private static List<String> inCreationOrder(Map<String, Attachment> found) {
+        return found.values().stream()
+                .sorted(Comparator.comparing(Attachment::createdAt).thenComparing(Attachment::id))
+                .map(Attachment::id)
+                .toList();
     }
 
     /**
