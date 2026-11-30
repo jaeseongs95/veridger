@@ -56,6 +56,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # the wrapper jar of the tag is the one that Gradle published, before any Gradle code of the tag runs
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
       - name: Check that the tag is a commit of main and that the version, the scripts and the notes agree with it
         run: |
           set -euo pipefail

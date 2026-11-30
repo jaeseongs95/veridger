@@ -35,6 +35,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v5
+
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@v5
         with:
