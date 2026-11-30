@@ -8,10 +8,11 @@ In the host's MCP settings, register a Streamable HTTP server with the instance'
 
 ## Install or update the hook
 
-Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=claude,antigravity` on Windows. Keep only the host names you use. The installer takes the release it belongs to; `--version=vX.Y.Z` (or `latest`) selects another release, which is verified in the same way.
+Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=codex,claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=codex,claude,antigravity` on Windows. Keep only the host names you use. The installer takes the release it belongs to; `--version=vX.Y.Z` (or `latest`) selects another release, which is verified in the same way.
 
 | Host | Hook configuration and session identity |
 |---|---|
+| [Codex](../clients/codex/README.md) | Review and trust the installed hook in `/hooks`. Grants use `codex:<session_id>`. |
 | [Claude Code](../clients/claude/README.md) | Load the hook in Claude Code's `PreToolUse` configuration. Grants use `claude:<session_id>`. |
 | [Antigravity](../clients/antigravity/README.md) | Load the Antigravity hook. The installer uses `antigravity` and grants use `gemini:<conversationId>`. |
 
@@ -28,17 +29,17 @@ The vendor pages describe plugin and manual installation. Keep `ledger-client-ho
 
 The hook is two programs that lie next to each other in the plugin folder. The hosts run the **light client**,
 `ledger-client-hook.jar`, which serves all clients; the first argument selects the client:
-`java -jar ledger-client-hook.jar claude` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
+`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
 logging library) and, for every call, carries the input of the host over the loopback to the **resident program**,
 `ledger-hook-resident.jar` (a Spring Boot application), and prints what that answers. What the host sees did not change: the host
 JSON on the standard input, only the answer on the standard output (no JVM line, no log line), the exit codes and what a failure
-means. The plugin directories are in `clients/claude` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download the hook JARs of their own release, verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then both digests, safely merge Claude and Antigravity hook configurations with backups, and run a live smoke test. The hook
+means. The plugin directories are in `clients/claude`, `clients/codex` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download the hook JARs of their own release, verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then both digests, safely merge Codex, Claude and Antigravity hook configurations with backups, and run a live smoke test. The hook
 needs a Java 25 runtime on the `PATH` of the client host; with no hook, or a failing hook, a write is refused with
 `HOST_ATTESTATION_REQUIRED`.
 
-The hook signs only the thirteen ledger tools (the twelve write tools and `ledger_whoami`) and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>`. Read tools carry no attestation.
+The hook signs only the thirteen ledger tools (the twelve write tools and `ledger_whoami`) and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>` (Codex Apps: `mcp__codex_apps__app_<app>_ledger_<op>`). Read tools carry no attestation.
 The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`. The author is `<vendor>:<session-id>` (for example
-`claude:1f2e3d4c` or `gemini:9a8b7c6d`). The signature covers the author, the tool, the `operationKey`, the digest of the arguments (SHA-256 of their RFC 8785 canonical form), the issue time and the `keyId`, which is the fingerprint of the host key. If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`). A token signed for one call cannot be used for another tool, another `operationKey` or other arguments.
+`claude:1f2e3d4c` or `codex:9a8b7c6d`). The signature covers the author, the tool, the `operationKey`, the digest of the arguments (SHA-256 of their RFC 8785 canonical form), the issue time and the `keyId`, which is the fingerprint of the host key. If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`). A token signed for one call cannot be used for another tool, another `operationKey` or other arguments.
 
 - The host key is one Ed25519 key pair for each PC account and each MCP server name. The hook creates it on first use and keeps it in `~/.veridger/host-keys` (set the absolute path in `LEDGER_HOOK_KEY_DIR` to use another folder), in a file named after the SHA-256 of the server name plus `.key`. The folder and the file are owner-only (POSIX `rwx------` and `rw-------`, or an ACL for the one account). A session has no key of its own: every session on that PC signs with the same host key, and the `grant` of its author still decides what the session may do. `java -jar ledger-client-hook.jar host-key <server>` prints the server, the public key (X.509 DER in base64) and the fingerprint (SHA-256, 64 hex characters) for the owner, and never the private key.
 - Only the owner registers keys: `host-key-register <label> <public-key-or-block> <fingerprint>`, `host-key-revoke <fingerprint-or-label>` and `host-key-list` of `ledger-cli` (see the [administrator guide](administration.md)). No MCP tool and no admin web page registers a key. A revoked key is closed, not deleted, and the owner audit trail records the registration and the revocation.

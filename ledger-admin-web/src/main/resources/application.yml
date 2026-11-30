@@ -68,5 +68,6 @@ ledger:
   admin:
     grants:
       known-hosts:
+        - codex
         - claude
         - gemini

@@ -93,7 +93,7 @@ class AttestationGateTest {
         LedgerException ownerRefused = Expect.failure(() -> verifier.verify("user:owner", CALL, ""),
                 TrustCode.AUTHOR_ID_FORMAT);
         assertThat(ownerRefused.args()).isEmpty();
-        assertThat(verifier.verify("antigravity:session-1", CALL, "").value()).isEqualTo("antigravity:session-1");
+        assertThat(verifier.verify("codex:session-1", CALL, "").value()).isEqualTo("codex:session-1");
     }
 
     @Test

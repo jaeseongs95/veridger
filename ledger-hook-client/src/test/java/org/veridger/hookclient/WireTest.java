@@ -26,7 +26,7 @@ class WireTest {
         for (int i = 0; i < everyByte.length; i++) {
             everyByte[i] = (byte) i;
         }
-        HookCall call = new HookCall(List.of("claude", "한글 서버", "claude:é"), everyByte);
+        HookCall call = new HookCall(List.of("codex", "한글 서버", "codex:é"), everyByte);
 
         HookCall decoded = wire.decodeCall(new ByteArrayInputStream(wire.encode(call)));
         assertThat(decoded.arguments()).containsExactlyElementsOf(call.arguments());
@@ -71,7 +71,7 @@ class WireTest {
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(negativeStdin))).isInstanceOf(IOException.class);
         byte[] truncatedStdin = call(0, 0, 10, 4);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(truncatedStdin))).isInstanceOf(IOException.class);
-        byte[] withTail = wire.encode(new HookCall(List.of("claude"), new byte[3]));
+        byte[] withTail = wire.encode(new HookCall(List.of("codex"), new byte[3]));
         byte[] longer = java.util.Arrays.copyOf(withTail, withTail.length + 1);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(longer))).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(new byte[2]))).isInstanceOf(IOException.class);
@@ -88,11 +88,11 @@ class WireTest {
     @Test
     @DisplayName("HookCall, HookAnswer, and ResidentAddress enforce content-based equality, hashCode, and secret redaction")
     void recordEqualityAndResidentSecret() {
-        HookCall c1 = new HookCall(List.of("claude"), new byte[] {1, 2, 3});
-        HookCall c2 = new HookCall(List.of("claude"), new byte[] {1, 2, 3});
-        HookCall c3 = new HookCall(List.of("claude"), new byte[] {1, 2, 4});
+        HookCall c1 = new HookCall(List.of("codex"), new byte[] {1, 2, 3});
+        HookCall c2 = new HookCall(List.of("codex"), new byte[] {1, 2, 3});
+        HookCall c3 = new HookCall(List.of("codex"), new byte[] {1, 2, 4});
         assertThat(c1).isEqualTo(c2).hasSameHashCodeAs(c2).isNotEqualTo(c3);
-        assertThat(c1.toString()).contains("claude", "[1, 2, 3]");
+        assertThat(c1.toString()).contains("codex", "[1, 2, 3]");
 
         HookAnswer a1 = new HookAnswer(0, new byte[] {4, 5}, new byte[] {6});
         HookAnswer a2 = new HookAnswer(0, new byte[] {4, 5}, new byte[] {6});

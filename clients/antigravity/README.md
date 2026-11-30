@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-This directory is an Antigravity plugin. It signs the host session author, with the host key of the PC, on the ledger write calls that an Antigravity conversation makes. The two clients (Claude Code and Antigravity) use the same executable jar, `ledger-client-hook.jar`; the first argument selects the client. The plugin contains no MCP connection settings and no credentials.
+This directory is an Antigravity plugin. It signs the host session author, with the host key of the PC, on the ledger write calls that an Antigravity conversation makes. The three clients (Claude Code, Codex and Antigravity) use the same executable jar, `ledger-client-hook.jar`; the first argument selects the client. The plugin contains no MCP connection settings and no credentials.
 
 ## How it works
 

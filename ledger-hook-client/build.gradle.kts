@@ -1,5 +1,5 @@
 // The light client of the client hook (D-0096): the program a host starts for every tool call, `java -jar ledger-client-hook.jar
-// <claude|antigravity>` (and `session-key <server> <author>`, `stop`). It carries the call to the resident hook program
+// <claude|codex|antigravity>` (and `session-key <server> <author>`, `stop`). It carries the call to the resident hook program
 // (module ledger-client-hook, a Spring Boot application) over the loopback and prints what that answers. It starts the resident
 // program when there is none. Nothing but java.base and the owner-only file protection of ledger-files (pure JDK) is loaded:
 // no Spring, no Jackson, no logging library (HK-056). The shared wire format, the state folder and the address file live in
@@ -26,7 +26,7 @@ tasks.withType<JavaCompile>().configureEach {
 val clientJarName = "ledger-client-hook.jar"
 
 // The one runnable jar of the client: its classes and the classes of ledger-files, merged (no Spring Boot launcher, which would
-// load more than the client needs). The plugin manifests of the two hosts call lib/ledger-client-hook.jar.
+// load more than the client needs). The plugin manifests of the three hosts call lib/ledger-client-hook.jar.
 val clientJar = tasks.register<Jar>("clientJar") {
     group = "build"
     description = "Builds the runnable light client jar $clientJarName."

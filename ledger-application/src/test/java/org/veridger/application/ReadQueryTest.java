@@ -508,22 +508,22 @@ class ReadQueryTest {
         var childSpec = s.specFields("child");
         childSpec.put("parent_id", parentSpec.id());
         childSpec.put("priority", "P1");
-        childSpec.put("owner_actor_id", "antigravity:owner1");
+        childSpec.put("owner_actor_id", "codex:owner1");
         SaveResult savedChild = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, childSpec));
 
         var owned = s.taskFields("owned");
-        owned.put("owner_actor_id", "antigravity:owner1");
+        owned.put("owner_actor_id", "codex:owner1");
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, owned));
         SaveResult plain = s.newTask("plain");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", plain.id(), 1, "ACTIVE", null));
         s.newCriterion("1", "r1", "c1");
         s.newCriterion("2", "r2", "c2");
         ListService lists = s.bean(ListService.class);
-        assertThat(lists.specs(new SpecsQuery(s.projectId(), "PLANNED", parentSpec.id(), "P1", "antigravity:owner1", null, null,
+        assertThat(lists.specs(new SpecsQuery(s.projectId(), "PLANNED", parentSpec.id(), "P1", "codex:owner1", null, null,
                 null)).items()).extracting(ListService.SpecItem::id).containsExactly(savedChild.id());
         assertThat(lists.tasks(new TasksQuery(s.projectId(), "ACTIVE", null, null, null, null)).items())
                 .extracting(ListService.TaskItem::id).containsExactly(plain.id());
-        assertThat(lists.tasks(new TasksQuery(s.projectId(), null, "antigravity:owner1", null, null, null)).items())
+        assertThat(lists.tasks(new TasksQuery(s.projectId(), null, "codex:owner1", null, null, null)).items())
                 .extracting(ListService.TaskItem::title).containsExactly("owned");
         assertThat(lists.criteria(new CriteriaQuery(s.projectId(), "UNKNOWN", "r2", null, null)).items())
                 .extracting(ListService.CriterionItem::id).containsExactly(s.criterionId("2"));

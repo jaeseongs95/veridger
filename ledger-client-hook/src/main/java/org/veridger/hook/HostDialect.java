@@ -11,7 +11,7 @@ import tools.jackson.core.JacksonException;
  * host is a new implementation, a {@code @Component} that names its {@link Client}, and one more constant of
  * {@link Client}; {@link HostDialects} finds the implementation of the client that the command line named.
  */
-sealed interface HostDialect permits ClaudeDialect, AntigravityDialect {
+sealed interface HostDialect permits ClaudeDialect, CodexDialect, AntigravityDialect {
 
     /** The client (the first argument of the jar) whose host this dialect speaks. */
     Client client();

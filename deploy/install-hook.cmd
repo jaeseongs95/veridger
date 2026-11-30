@@ -1,5 +1,5 @@
 @echo off
-rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Claude Code and Gemini/Antigravity on
+rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Codex, Claude Code, and Gemini/Antigravity on
 rem Windows. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
 rem verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 rem installed when either fails), stops any running resident hook before copying into a
@@ -8,14 +8,14 @@ rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=claude,antigravity] [--java=<path>]
+rem   deploy\install-hook.cmd [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
 set "VH_VER=v10.0.3"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
-set "VH_HOSTS=claude,antigravity"
+set "VH_HOSTS=codex,claude,antigravity"
 set "VH_JAVA="
 set "VH_SELF=%~f0"
 
@@ -129,7 +129,7 @@ if (-not $java) {
   $java = $cmd.Source
 }
 foreach ($requested in ($hostsCsv.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })) {
-  if (@('claude', 'antigravity', 'gemini') -notcontains $requested) { throw ('Unknown host: ' + $requested + ' (expected claude, antigravity or gemini)') }
+  if (@('codex', 'claude', 'antigravity', 'gemini') -notcontains $requested) { throw ('Unknown host: ' + $requested + ' (expected codex, claude, antigravity or gemini)') }
 }
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tmp = $null
@@ -338,6 +338,12 @@ try {
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
+  if ($hosts -contains 'codex') {
+    # Codex uses the session shell on Windows. Encode an explicit invocation so both cmd and PowerShell preserve paths.
+    $codexScript = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' codex; exit `$LASTEXITCODE"
+    $codexCommand = 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codexScript))
+    Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' $codexCommand
+  }
   if ($hosts -contains 'claude') { Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" claude') }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
@@ -367,6 +373,9 @@ try {
       throw ($client + ' smoke test failed: ' + $smoke)
     }
   }
+  if ($hosts -contains 'codex') {
+    Test-HookClient 'codex' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
+  }
   if ($hosts -contains 'claude') {
     Test-HookClient 'claude' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke'
   }
@@ -376,6 +385,7 @@ try {
   Write-Host ('install-hook.cmd: verified (' + $jarPath + ').')
   Write-Host 'install-hook.cmd: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,'
   Write-Host ('  who registers it with host-key-register: "' + $java + '" -jar "' + $jarPath + '" host-key <server>')
+  Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
 } finally {
   if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -Recurse -Force -LiteralPath $tmp }
 }

@@ -282,7 +282,7 @@ class PackagedProductSystemTest {
         assertThat(keyList.out()).contains("system-pc", fingerprint);
 
         secondHostId = "rev" + UUID.randomUUID().toString().substring(0, 8);
-        secondAuthor = "claude:" + secondHostId;
+        secondAuthor = "codex:" + secondHostId;
         JavaProcess.Result secondGranted = cli(true, null, "grant", secondAuthor, projectId, "spec", "deliverable");
         assertThat(secondGranted.exit()).as(secondGranted.streams()).isZero();
     }
@@ -341,11 +341,11 @@ class PackagedProductSystemTest {
         assertThat(transitioned.path("to").asString()).isEqualTo("ACTIVE");
         assertThat(transitioned.path("version").asLong()).isEqualTo(2);
 
-        JsonNode secondWho = call(client, "ledger_whoami", hookedAs("claude", secondHostId, secondAuthor, "ledger_whoami", Map.of()));
+        JsonNode secondWho = call(client, "ledger_whoami", hookedAs("codex", secondHostId, secondAuthor, "ledger_whoami", Map.of()));
         assertThat(secondWho.path("author").asString()).isEqualTo(secondAuthor);
         assertThat(secondWho.path("grants").toString()).contains("spec", "deliverable", projectId);
 
-        JsonNode spec = writeAs("claude", secondHostId, secondAuthor, "ledger_spec_save", Map.of("project_id", projectId,
+        JsonNode spec = writeAs("codex", secondHostId, secondAuthor, "ledger_spec_save", Map.of("project_id", projectId,
                 "title", "scene lighting spec", "summary", "universal spec summary",
                 "acceptance_criteria", "approved lighting cue sheet", "reason", REASON));
         specId = spec.path("id").asString();
@@ -354,8 +354,8 @@ class PackagedProductSystemTest {
         specBeforeComplete = row("SELECT title, status, version FROM " + schema + ".spec WHERE id = '" + specId + "'");
 
         String cueSheet = "Cue sheet for the final scene.";
-        String cueSheetAttachment = archiveEvidence("claude", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
-        JsonNode deliverable = writeAs("claude", secondHostId, secondAuthor, "ledger_record_deliverable", Map.of("target_entity", "spec",
+        String cueSheetAttachment = archiveEvidence("codex", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
+        JsonNode deliverable = writeAs("codex", secondHostId, secondAuthor, "ledger_record_deliverable", Map.of("target_entity", "spec",
                 "target_id", specId, "kind", "document", "deliverable_ref", "doc:lighting-sheet-v1",
                 "summary", "final lighting cue sheet", "mark_done", true, "reason", REASON,
                 "attachment_id", cueSheetAttachment));

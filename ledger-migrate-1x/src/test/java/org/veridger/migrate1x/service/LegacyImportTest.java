@@ -471,7 +471,7 @@ class LegacyImportTest {
             assertThat(rig.count("SELECT COUNT(*) FROM milestone_criterion WHERE id = 'OLD-C-3' AND created_by = 'unknown:legacy'"))
                     .isEqualTo(1);
             assertThat(rig.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = 'OLD-C-2' AND "
-                    + "created_by = 'antigravity:e2e-relink'")).isEqualTo(1);
+                    + "created_by = 'codex:e2e-relink'")).isEqualTo(1);
         });
     }
 
@@ -896,7 +896,7 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
             LedgerAppContext ctx = rig.ctx();
-            String reviewer = "antigravity:mig-reviewer";
+            String reviewer = "codex:mig-reviewer";
             ctx.enroll(reviewer);
             ctx.enroll(SEED);
             ctx.bean(GrantService.class).grant(new GrantCommand(reviewer, "old", List.of("deliverable", "verify"), null, null),
