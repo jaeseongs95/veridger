@@ -343,7 +343,7 @@ without HTTPS.
 The installers call `setup`, and you run it yourself after an upgrade or against a database that you prepared by hand. A new ledger
 has to start with some data, so `ledger-cli` carries a seed bundle: the file `ledger-seed.mv.db`, which the build writes with a Java
 program from the text files `src/seed/issue-categories.tsv` and `src/seed/install-defaults.properties` of the module `ledger-cli`
-and packs into `ledger-cli.jar`. It is never committed. The bundle holds the 14 default defect categories (code, Korean and English
+and packs into `ledger-cli.jar`. It is never committed. The bundle holds the 14 default issue categories (code, Korean and English
 name and description) and the defaults of an installation (the instance name and the two ports); it holds no secret. The file has the
 format of the H2 database, and that is all H2 is here: the ledger is always kept by the database system that you install, and the
 registration of an H2 driver, or of a JDBC URL of H2, is refused by `driver-register` and by the driver page of the admin web.
@@ -375,7 +375,7 @@ and the ports from it when an option is not given, and the installers ask for th
    `ledger-cli` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
 3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
 4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
-5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first.
+5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once; to import again, start from a schema that only `migrate` and `setup` have prepared (the section "Importing again" of the migration guide).
 
 When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first (`migrate` applies the schema that holds the host keys), then the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
 

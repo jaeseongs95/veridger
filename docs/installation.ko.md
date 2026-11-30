@@ -305,7 +305,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 
 설치 스크립트는 `setup`을 호출하며, 업그레이드한 뒤나 직접 준비한 데이터베이스에서는 운영자가 직접 실행합니다. 새 장부는 처음에 담을 데이터가 필요하므로 `ledger-cli`는
 시드 번들을 함께 가지고 있습니다. 시드 번들은 파일 `ledger-seed.mv.db`이며, 빌드가 `ledger-cli` 모듈의 텍스트 파일 `src/seed/issue-categories.tsv`와
-`src/seed/install-defaults.properties`에서 Java 프로그램으로 만들어 `ledger-cli.jar`에 넣습니다. 이 파일은 저장소에 커밋하지 않습니다. 번들에는 기본 결함 분류 14개
+`src/seed/install-defaults.properties`에서 Java 프로그램으로 만들어 `ledger-cli.jar`에 넣습니다. 이 파일은 저장소에 커밋하지 않습니다. 번들에는 기본 이슈 분류 14개
 (코드, 한국어·영어 이름과 설명)와 설치 기본값(인스턴스 이름과 두 포트)이 들어 있으며, 비밀값은 없습니다. 파일 형식이 H2 데이터베이스일 뿐이며 H2는 여기서 그 용도로만
 쓰입니다. 장부는 언제나 운영자가 설치한 데이터베이스 시스템에 저장되고, H2 드라이버나 H2의 JDBC URL을 등록하려 하면 `driver-register`와 관리 웹의 드라이버 화면이
 거절합니다.
@@ -332,7 +332,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
    `ledger-cli`를 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
 3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
 4. `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다. 호스트 키는 PC를 증명하고, 각 세션이 무엇을 할 수 있는지는 부여가 정합니다.
-5. 1.x에서 온 경우 `import-1x`는 옛 1.x 스키마를 데이터베이스에 그대로 둡니다. 2.0을 받아들인 뒤 [마이그레이션 가이드](migration.ko.md)의 10단계대로 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다.
+5. 1.x에서 온 경우 `import-1x`는 옛 1.x 스키마를 데이터베이스에 그대로 둡니다. 2.0을 받아들인 뒤 [마이그레이션 가이드](migration.ko.md)의 10단계대로 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다. `import-1x`는 한 번만 실행하며, 다시 가져오려면 `migrate`와 `setup`만 마친 스키마에서 시작합니다(마이그레이션 가이드의 "다시 가져오기" 절).
 
 클라이언트가 아직 평문 `<vendor>:<session-id>`를 보내는 서버(서명 형식 이전의 훅)를 업그레이드할 때는 서버를 먼저 갱신하고(`migrate`가 호스트 키를 담는 스키마를 적용합니다), 이어서 훅 JAR를 갱신한 다음, 위와 같이 PC마다 호스트 키를 등록합니다. 그 전까지 옛 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 기존 이력과 부여는 바뀌지 않습니다. PC와 서버 사이 시계 차이의 허용 범위는 `ledger.attestation.window`(기본 5분)입니다.
 

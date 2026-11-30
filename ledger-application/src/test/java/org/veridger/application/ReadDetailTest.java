@@ -51,7 +51,7 @@ import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
-/** MCR-G01 .. MCR-G07, MCR-D01 .. MCR-D05, MCR-S01, MCR-T01, MCR-T02 and read-side checks. */
+/** MCR-G01 .. MCR-G07, MCR-D01 .. MCR-D06, MCR-T01, MCR-T02 and read-side checks. */
 @LedgerServiceTest
 class ReadDetailTest {
 
@@ -172,7 +172,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-S01: the detail of a spec includes parent/children, deliverables, tasks, issues, criteria and completedBy")
+    @DisplayName("MCR-D06: the detail of a spec includes parent/children, deliverables, tasks, issues, criteria and completedBy")
     void s01_specDetail(Scenario s) {
         SaveResult parent = s.newSpec("parent");
         var childFields = s.specFields("child");

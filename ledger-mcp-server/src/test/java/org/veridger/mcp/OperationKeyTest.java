@@ -75,7 +75,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-001: each of the nine write tools called without operationKey is VALIDATION_FAILED at operationKey "
+    @DisplayName("OPK-001: each of the twelve keyed write tools called without operationKey is VALIDATION_FAILED at operationKey "
             + "(is required) and writes nothing: no history row, no receipt")
     void noWriteWithoutAnOperationKey(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -109,7 +109,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("badKeys")
-    @DisplayName("OPK-002: each of the nine write tools with an operationKey that is empty, blank or 129 characters is "
+    @DisplayName("OPK-002: each of the twelve keyed write tools with an operationKey that is empty, blank or 129 characters is "
             + "VALIDATION_FAILED at operationKey (must be 1..128 characters) and writes nothing")
     void aKeyOutsideTheRangeIsRefused(BadKey bad, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -126,7 +126,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each of the nine write tools and is "
+    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each of the twelve keyed write tools and is "
             + "the key of the receipt")
     void aKeyOf128CharactersIsAccepted(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);

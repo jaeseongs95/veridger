@@ -149,6 +149,22 @@
   1.x 이력 행의 `request_id`는 `operation_key`로 보존됩니다.
   1.x에서 온 이력 행은 중립적인 이름 `IMPORT`, `IMPORTED_NOTE`, `IMPORTED_CHANGE`, `IMPORTED_LOGIN`, `IMPORTED_SHARED`, `IMPORTED_UNKNOWN`을 쓰며, 1.x의 `legacy_ref` 필드는 읽기 도구에서 `source_ref`입니다.
 
+### 다시 가져오기
+
+`import-1x`는 한 번만 실행합니다. 장부 데이터, 세션 키, 이전 가져오기의 기록이 이미 있는 스키마에서는 표를 나열하며 `IMPORT_TARGET_NOT_EMPTY`로 거부하고
+아무것도 바꾸지 않습니다. 이 도구는 끝난 가져오기를 되돌리지 않으며, `ledger-cli`에는 2.0 스키마를 비우는 명령이 없습니다. 예를 들어 1.x 데이터를 고친 뒤처럼
+다시 가져오려면 `migrate`와 `setup`만 마친 스키마를 가져오기에 줍니다.
+
+1. 2.0의 두 서비스를 멈추고 데이터베이스를 `pg_dump`로 백업합니다. 다음 단계는 2.0 스키마의 모든 것(장부, 부여, 호스트 키, 이력, 감사 행)을 없앱니다.
+   2.0에 남길 것이 없을 때만 하십시오.
+2. `ledger.schema.name`이 전용 스키마를 가리키면 그 스키마를 데이터베이스 시스템의 도구로 DDL 계정으로 지웁니다
+   (`DROP SCHEMA <name> CASCADE`. 데이터베이스 시스템의 문장이며 제품의 명령이 아닙니다). `ledger.schema.name`을 정하지 않았다면 표는 계정의 기본 스키마에 있고
+   제품이 대신 지울 스키마가 없습니다. 새 장부를 전용 스키마(`ledger.schema.name`, 설치 프로그램의 옵션 `--schema=<name>`)에 두고 거기서 `setup`을 실행합니다.
+3. `setup`(또는 그것을 실행하는 설치 프로그램)을 실행합니다. `migrate`가 없는 스키마를 만들고 `setup`이 부여를 적용하고 시드 코드를 더합니다. 이 상태가
+   `import-1x`가 받아들이는 상태입니다. 첫 설정 때처럼 응용 프로그램 계정이 새 스키마를 쓸 수 있을 때까지 `setup`은 종료 코드 `3`으로 멈춥니다. 데이터베이스
+   시스템의 도구로 그 권한을 주고 `setup`을 다시 실행합니다.
+4. 두 서비스를 시작하고 `import-1x`를 다시 실행한 뒤 `import-1x --verify-only`로 확인합니다.
+
 ### 1.x 원본의 설정
 
 `ledger.import.source.*` 행은 `import-1x`와 `retire-1x` 명령에 속하며 2.0의 다른 부분에는 속하지 않습니다. 설정 디렉터리의 `local.yaml`에 두거나 명령줄에 `--name=value`로 줍니다.
