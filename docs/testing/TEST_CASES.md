@@ -2732,3 +2732,5 @@ The measurements that justify these statements are attached to the tasks (Postgr
 | T0019-01 | REPO | seven issues with equal creation times in groups and update times against them | walk the list with a page size of 2 in the creation and the update order, newest and oldest first | every issue once, in the order of the list read in one piece |
 | T0019-02 | REPO | seven specifications and seven tasks as above | the same four walks | the same |
 | T0019-03 | REPO | recorded statements of an issue page | a page after a position, newest first and oldest first; a first page | the statement repeats the position as `created_at <= ?` (`>=` oldest first) before the OR form; a first page has no bound |
+| T0020-01 | REPO | four issues of a project with two severities and three statuses, one issue of another project, a project without issues | `issueBreakdown` of the project, the other project, the whole ledger | counts by status and by severity (severities in database order); both dimensions have the same total; an empty project gives empty maps |
+| T0020-02 | REPO | recorded statements | `issueBreakdown` of a project | one statement, `GROUP BY severity, status` |
