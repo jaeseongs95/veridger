@@ -25,7 +25,11 @@
   never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it
   (otherwise `SAME_SESSION`). Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
   (`check_ref`, `check_result`) is optional and vendor-neutral. A `VERIFIED` entity takes no `ledger_record_deliverable` and no edit
-  (`VERIFIED_ENTITY`): a reviewer reopens it first with `ledger_review`.
+  (`VERIFIED_ENTITY`): a reviewer reopens it first with `ledger_review`. A reviewer who returned reported work for rework may undo
+  the return with `ledger_review` as long as no one but a reviewer has changed the record since (no edit, transition, correction,
+  deliverable or observation): the record goes back to `RESOLVED` or `COMPLETED`, or straight to `VERIFIED`, under the same independent
+  session and evidence rules, without the worker reporting again. After any other change the worker reports again, and `OPEN` or
+  `ACTIVE` never reaches `VERIFIED` otherwise.
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation

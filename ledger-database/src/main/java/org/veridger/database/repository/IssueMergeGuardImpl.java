@@ -37,4 +37,10 @@ public class IssueMergeGuardImpl implements IssueMergeGuard {
         return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status = 'RESOLVED'")
                 .param("id", id.value()).update() == 1;
     }
+
+    @Override
+    public boolean guardReturnedCandidate(IssueId id) {
+        return jdbc.sql("UPDATE issue SET status = status WHERE id = :id AND status = 'OPEN'")
+                .param("id", id.value()).update() == 1;
+    }
 }
