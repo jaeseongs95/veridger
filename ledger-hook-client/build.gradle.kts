@@ -2,7 +2,7 @@
 // <claude|codex|antigravity>` (and `host-key <server>`, `stop`). It carries the call to the resident hook program
 // (module ledger-client-hook, a Spring Boot application) over the loopback and prints what that answers. It starts the resident
 // program when there is none. Nothing but java.base and the owner-only file protection of ledger-files (pure JDK) is loaded:
-// no Spring, no Jackson, no logging library (HK-056). The shared wire format, the state folder and the address file live in
+// no Spring, no Jackson, no logging library (R9-D0096-D). The shared wire format, the state folder and the address file live in
 // this module because both programs read and write them; the resident program depends on this module.
 plugins {
     id("java-library")

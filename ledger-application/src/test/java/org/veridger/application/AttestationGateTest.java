@@ -26,6 +26,9 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.apptest.SigningAttestationVerifier;
+import org.veridger.apptest.TestKeyRing;
+import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
@@ -192,5 +195,38 @@ class AttestationGateTest {
         TransitionCommand move = new TransitionCommand(newOperationKey(), "issue", issue.id(), 1L, "DISPUTED",
                 Scenario.REASON, Scenario.EVIDENCE, null, null);
         assertThat(s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer, move)).author()).isEqualTo(reviewer);
+    }
+
+    @Test
+    @DisplayName("SVC-GATE-36 (F1) a batch token signed for the arguments digest D is ATTESTATION_BINDING_MISMATCH for the batch run under another digest D' (field arguments, no op_index), outside a tool call and under a tool without a digest: nothing is written and no receipt is left; under D the batch writes once and its replay writes nothing")
+    void batchTokenIsBoundToTheDigestOfItsOperations(Scenario s) {
+        s.bean(SigningAttestationVerifier.class).enroll();
+        TestKeyRing keys = s.ctx().keys();
+        String author = s.actorWith("issue");
+        String batchId = newOperationKey();
+        String signedDigest = "a".repeat(64);
+        String otherDigest = "b".repeat(64);
+        String token = keys.token(author, "ledger_batch", batchId, signedDigest, s.ctx().clock().instant());
+        BatchService batch = s.bean(BatchService.class);
+        List<BatchOpInput> ops = oneSave(s);
+
+        LedgerException otherOps = Expect.failure(() -> ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch")
+                .where(ToolScope.ARGUMENTS_DIGEST, otherDigest).run(() -> batch.batch(token, batchId, ops)),
+                TrustCode.ATTESTATION_BINDING_MISMATCH);
+        assertThat(otherOps.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
+        LedgerException noDigest = Expect.failure(() -> ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch")
+                .run(() -> batch.batch(token, batchId, ops)), TrustCode.ATTESTATION_BINDING_MISMATCH);
+        assertThat(noDigest.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
+        Expect.failure(() -> batch.batch(token, batchId, ops), TrustCode.ATTESTATION_BINDING_MISMATCH);
+        assertThat(writtenBy(s, author)).isZero();
+        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchId)).isZero();
+
+        ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch").where(ToolScope.ARGUMENTS_DIGEST, signedDigest)
+                .run(() -> assertThat(batch.batch(token, batchId, ops).results()).hasSize(1));
+        ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch").where(ToolScope.ARGUMENTS_DIGEST, signedDigest)
+                .run(() -> assertThat(batch.batch(token, batchId, ops).results()).hasSize(1));
+        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
+                batchId)).isEqualTo(1);
     }
 }
