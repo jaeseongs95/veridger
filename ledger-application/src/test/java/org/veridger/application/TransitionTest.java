@@ -105,6 +105,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-05: VERIFIED without a recorded deliverable is refused by the service itself")
     void trn05_deliverableGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
+        // SQL, not a service: an issue enters RESOLVED only with its deliverable, so no service makes RESOLVED without one
         s.ctx().jdbc().sql("UPDATE issue SET status = 'RESOLVED' WHERE id = ?").param(i.id()).update();
         Expect.failure(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 1, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.DELIVERABLE_REQUIRED);
