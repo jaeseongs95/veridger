@@ -263,7 +263,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-03: the newest five changes of each id come from one read, and the last change skips the imports (a read of its own only when the newest five are all imports)")
+    @DisplayName("T0015-03: the newest five changes of each id are read by the id, and the last change skips the imports (a read of its own only when the newest five are all imports)")
     void recentChangesOfSeveralIds(Scenario s) {
         SaveResult many = s.newIssue("many");
         long version = 1;
@@ -338,7 +338,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-04: the number of statements of the details does not follow the number of ids (one id of each kind, or five of each)")
+    @DisplayName("T0015-04: the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
         List<List<String>> sets = Stream.of(1, 2, 3, 4, 5).map(n -> featured(s, n)).toList();
         List<String> one = sets.get(0);
@@ -347,8 +347,18 @@ class DetailBatchTest {
         int forFour = statementsOfDetails(s, one);
         int forTwenty = statementsOfDetails(s, all);
 
-        assertThat(forFour).isPositive();
-        assertThat(forTwenty).as("statements for 20 ids, against %s for 4 ids", forFour).isEqualTo(forFour);
+        // What is counted (no merge, no import, one project, every kind present, linked as featured() does):
+        //   issues    11: rows, deliverables, tasks, relations, specs, criteria, task summaries, merge chain (1 level),
+        //                 cases, attachments of the cases, versions
+        //   specs      8: rows, deliverables, transitions, children, tasks, issues, criteria, versions
+        //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, versions
+        //   criteria   4: rows, links, first creation, versions
+        // plus one read of the newest five history rows for each issue, spec and criterion (a task has no digest; the
+        // read is by id because one read for all the ids reads their whole history).
+        int perKind = 11 + 8 + 7 + 4;
+        int digestsPerSet = 3;
+        assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
+        assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
     }
 
     @Test
@@ -498,7 +508,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0024-05: the number of statements of the cases follows the depth of the chains and not the number of issues (one chain, or three chains of the same depth)")
+    @DisplayName("T0024-05: the merge chains of several roots are read together: three chains of the same depth need the statements of one chain plus one history digest for each added root")
     void chainsAreFollowedTogether(Scenario s) {
         List<String> first = chain(s, "r");
         List<String> second = chain(s, "s");
@@ -508,6 +518,7 @@ class DetailBatchTest {
         int three = statementsOfDetails(s, List.of(first.get(0), second.get(0), third.get(0)));
 
         assertThat(one).isPositive();
-        assertThat(three).as("statements for three chains, against %s for one", one).isEqualTo(one);
+        // the levels of the chains are read together (the same statements); each root has its own history digest read
+        assertThat(three).as("statements for three chains, against %s for one", one).isEqualTo(one + 2);
     }
 }

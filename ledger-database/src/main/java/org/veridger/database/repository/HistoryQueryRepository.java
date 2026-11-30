@@ -570,34 +570,6 @@ public class HistoryQueryRepository {
     // The reads of the entities of one kind at once (the detail of several ids): one select per chunk of the ids,
     // whatever their number. A result is keyed by the entity id as the row holds it.
 
-    private static final String NEWEST_SUMMARIES_OF_ENTITIES = "SELECT id, entity_id, occurred_at, author_id, login, "
-            + "actor_assurance, op, reason FROM ("
-            + "SELECT id, entity_id, occurred_at, author_id, login, actor_assurance, op, reason, "
-            + "ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY occurred_at DESC, id DESC) AS newest_rank "
-            + "FROM history WHERE entity = :entity AND entity_id IN (:entityIds)"
-            + ") ranked WHERE newest_rank <= :count ORDER BY entity_id, newest_rank";
-
-    /**
-     * The newest history summaries of each of the entities, newest first, at most {@code count} for an entity (the rows
-     * {@link #newestSummariesOfEntity} reads with {@code withoutImport} off, one select for all of them).
-     */
-    public Map<String, List<SummaryRow>> newestSummariesOfEntities(HistoryEntity entity, Collection<String> entityIds,
-            int count) {
-        Map<String, List<SummaryRow>> out = new HashMap<>();
-        for (List<String> chunk : InLists.chunks(entityIds)) {
-            jdbc.sql(NEWEST_SUMMARIES_OF_ENTITIES).param("entity", entity.name()).param("entityIds", chunk)
-                    .param("count", count)
-                    .query((rs, n) -> Map.entry(rs.getString("entity_id"),
-                            new SummaryRow(rs.getLong("id"), UtcTime.read(rs, "occurred_at"),
-                                    ActorId.ofStored(rs.getString("author_id")), rs.getString("login"),
-                                    ActorAssurance.valueOf(rs.getString("actor_assurance")),
-                                    HistoryOp.valueOf(rs.getString("op")), rs.getString("reason"))))
-                    .list().forEach(row -> out.computeIfAbsent(row.getKey(), key -> new ArrayList<>())
-                            .add(row.getValue()));
-        }
-        return out;
-    }
-
     /** The transition metadata of each of the entities in id order (the rows {@link #transitionsOfEntity} reads). */
     public Map<String, List<TransitionRow>> transitionsOfEntities(HistoryEntity entity,
             Collection<String> entityIds) {

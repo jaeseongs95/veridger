@@ -426,19 +426,21 @@ public class DetailService {
                 d.attachmentId(), d.recordedBy().value(), d.recordedAt())).toList();
     }
 
-    /** The digest of each id: the newest rows come from one read; only an id whose newest rows are all imports is read again. */
+    /**
+     * The digest of each id, read by id: the newest five rows of an id are five rows of the index on the entity and its id,
+     * while one read for all the ids has to read the whole history of every one of them (measured for T-0015).
+     */
     private Map<String, HistoryDigest> recentDigests(HistoryEntity entity, List<String> rawIds) {
-        Map<String, List<HistoryQueryRepository.SummaryRow>> newest = historyQueries
-                .newestSummariesOfEntities(entity, rawIds, RECENT_CHANGES);
         Map<String, HistoryDigest> out = new HashMap<>();
         for (String rawId : rawIds) {
-            out.put(rawId, recentDigest(entity, rawId, newest.getOrDefault(rawId, List.of())));
+            out.put(rawId, recentDigest(entity, rawId));
         }
         return out;
     }
 
-    private HistoryDigest recentDigest(HistoryEntity entity, String rawId,
-            List<HistoryQueryRepository.SummaryRow> rows) {
+    private HistoryDigest recentDigest(HistoryEntity entity, String rawId) {
+        List<HistoryQueryRepository.SummaryRow> rows = historyQueries.newestSummariesOfEntity(entity, rawId, false,
+                RECENT_CHANGES);
         if (rows.isEmpty()) {
             return new HistoryDigest(null, List.of());
         }
