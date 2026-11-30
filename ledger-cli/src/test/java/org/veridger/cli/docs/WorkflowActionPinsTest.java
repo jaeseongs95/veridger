@@ -3,8 +3,10 @@
 package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +27,12 @@ class WorkflowActionPinsTest {
 
     private static final String WORKFLOWS = ".github/workflows";
 
-    private static final Pattern USES = Pattern.compile("(?m)^[ \\t]*(?:-[ \\t]+)?uses:[ \\t]*(.*?)[ \\t]*$");
+    /**
+     * A {@code uses:} line: the group is the rest of the line after the blanks that follow {@code uses:}. Both quantifiers are
+     * possessive, so that nothing is tried twice on a long line of blanks; {@link #externalUses} cuts the trailing blanks in
+     * code, because a second quantifier for them would fight over the same blanks with the group.
+     */
+    private static final Pattern USES = Pattern.compile("(?m)^[ \\t]*(?:-[ \\t]+)?uses:[ \\t]*+(.*+)$");
 
     /** An external action: owner/repository with an optional path, a full commit in lower case hex, the version as a comment. */
     private static final Pattern PINNED = Pattern.compile(
@@ -36,12 +43,21 @@ class WorkflowActionPinsTest {
         List<String> uses = new ArrayList<>();
         Matcher matcher = USES.matcher(workflow);
         while (matcher.find()) {
-            String value = matcher.group(1);
+            String value = withoutTrailingBlanks(matcher.group(1));
             if (!value.startsWith("./")) {
                 uses.add(value);
             }
         }
         return uses;
+    }
+
+    /** The text without the spaces and tabs at its end, as the former pattern {@code (.*?)[ \t]*$} cut them. */
+    private static String withoutTrailingBlanks(String text) {
+        int end = text.length();
+        while (end > 0 && (text.charAt(end - 1) == ' ' || text.charAt(end - 1) == '\t')) {
+            end--;
+        }
+        return text.substring(0, end);
     }
 
     /** The external actions that are not pinned to a full commit with a version comment. */
@@ -128,6 +144,25 @@ class WorkflowActionPinsTest {
                 "gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # latest",
                 "gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5", "docker://alpine:3");
         assertThat(unpinned("jobs: {}\n")).isEmpty();
+
+        // the blanks around a value: those inside stay, those at the ends go, a value of blanks only is empty and so unpinned;
+        // a comment, a longer key and a dash without a blank are no uses line
+        String blanks = "steps:\n  - uses:\t actions/checkout@v5 \t \n    uses:   a  b\r\n  - uses:   \n  - uses:\n"
+                + "    # uses: actions/setup-java@v5\n    xuses: a\n    -uses: a\n";
+        assertThat(externalUses(blanks)).containsExactly("actions/checkout@v5", "a  b", "", "");
+        assertThat(unpinned(blanks)).containsExactly("actions/checkout@v5", "a  b", "", "");
+        assertThat(externalUses("uses: x@y")).containsExactly("x@y");
+        assertThat(externalUses("uses:")).containsExactly("");
+
+        // a long run of blanks inside a value, after a value or before a line that is no uses line is read in one pass
+        String longLine = "      - uses: a" + " ".repeat(200_000) + "b\n";
+        String blanksOnly = "uses:" + " \t".repeat(100_000) + "\n";
+        String otherKey = " \t".repeat(100_000) + "key: value\n";
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            assertThat(externalUses(longLine)).extracting(String::length).containsExactly(200_002);
+            assertThat(externalUses(blanksOnly)).containsExactly("");
+            assertThat(externalUses(otherKey)).isEmpty();
+        });
     }
 
     @Test
