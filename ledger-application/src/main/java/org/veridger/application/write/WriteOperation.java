@@ -104,6 +104,14 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return execute(new GateSession(AuthorId.OWNER, Channel.ADMIN), command, null, null);
     }
 
+    /**
+     * For a state change that the signed-in owner makes at the admin console: the owner is the reviewer of it (see
+     * {@link GateSession#ownerConsole()}). Must be called inside a transaction of the console service.
+     */
+    final R runAsConsole(C command) {
+        return execute(GateSession.ownerConsole(), command, null, null);
+    }
+
     private R execute(GateSession session, C command, BatchBuffer batch, ReceiptService.LoadedReceipt loaded) {
         return session.bind(() -> {
             Reason reason = Reason.of(command.reason());

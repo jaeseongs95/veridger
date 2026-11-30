@@ -88,7 +88,8 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
         return op == HistoryOp.TRANSITION
                 && (LifecycleState.isVerification(entity, toState) || LifecycleState.isVerification(entity, fromState)
                     || (Objects.equals(Channel.REVIEWER.login(), login)
-                        && LifecycleState.isReviewReturn(fromState, toState)));
+                        && (LifecycleState.isReviewReturn(fromState, toState)
+                            || LifecycleState.isReviewReversal(fromState, toState))));
     }
 
     private static void require(boolean condition, String path, ValidationReason reason, String... reasonArgs) {
