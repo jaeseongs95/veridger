@@ -57,7 +57,8 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.milestone(true)).isEqualTo("flash.milestoneArchived");
         assertThat(FlashKeys.milestone(false)).isEqualTo("flash.milestoneRestored");
         assertThat(archived).containsEntry("projectVersion", "1.0.0").doesNotContainKey("archived");
-        assertThat(restored).containsEntry("archived", true).doesNotContainKey("projectVersion");
+        // a redirect parameter (addAttribute) is a query parameter: the map holds its text, as the handler gave before I-0133
+        assertThat(restored).containsEntry("archived", "true").doesNotContainKey("projectVersion");
     }
 
     @Test

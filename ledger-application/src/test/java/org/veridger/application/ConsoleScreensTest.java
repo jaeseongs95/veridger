@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -249,7 +250,8 @@ class ConsoleScreensTest {
         assertThat(tasks.data()).containsKeys("versionOptions", "versionListed", "itemVersions");
         assertThat(known.page().items()).extracting(item -> item.id()).contains(criterion.id());
         assertThat(known.data()).containsKeys("rollups", "linkCounts", "itemVersions").containsEntry("customMilestone", false);
-        assertThat(((Map<?, ?>) known.data().get("linkCounts")).keySet()).containsExactly(criterion.id());
+        Map<?, ?> linkCounts = (Map<?, ?>) known.data().get("linkCounts");
+        assertThat(new ArrayList<Object>(linkCounts.keySet())).containsExactly(criterion.id());
         assertThat(custom.data()).containsEntry("customMilestone", true);
         assertThat(history.page().items()).isNotEmpty();
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
@@ -335,7 +337,10 @@ class ConsoleScreensTest {
     @DisplayName("I0133-07: the access page lists the sessions with their live grants and the counts of the list, narrowed by the text, the host and the scopes; each change registers the first page with the session of the form named; sync, revoke and delete change the access")
     void i0133_07_grants(Scenario s) {
         GrantScreens screens = s.bean(GrantScreens.class);
-        String author = "claude:con07";
+        // a host that no other test uses: the sessions of the shared database do not decide the page that is asked for
+        String host = "scr07";
+        String author = host + ":one";
+        Narrowing mine = new Narrowing(null, host, null, null, 10, null);
         Registered<Access> granted = new Registered<>();
         Registered<Access> renamed = new Registered<>();
         Registered<Access> refused = new Registered<>();
@@ -345,24 +350,24 @@ class ConsoleScreensTest {
 
         screens.grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "first"), "Console seven",
                 TestOwners.OWNER, granted);
-        Access page = screens.page(Narrowing.NONE);
+        Access page = screens.page(mine);
 
         assertThat(granted.shown()).isEqualTo(1);
         assertThat(granted.read().sessions()).extracting(LedgerSession::author).contains(author);
-        assertThat(page.page().sessions()).extracting(LedgerSession::author).contains(author);
+        assertThat(page.page().sessions()).extracting(LedgerSession::author).containsExactly(author);
         assertThat(page.live()).isNotEmpty();
-        assertThat(page.hostCounts()).containsKey("claude");
+        assertThat(page.hostCounts()).containsEntry(host, 1);
         assertThat(page.matchingCount()).isEqualTo(1);
         assertThat(page.activeScopeCount()).isPositive();
         assertThat(page.projectNames()).containsKey(s.projectId());
         assertThat(page.choice().selected()).isNotNull();
         assertThat(page.sessions()).extracting(LedgerSession::author).contains(author);
-        assertThat(screens.page(new Narrowing("con07", null, null, List.of("issue"), 10, null)).matchingCount())
+        assertThat(screens.page(new Narrowing(host, null, null, List.of("issue"), 10, null)).matchingCount())
                 .isEqualTo(1);
         assertThat(screens.page(new Narrowing("no-such-text", null, null, null, 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, "other", null, null, 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, null, null, List.of("task"), 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, null, null, List.of(), 10, null)).matchingCount()).isEqualTo(1);
+        assertThat(screens.page(new Narrowing(null, host + "x", null, null, 10, null)).matchingCount()).isZero();
+        assertThat(screens.page(new Narrowing(null, host, null, List.of("task"), 10, null)).matchingCount()).isZero();
+        assertThat(screens.page(new Narrowing(null, host, null, List.of(), 10, null)).matchingCount()).isEqualTo(1);
         screens.rename(author, "Console seven again", TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
         assertThatThrownBy(() -> screens.rename(author, "  ", TestOwners.OWNER, refused))
@@ -372,11 +377,14 @@ class ConsoleScreensTest {
                 TestOwners.OWNER, synced);
         assertThat(result.added()).isPositive();
         assertThat(result.revoked()).isZero();
-        assertThat(synced.read().live()).hasSizeGreaterThan(1);
+        assertThat(synced.read().sessions()).extracting(LedgerSession::author).contains(author);
+        assertThat(screens.page(mine).live()).hasSizeGreaterThan(1);
         screens.revoke(new RevokeCommand(author, s.projectId(), "task"), TestOwners.OWNER, revoked);
-        assertThat(revoked.read().live()).hasSize(1);
-        long number = screens.page(Narrowing.NONE).page().sessions().getFirst().number();
+        assertThat(revoked.read().sessions()).extracting(LedgerSession::author).contains(author);
+        assertThat(screens.page(mine).live()).hasSize(1);
+        long number = screens.page(mine).page().sessions().getFirst().number();
         screens.deleteSession(author, number, TestOwners.OWNER, deleted);
         assertThat(deleted.read().page().sessions()).extracting(LedgerSession::author).doesNotContain(author);
+        assertThat(screens.page(mine).matchingCount()).isZero();
     }
 }
