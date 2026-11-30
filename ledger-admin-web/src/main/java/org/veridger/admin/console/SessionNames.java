@@ -7,7 +7,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
@@ -26,10 +25,14 @@ public class SessionNames {
         this.service = service;
     }
 
-    /** Loads the generations of the session authors displayed by this page. */
-    public void loadFor(Stream<String> pageAuthors) {
-        List<String> authors = pageAuthors.filter(AuthorId::isSessionId).distinct().toList();
-        sessions = service.sessionsFor(authors).stream().collect(Collectors.groupingBy(LedgerSession::author));
+    /**
+     * Takes the generations of the session authors that the page displays, which the screen of the page read with it. A page that
+     * read none ({@code null}) labels the authors from every session when a template asks for a label.
+     */
+    public void use(List<LedgerSession> pageSessions) {
+        if (pageSessions != null) {
+            sessions = pageSessions.stream().collect(Collectors.groupingBy(LedgerSession::author));
+        }
     }
 
     public String alias(String author) {

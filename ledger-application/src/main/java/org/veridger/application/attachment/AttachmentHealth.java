@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.console;
+package org.veridger.application.attachment;
 
 import java.util.List;
-import org.veridger.application.attachment.AttachmentCheck;
 import org.veridger.domain.error.InfrastructureException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

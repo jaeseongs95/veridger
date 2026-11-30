@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.admin.console.Choices;
+import org.veridger.application.admin.ChoiceLists;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.domain.rule.CodeGroup;
@@ -22,7 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * ADM-078 (D-0063): the lists of the console that are not paged (the projects of the pages and of the filter forms, the
- * projects of the overview, the common codes) hold every row, not the first {@link Choices#ALL}. The test keeps more rows
+ * projects of the overview, the common codes) hold every row, not the first {@link ChoiceLists#ALL}. The test keeps more rows
  * than that, so it has a context (and so a schema) of its own: the default sign-in is named, which is what tells the test
  * context cache to build another one, and the rows do not reach the other test classes.
  */
@@ -30,8 +30,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestPropertySource(properties = "ledger.admin.sign-in=passkey")
 class ListsBeyondOnePageTest {
 
-    /** More rows than one page of the lists ({@link Choices#ALL}). */
-    private static final int ROWS = Choices.ALL + 5;
+    /** More rows than one page of the lists ({@link ChoiceLists#ALL}). */
+    private static final int ROWS = ChoiceLists.ALL + 5;
 
     @Autowired
     private MockMvc mvc;
@@ -40,7 +40,7 @@ class ListsBeyondOnePageTest {
     private JdbcClient jdbc;
 
     @Autowired
-    private Choices choices;
+    private ChoiceLists choices;
 
     private static boolean filled;
 

@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.ui.Model;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.DateQuery.Column;
 import org.veridger.domain.error.ValidationException;
@@ -45,7 +44,7 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
                 sortField, sortField != null && "asc".equals(direction));
     }
 
-    void populate(Model model, String path, Map<String, String> filters, Integer limit, String defaultSort) {
+    void populate(Map<String, Object> model, String path, Map<String, String> filters, Integer limit, String defaultSort) {
         filters.put("dateField", dateField);
         filters.put("dateFrom", dateFrom == null ? null : dateFrom.toString());
         filters.put("dateTo", dateTo == null ? null : dateTo.toString());
@@ -53,9 +52,9 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
         filters.put("sort", sort);
         filters.put("direction", direction);
         String active = sort == null ? defaultSort : sort;
-        model.addAttribute("createdSort", sortLink(path, filters, limit, "created", active));
+        model.put("createdSort", sortLink(path, filters, limit, "created", active));
         if (!"/history".equals(path)) {
-            model.addAttribute("updatedSort", sortLink(path, filters, limit, "updated", active));
+            model.put("updatedSort", sortLink(path, filters, limit, "updated", active));
         }
     }
 

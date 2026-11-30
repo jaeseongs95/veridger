@@ -29,7 +29,7 @@
     <ul th:unless="${workspace.items().isEmpty()}" class="version-links">
       <li th:each="item : ${workspace.items()}" class="version-summary">
         <div>
-          <a class="code" th:href="@{${itemPage}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
+          <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
           <p class="prewrap" th:text="${item.title()}">Title</p>
         </div>
         <form method="post" th:action="@{/projects/versions/{id}/relationships(id=${version.id()})}">

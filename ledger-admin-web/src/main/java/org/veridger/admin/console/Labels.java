@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeGroup;
@@ -36,9 +37,9 @@ public class Labels {
     private static final String CODE_MAP_ATTR = Labels.class.getName() + ".codeMap";
 
     private final MessageSource messages;
-    private final Choices choices;
+    private final ChoiceLists choices;
 
-    public Labels(MessageSource messages, Choices choices) {
+    public Labels(MessageSource messages, ChoiceLists choices) {
         this.messages = messages;
         this.choices = choices;
     }
@@ -161,7 +162,7 @@ public class Labels {
 
     /**
      * Localized display name for a common code value inside the named {@link CodeGroup}, using a request-scoped lookup
-     * map so rendering a full page reads {@link Choices#allCodes()} at most once per HTTP request.
+     * map so rendering a full page reads {@link ChoiceLists#allCodes()} at most once per HTTP request.
      */
     public String codeName(String group, String code) {
         if (!StringUtils.hasText(code)) {
