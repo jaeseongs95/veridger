@@ -32,6 +32,7 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.RequiresPosixPermissions;
+import org.veridger.cli.support.StoredSecrets;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.veridger.database.driver.DriverRegistrationFile;
 import org.veridger.testing.OwnerOnlyFiles;
@@ -50,7 +51,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class DriverRegisterTest {
 
     private static final String DRIVER = PostgresDriverJar.DRIVER_CLASS;
-    /** A marker that no output may show (it is given as the password setting; the registration never connects with it). */
+    /** A marker that no output may show (it is the stored password; the registration never connects with it). */
     private static final String PASSWORD = "Db-Password-4711-unique";
 
     @TempDir
@@ -67,6 +68,8 @@ class DriverRegisterTest {
         drivers = OwnerOnlyFiles.restrict(Files.createDirectories(root.resolve("drivers"))).toRealPath();
         file = root.resolve("config").resolve("jdbc-driver.yaml");
         jar = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql.jar")).toRealPath();
+        // the password is a secret of the store (the folder common), never an option of the command line (I0131-01)
+        StoredSecrets.store(root.resolve("secrets"), "common", "ledger.jdbc.password", PASSWORD);
     }
 
     /** The JDBC URL of the test database: the driver of the jar accepts it (the registration does not connect). */
@@ -80,7 +83,7 @@ class DriverRegisterTest {
 
     private Cli configured(Cli cli, String url) {
         return cli.withArguments("--ledger.cli.driver.file=" + slashed(file), "--ledger.cli.driver.directory=" + slashed(drivers),
-                "--ledger.jdbc.url=" + url, "--ledger.jdbc.password=" + PASSWORD).asProcessUser("alice");
+                "--ledger.jdbc.url=" + url).asProcessUser("alice");
     }
 
     private Outcome register(Cli cli, RecordingOutput output, String jarPath, String className) {
@@ -181,7 +184,12 @@ class DriverRegisterTest {
         RecordingOutput output = new RecordingOutput();
 
         // a URL of another DBMS: the PostgreSQL driver does not accept it
-        Outcome result = configured(cli, "jdbc:other://db.example/ledger?password=secret-value")
+        // the URL with a password in it is a setting of the operator's file: the runner refuses it as an option (I0131-09)
+        Path home = root.resolve("home");
+        StoredSecrets.settings(home, "ledger.jdbc.url: \"jdbc:other://db.example/ledger?password=secret-value\"\n");
+        Outcome result = cli.withArguments("--ledger.cli.driver.file=" + slashed(file),
+                        "--ledger.cli.driver.directory=" + slashed(drivers), "--ledger.secrets.home=" + slashed(home))
+                .asProcessUser("alice")
                 .run(root.resolve("secrets"), null, output, "driver-register", "--jar=" + jar, "--class=" + DRIVER);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());

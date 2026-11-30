@@ -11,6 +11,7 @@ public enum ErrorCode implements ErrorKey {
     TOO_MANY_ARGUMENTS,
     INVALID_SECRET_NAME,
     UNKNOWN_SECRET_NAME,
+    SECRET_ON_COMMAND_LINE,
     NO_CONSOLE,
     EMPTY_SECRET,
     EMPTY_SECRET_FILE,

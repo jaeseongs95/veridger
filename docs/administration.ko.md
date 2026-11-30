@@ -15,6 +15,13 @@
 `java -jar ledger-cli.jar <command> [arguments]`. 옵션은 `--name=value` 형태로 씁니다. Spring 속성(`--ledger.jdbc.url=...`처럼 점이 있는 이름)도 같은 방식으로 전달합니다.
 이 도구는 비밀 디렉터리를 소유한 사용자(Linux에서는 서비스 사용자)로 실행하며, 모든 소유자 작업은 그 사용자 이름으로 기록됩니다.
 
+비밀은 옵션으로 주지 않습니다. 제품의 비밀을 가리키는 옵션(`ledger.jdbc.password`, `ledger.mcp.token`,
+`ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, OpenID Connect 등록의 클라이언트 시크릿. Spring Boot가
+같은 이름으로 묶는 모든 표기 포함)과, 어떤 설정이든 실을 수 있는 옵션 `spring.application.json`은 명령을 실행하기 전에
+`SECRET_ON_COMMAND_LINE`(종료 코드 `2`)으로 거절하며 값은 출력하지 않습니다. 값이 비밀번호가 든 JDBC URL인 옵션(이름이 `password`인 매개변수, 곧 `?password=...`나 `;password=...`, 또는 사용자 정보 `user:password@host`)은 옵션 이름과 상관없이 같은 방식으로 거절합니다. URL에는 비밀번호를 빼고 비밀번호는 `ledger.jdbc.password`로 저장합니다.
+비밀은 `secret-set`(숨김 입력 또는 `--stdin`)으로 저장하고,
+명령은 비밀 저장소에서 읽습니다.
+
 | 명령 | 구문 | 내용 |
 |---|---|---|
 | `secret-set` | `secret-set <name> [--stdin] [--if-absent]` | 숨김 입력으로 비밀을 저장합니다. `--stdin`이면 표준 입력의 첫 줄에서 받으며(인수나 환경 변수로는 받지 않습니다), `--if-absent`이면 이미 있는 비밀을 그대로 두고 아무것도 묻지 않습니다. `--stdin`으로 읽는 줄은 UTF-8이며 그렇지 않은 줄은 거절합니다(`INVALID_ENCODING`). Windows PowerShell 5.1은 프로그램으로 파이프하는 글자를 `$OutputEncoding`으로 인코딩하고 이 값은 바꾸지 않으면 ASCII이므로, 다른 문자가 든 비밀을 파이프하기 전에 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`(바이트 순서 표시 없는 UTF-8)를 설정합니다 |
@@ -39,7 +46,7 @@
 | `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file> [--url=<url>]` | `artifact_begin`이 준 서명된 업로드 티켓으로 파일 하나를 `POST /attachments/upload-chunk`에 HTTP로 전송합니다(티켓은 파일의 첫 줄에서 읽고 파일이 `-`이면 표준 입력에서 읽으며 인자로는 받지 않습니다. 유일한 자격이 티켓이며 MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다) |
 | `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | 파일을 계획하거나, `artifact_begin` 데이터(`--staging`)의 업로드 티켓으로 HTTP 전송합니다. 서버 주소는 `--url`이며 기본값은 로컬 서버입니다 |
 | `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다 |
-| `mcp-check` | `mcp-check [--url=<url>] [--oauth] [--ledger.mcp.token=<token>]` | OAuth 또는 고정 토큰으로 연결해 도구를 확인합니다 |
+| `mcp-check` | `mcp-check [--url=<url>] [--oauth]` | OAuth 또는 비밀 저장소의 토큰(`secret-set ledger.mcp.token`)으로 연결해 도구를 확인합니다 |
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | 서비스 정의(systemd 유닛, Windows에서는 WinSW 설정)와 설정을 씁니다. 설치기가 호출합니다 |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | 호스트의 파일을 준비합니다(root로, Windows에서는 관리자 권한으로 실행). 폴더를 소유자·모드 또는 ACL(Windows에서는 LocalService의 접근과 설치한 사용자의 비밀 폴더)과 함께 만들고, jar와 드라이버(Windows에서는 WinSW도)를 복사하고, `render-deploy`가 쓰는 것을 씁니다. 설치기가 호출합니다 |
 | `install-default` | `install-default <name>` | 시드 번들에서 설치 기본값 하나(`instance-name`, `mcp-port`, `admin-port`)를 출력합니다. 설치기가 기본값을 이것으로 받습니다 |
