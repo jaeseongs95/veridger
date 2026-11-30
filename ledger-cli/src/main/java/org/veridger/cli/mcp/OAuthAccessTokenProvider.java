@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.awt.Desktop;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -15,6 +16,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.DateTimeException;
@@ -57,6 +59,7 @@ import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.net.WebAddress;
 import tools.jackson.databind.json.JsonMapper;
 
 /** OAuth 2.1 Authorization Code + PKCE login and refresh for the standalone CLI. */
@@ -67,10 +70,13 @@ public class OAuthAccessTokenProvider {
     private static final Duration LOGIN_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration EXPIRY_SKEW = Duration.ofSeconds(30);
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
+    /** The most that is read of a metadata document or of the answer to a client registration; a longer body is refused. */
+    static final int MAX_RESPONSE_BYTES = 256 * 1024;
+    /** The redirects that are followed, one by one and each held to the address rule, to reach a metadata document. */
+    static final int MAX_REDIRECTS = 3;
 
+    /** Never follows a redirect by itself: the metadata redirects are followed by {@link #getJson}, address by address. */
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL).build();
-    private final HttpClient noRedirectHttp = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT)
             .followRedirects(HttpClient.Redirect.NEVER).build();
     private final JsonMapper json;
     private final CliOutput output;
@@ -95,7 +101,7 @@ public class OAuthAccessTokenProvider {
         this.tokenCache = tokenCache;
         this.browser = browser;
         this.clock = clock;
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(noRedirectHttp);
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http);
         requestFactory.setReadTimeout(HTTP_TIMEOUT);
         this.tokenRestClient = RestClient.builder().requestFactory(requestFactory)
                 .configureMessageConverters(converters -> converters.disableDefaults()
@@ -123,7 +129,7 @@ public class OAuthAccessTokenProvider {
             String tokenEndpoint;
             try {
                 protectedResource = readResourceMetadata(resource);
-                authorization = readAuthorizationMetadata(resource, protectedResource);
+                authorization = readAuthorizationMetadata(resource, protectedResource).checked();
                 normalizedResource = normalizeUri(protectedResource.resource());
                 if (!sameOrigin(requestedResource, normalizedResource)) {
                     throw metadataFailed();
@@ -134,7 +140,7 @@ public class OAuthAccessTokenProvider {
                         .map(OAuthAccessTokenProvider::normalizeUri).noneMatch(issuer::equals)) {
                     throw metadataFailed();
                 }
-                tokenEndpoint = normalizeUri(authorization.tokenEndpoint());
+                tokenEndpoint = authorization.tokenEndpoint();
             } catch (FailureException failure) {
                 throw failure;
             } catch (IOException | RuntimeException unusable) {
@@ -290,8 +296,10 @@ public class OAuthAccessTokenProvider {
             }
             OAuth2AuthorizationRequestCustomizers.withPkce().accept(requestBuilder);
             OAuth2AuthorizationRequest authorizationRequest = requestBuilder.build();
-            output.info(messages.get("mcp.oauth.open", authorizationRequest.getAuthorizationRequestUri()));
-            browser.open(URI.create(authorizationRequest.getAuthorizationRequestUri()));
+            String requestAddress = authorizationRequest.getAuthorizationRequestUri();
+            URI browserAddress = browserAddress(requestAddress);
+            output.info(messages.get("mcp.oauth.open", requestAddress));
+            browser.open(browserAddress);
 
             Callback result = completed.get(LOGIN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
             if (result.error() != null || result.code() == null) {
@@ -439,30 +447,63 @@ public class OAuthAccessTokenProvider {
         HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint)).timeout(HTTP_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
-        HttpResponse<String> response = noRedirectHttp.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw failed();
+        HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        Registration registration;
+        try (InputStream answer = response.body()) {
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw failed();
+            }
+            registration = json.readValue(readCapped(answer), Registration.class);
         }
-        Registration registration = json.readValue(response.body(), Registration.class);
         if (registration.clientId() == null || registration.clientId().isBlank()) {
             throw failed();
         }
         return registration;
     }
 
+    /**
+     * Answers one request of the browser to the loopback address. Only the redirect of the authorization server counts: a
+     * {@code GET} that carries the {@code state} of this sign-in. Any other request (another method, no {@code state} or
+     * another one) is answered and ignored, so that a page, a program of this machine or a guess cannot end the sign-in that
+     * the user is in. A request with the right {@code state} decides the sign-in once (an {@code error}, or no {@code code},
+     * is a failure; a {@code code} is the success); later requests are answered with that result and change nothing.
+     */
     private void receive(HttpExchange exchange, String expectedState, CompletableFuture<Callback> completed)
             throws IOException {
+        if (!"GET".equals(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "GET");
+            respond(exchange, 405, "mcp.oauth.ignored");
+            return;
+        }
         Callback callback = parseQuery(exchange.getRequestURI().getRawQuery());
-        boolean valid = Objects.equals(expectedState, callback.state()) && callback.code() != null
-                && callback.error() == null;
-        byte[] body = messages.get(valid ? "mcp.oauth.done" : "mcp.oauth.failed")
-                .getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(utf8(expectedState), utf8(callback.state()))) {
+            respond(exchange, 400, "mcp.oauth.ignored");
+            return;
+        }
+        boolean success = callback.code() != null && callback.error() == null;
+        completed.complete(success ? callback : new Callback(null, callback.state(), "invalid_callback"));
+        Callback decided = completed.getNow(callback);
+        boolean accepted = decided.code() != null && decided.error() == null;
+        respond(exchange, accepted ? 200 : 400, accepted ? "mcp.oauth.done" : "mcp.oauth.failed");
+    }
+
+    private void respond(HttpExchange exchange, int status, String messageKey) throws IOException {
+        byte[] body = utf8(messages.get(messageKey));
         exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
-        exchange.sendResponseHeaders(valid ? 200 : 400, body.length);
+        if ("HEAD".equals(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(status, -1);
+            exchange.close();
+            return;
+        }
+        exchange.sendResponseHeaders(status, body.length);
         try (var response = exchange.getResponseBody()) {
             response.write(body);
         }
-        completed.complete(valid ? callback : new Callback(null, null, "invalid_callback"));
+    }
+
+    /** The UTF-8 bytes of the text; {@code null} for no text, which {@link MessageDigest#isEqual} compares as not equal. */
+    private static byte[] utf8(String text) {
+        return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
     }
 
     private static Callback parseQuery(String query) {
@@ -478,33 +519,75 @@ public class OAuthAccessTokenProvider {
         return new Callback(values.get("code"), values.get("state"), values.get("error"));
     }
 
+    /**
+     * Reads a JSON document. Every address that is asked is held to the address rule ({@link #normalizeUri}), the first one
+     * and each one that a redirect names; at most {@link #MAX_REDIRECTS} redirects are followed, and no more than
+     * {@link #MAX_RESPONSE_BYTES} of the body are read.
+     */
     private <T> T getJson(URI uri, Class<T> type) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(HTTP_TIMEOUT)
-                .header("Accept", "application/json").GET().build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        URI current = uri;
+        for (int followed = 0; followed <= MAX_REDIRECTS; followed++) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(normalizeUri(current.toASCIIString())))
+                    .timeout(HTTP_TIMEOUT).header("Accept", "application/json").GET().build();
+            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                int status = response.statusCode();
+                if (!isRedirect(status)) {
+                    if (status < 200 || status >= 300) {
+                        throw metadataFailed();
+                    }
+                    return json.readValue(readCapped(body), type);
+                }
+                current = current.resolve(response.headers().firstValue("Location").orElseThrow(
+                        OAuthAccessTokenProvider::metadataFailed));
+            }
+        }
+        throw metadataFailed();
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    /** The body, at most {@link #MAX_RESPONSE_BYTES} of it; a longer one is an {@link IOException}. */
+    private static byte[] readCapped(InputStream body) throws IOException {
+        byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
+        if (bytes.length > MAX_RESPONSE_BYTES) {
+            throw new IOException("the body is longer than " + MAX_RESPONSE_BYTES + " bytes");
+        }
+        return bytes;
+    }
+
+    /**
+     * The address that is given to the browser, checked once more before it is opened: {@code https}, or {@code http} for a
+     * loopback host. Any other kind of address (a file, a share, a script) is never opened.
+     */
+    static URI browserAddress(String address) {
+        URI uri = URI.create(address);
+        if (!WebAddress.isAllowed(uri)) {
             throw metadataFailed();
         }
-        return json.readValue(response.body(), type);
+        return uri;
     }
 
     private static URI origin(URI uri) {
         return URI.create(uri.getScheme() + "://" + uri.getRawAuthority());
     }
 
+    /**
+     * The address in its normal form, or {@link ErrorCode#MCP_OAUTH_METADATA_FAILED}: absolute, {@code https} (plain
+     * {@code http} for a loopback host only, see {@link WebAddress}), with a host and without user information or a fragment.
+     * Every address of the metadata of a server (resource, issuer and every endpoint) and every address that a request goes
+     * to is checked with it.
+     */
     private static String normalizeUri(String value) {
         URI uri = URI.create(value).normalize();
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        if (!uri.isAbsolute() || scheme == null || host == null || uri.getRawUserInfo() != null
-                || uri.getRawFragment() != null) {
+        if (!uri.isAbsolute() || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                || !WebAddress.isAllowed(uri)) {
             throw metadataFailed();
         }
-        scheme = scheme.toLowerCase(Locale.ROOT);
-        if (!"http".equals(scheme) && !"https".equals(scheme)) {
-            throw metadataFailed();
-        }
-        host = host.toLowerCase(Locale.ROOT);
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
         if (host.indexOf(':') >= 0 && !host.startsWith("[")) {
             host = "[" + host + "]";
         }
@@ -568,6 +651,16 @@ public class OAuthAccessTokenProvider {
             @JsonProperty("token_endpoint") String tokenEndpoint,
             @JsonProperty("registration_endpoint") String registrationEndpoint,
             @JsonProperty("scopes_supported") List<String> scopesSupported) {
+
+        /**
+         * The same metadata with the three endpoints in their normal form, each held to the address rule
+         * ({@link OAuthAccessTokenProvider#normalizeUri}): nothing is requested from an endpoint, and nothing is opened
+         * in the browser, that the rule does not allow.
+         */
+        AuthorizationMetadata checked() {
+            return new AuthorizationMetadata(issuer, normalizeUri(authorizationEndpoint), normalizeUri(tokenEndpoint),
+                    normalizeUri(registrationEndpoint), scopesSupported);
+        }
     }
 
     private record Registration(@JsonProperty("client_id") String clientId) {

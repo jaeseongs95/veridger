@@ -4,13 +4,11 @@ package org.veridger.cli.attachment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.net.URI;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import java.time.Duration;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.seed.InstallDefaults;
@@ -50,32 +48,5 @@ class TransferEndpointTest {
         assertThat(local.getScheme()).isEqualTo("http");
         assertThat(local.getHost()).isEqualTo("127.0.0.1");
         assertThat(local.getPort()).isPositive();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "256.1.1.1", "1.2.3.4", "::1", "0:0:0:0:0:0:0:1", "2001:db8::1", "::", ":",
-            "::ffff:127.0.0.1", "1:2:3:4:5:6:1.2.3.4", "FE80::ABCD", "a:", ":.", "1.2.3.4:", "1.:", ":1.2.3.4.5.6"})
-    void aDottedQuadOrAHexAndColonTextIsALiteral(String name) {
-        assertThat(TransferEndpoint.isLiteral(name)).isTrue();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"", ".", "...", "....", "1.2.3", "1.2.3.4.5", "1..2.3", ".1.2.3", "1.2.3.", "1234.1.1.1", "a.b.c.d",
-            "localhost", "example.test", "127.0.0.1.example.test", "12345", "abcdef", "::g", "::1%eth0", "::1 ",
-            "١.٢.٣.٤"})
-    void anythingElseIsNotALiteral(String name) {
-        assertThat(TransferEndpoint.isLiteral(name)).isFalse();
-    }
-
-    @Test
-    void aLongColonOrDotTextIsJudgedInLinearTime() {
-        String colons = ":".repeat(200_000);
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            assertThat(TransferEndpoint.isLiteral(colons)).isTrue();
-            assertThat(TransferEndpoint.isLiteral(colons + "x")).isFalse();
-            assertThat(TransferEndpoint.isLiteral("a".repeat(200_000) + "g")).isFalse();
-            assertThat(TransferEndpoint.isLiteral(".".repeat(200_000))).isFalse();
-            assertThat(TransferEndpoint.isLiteral("1.".repeat(200_000))).isFalse();
-        });
     }
 }

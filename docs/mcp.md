@@ -232,6 +232,11 @@ The history and detail views retain source references on older records.
   signed ticket in the header `X-Veridger-Download` or `X-Veridger-Upload` is their authentication. A chunk is a `multipart/form-data` request of at most about
   272 KiB, so the proxy must allow that body size. The `Host` allow list and the `Origin` rule apply as for `/mcp`; the CLI sends no `Origin`.
 - **OAuth reuse.** `mcp-check` with `--oauth` shares private credentials under `.veridger/oauth/` in the current user's home. The attachment commands do not use OAuth.
+  The address of the server is `https`; plain `http` is accepted for a loopback host only (`localhost`, `127.0.0.0/8`, `::1`), so a bearer token or an OAuth credential is never sent to a remote host in the clear.
+  The same rule holds for every address in the OAuth metadata of the server (resource, issuer, authorization, registration and token endpoint) and for the address that is opened in the browser;
+  a metadata document is read with at most three redirects, each address held to the rule, and at most 256 KiB, and the answer to a client registration at most 256 KiB;
+  an address that breaks the rule ends the sign-in with `MCP_OAUTH_METADATA_FAILED` before anything is sent or opened.
+  The loopback address that receives the redirect of the browser answers only a `GET` with the `state` of this sign-in (`405` for another method, `400` for a missing or wrong `state`); such a request is ignored and the sign-in goes on waiting.
   Valid credentials for the same MCP endpoint are reused across executions; expired tokens are renewed with a refresh token.
   First login, revoked credentials, or authorization that cannot be renewed requires browser consent. Never add credential files to a ledger attachment or repository.
   The `oauth` folder must be private to your account. The home and `.veridger` above it may be owned by the system or the administrators
