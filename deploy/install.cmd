@@ -13,7 +13,7 @@ rem   deploy\install.cmd [--stdin] <jars-dir> <winsw.exe> <driver-jar> <driver-c
 rem
 rem One-stop interactive/release usage (downloads the release JARs from GitHub Releases, verifies the SSH signature of SHA256SUMS
 rem with the pinned release key and then the SHA-256 of each file, and installs nothing if either fails):
-rem   deploy\install.cmd --download [latest|v10.0.3]
+rem   deploy\install.cmd --download [latest|v11.0.0]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
 rem The secret folder (common, admin, mcp, tool) and secrets belong to the installing user with read for LocalService
@@ -48,7 +48,7 @@ goto :run_install
 
 :download_mode
 set "VI_VER=%~2"
-if "%VI_VER%"=="" set "VI_VER=v10.0.3"
+if "%VI_VER%"=="" set "VI_VER=v11.0.0"
 set "DL_GUID="
 for /f "usebackq delims=" %%G in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
 if not defined DL_GUID (

@@ -8,10 +8,10 @@ rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=claude,antigravity] [--java=<path>]
+rem   deploy\install-hook.cmd [--version=latest|v11.0.0] [--jars=<local-dir>] [--hosts=claude,antigravity] [--java=<path>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
-set "VH_VER=v10.0.3"
+set "VH_VER=v11.0.0"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
