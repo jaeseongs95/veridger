@@ -42,4 +42,12 @@ tasks.test {
     systemProperty("ledger.admin.jar", adminJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
     systemProperty("ledger.migrate.jar", migrateJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
+    // the version of the build: the served descriptions of the tools and the instructions carry it (S-0010, S0009-01)
+    systemProperty("ledger.test.project-version", project.version.toString())
+    // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to see that the
+    // checks of S-0009 fail for a text that a change of behavior left behind (S0009-04). It is given on the command line:
+    // -Pledger.system.tool-descriptions=<file>. Nothing is injected into the server.
+    providers.gradleProperty("ledger.system.tool-descriptions").orNull?.let {
+        systemProperty("ledger.system.tool-descriptions", it)
+    }
 }
