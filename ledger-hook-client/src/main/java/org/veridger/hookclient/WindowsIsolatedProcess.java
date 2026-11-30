@@ -30,9 +30,9 @@ import org.veridger.files.FileKind;
  *
  * <p>Package-private and reached only by {@link ResidentLauncher}; {@link #isSupported()} uses {@link FileKind} and never
  * loads {@code kernel32} on POSIX hosts. Calls restricted Java 25 FFM methods covered by
- * {@code Enable-Native-Access: ALL-UNNAMED} in {@code ledger-client-hook.jar}.
+ * {@code Enable-Native-Access: ALL-UNNAMED} in {@code ledger-client-hook.jar}. It is one of the two classes of the product that call
+ * the operating system with the foreign function API (the other is {@code WindowsAccountNames} of ledger-files).
  */
-@SuppressWarnings("restricted")
 final class WindowsIsolatedProcess {
 
     private static final int GENERIC_READ = 0x80000000;
@@ -498,7 +498,20 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    /** Lazy native lookup holder so non-ACL hosts never load {@code kernel32}. */
+    /**
+     * Lazy native lookup holder so non-ACL hosts never load {@code kernel32}. This is the only place of the class that links a native
+     * function ({@code SymbolLookup.libraryLookup}, {@code Linker.downcallHandle}), and javac 25 reports both as restricted methods
+     * ({@code [restricted]}: a wrong function signature, structure layout or memory lifetime can crash the JVM or corrupt memory), so
+     * the acknowledgement is given here and nowhere else in the class. The call cannot be avoided: {@code ProcessBuilder} of JDK 25
+     * calls {@code CreateProcessW} with {@code bInheritHandles} TRUE and no handle list, so the child inherits every inheritable handle
+     * of the caller, including the pipes of an enclosing caller
+     * (https://raw.githubusercontent.com/openjdk/jdk/jdk-25-ga/src/java.base/windows/native/libjava/ProcessImpl_md.c); only
+     * {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST} limits the inheritance, and the JDK offers no way to set it. The annotation is the way
+     * the javac documentation gives to acknowledge the category (https://docs.oracle.com/en/java/javase/25/docs/specs/man/javac.html,
+     * {@code -Xlint} keys: {@code restricted} "can be used with the {@code @SuppressWarnings} annotation to suppress warnings in a
+     * part of the source code").
+     */
+    @SuppressWarnings("restricted")
     private static final class Functions {
 
         static final Linker.Option CAPTURE = Linker.Option.captureCallState("GetLastError");

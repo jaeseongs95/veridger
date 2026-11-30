@@ -15,9 +15,9 @@ import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The one place of the product that calls the operating system with the foreign function API ({@code java.lang.foreign}, final in
- * Java 25): it turns the SID of a {@link WellKnownAccount} into the name this Windows gives the account, because the JDK cannot look
- * an account up by its SID ({@code lookupPrincipalByName("S-1-5-19")} is refused) and the names depend on the display language.
+ * One of the two places of the product that call the operating system with the foreign function API ({@code java.lang.foreign}, final in
+ * Java 25; the other is {@code WindowsIsolatedProcess} of ledger-hook-client): it turns the SID of a {@link WellKnownAccount} into the
+ * name this Windows gives the account, because the JDK cannot look an account up by its SID ({@code lookupPrincipalByName("S-1-5-19")} is refused) and the names depend on the display language.
  * Two functions of advapi32 do it: {@code ConvertStringSidToSidW} and {@code LookupAccountSidW}
  * (https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertstringsidtosidw ,
  * https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-lookupaccountsidw), and {@code LocalFree} of kernel32 gives
@@ -28,7 +28,6 @@ import java.nio.charset.StandardCharsets;
  * restricted method of Java 25: a program that reaches it runs with {@code Enable-Native-Access: ALL-UNNAMED} in the manifest of its
  * executable jar (JEP 454, JEP 472), or the JVM warns on its standard error.
  */
-@SuppressWarnings("restricted")
 final class WindowsAccountNames implements WellKnownAccounts {
 
     /** The most characters of a name or a domain: UNLEN and DNLEN of lmcons.h are 256 and 15, plus the terminator. */
@@ -79,7 +78,19 @@ final class WindowsAccountNames implements WellKnownAccounts {
         return new IOException(function + " failed with the status " + status + " for the SID " + sid);
     }
 
-    /** The functions, linked once, when the first name is asked for. */
+    /**
+     * The functions, linked once, when the first name is asked for. This is the only place of the class that links a native function
+     * ({@code SymbolLookup.libraryLookup}, {@code Linker.downcallHandle}), and javac 25 reports both as restricted methods
+     * ({@code [restricted]}: a wrong function signature, structure layout or memory lifetime can crash the JVM or corrupt memory), so
+     * the acknowledgement is given here and nowhere else in the class. The call cannot be avoided: the JDK has no API that finds an
+     * account by its SID, and {@code LookupAccountName} has no name that is the same in every display language (the name of LocalSystem
+     * cannot be given to it at all, https://learn.microsoft.com/en-us/windows/win32/services/localsystem-account; the language
+     * independent name of LocalService is taken by the service control manager only,
+     * https://learn.microsoft.com/en-us/windows/win32/services/localservice-account). The annotation is the way the javac documentation
+     * gives to acknowledge the category (https://docs.oracle.com/en/java/javase/25/docs/specs/man/javac.html, {@code -Xlint} keys:
+     * {@code restricted} "can be used with the {@code @SuppressWarnings} annotation to suppress warnings in a part of the source code").
+     */
+    @SuppressWarnings("restricted")
     private static final class Functions {
 
         static final Linker.Option CAPTURE = Linker.Option.captureCallState("GetLastError");
