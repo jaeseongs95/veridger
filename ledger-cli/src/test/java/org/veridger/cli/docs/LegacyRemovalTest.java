@@ -112,7 +112,7 @@ class LegacyRemovalTest {
     @EnumSource(Language.class)
     @DisplayName("FUP-DOC-02 the Removed section of the 2.0.0 note says in each language that the 1.x implementation of the tree is removed and that the tag v1.1.0 has it")
     void theNoteListsTheRemoval(Language language) {
-        String removed = language.sections().get(5);
+        String removed = language.removedHeading();
         Markdown.Subsection section = Markdown.of(Repository.read("docs/release-notes/2.0.0.md"))
                 .part(language.partHeading()).subsections().stream().filter(s -> removed.equals(s.heading())).findFirst()
                 .orElseThrow();
