@@ -2,6 +2,9 @@
 
 package org.veridger.database.repository;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -138,6 +141,27 @@ public class ProjectVersionRepository {
                 ORDER BY pv.name
                 """).param("project", project).param("kind", kind.token()).param("item", item)
                 .query((rs, row) -> new Stored(rs.getString(1), rs.getString(2), rs.getString(3))).list();
+    }
+
+    /**
+     * The versions that hold each of the items of one kind of one project, in the order of {@link #versionsForItem}
+     * (by name); one select per chunk of the ids, whatever their number. An item that no version holds is not in the result.
+     */
+    public Map<String, List<Stored>> versionsForItems(String project, HistoryEntity kind, Collection<String> ids) {
+        Map<String, List<Stored>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("""
+                    SELECT ref.item_id, pv.id, pv.name, pv.description FROM project_version pv
+                    JOIN project_version_item ref ON ref.project_id = pv.project_id AND ref.version_id = pv.id
+                    WHERE ref.project_id = :project AND ref.item_kind = :kind AND ref.item_id IN (:ids)
+                    ORDER BY ref.item_id, pv.name
+                    """).param("project", project).param("kind", kind.token()).param("ids", chunk)
+                    .query((rs, row) -> Map.entry(rs.getString(1),
+                            new Stored(rs.getString(2), rs.getString(3), rs.getString(4))))
+                    .list().forEach(entry -> out.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
+                            .add(entry.getValue()));
+        }
+        return out;
     }
 
     public void insert(String project, String id, String name, String description) {
