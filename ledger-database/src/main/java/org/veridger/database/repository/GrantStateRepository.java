@@ -4,9 +4,12 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.LockOrder;
@@ -166,6 +169,65 @@ public class GrantStateRepository {
                 .query(GRANT_ROW)
                 .list());
     }
+
+    /** The live grants of the given authors at {@code now}, ordered by author, project and scope (the grants of one page of the admin list). */
+    public List<SessionGrant> findLiveOf(List<String> authors, Instant now) {
+        Set<String> wanted = new HashSet<>(authors);
+        List<SessionGrant> found = new ArrayList<>();
+        for (int start = 0; start < authors.size(); start += IN_CHUNK_SIZE) {
+            List<String> batch = authors.subList(start, Math.min(start + IN_CHUNK_SIZE, authors.size()));
+            found.addAll(jdbc.sql(LIVE_COLUMNS + "WHERE author_id IN (:authors) AND revoked_at IS NULL "
+                    + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY author_id, project_id, grant_scope")
+                    .param("authors", batch)
+                    .param("now", UtcTime.toDb(now))
+                    .query(GRANT_ROW)
+                    .list().stream()
+                    .filter(grant -> wanted.contains(grant.authorId().value()))
+                    .toList());
+        }
+        return found;
+    }
+
+    /** How many live grants hold one scope. */
+    public record ScopeCount(Scope scope, long total) {
+    }
+
+    /** How many pairs of author and project hold a live grant of a bundle scope and, as well, a live grant of one scope. */
+    public record ScopeOverlap(Scope bundle, Scope scope, long total) {
+    }
+
+    /** The number of live grants at {@code now} for each scope: one aggregate over every live grant. */
+    public List<ScopeCount> countLiveByScope(Instant now) {
+        return jdbc.sql("SELECT grant_scope, COUNT(*) AS total FROM session_grant WHERE revoked_at IS NULL "
+                + "AND (expires_at IS NULL OR expires_at > :now) GROUP BY grant_scope")
+                .param("now", UtcTime.toDb(now))
+                .query((rs, n) -> new ScopeCount(Scope.valueOf(rs.getString("grant_scope")), rs.getLong("total")))
+                .list();
+    }
+
+    /**
+     * For every bundle scope and every assignable scope, how many pairs of author and project hold both live at {@code now}.
+     * The pairs of unrelated scopes are in the answer too; the caller keeps the ones where the scope is part of the bundle.
+     */
+    public List<ScopeOverlap> countLiveOverlaps(Instant now) {
+        List<String> assignable = Scope.assignable().stream().map(Scope::name).toList();
+        List<String> bundles = Arrays.stream(Scope.values()).map(Scope::name)
+                .filter(name -> !assignable.contains(name)).toList();
+        return jdbc.sql("SELECT b.grant_scope AS bundle_scope, c.grant_scope AS part_scope, COUNT(*) AS total "
+                + "FROM session_grant b JOIN session_grant c ON c.author_id = b.author_id AND c.project_id = b.project_id "
+                + "WHERE b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > :now) "
+                + "AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > :now) "
+                + "AND b.grant_scope IN (:bundles) AND c.grant_scope IN (:parts) "
+                + "GROUP BY b.grant_scope, c.grant_scope")
+                .param("now", UtcTime.toDb(now))
+                .param("bundles", bundles)
+                .param("parts", assignable)
+                .query((rs, n) -> new ScopeOverlap(Scope.valueOf(rs.getString("bundle_scope")),
+                        Scope.valueOf(rs.getString("part_scope")), rs.getLong("total")))
+                .list();
+    }
+
+    private static final int IN_CHUNK_SIZE = 500;
 
     private static final String LIVE_COLUMNS = "SELECT id, author_id, project_id, grant_scope, granted_by, granted_at, "
             + "expires_at, revoked_at, last_used_at, note, active_key, session_no FROM session_grant ";

@@ -155,7 +155,7 @@ class AdminUiRedesignTest {
         String projectPage = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(projectPage).contains("새 프로젝트명", "프로젝트 설명").doesNotContain("href=\"/codes\"");
-        String grantsPage = browser.perform(browser.get("/grants")).andExpect(status().isOk())
+        String grantsPage = browser.perform(browser.get("/grants").param("q", Seeds.AUTHOR)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(grantsPage).contains("grant-project-filter", "session-search", "grant-host-filter", "grant-scope-filter",
                 "data-project-name=\"새 프로젝트명\"", "value=\"" + project.project() + "\">새 프로젝트명</option>");

@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.GrantService.RevokeCommand;
+import org.veridger.application.admin.SessionAliasService;
+import org.veridger.database.repository.SessionFilter;
+import org.veridger.domain.model.SessionGrant;
+import org.veridger.testing.TestOwners;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.util.UriComponents;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
+
+/**
+ * T0022-01 .. T0022-08 (PG_LEDGER_MCP-T-0022): the grants list reads and shows the sessions one keyset page at a time, with the
+ * search, the host and the project and permission filters as request parameters, and the counts of the whole list from
+ * aggregates. The tests give their sessions a host of their own, so that the page they ask for does not depend on what other
+ * tests left in the shared database. No test compares a time.
+ */
+@AdminTest
+class GrantsPagingTest {
+
+    private static final AtomicInteger SEQUENCE = new AtomicInteger();
+    private static final Pattern CARD = Pattern.compile("data-session-id=\"([^\"]*)\"");
+    private static final Pattern HREF = Pattern.compile("href=\"([^\"]*)\"");
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private Seeds seeds;
+
+    @Autowired
+    private GrantService grants;
+
+    @Autowired
+    private SessionAliasService aliases;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    /** A host name no other test uses: lower case letters and digits. */
+    private static String newHost() {
+        return "pgt" + SEQUENCE.incrementAndGet();
+    }
+
+    private void grant(String author, Seeded project, String... scopes) {
+        grants.grant(new GrantCommand(author, project.project(), List.of(scopes), null, null), TestOwners.OWNER);
+    }
+
+    private void grantNamed(String author, String alias, Seeded project, String... scopes) {
+        aliases.grant(new GrantCommand(author, project.project(), List.of(scopes), null, null), alias, TestOwners.OWNER);
+    }
+
+    private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
+        MockHttpServletRequestBuilder request = browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en");
+        for (int i = 0; i < parameters.length; i += 2) {
+            request.param(parameters[i], parameters[i + 1]);
+        }
+        return request;
+    }
+
+    private static String html(Browser browser, MockHttpServletRequestBuilder request) throws Exception {
+        return browser.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private static String list(Browser browser, String... parameters) throws Exception {
+        return html(browser, request(browser, parameters));
+    }
+
+    /** The session IDs of the cards of a page, in the order of the page. */
+    private static List<String> cards(String page) {
+        Matcher matcher = CARD.matcher(page);
+        List<String> authors = new ArrayList<>();
+        while (matcher.find()) {
+            authors.add(matcher.group(1));
+        }
+        return authors;
+    }
+
+    /** The link of the pager with the given {@code rel} (previous or next), or null when the page shows none. */
+    private static String link(String page, String rel) {
+        Matcher tag = Pattern.compile("<a[^>]*rel=\"" + rel + "\"[^>]*>").matcher(page);
+        if (!tag.find()) {
+            return null;
+        }
+        Matcher href = HREF.matcher(tag.group());
+        return href.find() ? href.group(1).replace("&amp;", "&") : null;
+    }
+
+    /** Follows a link of a page the way a browser does: the same path, the decoded parameters of the link. */
+    private static String follow(Browser browser, String href) throws Exception {
+        UriComponents uri = UriComponentsBuilder.fromUriString(href).build();
+        MockHttpServletRequestBuilder request = browser.get(uri.getPath()).header(HttpHeaders.ACCEPT_LANGUAGE, "en");
+        uri.getQueryParams().forEach((name, values) -> values
+                .forEach(value -> request.param(name, UriUtils.decode(value, StandardCharsets.UTF_8))));
+        return html(browser, request);
+    }
+
+    @Test
+    @DisplayName("T0022-01: the grants list pages forward and back by author, a page holds the limit, and the last page has no next link")
+    void t0022_01_pagesForwardAndBack() throws Exception {
+        Seeded project = seeds.project();
+        String host = newHost();
+        List<String> authors = IntStream.rangeClosed(1, 5).mapToObj(i -> host + ":s" + i).toList();
+        authors.forEach(author -> grant(author, project, "issue"));
+        Browser browser = Browser.signedIn(mvc);
+
+        String first = list(browser, "host", host, "limit", "2");
+        assertThat(cards(first)).containsExactly(authors.get(0), authors.get(1));
+        assertThat(link(first, "prev")).isNull();
+        assertThat(link(first, "next")).contains("host=" + host).contains("limit=2");
+        assertThat(first).contains("2 shown").contains("5 matching");
+
+        String second = follow(browser, link(first, "next"));
+        assertThat(cards(second)).containsExactly(authors.get(2), authors.get(3));
+        assertThat(link(second, "prev")).isNotNull();
+
+        String third = follow(browser, link(second, "next"));
+        assertThat(cards(third)).containsExactly(authors.get(4));
+        assertThat(link(third, "next")).as("the last page has no next link").isNull();
+        assertThat(third).contains("1 shown").contains("5 matching");
+
+        String back = follow(browser, link(third, "prev"));
+        assertThat(cards(back)).containsExactly(authors.get(2), authors.get(3));
+        String start = follow(browser, link(back, "prev"));
+        assertThat(cards(start)).containsExactly(authors.get(0), authors.get(1));
+        assertThat(link(start, "prev")).as("the first page has no previous link").isNull();
+    }
+
+    @Test
+    @DisplayName("T0022-02: a page that holds exactly the limit has no next link, a cursor past the end and an unmatched search give an empty page, limit is kept within 1 and 100")
+    void t0022_02_boundariesAndEmptyPages() throws Exception {
+        Seeded project = seeds.project();
+        String host = newHost();
+        String one = host + ":one";
+        String two = host + ":two";
+        grant(one, project, "issue");
+        grant(two, project, "issue");
+        Browser browser = Browser.signedIn(mvc);
+
+        String exact = list(browser, "host", host, "limit", "2");
+        assertThat(cards(exact)).containsExactly(one, two);
+        assertThat(link(exact, "next")).as("two rows and a limit of two: no page after").isNull();
+
+        String past = list(browser, "host", host, "cursor", host + ":zzz");
+        assertThat(cards(past)).isEmpty();
+        assertThat(link(past, "next")).isNull();
+        assertThat(link(past, "prev")).isNotNull();
+        assertThat(past).contains("0 shown").contains("2 matching");
+        assertThat(past).doesNotContainPattern("<div[^>]*id=\"session-filter-empty\"[^>]*hidden");
+
+        String none = list(browser, "host", host, "q", "no-such-session-text");
+        assertThat(cards(none)).isEmpty();
+        assertThat(none).contains("0 shown").contains("0 matching");
+        assertThat(none).doesNotContainPattern("<div[^>]*id=\"session-filter-empty\"[^>]*hidden");
+        assertThat(none).as("sessions exist, so this is a result without a match and not the first-use notice")
+                .doesNotContain("No granted sessions yet.");
+
+        assertThat(cards(list(browser, "host", host, "limit", "0"))).as("a limit below 1 is 1").hasSize(1);
+        assertThat(cards(list(browser, "host", host, "limit", "1000"))).as("a limit above 100 is 100").hasSize(2);
+        assertThat(cards(list(browser, "host", host))).as("without a limit the page is the default one").hasSize(2);
+    }
+
+    @Test
+    @DisplayName("T0022-03: the search matches the session ID or the alias in any case and takes % and _ literally, the host filter takes the exact host")
+    void t0022_03_searchAndHost() throws Exception {
+        Seeded project = seeds.project();
+        String host = newHost();
+        String other = host + "x";
+        grantNamed(host + ":alpha", "Nightly Review", project, "issue");
+        grantNamed(host + ":beta", "Weekly", project, "issue");
+        grantNamed(other + ":alpha", "Nightly Review", project, "issue");
+        Browser browser = Browser.signedIn(mvc);
+
+        assertThat(cards(list(browser, "host", host, "q", "nightly"))).containsExactly(host + ":alpha");
+        assertThat(cards(list(browser, "host", host, "q", "WEEKLY"))).containsExactly(host + ":beta");
+        assertThat(cards(list(browser, "host", host, "q", "ALPH"))).containsExactly(host + ":alpha");
+        assertThat(cards(list(browser, "host", host, "q", "al_ha"))).as("_ is not a wildcard").isEmpty();
+        assertThat(cards(list(browser, "host", host, "q", "%"))).as("% is not a wildcard").isEmpty();
+        assertThat(cards(list(browser, "host", host))).containsExactly(host + ":alpha", host + ":beta");
+        assertThat(cards(list(browser, "host", other))).as("a host that starts with another host is not it")
+                .containsExactly(other + ":alpha");
+        assertThat(cards(list(browser, "q", other + ":alpha"))).containsExactly(other + ":alpha");
+        assertThat(list(browser, "host", host)).contains("<option value=\"" + host + "\" selected=\"selected\">");
+    }
+
+    @Test
+    @DisplayName("T0022-04: the project name and permission filters keep the sessions that hold a live grant that fits both, a bundle grant holds the permissions it covers, a revoked grant holds none")
+    void t0022_04_projectAndPermissionFilters() throws Exception {
+        Seeded first = seeds.project();
+        Seeded second = seeds.project();
+        String host = newHost();
+        String onFirst = host + ":on-first";
+        String onSecond = host + ":on-second";
+        String verifier = host + ":verifier";
+        String split = host + ":split";
+        String former = host + ":former";
+        grant(onFirst, first, "issue");
+        grant(onSecond, second, "issue");
+        grant(verifier, first, "verify");
+        grant(verifier, second, "task_create");
+        grant(split, first, "task_create");
+        grant(former, first, "verify");
+        grants.revoke(new RevokeCommand(former, first.project(), "verify"), TestOwners.OWNER);
+        Browser browser = Browser.signedIn(mvc);
+        String firstName = "project " + first.project().substring("adm".length());
+        String secondName = "project " + second.project().substring("adm".length());
+
+        assertThat(cards(list(browser, "host", host, "project", firstName)))
+                .as("the sessions with a live grant on the first project: not the one whose grant was revoked")
+                .containsExactly(onFirst, split, verifier);
+        assertThat(cards(list(browser, "host", host, "project", secondName.toUpperCase(Locale.ROOT))))
+                .containsExactly(onSecond, verifier);
+        assertThat(cards(list(browser, "host", host, "project", "no such project name"))).isEmpty();
+
+        assertThat(cards(list(browser, "host", host, "scope", "verify"))).as("the revoked grant holds nothing")
+                .containsExactly(verifier);
+        assertThat(cards(list(browser, "host", host, "scope", "issue_create")))
+                .as("the bundle grant issue holds issue_create").containsExactly(onFirst, onSecond);
+        assertThat(cards(list(browser, "host", host, "scope", "task_create"))).containsExactly(split, verifier);
+        assertThat(cards(list(browser, "host", host, "scope", "verify", "scope", "issue_create")))
+                .as("any of the permissions chosen").containsExactly(onFirst, onSecond, verifier);
+        assertThat(cards(list(browser, "host", host, "scope", "verify,issue_create")))
+                .as("the permissions as one comma separated value, as the links of the pager carry them")
+                .containsExactly(onFirst, onSecond, verifier);
+        assertThat(cards(list(browser, "host", host, "scope", "no_such_permission")))
+                .as("a permission that does not exist narrows nothing")
+                .containsExactly(former, onFirst, onSecond, split, verifier);
+
+        assertThat(cards(list(browser, "host", host, "project", secondName, "scope", "verify")))
+                .as("one live grant must fit the project and the permission").isEmpty();
+        assertThat(cards(list(browser, "host", host, "project", firstName, "scope", "verify")))
+                .containsExactly(verifier);
+
+        String paged = list(browser, "host", host, "scope", "verify,issue_create", "limit", "2");
+        assertThat(cards(paged)).containsExactly(onFirst, onSecond);
+        assertThat(link(paged, "next")).contains("scope=");
+        assertThat(cards(follow(browser, link(paged, "next")))).containsExactly(verifier);
+    }
+
+    @Test
+    @DisplayName("T0022-05: a deleted session is not listed, a session of two generations is listed once, and the counts are those of the whole list, not of the page")
+    void t0022_05_generationsAndCountsOfTheWholeList() throws Exception {
+        Seeded project = seeds.project();
+        String host = newHost();
+        String kept = host + ":kept";
+        String gone = host + ":gone";
+        String again = host + ":again";
+        grant(kept, project, "issue", "task");
+        grant(gone, project, "issue");
+        grant(again, project, "issue", "issue_create", "verify");
+        grants.deleteSession(gone, 1, TestOwners.OWNER);
+        grants.deleteSession(again, 1, TestOwners.OWNER);
+        seeds.tick();
+        grant(again, project, "issue");
+        Browser browser = Browser.signedIn(mvc);
+
+        assertThat(cards(list(browser, "host", host))).containsExactly(again, kept);
+        assertThat(grants.sessionCountsByHost()).containsEntry(host, 2);
+
+        int sessions = grants.sessionCountsByHost().values().stream().mapToInt(Integer::intValue).sum();
+        browser.perform(request(browser, "host", host, "limit", "1")).andExpect(status().isOk())
+                .andExpect(model().attribute("sessionTotal", sessions))
+                .andExpect(model().attribute("matchingCount", 2))
+                .andExpect(model().attribute("activeScopeCount", expectedActiveScopes()));
+        assertThat(grants.countSessions(SessionFilter.ALL)).isEqualTo(sessions);
+    }
+
+    @Test
+    @DisplayName("T0022-06: the active scope count is the distinct scopes per session and project, as the cards counted them: a bundle counts its parts, a bundle and one of its parts count the part once")
+    void t0022_06_activeScopeCountEqualsTheDistinctEffectiveScopes() {
+        Seeded project = seeds.project();
+        Seeded other = seeds.project();
+        String host = newHost();
+        int before = grants.activeScopeCount();
+        int expectedBefore = expectedActiveScopes();
+        assertThat(before).isEqualTo(expectedBefore);
+
+        grant(host + ":bundle", project, "issue");
+        assertThat(grants.activeScopeCount()).as("issue stands for four scopes").isEqualTo(before + 4);
+        grant(host + ":bundle", project, "issue_create");
+        assertThat(grants.activeScopeCount()).as("issue_create is one of them: still four").isEqualTo(before + 4);
+        grant(host + ":bundle", other, "verify", "task");
+        assertThat(grants.activeScopeCount()).as("verify is one scope, task stands for four: 4 + 1 + 4")
+                .isEqualTo(before + 9);
+        grant(host + ":parts", project, "task_create", "task_update", "verify");
+        assertThat(grants.activeScopeCount()).isEqualTo(before + 12);
+        assertThat(grants.activeScopeCount()).isEqualTo(expectedActiveScopes());
+
+        grants.revoke(new RevokeCommand(host + ":bundle", project.project(), null), TestOwners.OWNER);
+        assertThat(grants.activeScopeCount()).as("a revoked grant is not counted").isEqualTo(before + 8);
+        assertThat(grants.activeScopeCount()).isEqualTo(expectedActiveScopes());
+    }
+
+    @Test
+    @DisplayName("T0022-07: more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
+    void t0022_07_defaultPageAndFormRecovery() throws Exception {
+        String host = newHost();
+        List<String> authors = IntStream.rangeClosed(1, 55).mapToObj(i -> host + ":p" + String.format("%03d", i))
+                .toList();
+        for (String author : authors) {
+            jdbc.sql("INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id) "
+                    + "VALUES (:author, 1, NULL, 'N', 'N', 0)").param("author", author).update();
+        }
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = list(browser, "host", host);
+        assertThat(cards(page)).hasSize(50).containsExactlyElementsOf(authors.subList(0, 50));
+        assertThat(cards(follow(browser, link(page, "next")))).containsExactlyElementsOf(authors.subList(50, 55));
+        assertThat(cards(list(browser, "host", host, "limit", "100"))).hasSize(55);
+        assertThat(cards(list(browser, "host", host, "limit", "500"))).as("100 at most").hasSize(55);
+
+        String last = authors.getLast();
+        jdbc.sql("UPDATE ledger_session SET alias = 'Recovered label' WHERE author_id = :author")
+                .param("author", last).update();
+        String recovery = browser.perform(browser.form("/grants/alias", Form.of("author", last, "alias", " "),
+                browser.csrfOf("/grants"))).andExpect(status().is4xxClientError()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(recovery).contains("id=\"session-alias-author-label\">Recovered label<");
+    }
+
+    @Test
+    @DisplayName("T0022-08: the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
+    void t0022_08_signInAndCsrf() throws Exception {
+        Seeded project = seeds.project();
+        String author = newHost() + ":guarded";
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/grants").param("q", "guarded")).andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login")));
+
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
+                project.project(), "scopes", "issue"), null).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+        assertThat(grants.live(author)).isEmpty();
+
+        browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
+                project.project(), "scopes", "issue"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/grants"));
+        assertThat(cards(list(browser, "q", author))).containsExactly(author);
+    }
+
+    /** What the cards counted before the list was paged: the distinct scopes of the live grants of each session and project. */
+    private int expectedActiveScopes() {
+        Map<String, Set<String>> byPair = new HashMap<>();
+        for (SessionGrant grant : grants.liveAll()) {
+            Set<String> tokens = byPair.computeIfAbsent(grant.authorId().value() + "|" + grant.projectId().value(),
+                    key -> new HashSet<>());
+            grant.scope().effectiveScopes().forEach(scope -> tokens.add(scope.token()));
+        }
+        return byPair.values().stream().mapToInt(Set::size).sum();
+    }
+}

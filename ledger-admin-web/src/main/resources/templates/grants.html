@@ -21,7 +21,7 @@
   <div class="kpi-grid">
     <div class="kpi-card">
       <span class="kpi-label" th:text="#{grants.kpi.sessions}">Sessions</span>
-      <span class="kpi-value" th:text="${#lists.size(sessions)}">0</span>
+      <span class="kpi-value" th:text="${sessionTotal}">0</span>
     </div>
     <div class="kpi-card">
       <span class="kpi-label" th:text="#{grants.kpi.grants}">Active scopes</span>
@@ -40,20 +40,21 @@
       <span class="hint" th:text="#{grants.sessions.help}">Toggle scopes per project and click Save changes once — additions and removals apply together in one transaction.</span>
     </div>
 
-    <div class="session-toolbar" data-session-toolbar>
+    <form method="get" th:action="@{/grants}" class="session-toolbar" data-session-toolbar>
       <div class="filter-field">
         <label for="grant-project-filter" th:text="#{projects.name}">Project name</label>
-        <input id="grant-project-filter" type="search" autocomplete="off">
+        <input id="grant-project-filter" name="project" type="search" autocomplete="off" th:value="${filter.project()}">
       </div>
       <div class="filter-field">
         <label for="session-search" th:text="#{grants.filter.session}">Session ID</label>
-        <input id="session-search" type="search" autocomplete="off">
+        <input id="session-search" name="q" type="search" autocomplete="off" th:value="${filter.q()}">
       </div>
       <div class="filter-field">
         <label for="grant-host-filter" th:text="#{grants.filter.host}">Host</label>
-        <select id="grant-host-filter">
+        <select id="grant-host-filter" name="host">
           <option value="" th:text="#{common.any}">Any</option>
-          <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}">codex</option>
+          <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}"
+                  th:selected="${host == filter.host()}">codex</option>
         </select>
       </div>
       <div class="filter-field">
@@ -67,28 +68,30 @@
                aria-describedby="grant-scope-hint">
             <p id="grant-scope-hint" class="hint" th:text="#{grants.filter.anySelected}">Matches any selected permission.</p>
             <label th:each="scope : ${scopes}" class="scope-filter-option">
-              <input type="checkbox" th:value="${scope.token()}">
+              <input type="checkbox" name="scope" th:value="${scope.token()}"
+                     th:checked="${#lists.contains(filter.scopeTokens(), scope.token())}">
               <span th:text="#{${'grants.scope.' + scope.token()}}">Issue</span>
             </label>
           </div>
         </details>
       </div>
       <div class="filter-actions">
-        <button type="button" class="secondary btn-sm" data-session-filter-reset th:text="#{common.resetFilters}">Reset filters</button>
+        <button type="submit" class="btn-sm" th:text="#{common.search}">Search</button>
+        <a th:href="@{/grants}" class="button secondary btn-sm" data-session-filter-reset th:text="#{common.resetFilters}">Reset filters</a>
         <span id="session-filter-count" aria-live="polite"
-              th:attr="data-count-pattern=#{common.showingCount}"
-              th:text="#{common.showingCount(${#lists.size(sessions)}, ${#lists.size(sessions)})}">Showing 0 of 0</span>
+              th:text="#{paging.results(${#lists.size(sessions)}, ${matchingCount})}">0 shown · 0 matching</span>
       </div>
-    </div>
+    </form>
 
-    <div th:if="${#lists.isEmpty(sessions)}" class="empty-state">
+    <div th:if="${#lists.isEmpty(sessions) and sessionTotal == 0}" class="empty-state">
       <p class="empty-state-title" th:text="#{grants.sessions.emptyTitle}">No granted sessions yet.</p>
       <p class="hint" th:text="#{grants.sessions.emptyHelp}">Grant project permissions directly to any session ID (vendor:session).</p>
       <button type="button" data-modal-open="modal-add-project" data-grant-mode="manual"
               th:text="#{grants.action.grantNew}">+ Grant session access</button>
     </div>
 
-    <div id="session-filter-empty" class="empty-state" hidden>
+    <div id="session-filter-empty" class="empty-state"
+         th:hidden="${!#lists.isEmpty(sessions) or sessionTotal == 0}">
       <p class="empty-state-title" th:text="#{common.noMatch}">No items match the current filters.</p>
     </div>
 
@@ -184,6 +187,7 @@
         </div>
       </article>
     </div>
+    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
   </section>
 
   <datalist id="known-authors-list">

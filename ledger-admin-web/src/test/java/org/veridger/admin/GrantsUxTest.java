@@ -54,8 +54,9 @@ class GrantsUxTest {
     @DisplayName("GUX-01: /grants groups granted sessions into session cards in EN and KO without key or token ceremony")
     void gux01_sessionCardsRenderInEnAndKo() throws Exception {
         Seeded project = seeds.project();
-        String firstAuthor = author("first");
-        String secondAuthor = author("second");
+        String stem = "gux01-" + SEQUENCE.incrementAndGet();
+        String firstAuthor = "agent:" + stem + "-first";
+        String secondAuthor = "agent:" + stem + "-second";
         Browser browser = Browser.signedIn(mvc);
 
         browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", firstAuthor, "project",
@@ -65,7 +66,7 @@ class GrantsUxTest {
                 project.project(), "scopes", "spec"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+        String enHtml = browser.perform(browser.get("/grants").param("q", stem).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(enHtml).contains("data-session-card", "/grants/sync", "/grants/author")
                 .contains(firstAuthor, secondAuthor)
@@ -232,7 +233,7 @@ class GrantsUxTest {
         assertThat(grants.live("agent:" + customSid)).extracting(g -> g.scope().token()).containsExactly("spec");
 
         // Session card renders host badge and session id cleanly
-        String withCards = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+        String withCards = browser.perform(browser.get("/grants").param("q", sid).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(withCards).contains("badge-host", "codex", sid, "data-author=\"codex:" + sid + "\"");
 
