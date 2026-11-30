@@ -82,7 +82,7 @@ final class SchemaDocument {
     }
 
     void addResponseOptions(String fieldsDescription, String structuredDescription) {
-        Map<String, Object> properties = map(root.computeIfAbsent(PROPERTIES, ignored -> new LinkedHashMap<>()));
+        Map<String, Object> properties = map(root.computeIfAbsent(PROPERTIES, ignored -> new SchemaNode()));
         properties.put(ResultOptions.FIELD_SELECTION_ARGUMENT, copy(Map.of("type", "array", "minItems", 1,
                 "maxItems", ResultOptions.MAX_FIELDS, "items", Map.of("type", "string", "maxLength", ResultOptions.MAX_PATH_LENGTH),
                 DESCRIPTION, fieldsDescription)));
@@ -194,7 +194,7 @@ final class SchemaDocument {
         root.put("type", "object");
         root.put("additionalProperties", Boolean.FALSE);
         root.put("required", List.of("schemaVersion", "ok", "data", "error"));
-        root.put(PROPERTIES, envelopeProps);
+        root.put(PROPERTIES, copy(envelopeProps));
     }
 
     private Optional<Map<String, Object>> node(String path) {
@@ -271,25 +271,33 @@ final class SchemaDocument {
         }
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * The value as an object of the schema, or null if it is not one. Every map of the document is a {@link SchemaNode}
+     * (the copy makes it so), so the type is told by the class of the value and not by a cast.
+     */
     private static Map<String, Object> map(Object value) {
-        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
+        return value instanceof SchemaNode node ? node : null;
     }
 
-    private static Map<String, Object> copy(Map<String, Object> source) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        source.forEach((key, value) -> out.put(key, copyValue(value)));
+    private static SchemaNode copy(Map<?, ?> source) {
+        SchemaNode out = new SchemaNode();
+        source.forEach((key, value) -> out.put(String.valueOf(key), copyValue(value)));
         return out;
     }
 
     private static Object copyValue(Object value) {
-        Map<String, Object> map = map(value);
-        if (map != null) {
+        if (value instanceof Map<?, ?> map) {
             return copy(map);
         }
         if (value instanceof List<?> list) {
             return new ArrayList<>(list.stream().map(SchemaDocument::copyValue).toList());
         }
         return value;
+    }
+
+    /** An object of a JSON schema: a map of keywords, and the class that tells the maps of the document from other values. */
+    private static final class SchemaNode extends LinkedHashMap<String, Object> {
+
+        private static final long serialVersionUID = 1L;
     }
 }

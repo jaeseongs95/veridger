@@ -5,14 +5,13 @@ package org.veridger.hook;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
-import org.springframework.beans.BeanUtils;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.Banner;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
-import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.aot.AotApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
@@ -55,16 +54,14 @@ public final class Main {
         return runDynamic(environment, args);
     }
 
-    @SuppressWarnings("unchecked")
     private static int runAheadOfTime(StandardEnvironment environment, ClassLoader loader, String[] args)
             throws Exception {
         GenericApplicationContext context = new GenericApplicationContext();
         try {
             context.setEnvironment(environment);
-            Class<?> type = ClassUtils.forName(AOT_INITIALIZER, loader);
-            ApplicationContextInitializer<GenericApplicationContext> initializer =
-                    (ApplicationContextInitializer<GenericApplicationContext>) BeanUtils.instantiateClass(type);
-            initializer.initialize(context);
+            context.setClassLoader(loader);
+            AotApplicationContextInitializer.<GenericApplicationContext>forInitializerClasses(AOT_INITIALIZER)
+                    .initialize(context);
             context.refresh();
             ApplicationArguments arguments = new DefaultApplicationArguments(args);
             for (ApplicationRunner runner : context.getBeansOfType(ApplicationRunner.class).values()) {

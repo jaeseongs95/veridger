@@ -84,8 +84,6 @@ val compileAotJava = tasks.register<JavaCompile>("compileAotJava") {
     classpath = sourceSets.main.get().runtimeClasspath + files(processAot.flatMap { it.classesOutput })
     destinationDirectory = layout.buildDirectory.dir("classes/java/aot")
     javaCompiler = javaToolchains.compilerFor(javaExt.toolchain)
-    options.compilerArgs.remove("-Werror")
-    options.compilerArgs.add("-Xlint:none")
 }
 
 val springAotJar = tasks.register<Jar>("springAotJar") {

@@ -220,17 +220,19 @@ class OAuthTokenCacheTest {
 
     @Test
     @DisplayName("the lock is held by one holder at a time, whoever asks for it in the process, and close can be called again")
-    @SuppressWarnings("try") // close is called by hand on purpose: the close that ends the block must then find it released
     void theLockIsExclusive() throws Exception {
         OAuthTokenCache cache = plainCache();
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<OAuthTokenCache.Locked> second;
-            try (OAuthTokenCache.Locked first = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
+            OAuthTokenCache.Locked first = cache.lock(RESOURCE, RESOURCE, ISSUER);
+            try {
                 second = pool.submit(() -> cache.lock(RESOURCE, RESOURCE, ISSUER));
 
                 assertThatThrownBy(() -> second.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
 
-                // released here; the close that ends the block finds it released and does nothing
+                // released here; the close in the finally block finds it released and does nothing
+                first.close();
+            } finally {
                 first.close();
             }
             try (OAuthTokenCache.Locked acquired = second.get(10, TimeUnit.SECONDS)) {

@@ -21,9 +21,7 @@ public final class LedgerTestFixtures {
     }
 
     /** Builds a fixture the first time it is asked for and returns the same one afterwards. */
-    <T> T once(String key, Supplier<T> build) {
-        @SuppressWarnings("unchecked")
-        T value = (T) built.computeIfAbsent(key, k -> build.get());
-        return value;
+    <T> T once(String key, Class<T> type, Supplier<T> build) {
+        return type.cast(built.computeIfAbsent(key, k -> build.get()));
     }
 }

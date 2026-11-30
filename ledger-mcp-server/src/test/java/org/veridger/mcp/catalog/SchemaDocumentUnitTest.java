@@ -75,4 +75,36 @@ class SchemaDocumentUnitTest {
         minimal.wrapAsApiResult();
         assertThat(minimal.toSdk()).doesNotContainKey("$schema").doesNotContainKey("$defs");
     }
+
+    @Test
+    @DisplayName("I0129-13 every map of a copy is an object of the document, whatever maps the SDK hands over (immutable ones included): edits reach the nested objects before and after the envelope is made, and the original is never changed")
+    void copiesEveryNestedMapSoThatEditsReachIt() {
+        Map<String, Object> raw = Map.of("type", "object",
+                "properties", Map.of("name", Map.of("type", "string", "description", "key.name"),
+                        "rows", Map.of("type", "array", "items", Map.of("type", "object", "properties",
+                                Map.of("id", Map.of("type", "string", "description", "key.id"))))));
+
+        SchemaDocument doc = SchemaDocument.copyOf(raw);
+        doc.describe("name", "edited.name");
+        doc.restrict("rows[].id", List.of("A"));
+        doc.addResponseOptions("fields", "structured");
+        assertThat(doc.description("name")).contains("edited.name");
+        assertThat(doc.supportsField("rows.id")).isTrue();
+        assertThat(doc.supportsField("rows.missing")).isFalse();
+
+        doc.wrapAsApiResult();
+        doc.rewriteDescriptions(text -> "resolved:" + text);
+        assertThat(doc.description("data.name")).contains("resolved:edited.name");
+        assertThat(doc.description("error.code")).contains("resolved:Machine-readable error code.");
+        assertThat(doc.description("error.issues[].path")).contains("resolved:Field or argument path of the issue.");
+        doc.describe("data.rows[].id", "after.wrap");
+        assertThat(doc.description("data.rows[].id")).contains("after.wrap");
+        doc.allowNullProperties();
+        doc.allowFieldSelection();
+        assertThat(doc.toSdk().get("properties")).isInstanceOf(Map.class);
+
+        assertThat(raw.get("properties")).as("the original is as it was").isEqualTo(Map.of("name",
+                Map.of("type", "string", "description", "key.name"), "rows", Map.of("type", "array", "items",
+                        Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string", "description", "key.id"))))));
+    }
 }
