@@ -22,7 +22,11 @@ spring:
         version: 0.0.0
         type: SYNC
         protocol: STREAMABLE
+        # The version of the server is the version of the build (generateVersionProperties of the module sets
+        # spring.ai.mcp.server.version, which wins over the placeholder value above), so the text names it without a copy to keep.
         instructions: >-
+          Veridger ${spring.ai.mcp.server.version}. The description of every tool starts with its version, [Veridger ${spring.ai.mcp.server.version}].
+          A tool description with another version is a stale definition: connect again or open a new session before you rely on it.
           Use ledger_search for unknown IDs and ledger_get for known IDs. Select needed fields with the fields argument and reuse returned row versions as expected_version.
           For version-specific work, resolve the exact version with ledger_projects(include_versions=true).
           Create and link a record with ledger_batch save plus project_version, or link existing records with op=project_version.

@@ -46,6 +46,7 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.domain.value.TextRule;
+import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.AttachmentOutputs;
@@ -660,9 +661,9 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCC-029: English and Korean keys say the same: every key has both texts, and a key has the same numbers of two digits or more, the same upper-case codes and the same tool names in both")
     void bothLanguagesNameTheSameThings() {
-        assertThat(new TreeSet<>(EN.keySet())).isEqualTo(new TreeSet<>(KO.keySet()));
+        assertThat(texts(EN)).isEqualTo(texts(KO));
         List<String> differences = new ArrayList<>();
-        for (String key : new TreeSet<>(EN.keySet())) {
+        for (String key : texts(EN)) {
             if (key.startsWith("catalog.")) {
                 continue;
             }
@@ -679,6 +680,15 @@ class ToolDescriptionsTest {
             }
         }
         assertThat(differences).isEmpty();
+    }
+
+    /**
+     * The keys that are texts. The declared version of a description (S-0010) is no text: it stands in the English bundle only,
+     * so that the version is written in one place.
+     */
+    private static Set<String> texts(ResourceBundle bundle) {
+        return bundle.keySet().stream().filter(key -> !key.endsWith(DescriptionVersions.KEY_SUFFIX))
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     @Test
