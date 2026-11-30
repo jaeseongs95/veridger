@@ -362,11 +362,13 @@ class ConsoleScreensTest {
         assertThat(page.projectNames()).containsKey(s.projectId());
         assertThat(page.choice().selected()).isNotNull();
         assertThat(page.sessions()).extracting(LedgerSession::author).contains(author);
-        assertThat(screens.page(new Narrowing(host, null, null, List.of("issue"), 10, null)).matchingCount())
+        // the scopes of the narrowing are the assignable tokens the page offers (Scope.assignable); a session granted the
+        // bundle "issue" holds issue_create, and no task scope
+        assertThat(screens.page(new Narrowing(host, null, null, List.of("issue_create"), 10, null)).matchingCount())
                 .isEqualTo(1);
         assertThat(screens.page(new Narrowing("no-such-text", null, null, null, 10, null)).matchingCount()).isZero();
         assertThat(screens.page(new Narrowing(null, host + "x", null, null, 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of("task"), 10, null)).matchingCount()).isZero();
+        assertThat(screens.page(new Narrowing(null, host, null, List.of("task_create"), 10, null)).matchingCount()).isZero();
         assertThat(screens.page(new Narrowing(null, host, null, List.of(), 10, null)).matchingCount()).isEqualTo(1);
         screens.rename(author, "Console seven again", TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
