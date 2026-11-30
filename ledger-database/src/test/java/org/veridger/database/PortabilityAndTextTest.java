@@ -31,7 +31,8 @@ import org.veridger.domain.value.Patch;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * REPO-031, REPO-032 and REPO-033. REPO-037 (the statements are understood by a second DBMS) runs on the test server.
+ * REPO-031, REPO-032 and REPO-033. REPO-037 (the statements are understood by a second DBMS) needs a second DBMS and nothing
+ * in the repository runs it.
  */
 @DatabaseTest
 class PortabilityAndTextTest {
