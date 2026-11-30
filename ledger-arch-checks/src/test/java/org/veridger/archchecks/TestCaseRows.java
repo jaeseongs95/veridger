@@ -31,11 +31,16 @@ import org.veridger.testing.CodingScan;
  */
 final class TestCaseRows {
 
-    /** One case id: letters, then parts joined by hyphens, the last one a number with an optional letter. */
-    private static final String ID = "[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*-\\d+[A-Za-z]?";
+    /**
+     * One case id: letters, then parts joined by hyphens. The last part is a number with an optional letter ({@code SVC-GATE-21},
+     * {@code ARC-PRN-06b}) or capital letters and a number ({@code MCR-H07}, {@code R9-D0065}); an id may end in one more hyphen and
+     * capital letters that no letter or digit follows ({@code R9-D0095-C}, {@code S-0006-RACE}).
+     */
+    private static final String ID = "[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*-[A-Z]*\\d+[A-Za-z]?(?:-[A-Z]+(?![A-Za-z0-9]))?";
     private static final String NUMBER = "\\d{1,6}";
     private static final Pattern PLAIN_ID = Pattern.compile(ID);
-    private static final Pattern ROW_ID = Pattern.compile("(" + ID + ")(?: \\[[^\\]]*\\])?");
+    /** A row id, with a note after it in brackets or in parentheses ({@code SCH-004 [run on PostgreSQL, see 1.4a]}). */
+    private static final Pattern ROW_ID = Pattern.compile("(" + ID + ")(?: [\\[(][^\\])]*[\\])])?");
     private static final Pattern ROW_RANGE = Pattern.compile("(" + ID + ") (?:\\.\\.|to) (" + ID + "|" + NUMBER + ")");
     private static final Pattern TEXT_RANGE = Pattern.compile(
             "(" + ID + ")\\s*(?:\\.\\.|to)\\s*(" + ID + "|" + NUMBER + ")");
@@ -156,11 +161,13 @@ final class TestCaseRows {
         }
         boolean caseTable = false;
         boolean idTable = false;
+        boolean oldTable = false;
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
             if (line.startsWith("#")) {
                 caseTable = false;
                 idTable = false;
+                oldTable = false;
                 continue;
             }
             if (!line.startsWith("|")) {
@@ -169,8 +176,13 @@ final class TestCaseRows {
             List<String> cells = cells(line);
             if (HEADER_FIRST_CELLS.contains(cells.get(0))) {
                 idTable = Objects.equals(cells.get(0), "ID");
+                oldTable = !idTable;
                 caseTable = idTable && cells.size() > 1
                         && (Objects.equals(cells.get(1), "Level") || Objects.equals(cells.get(1), "Type"));
+                continue;
+            }
+            if (oldTable) {
+                listed.addAll(allIds(cells.get(0)));
                 continue;
             }
             if (!caseTable) {

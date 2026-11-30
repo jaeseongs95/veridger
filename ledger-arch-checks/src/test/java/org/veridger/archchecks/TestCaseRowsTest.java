@@ -15,7 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The rows of docs/testing/TEST_CASES.md and the ids of the tests hold together (I-0130, section 1.7 of the catalogue):
- * I0130-01 .. I0130-04 run the check on the repository, I0130-05 .. I0130-12 run it on small catalogues and sources that
+ * I0130-01 .. I0130-04 run the check on the repository, I0130-05 .. I0130-16 run it on small catalogues and sources that
  * are written into a temporary directory, so that the rule is shown to catch what it says.
  */
 class TestCaseRowsTest {
@@ -278,6 +278,10 @@ class TestCaseRowsTest {
                     @DisplayName("E-01: only in a table of old ids")
                     void old() {
                     }
+
+                    @DisplayName("Q-01: in no table at all")
+                    void nowhere() {
+                    }
                 }
                 """;
 
@@ -286,7 +290,7 @@ class TestCaseRowsTest {
         assertThat(result.rowsWithoutTest()).isEmpty();
         assertThat(result.duplicateRows()).isEmpty();
         assertThat(result.supersededWithoutRow()).isEmpty();
-        assertThat(result.testIdsWithoutRow()).containsExactly("E-01 (Sample0.java)");
+        assertThat(result.testIdsWithoutRow()).containsExactly("Q-01 (Sample0.java)");
     }
 
     @Test
@@ -305,5 +309,161 @@ class TestCaseRowsTest {
 
         assertThat(check(directory, catalogue).rowsWithoutTest()).containsExactly("A-01 (line 3)");
         assertThat(check(directory, catalogue, source).isClean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("I0130-13: an id that ends in capital letters and a number (MCR-H07, R5-F2, R9-D0065) or in a hyphen and capital letters (R9-D0095-C, S-0006-RACE) is a row, and the end of it is not cut off")
+    void aWiderIdIsARow(@TempDir Path directory) throws IOException {
+        String catalogue = HEADER + """
+                | MCR-H07 | MCP | given | when | then |
+                | R5-F2 | UNIT | given | when | then |
+                | R9-D0054 | UNIT | given | when | then |
+                | S-0006-RACE | UNIT | given | when | then |
+                | R9-D0095-C | UNIT | given | when | then |
+                | R9-D0095-D | UNIT | given | when | then |
+                | MCR-ST01 | MCP | given | when | then |
+                | R9-D0095 | UNIT | given | when | then |
+                | R8-B2 | UNIT | **removed by 4.0.0 (grantWithKey):** given | when | then |
+                """;
+        String source = """
+                class Sample {
+                    @DisplayName("MCR-H07: ordered by id")
+                    void order() {
+                    }
+
+                    @DisplayName("R5-F2 and R9-D0054: two rows in one label")
+                    void two() {
+                    }
+
+                    @DisplayName("S-0006-RACE: two registrations")
+                    void race() {
+                    }
+
+                    @DisplayName("R9-D0095-C: the suffix is part of the id")
+                    void suffix() {
+                    }
+
+                    @DisplayName("R9-D0095-Dx: the suffix of an id is not a word that goes on")
+                    void word() {
+                    }
+                }
+                """;
+
+        TestCaseRows.Result result = check(directory, catalogue, source);
+
+        assertThat(result.rowsWithoutTest()).containsExactly("R9-D0095-D (line 8)", "MCR-ST01 (line 9)");
+        assertThat(result.testIdsWithoutRow()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("I0130-14: an id of the wider form in prose, in a table that is no case table or in a text that is no id is no row")
+    void aWiderIdOutsideACaseTableIsNoRow(@TempDir Path directory) throws IOException {
+        String catalogue = """
+                Prose names R5-F2 and MCR-H07 and S-0006-RACE.
+
+                | ID | Notes |
+                |---|---|
+                | R5-F2 | a table that is no case table |
+
+                # Another table
+
+                | Name | Level |
+                |---|---|
+                | MCR-H07 | not a table of ids |
+
+                # The cases
+
+                | ID | Level | Given | When | Then |
+                |---|---|---|---|---|
+                | R5-F3 | UNIT | given | when | then |
+                | not an id | UNIT | **removed by X:** given | when | then |
+                | SHA-256 and more | UNIT | given | when | then |
+                | R5-F3 is not R5-F4 | UNIT | given | when | then |
+                """;
+        String source = """
+                class Sample {
+                    @DisplayName("R5-F2: known by the table of notes")
+                    void notes() {
+                    }
+
+                    @DisplayName("MCR-H07: only in a table with another header")
+                    void other() {
+                    }
+                }
+                """;
+
+        TestCaseRows.Result result = check(directory, catalogue, source);
+
+        assertThat(result.rowsWithoutTest()).containsExactly("R5-F3 (line 15)");
+        assertThat(result.testIdsWithoutRow()).containsExactly("MCR-H07 (Sample0.java)");
+        assertThat(result.duplicateRows()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("I0130-15: the ids in the first cell of a table of old ids (a list, a range, a note) are known to a test label but are no rows")
+    void theIdsOfAnOldTableAreKnown(@TempDir Path directory) throws IOException {
+        String catalogue = HEADER + """
+                | A-01 | UNIT | given | when | then |
+
+                | Old | Check | New | Disposition |
+                |---|---|---|---|
+                | E-04, E-05 | two checks | A-01 | kept |
+                | E-07 .. E-09 | three checks | A-01 | kept |
+                | V1 (description) | text | A-01 | rewritten |
+
+                # A heading ends the table, so the ids below it are not known
+
+                | Other | Check |
+                |---|---|
+                | E-20 | not an old table |
+                """;
+        String source = """
+                class Sample {
+                    @DisplayName("A-01: carried")
+                    void one() {
+                    }
+
+                    @DisplayName("E-04: in a list")
+                    void four() {
+                    }
+
+                    @DisplayName("E-05 and E-08: a list and a range")
+                    void five() {
+                    }
+
+                    @DisplayName("E-10: not listed")
+                    void ten() {
+                    }
+
+                    @DisplayName("E-20: below another table")
+                    void twenty() {
+                    }
+                }
+                """;
+
+        TestCaseRows.Result result = check(directory, catalogue, source);
+
+        assertThat(result.testIdsWithoutRow()).containsExactly("E-10 (Sample0.java)", "E-20 (Sample0.java)");
+        assertThat(result.rowsWithoutTest()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("I0130-16: a note in parentheses after the id of a row is allowed, a text that follows without a space is no note")
+    void aNoteInParenthesesFollowsTheRowId(@TempDir Path directory) throws IOException {
+        String catalogue = HEADER + """
+                | A-01 (SCH-038) | UNIT | given | when | then |
+                | A-02(x) | UNIT | given | when | then |
+                | A-03 (open | UNIT | given | when | then |
+                """;
+        String source = """
+                class Sample {
+                    @DisplayName("A-01: carried")
+                    void one() {
+                    }
+                }
+                """;
+
+        assertThat(check(directory, catalogue, source).rowsWithoutTest()).isEmpty();
+        assertThat(check(directory, catalogue).rowsWithoutTest()).containsExactly("A-01 (line 3)");
     }
 }
