@@ -29,13 +29,7 @@ public class DriverController {
 
     @GetMapping("/driver")
     String page(@RequestParam(name = "registered", required = false) String registered, Model model) {
-        DriverRegistrationService.State state = registrations.state();
-        if (state.registered() instanceof DriverRegistrationService.Registration.Present present) {
-            model.addAttribute("registered", present.entry());
-        }
-        model.addAttribute("effective", state.effective());
-        model.addAttribute("restartRequired", state.restartRequired());
-        model.addAttribute("justRegistered", registered != null);
+        model.addAllAttributes(DriverPage.model(registrations.state(), registered));
         return "driver";
     }
 

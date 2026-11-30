@@ -30,12 +30,7 @@ public class UpdateController {
 
     @PostMapping("/updates/apply")
     String apply(OwnerIdentity actor, RedirectAttributes flash) {
-        UpdateService.ApplyResult result = updates.applyLatest(actor);
-        if (result.accepted()) {
-            flash.addFlashAttribute("flashKey", result.flashKey());
-        } else {
-            flash.addFlashAttribute("updateErrorKey", result.flashKey());
-        }
+        UpdateMessages.after(flash, updates.applyLatest(actor));
         return "redirect:/updates";
     }
 }

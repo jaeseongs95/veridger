@@ -2,10 +2,7 @@
 
 package org.veridger.admin.passkey;
 
-import java.util.List;
-import java.util.Objects;
 import org.veridger.application.admin.PasskeyService;
-import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -28,23 +25,17 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class PasskeysController {
 
     private final PasskeyService passkeys;
-    private final PasskeyRelyingParty party;
+    private final PasskeyPages view;
 
-    public PasskeysController(PasskeyService passkeys, PasskeyRelyingParty party) {
+    public PasskeysController(PasskeyService passkeys, PasskeyPages view) {
         this.passkeys = passkeys;
-        this.party = party;
+        this.view = view;
     }
 
     @GetMapping("/passkeys")
     String page(@RequestParam(name = "success", required = false) String success, Authentication authentication,
             Model model) {
-        List<OwnerPasskey> live = passkeys.live();
-        model.addAttribute("passkeys", live);
-        model.addAttribute("registrationOpen", live.isEmpty());
-        model.addAttribute("enrolling", authentication.getAuthorities().stream()
-                .anyMatch(granted -> Objects.equals(OwnerAccounts.ENROLL_AUTHORITY, granted.getAuthority())));
-        model.addAttribute("rpId", party.rpId());
-        model.addAttribute("registered", success != null);
+        model.addAllAttributes(view.model(passkeys.live(), authentication, success));
         return "passkeys";
     }
 

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.console;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.veridger.admin.console.HistoryController.HistoryFilter;
+import org.veridger.admin.console.IssuesController.IssueFilter;
+import org.veridger.admin.console.SpecsController.SpecFilter;
+import org.veridger.admin.console.TasksController.CriterionFilter;
+import org.veridger.admin.console.TasksController.TaskFilter;
+import org.veridger.application.admin.ListScreens.ListScreen;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.read.HistoryService.HistoryView;
+import org.veridger.application.read.ListService.CriterionItem;
+import org.veridger.application.read.ListService.IssueItem;
+import org.veridger.application.read.ListService.SpecItem;
+import org.veridger.application.read.ListService.TaskItem;
+import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+/**
+ * The model of the list pages of the console, made from what the list screens answer: the data the screen read, and what only the
+ * page knows (the closed sets the filters choose from, the page sizes, the links that reset a filter or turn a page, the sort
+ * links). The choices a page makes here are of presentation; what is read, and what it is read for, is decided by the screen.
+ * This class calls no service.
+ */
+@Component
+public class ListPages {
+
+    private final Links links;
+
+    public ListPages(Links links) {
+        this.links = links;
+    }
+
+    PageModel issues(IssueFilter filter, ListDateFilter dates, ListScreen<IssueItem> screen) {
+        Map<String, Object> model = common(screen);
+        model.put("statuses", IssueStatus.values());
+        model.put("attentions", new AttentionKind[] {AttentionKind.OPEN_WITH_DELIVERABLE,
+            AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER});
+        model.put("hasFilters", hasAny(filter.status(), filter.severity(), filter.category(), filter.attention(),
+                filter.owner(), filter.taskId(), filter.projectVersion()) || dates.hasRange());
+        model.put("resetHref", links.projectHref("/issues", screen.choice().selected()));
+        if (screen.page() != null) {
+            Map<String, String> filters = new LinkedHashMap<>();
+            filters.put("project", screen.choice().selected());
+            filters.put("status", filter.status());
+            filters.put("severity", filter.severity());
+            filters.put("category", filter.category());
+            filters.put("attention", filter.attention());
+            filters.put("owner", filter.owner());
+            filters.put("taskId", filter.taskId());
+            filters.put("projectVersion", filter.projectVersion());
+            rows(model, screen, "/issues", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+        }
+        return new PageModel(model, screen.sessions());
+    }
+
+    PageModel specs(SpecFilter filter, ListDateFilter dates, ListScreen<SpecItem> screen) {
+        Map<String, Object> model = common(screen);
+        model.put("statuses", SpecStatus.values());
+        model.put("attentions", new AttentionKind[] {AttentionKind.SPEC_COMPLETED_NOT_VERIFIED});
+        model.put("hasFilters", hasAny(filter.status(), filter.priority(), filter.owner(), filter.attention(),
+                filter.projectVersion()) || dates.hasRange());
+        model.put("resetHref", links.projectHref("/specs", screen.choice().selected()));
+        if (screen.page() != null) {
+            Map<String, String> filters = new LinkedHashMap<>();
+            filters.put("project", screen.choice().selected());
+            filters.put("projectVersion", filter.projectVersion());
+            filters.put("status", filter.status());
+            filters.put("priority", filter.priority());
+            filters.put("owner", filter.owner());
+            filters.put("attention", filter.attention());
+            rows(model, screen, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+        }
+        return new PageModel(model, screen.sessions());
+    }
+
+    PageModel tasks(TaskFilter filter, ListDateFilter dates, ListScreen<TaskItem> screen) {
+        Map<String, Object> model = common(screen);
+        model.put("states", TaskState.values());
+        model.put("attentions", new AttentionKind[] {AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED});
+        model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.projectVersion())
+                || dates.hasRange());
+        model.put("resetHref", links.projectHref("/tasks", screen.choice().selected()));
+        if (screen.page() != null) {
+            Map<String, String> filters = new LinkedHashMap<>();
+            filters.put("project", screen.choice().selected());
+            filters.put("projectVersion", filter.projectVersion());
+            filters.put("state", filter.state());
+            filters.put("owner", filter.owner());
+            filters.put("attention", filter.attention());
+            rows(model, screen, "/tasks", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+        }
+        return new PageModel(model, screen.sessions());
+    }
+
+    PageModel criteria(CriterionFilter filter, ListDateFilter dates, ListScreen<CriterionItem> screen) {
+        Map<String, Object> model = common(screen);
+        model.put("states", CriterionState.values());
+        model.put("hasFilters", hasAny(filter.state(), filter.milestone(), filter.projectVersion())
+                || dates.hasRange());
+        model.put("resetHref", links.statHref(screen.choice().selected(), "/criteria", "archived",
+                filter.showsArchived() ? "true" : null));
+        if (screen.page() != null) {
+            Map<String, String> filters = new LinkedHashMap<>();
+            filters.put("project", screen.choice().selected());
+            filters.put("projectVersion", filter.projectVersion());
+            filters.put("state", filter.state());
+            filters.put("milestone", filter.milestone());
+            filters.put("archived", filter.showsArchived() ? "true" : null);
+            rows(model, screen, "/criteria", filters, dates, filter.limit(), filter.cursor(), filter.back(), null);
+        }
+        return new PageModel(model, screen.sessions());
+    }
+
+    PageModel history(HistoryFilter filter, ListDateFilter dates, ListScreen<HistoryView> screen) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        filters.put("project", filter.project());
+        filters.put("projectVersion", filter.projectVersion());
+        filters.put("entity", filter.entity());
+        filters.put("entityId", filter.entityId());
+        filters.put("op", filter.op());
+        filters.put("authorId", filter.authorId());
+        Map<String, Object> model = common(screen);
+        dates.populate(model, "/history", filters, filter.limit(), null);
+        model.put("entities", HistoryEntity.values());
+        model.put("ops", HistoryOp.values());
+        model.put("page", screen.page());
+        model.put("hasFilters", hasAny(filter.project(), filter.entity(), filter.entityId(), filter.op(),
+                filter.authorId(), filter.projectVersion()) || dates.hasRange());
+        model.put("resetHref", "/history");
+        model.put("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
+                screen.page().nextCursor()));
+        return new PageModel(model, screen.sessions());
+    }
+
+    /** What every list page has: the data of the screen, the project choice and the page size choices. */
+    private static Map<String, Object> common(ListScreen<?> screen) {
+        Map<String, Object> model = new LinkedHashMap<>(screen.data());
+        model.put("choice", screen.choice());
+        model.put("sizes", Paging.SIZES);
+        return model;
+    }
+
+    /** The rows of the page, its sort links and its paging. */
+    private static void rows(Map<String, Object> model, ListScreen<?> screen, String path, Map<String, String> filters,
+            ListDateFilter dates, Integer limit, String cursor, String back, String defaultSort) {
+        dates.populate(model, path, filters, limit, defaultSort);
+        model.put("page", screen.page());
+        model.put("paging", Paging.of(path, filters, limit, cursor, back, screen.page().nextCursor()));
+    }
+
+    private static boolean hasAny(String... values) {
+        return Arrays.stream(values).anyMatch(StringUtils::hasText);
+    }
+}

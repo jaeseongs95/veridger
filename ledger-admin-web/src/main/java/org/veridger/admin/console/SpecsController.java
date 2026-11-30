@@ -3,20 +3,12 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.stream.Stream;
-import org.veridger.admin.web.AdminHttpExceptionAdvice;
-import org.veridger.application.read.DetailService;
-import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.SpecsQuery;
-import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.SpecStatus;
+import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,56 +22,30 @@ public class SpecsController {
     /** The filters and the paging position of the specification list. */
     public record SpecFilter(String project, String status, String priority, String owner, String attention,
             String projectVersion, Integer limit, String cursor, String back) {
+
+        /** The narrowing and the page the screen is asked for. */
+        ListScreens.SpecRequest request() {
+            return new ListScreens.SpecRequest(project, status, priority, owner, attention, projectVersion,
+                    Paging.limitOf(limit), cursor);
+        }
     }
 
-    private final Choices choices;
-    private final ListService lists;
-    private final DetailService details;
-    private final Links links;
-    private final SessionNames sessionNames;
-    private final StatusPanels statuses;
+    private final ListScreens lists;
+    private final DetailScreens details;
+    private final ListPages listPages;
+    private final Pages pages;
 
-    public SpecsController(Choices choices, ListService lists, DetailService details, Links links,
-            SessionNames sessionNames, StatusPanels statuses) {
-        this.choices = choices;
+    public SpecsController(ListScreens lists, DetailScreens details, ListPages listPages, Pages pages) {
         this.lists = lists;
         this.details = details;
-        this.links = links;
-        this.sessionNames = sessionNames;
-        this.statuses = statuses;
+        this.listPages = listPages;
+        this.pages = pages;
     }
 
     @GetMapping("/specs")
     String list(@ModelAttribute("filter") SpecFilter filter, @ModelAttribute("dates") ListDateFilter dates,
             Model model) {
-        Choices.ProjectChoice project = choices.project(filter.project());
-        model.addAttribute("choice", project);
-        model.addAttribute("statuses", SpecStatus.values());
-        model.addAttribute("attentions", new AttentionKind[] {AttentionKind.SPEC_COMPLETED_NOT_VERIFIED});
-        model.addAttribute("sizes", Paging.SIZES);
-        boolean hasFilters = StringUtils.hasText(filter.status()) || StringUtils.hasText(filter.priority())
-                || StringUtils.hasText(filter.owner()) || StringUtils.hasText(filter.attention())
-                || StringUtils.hasText(filter.projectVersion()) || dates.hasRange();
-        model.addAttribute("hasFilters", hasFilters);
-        model.addAttribute("resetHref", links.projectHref("/specs", project.selected()));
-        if (project.selected() != null) {
-            choices.versionFilter(model, project.selected(), filter.projectVersion());
-            var page = lists.specs(new SpecsQuery(project.selected(), filter.status(), null, filter.priority(),
-                    filter.owner(), filter.attention(), Paging.limitOf(filter.limit()), filter.cursor(),
-                    filter.projectVersion()), dates.query(false), true);
-            choices.itemVersions(model, project.selected(), HistoryEntity.SPEC, page.items(), ListService.SpecItem::id);
-            Map<String, String> filters = new LinkedHashMap<>();
-            filters.put("project", project.selected());
-            filters.put("projectVersion", filter.projectVersion());
-            filters.put("status", filter.status());
-            filters.put("priority", filter.priority());
-            filters.put("owner", filter.owner());
-            filters.put("attention", filter.attention());
-            dates.populate(model, "/specs", filters, filter.limit(), "created");
-            model.addAttribute("page", page);
-            model.addAttribute("paging", Paging.of("/specs", filters, filter.limit(), filter.cursor(),
-                    filter.back(), page.nextCursor()));
-        }
+        pages.fill(model, listPages.specs(filter, dates, lists.specs(filter.request(), dates.query(false))));
         return "specs";
     }
 
@@ -89,8 +55,7 @@ public class SpecsController {
      */
     @GetMapping("/specs/detail")
     String detail(@RequestParam("id") String id, Model model) {
-        model.addAllAttributes(specModel(id));
-        model.addAllAttributes(statuses.model("spec", id, null));
+        pages.fill(model, details.spec(id));
         return "spec";
     }
 
@@ -100,26 +65,10 @@ public class SpecsController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        var form = new StatusPanels.StatusForm("spec", id, version, to, reason, operationKey);
-        AdminHttpExceptionAdvice.recoverHtml(request, "spec", () -> {
-            Map<String, Object> model = new LinkedHashMap<>(specModel(id));
-            model.putAll(statuses.model("spec", id, form));
-            return model;
-        });
-        statuses.change(owner, form);
+        details.changeSpecStatus(owner, new StatusForm("spec", id, version, to, reason, operationKey),
+                pages.failure(request, "spec"));
         flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);
         return "redirect:/specs/detail";
-    }
-
-    private Map<String, Object> specModel(String id) {
-        var spec = details.spec(id);
-        sessionNames.loadFor(Stream.of(Stream.of(spec.ownerActorId(), spec.createdBy(), spec.completedBy()),
-                spec.deliverables().stream().map(DetailService.DeliverableView::by),
-                spec.recentChanges().stream().map(DetailService.ChangeSummary::author)).flatMap(authors -> authors));
-        Map<String, Object> model = new LinkedHashMap<>();
-        model.put("spec", spec);
-        model.put("relatedVersions", spec.relatedVersions());
-        return model;
     }
 }
