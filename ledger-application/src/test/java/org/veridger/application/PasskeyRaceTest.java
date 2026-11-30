@@ -19,6 +19,7 @@ import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LegacyPasskeys;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.domain.error.AdminCode;
@@ -28,7 +29,8 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * R9-D0081 and R9-D0082: two owner operations on the passkeys that run at the same time. The two meet deterministically, with
+ * R9-D0081, R9-D0082 and S-0006: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
+ * registrations). The two meet deterministically, with
  * the lock of the database and not the clock: a second connection holds the row of the counter {@code OWNER_AUDIT}, which
  * every one of these operations needs (for its audit row), the two operations are started and waited for in
  * {@code pg_stat_activity}, and the second connection commits. An operation that checked first and locked later has then
@@ -50,12 +52,15 @@ class PasskeyRaceTest {
         return new NewPasskey(id, USER, b64("cose-key-" + id), 0, 1, 0, 0, "internal", b64("attestation-" + id), label);
     }
 
-    /** The reset of the owner (no live passkey) and then {@code count} live passkeys; their credential ids. */
+    /**
+     * The reset of the owner (no live passkey) and then {@code count} live passkeys, as an installation from before the
+     * one-passkey rule holds them (the service refuses to register a second one); their credential ids.
+     */
     private static List<String> livePasskeys(Scenario s, int count) {
         PasskeyService service = s.bean(PasskeyService.class);
         service.issueCode(CLI, true);
         List<NewPasskey> made = java.util.stream.IntStream.range(0, count).mapToObj(i -> passkey("key" + i)).toList();
-        made.forEach(key -> service.save(key, WEB));
+        made.forEach(key -> LegacyPasskeys.insert(s, key));
         return made.stream().map(NewPasskey::credentialId).toList();
     }
 
@@ -123,7 +128,7 @@ class PasskeyRaceTest {
     @DisplayName("R9-D0082: two codes asked for at the same time leave one code that can be spent: the later one ends the earlier")
     void aNewCodeEndsTheEarlierOneWhenTwoAreAskedForTogether(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
-        livePasskeys(s, 1);
+        livePasskeys(s, 0);
         IssuedCode[] issued = new IssuedCode[2];
 
         runTogether(s, () -> issued[0] = service.issueCode(CLI, false), () -> issued[1] = service.issueCode(CLI, false));
@@ -137,5 +142,28 @@ class PasskeyRaceTest {
             }
         }).count();
         assertThat(spendable).as("one code is open at a time").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("S-0006: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
+    void onlyOnePasskeyIsLiveWhenTwoAreRegisteredTogether(Scenario s) throws Exception {
+        PasskeyService service = s.bean(PasskeyService.class);
+        livePasskeys(s, 0);
+        NewPasskey a = passkey("a");
+        NewPasskey b = passkey("b");
+        int audits = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED'")
+                .query(Integer.class).single();
+
+        List<Throwable> ended = runTogether(s, () -> service.save(a, WEB), () -> service.save(b, WEB));
+
+        assertThat(service.live()).as("one passkey is live, never two").hasSize(1);
+        assertThat(ended).filteredOn(failure -> failure == null).hasSize(1);
+        assertThat(ended).filteredOn(failure -> failure != null).singleElement().isInstanceOfSatisfying(
+                AdminException.class, e -> assertThat(e.code()).isEqualTo(AdminCode.PASSKEY_ALREADY_REGISTERED));
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey WHERE credential_id IN (:a, :b)")
+                .param("a", a.credentialId()).param("b", b.credentialId()).query(Integer.class).single())
+                .as("the refused registration left no credential row").isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED'")
+                .query(Integer.class).single()).as("and no audit row").isEqualTo(audits + 1);
     }
 }

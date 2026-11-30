@@ -117,6 +117,17 @@ class LedgerRefusalsTest {
     }
 
     @Test
+    @DisplayName("CLI-PSK-01 passkey-code: PASSKEY_ALREADY_REGISTERED is the CLI refusal of the same name, without an argument; every other refusal, and the same refusal in another context, is LEDGER_REFUSED")
+    void passkeyCode() {
+        assertRefusedAs(new AdminException(AdminCode.PASSKEY_ALREADY_REGISTERED, List.of()), Context.PASSKEY_CODE,
+                ErrorCode.PASSKEY_ALREADY_REGISTERED);
+        assertRefusedAs(new AdminException(AdminCode.PASSKEY_LAST_KEY, List.of()), Context.PASSKEY_CODE,
+                ErrorCode.LEDGER_REFUSED, "PASSKEY_LAST_KEY");
+        assertRefusedAs(new AdminException(AdminCode.PASSKEY_ALREADY_REGISTERED, List.of()), Context.GENERIC,
+                ErrorCode.LEDGER_REFUSED, "PASSKEY_ALREADY_REGISTERED");
+    }
+
+    @Test
     @DisplayName("CLI-HK-13 host-key-revoke: NOT_FOUND is NO_LIVE_HOST_KEY without an argument; every other refusal is LEDGER_REFUSED")
     void hostKeyRevoke() {
         assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("host key", "x")), Context.HOST_KEY_REVOKE,

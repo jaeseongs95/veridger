@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.support;
+
+import org.veridger.application.admin.PasskeyService;
+import org.veridger.application.admin.PasskeyService.NewPasskey;
+import org.veridger.database.repository.PasskeyRepository;
+import org.veridger.domain.model.OwnerPasskey;
+
+/**
+ * A live passkey that is in the database without going through {@link PasskeyService#save}: what an installation that was made
+ * before the one-passkey rule holds when it has two or more. The service refuses to register a second passkey, so a test that
+ * needs several live ones (the closing of one of two, the refusal on top of an old set, the race of two revocations) writes the
+ * rows the way the earlier version did, through the repository.
+ */
+public final class LegacyPasskeys {
+
+    private static final String OWNER = "passkey:owner";
+
+    private LegacyPasskeys() {
+    }
+
+    /** Stores the passkey as a live row, with the fingerprint and the time the service would have given it. */
+    public static void insert(Scenario s, NewPasskey passkey) {
+        s.bean(PasskeyRepository.class).insert(new OwnerPasskey(passkey.credentialId(), passkey.userId(),
+                passkey.publicKey(), passkey.signatureCount(), passkey.uvInitialized(), passkey.backupEligible(),
+                passkey.backupState(), passkey.transports(), passkey.attestationObject(),
+                passkey.label() == null ? "passkey" : passkey.label().strip(),
+                PasskeyService.fingerprint(passkey.publicKey()), OWNER, s.ctx().clock().instant()));
+    }
+}

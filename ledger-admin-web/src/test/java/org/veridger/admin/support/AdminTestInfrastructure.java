@@ -8,6 +8,7 @@ import javax.sql.DataSource;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
+import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -80,6 +81,9 @@ public class AdminTestInfrastructure {
                         environment.getRequiredProperty(TestSchemaInitializer.SCHEMA_PROPERTY)), clock).migrate());
     }
 
+    /** The property that a test class sets to {@code false} for a context whose database has no live passkey (the registration). */
+    public static final String OWNER_PASSKEY_PROPERTY = "admin.test.owner-passkey";
+
     /** Present once the passkey of the owner is registered. */
     public record PasskeyRegistered() {
     }
@@ -88,15 +92,23 @@ public class AdminTestInfrastructure {
      * The passkey of the owner ({@link TestPasskeys#OWNER}) in the database of the context, as the registration made it: the
      * owner entity and the credential with its attestation object. The sign-in itself is not played here (a test that is about
      * the sign-in does it through the endpoints); a test that is about something else signs in with the session of a signed-in
-     * browser and approves its writes with this passkey ({@code Browser}).
+     * browser and approves its writes with this passkey ({@code Browser}). Only one passkey may be live, so the tests of the
+     * registration itself run in a context of their own without it ({@link #OWNER_PASSKEY_PROPERTY} {@code false}).
      */
     @Bean
+    @ConditionalOnProperty(name = OWNER_PASSKEY_PROPERTY, havingValue = "true", matchIfMissing = true)
     PasskeyRegistered passkeyRegistered(PasskeyService passkeys, SchemaMigrated schema) {
         passkeys.saveOwner(new PasskeyUser(TestPasskeys.USER_ID, "owner", "Owner"));
         passkeys.save(new NewPasskey(TestPasskeys.OWNER.credentialId(), TestPasskeys.USER_ID,
                 TestPasskeys.OWNER.publicKey(), 0, 1, 0, 0, "", TestPasskeys.OWNER.attestationObject(TestPasskeys.RP_ID),
                 "test passkey"), TestOwners.OWNER);
         return new PasskeyRegistered();
+    }
+
+    /** Codes for the tests of the enrolment session in a context where the passkey of the owner is live. */
+    @Bean
+    EnrolmentCodes enrolmentCodes(PasskeyCodeRepository codes, Clock clock, SchemaMigrated schema) {
+        return new EnrolmentCodes(codes, clock);
     }
 
     @Bean

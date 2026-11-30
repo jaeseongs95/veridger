@@ -5,6 +5,8 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.veridger.admin.support.PasskeyCeremonies.loginBody;
+import static org.veridger.admin.support.PasskeyCeremonies.post;
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
@@ -25,9 +27,11 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 
 /**
- * PSK-SIN-01, PSK-SIN-02, PSK-ENR-04, PSK-ENR-05 (v4.0.0): passkeys protect owner sign-in (with one-time-code
+ * PSK-SIN-01, PSK-SIN-02, PSK-ENR-05 (v4.0.0): passkeys protect owner sign-in (with one-time-code
  * enrollment and last-key protection). Once signed in, owner writes execute directly with CSRF protection without
- * redundant per-write passkey re-approval.
+ * redundant per-write passkey re-approval. The registration of the one passkey (PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01)
+ * needs a database with no live passkey and is in {@code PasskeyRegistrationTest}; the context of this class has the passkey of
+ * the owner, which is live.
  */
 @AdminTest
 class PasskeyTest {
@@ -116,74 +120,6 @@ class PasskeyTest {
                 .andExpect(jsonPath("$.signIn").value("PASSKEY"));
     }
 
-    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder post(Browser browser, String path,
-            String csrf, String json) {
-        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
-                .session(browser.session()).accept(MediaType.APPLICATION_JSON).contentType(MediaType.APPLICATION_JSON)
-                .header("X-CSRF-TOKEN", csrf).with(r -> {
-                    r.setRemoteAddr(browser.address());
-                    return r;
-                });
-        return json == null ? request : request.content(json);
-    }
-
-    /** The body the script sends to /login/webauthn (the same shape as the script of Spring Security). */
-    private static String loginBody(SoftwarePasskey.Assertion assertion) {
-        return "{\"id\":\"" + assertion.credentialId() + "\",\"rawId\":\"" + assertion.credentialId()
-                + "\",\"response\":{\"authenticatorData\":\"" + assertion.authenticatorData() + "\",\"clientDataJSON\":\""
-                + assertion.clientDataJson() + "\",\"signature\":\"" + assertion.signature()
-                + "\"},\"credType\":\"public-key\",\"clientExtensionResults\":{}}";
-    }
-
-    @Test
-    @DisplayName("PSK-ENR-04: in the session of a one-time code a passkey registers, signs in a browser, writes directly, and the last passkey cannot be closed")
-    void enr04_registerSignInAndClose() throws Exception {
-        Browser enrolling = new Browser(mvc);
-        enrolling.signInWithCode(passkeys.issueCode(TestOwners.OWNER, false).code()).andExpect(status().is3xxRedirection());
-        String csrf = enrolling.csrfOf("/passkeys");
-        SoftwarePasskey added = new SoftwarePasskey();
-
-        MvcResult options = enrolling.perform(post(enrolling, "/webauthn/register/options", csrf, null))
-                .andExpect(status().isOk()).andReturn();
-        String challenge = JsonPath.read(options.getResponse().getContentAsString(), "$.challenge");
-        SoftwarePasskey.Registration registration = added.registration(challenge, TestPasskeys.RP_ID, TestPasskeys.ORIGIN);
-        String body = "{\"publicKey\":{\"credential\":{\"id\":\"" + registration.credentialId() + "\",\"rawId\":\""
-                + registration.credentialId() + "\",\"response\":{\"attestationObject\":\"" + registration.attestationObject()
-                + "\",\"clientDataJSON\":\"" + registration.clientDataJson() + "\",\"transports\":[]},\"type\":\"public-key\","
-                + "\"clientExtensionResults\":{}},\"label\":\"laptop\"}}";
-        enrolling.perform(post(enrolling, "/webauthn/register", csrf, body)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true));
-
-        assertThat(passkeys.live()).extracting(live -> live.label()).contains("laptop");
-        assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED' AND detail = 'label=laptop'")
-                .query(String.class).list()).containsExactly("code:enroll");
-
-        // Sign in with the newly registered passkey and write a project
-        Browser signedIn = new Browser(mvc);
-        String loginCsrf = signedIn.csrfOf("/login");
-        MvcResult authOptions = signedIn.perform(post(signedIn, "/webauthn/authenticate/options", loginCsrf, null))
-                .andExpect(status().isOk()).andReturn();
-        String authChallenge = JsonPath.read(authOptions.getResponse().getContentAsString(), "$.challenge");
-        signedIn.perform(post(signedIn, "/login/webauthn", loginCsrf,
-                loginBody(added.assertion(authChallenge, TestPasskeys.RP_ID, TestPasskeys.ORIGIN))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true));
-
-        String id = "e" + unique();
-        signedIn.perform(signedIn.form("/projects", project(id), signedIn.csrfOf("/projects")))
-                .andExpect(status().is3xxRedirection());
-        assertThat(projects(id)).isEqualTo(1);
-
-        // Close the added passkey; closing the last passkey is still refused 409 PASSKEY_LAST_KEY
-        Browser closing = Browser.signedIn(mvc);
-        closing.perform(closing.form("/passkeys/revoke", Form.of("credentialId", added.credentialId()),
-                closing.csrfOf("/passkeys"))).andExpect(status().is3xxRedirection());
-        assertThat(passkeys.live()).extracting(live -> live.credentialId()).doesNotContain(added.credentialId())
-                .contains(TestPasskeys.OWNER.credentialId());
-        closing.perform(closing.form("/passkeys/revoke", Form.of("credentialId", TestPasskeys.OWNER.credentialId()),
-                closing.csrfOf("/passkeys")).accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PASSKEY_LAST_KEY"));
-    }
-
     @Test
     @DisplayName("PSK-ENR-05 (D-0057): a session of the owner (a passkey sign-in) cannot register a passkey: the registration endpoints are 403 for it, nothing is stored, and it still reads and closes passkeys on the page; only the session of a one-time code registers")
     void enr05_anOwnerSessionCannotRegister() throws Exception {
@@ -203,59 +139,5 @@ class PasskeyTest {
 
         assertThat(passkeys.live()).hasSize(before).extracting(live -> live.label()).doesNotContain("intruder");
         owner.perform(owner.get("/passkeys")).andExpect(status().isOk());
-    }
-
-    @Test
-    @DisplayName("SEC-AW-01: WebAuthn signatureCount advances monotonically in V13 owner_passkey_counter and rejects rolled-back or cloned assertions")
-    void aw01_signCountRollbackIsRejectedWhileAdvancingCounterSucceeds() throws Exception {
-        Browser enrolling = new Browser(mvc);
-        enrolling.signInWithCode(passkeys.issueCode(TestOwners.OWNER, false).code()).andExpect(status().is3xxRedirection());
-        String csrf = enrolling.csrfOf("/passkeys");
-        SoftwarePasskey hw = new SoftwarePasskey();
-
-        MvcResult regOptions = enrolling.perform(post(enrolling, "/webauthn/register/options", csrf, null))
-                .andExpect(status().isOk()).andReturn();
-        String regChallenge = JsonPath.read(regOptions.getResponse().getContentAsString(), "$.challenge");
-        SoftwarePasskey.Registration registration = hw.registration(regChallenge, TestPasskeys.RP_ID, TestPasskeys.ORIGIN);
-        String regBody = "{\"publicKey\":{\"credential\":{\"id\":\"" + registration.credentialId() + "\",\"rawId\":\""
-                + registration.credentialId() + "\",\"response\":{\"attestationObject\":\"" + registration.attestationObject()
-                + "\",\"clientDataJSON\":\"" + registration.clientDataJson() + "\",\"transports\":[]},\"type\":\"public-key\","
-                + "\"clientExtensionResults\":{}},\"label\":\"hw-key\"}}";
-        enrolling.perform(post(enrolling, "/webauthn/register", csrf, regBody)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true));
-        try {
-            // First sign-in with signCount=10 succeeds and persists 10
-            Browser b1 = new Browser(mvc);
-            String c1 = b1.csrfOf("/login");
-            String ch1 = JsonPath.read(b1.perform(post(b1, "/webauthn/authenticate/options", c1, null))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.challenge");
-            b1.perform(post(b1, "/login/webauthn", c1,
-                    loginBody(hw.assertionWithSignCount(ch1, TestPasskeys.RP_ID, TestPasskeys.ORIGIN, 10))))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true));
-            assertThat(passkeys.findLive(hw.credentialId()).orElseThrow().signatureCount()).isEqualTo(10L);
-
-            // Cloned/replayed assertion with signCount=10 (not greater than stored 10) must be rejected
-            Browser b2 = new Browser(mvc);
-            String c2 = b2.csrfOf("/login");
-            String ch2 = JsonPath.read(b2.perform(post(b2, "/webauthn/authenticate/options", c2, null))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.challenge");
-            assertThat(b2.perform(post(b2, "/login/webauthn", c2,
-                    loginBody(hw.assertionWithSignCount(ch2, TestPasskeys.RP_ID, TestPasskeys.ORIGIN, 10))))
-                    .andReturn().getResponse().getStatus()).isGreaterThanOrEqualTo(400);
-
-            // Advancing counter to signCount=11 succeeds and persists 11
-            Browser b3 = new Browser(mvc);
-            String c3 = b3.csrfOf("/login");
-            String ch3 = JsonPath.read(b3.perform(post(b3, "/webauthn/authenticate/options", c3, null))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.challenge");
-            b3.perform(post(b3, "/login/webauthn", c3,
-                    loginBody(hw.assertionWithSignCount(ch3, TestPasskeys.RP_ID, TestPasskeys.ORIGIN, 11))))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true));
-            assertThat(passkeys.findLive(hw.credentialId()).orElseThrow().signatureCount()).isEqualTo(11L);
-        } finally {
-            Browser owner = Browser.signedIn(mvc);
-            owner.perform(owner.form("/passkeys/revoke", Form.of("credentialId", hw.credentialId()),
-                    owner.csrfOf("/passkeys"))).andExpect(status().is3xxRedirection());
-        }
     }
 }

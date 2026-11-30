@@ -441,7 +441,7 @@ class OwnerCommandsTest {
     }
 
     @Test
-    @DisplayName("PSK-CLI-02 --remove-existing closes the live passkeys (the count is printed, PASSKEY_RESET is recorded, the credential rows stay); without the flag nothing is closed; an operand or an unknown option is refused")
+    @DisplayName("PSK-CLI-02 (S-0006) with a live passkey passkey-code without the flag issues no code and says to use --remove-existing (PASSKEY_ALREADY_REGISTERED, nothing written); --remove-existing closes the live passkeys (the count is printed, PASSKEY_RESET is recorded, the credential rows stay) and issues the code, after which the passkey can be registered again; an operand or an unknown option is refused")
     void resettingNeedsTheFlag(Cli cli) {
         database.update("INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) VALUES "
@@ -449,11 +449,17 @@ class OwnerCommandsTest {
         RecordingOutput kept = new RecordingOutput();
         RecordingOutput removed = new RecordingOutput();
 
-        assertThat(run(cli, kept, "passkey-code").exitCode()).isZero();
+        Outcome refused = run(cli, kept, "passkey-code");
+        assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(refused.code()).contains(ErrorCode.PASSKEY_ALREADY_REGISTERED);
+        assertThat(kept.info()).as("no code is printed").doesNotContainPattern("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}");
         assertThat(database.rows("SELECT credential_id FROM owner_passkey_revocation")).isEmpty();
+        assertThat(database.rows(PASSKEY_CODES)).as("no code row").isEmpty();
+        assertThat(database.rows(AUDIT)).as("no audit row").isEmpty();
         assertThat(run(cli, removed, "passkey-code", "--remove-existing").exitCode()).isZero();
 
-        assertThat(removed.info()).contains("Closed 1 live passkey");
+        assertThat(removed.info()).contains("Closed 1 live passkey").containsPattern("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){4}");
+        assertThat(database.rows(PASSKEY_CODES)).hasSize(1);
         assertThat(database.rows("SELECT credential_id, revoked_by FROM owner_passkey_revocation")).singleElement()
                 .satisfies(row -> assertThat(row.get("revoked_by")).isEqualTo("cli:" + USER));
         assertThat(database.rows("SELECT credential_id FROM owner_passkey")).hasSize(1);

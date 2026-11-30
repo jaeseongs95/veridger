@@ -22,7 +22,7 @@
 | `token-generate` | `token-generate <name> [--print] [--copy-to=<name>]` | 무작위 토큰(`SecureRandom` 32바이트)을 비밀로 저장합니다. 이미 있는 비밀은 그대로 두며, `--print`는 방금 만든 토큰을 한 번만 보여 줍니다. `--copy-to`는 같은 토큰을 두 번째 이름으로도 한 번 저장합니다 |
 | `migrate` | `migrate [--owner-account=<account>] [--app-account=<account>] [--stdin]` | 아직 적용하지 않은 스키마 파일을 적용하며(`--owner-account`를 주면 DDL 계정으로 실행하고 그 비밀번호는 입력받거나 `--stdin`이면 표준 입력에서 읽으며 저장하지 않습니다), 이어서 `dml-grants.sql`의 권한을 앱 계정에 부여합니다 |
 | `setup` | `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]` | 첫 설정입니다. `migrate`처럼 마이그레이션하고, 앱 계정이 스키마를 쓸 수 있는지 확인하며(쓸 수 없으면 종료 코드 `3`과 빠진 단계를 알림), 없는 시드 코드를 추가하고(있는 코드는 바꾸지 않음), 시드와 데이터베이스를 개수와 다이제스트로 대조합니다. 다시 실행해도 아무것도 바뀌지 않습니다 |
-| `passkey-code` | `passkey-code [--remove-existing]` | 관리 웹에 소유자의 패스키를 등록하는 일회용 코드를 발급합니다(한 번만 보여 주고, 15분간 유효하며, 해시로만 저장합니다. 새 코드는 쓰지 않은 이전 코드를 끝냅니다). `--remove-existing`은 패스키를 모두 잃은 소유자를 위해 유효한 패스키를 먼저 모두 닫습니다 |
+| `passkey-code` | `passkey-code [--remove-existing]` | 관리 웹에 소유자의 패스키를 등록하는 일회용 코드를 발급합니다(한 번만 보여 주고, 15분간 유효하며, 해시로만 저장합니다. 새 코드는 쓰지 않은 이전 코드를 끝냅니다). 패스키는 하나만 허용하므로 유효한 패스키가 있으면 코드를 발급하지 않습니다. `--remove-existing`은 유효한 패스키를 먼저 모두 닫고 코드를 발급합니다(패스키를 바꾸거나 잃은 경우) |
 | `project-add` | `project-add <id> <code> <title>` | 프로젝트를 추가합니다 |
 | `code-set` | `code-set <group> <code> <name-ko> [<description-ko>] [--name-en=<text>] [--description-en=<text>] [--sort=<n>] [--inactive] [--direction=<direction>]` | 공통코드를 추가하거나 수정합니다. `--direction`(`GIVEN` 또는 `CANONICAL`)은 `RELATION_KIND` 그룹용입니다(`ledger_link` 도구 참고) |
 | `codes` | `codes [<group>]` | 공통코드를 나열합니다 |
@@ -63,9 +63,13 @@
   아무것도 잠그지 않습니다. 틀린 자격 증명으로 누구나 걸 수 있는 잠금은 소유자도 잠그기 때문입니다. 클라이언트별 제한도 없습니다. 공개는 같은 호스트의
   운영자 역방향 프록시를 거치고, 그 프록시가 넘기는 주소는 요청의 기록일 뿐 신원이 아닙니다(프록시에 따라 모든 사용자가 한 주소로 들어옵니다). 그래서 주소별 잠금은 공격자와 함께 소유자를 잠그며,
   한 사람뿐인 개인판에는 구분할 상대가 없습니다. `token-generate`가 만든 토큰(`SecureRandom` 256비트)과 일회용 코드(100비트)는 추측할 수 없으므로 지연이면 충분합니다.
-- **첫 패스키, 추가 패스키, 초기화.** 서버에서 서비스 계정으로 `ledger-cli passkey-code`를 실행하면 일회용 코드를 출력합니다(한 번만 보여 주고, 15분간 유효하며, 해시로만 저장합니다).
+- **패스키 하나: 첫 패스키 또는 교체.** 패스키는 하나만 등록할 수 있습니다. 서버에서 서비스 계정으로 `ledger-cli passkey-code`를 실행하면 일회용 코드를 출력합니다(한 번만 보여 주고, 15분간 유효하며, 해시로만 저장합니다).
   로그인 화면의 "패스키 등록"에 그 코드를 입력하면 등록 전용 세션(15분, 패스키 등록 외에는 아무것도 할 수 없음)이 열리고, 거기서 "등록"으로 패스키를 만듭니다.
-  `passkey-code --remove-existing`은 패스키를 모두 잃은 소유자를 위해 유효한 패스키를 먼저 모두 닫으며, 플래그가 없으면 패스키를 건드리지 않습니다. 코드 발급과 초기화는 모두
+  유효한 패스키가 있는 동안 `passkey-code`는 코드를 발급하지 않고(코드로 등록할 수 있는 것이 없으므로) 그 사실을 알리며, 관리 웹은 화면과 관계없이 등록을 `PASSKEY_ALREADY_REGISTERED`(409)로 거절합니다.
+  서버가 자격 증명을 저장하는 자리에서 확인하므로 두 등록이 동시에 들어와도 유효한 패스키는 하나만 남고, 거절은 어떤 행도(감사 행도) 남기지 않습니다. 패스키 화면은 등록 버튼 대신 안내를 보여 줍니다.
+  패스키를 바꾸려면(또는 잃었다면) `passkey-code --remove-existing`을 실행하십시오. 유효한 패스키를 먼저 모두 닫고 코드를 발급하며, 플래그가 없으면 패스키를 건드리지 않습니다.
+  마지막 남은 패스키는 패스키 화면에서 닫을 수 없습니다. 이미 유효한 패스키가 둘 이상인 설치는 그대로 유지됩니다. 자동으로 닫지 않고 모두 계속 로그인할 수 있으며,
+  `--remove-existing`으로 모두 닫기 전까지 새 등록만 거절됩니다. 이 규칙은 `ledger.admin.sign-in`이 무엇이든 같습니다. 코드 발급과 초기화는 모두
   소유자 감사 기록에 남습니다. 패스키는 관리 웹의 호스트 이름(`ledger.admin.passkey.rp-id`)에 묶이고, `localhost`를 빼면 HTTPS가 필요하며, 호스트나 origin이 다르면
   `PASSKEY_HOST_MISMATCH`로 거절합니다.
 - **구성.** 인증 절차는 Spring Security의 WebAuthn 지원(`spring-security-webauthn`과 WebAuthn4J, 둘 다 Apache-2.0)이 하고, 패스키는 장부 데이터베이스에 저장합니다(V7: base64url 텍스트,
