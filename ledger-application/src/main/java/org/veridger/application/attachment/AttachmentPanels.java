@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.console;
+package org.veridger.application.attachment;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -15,9 +15,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import org.veridger.application.attachment.AttachmentProperties;
-import org.veridger.application.attachment.AttachmentReadService;
-import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;

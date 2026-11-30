@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.admin;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import org.veridger.application.read.CatalogService;
+import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.application.read.CatalogService.CodesQuery;
+import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.read.CatalogService.ProjectsQuery;
+import org.veridger.application.read.Page;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.ProjectId;
+import org.springframework.stereotype.Component;
+
+/**
+ * The lists the pages and the filter forms of the console offer whole: the projects, the codes of every group, the active codes
+ * of a group, the versions of a project. The services page them (at most {@link #ALL} rows a page), so each list follows the
+ * cursors to the last page: a list that stopped at the first page would drop the rest without a word. The screen services of
+ * the console build their pages from these lists; the templates read the display name of a project from this bean (the bean is
+ * named {@code choices}).
+ */
+@Component("choices")
+public class ChoiceLists {
+
+    /** The most rows one page of a list asks for. */
+    public static final int ALL = 1000;
+
+    private final CatalogService catalog;
+    private final ProjectVersionService versions;
+
+    public ChoiceLists(CatalogService catalog, ProjectVersionService versions) {
+        this.catalog = catalog;
+        this.versions = versions;
+    }
+
+    /** The projects, and the one the page works on: the one asked for, else the first (absent when there is none). */
+    public record ProjectChoice(List<ProjectView> projects, String selected) {
+        public boolean listed() {
+            return projects.stream().anyMatch(project -> Objects.equals(project.id(), selected));
+        }
+    }
+
+    /**
+     * The versions a list page offers as a filter and whether the version asked for is among them.
+     *
+     * @param options the names of the versions of the project
+     * @param listed whether the selected version is none or one of the options
+     */
+    public record VersionFilter(List<String> options, boolean listed) {
+    }
+
+    public ProjectChoice project(String requested) {
+        List<ProjectView> projects = projects();
+        String selected = requested != null && !requested.isBlank() ? requested
+                : projects.isEmpty() ? null : projects.getFirst().id();
+        return new ProjectChoice(projects, selected);
+    }
+
+    /** Every project. */
+    public List<ProjectView> projects() {
+        return all(cursor -> catalog.projects(new ProjectsQuery(ALL, cursor)));
+    }
+
+    /** The versions of the project as a filter; {@code selected} is the version asked for, if any. */
+    public VersionFilter versionFilter(String project, String selected) {
+        List<String> names = project != null && !project.isBlank() ? versionNames(project) : List.<String>of();
+        return new VersionFilter(names, selected == null || selected.isBlank() || names.contains(selected));
+    }
+
+    public List<String> versionNames(String project) {
+        return versions.list(project).stream().map(ProjectVersionService.Version::name).toList();
+    }
+
+    /** The version names of each of the items (by id) of one kind in a project. */
+    public Map<String, List<String>> itemVersions(String project, HistoryEntity kind, List<String> ids) {
+        return versions.namesForItems(project, kind, ids);
+    }
+
+    /** The display name for a detail page linked to a single project. */
+    public String projectName(String id) {
+        return catalog.projectName(ProjectId.of(id));
+    }
+
+    /** The active codes of a group. */
+    public List<CodeView> codes(CodeGroup group) {
+        return all(cursor -> catalog.codes(new CodesQuery(group.name(), false, ALL, cursor)));
+    }
+
+    /** Every code of every group, the retired ones too. */
+    public List<CodeView> allCodes() {
+        return all(cursor -> catalog.codes(new CodesQuery(null, true, ALL, cursor)));
+    }
+
+    /** The items of every page of a list, from the first to the page that has no next cursor. */
+    private static <T> List<T> all(Function<String, Page<T>> pages) {
+        List<T> items = new ArrayList<>();
+        String cursor = null;
+        do {
+            Page<T> page = pages.apply(cursor);
+            items.addAll(page.items());
+            cursor = page.truncated() ? page.nextCursor() : null;
+        } while (cursor != null);
+        return items;
+    }
+}

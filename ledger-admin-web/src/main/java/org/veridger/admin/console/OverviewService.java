@@ -7,6 +7,8 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -15,11 +17,14 @@ import org.veridger.application.read.StatsService;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.domain.rule.AttentionKind;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-/** What the overview shows (the page and the JSON of {@code /api/overview}): MCP status, counts, attention. */
-@Component
+/**
+ * What the overview shows (the page and the JSON of {@code /api/overview}): MCP status, counts, attention. It is the service of
+ * the overview screen of the admin: the handlers of the page and of the JSON make one call of it.
+ */
+@Service
 public class OverviewService {
 
     private static final int SHOWN = 25;
@@ -65,13 +70,16 @@ public class OverviewService {
     }
 
     private final McpHealthClient mcp;
-    private final Choices choices;
+    private final ChoiceLists choices;
+    private final ProjectVersionService versions;
     private final StatsService stats;
     private final AttentionService attention;
 
-    public OverviewService(McpHealthClient mcp, Choices choices, StatsService stats, AttentionService attention) {
+    public OverviewService(McpHealthClient mcp, ChoiceLists choices, ProjectVersionService versions, StatsService stats,
+            AttentionService attention) {
         this.mcp = mcp;
         this.choices = choices;
+        this.versions = versions;
         this.stats = stats;
         this.attention = attention;
     }
@@ -89,6 +97,28 @@ public class OverviewService {
         Page<AttentionService.Item> first = attention.attention(new AttentionQuery(scope, null, SHOWN, null));
         return new Overview(mcp.status(), choices.project(null).projects(), scope,
                 stats.stats(new StatsQuery(scope, null)), counts, first.items(), first.truncated());
+    }
+
+    /**
+     * The model of the overview page: the cockpit, the overview beside it, the display names of the projects and, for one project, the
+     * readiness of its versions.
+     */
+    public Map<String, Object> pageModel(String project) {
+        ConsoleOverview console = consoleOverview(project);
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("console", console);
+        model.put("overview", console.base());
+        model.put("projectNames", projectNames(console.base().projects()));
+        String scope = console.base().project();
+        model.put("versionReadiness", scope == null ? List.of() : versions.readiness(scope));
+        return model;
+    }
+
+    /** The display name of each project by its id. */
+    private static Map<String, String> projectNames(List<ProjectView> projects) {
+        Map<String, String> names = new LinkedHashMap<>();
+        projects.forEach(project -> names.put(project.id(), project.displayName()));
+        return names;
     }
 
     /** Enriched cockpit model for {@code GET /}, hydrating the shown attention rows and computing live action tiles. */

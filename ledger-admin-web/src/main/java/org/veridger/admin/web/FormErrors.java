@@ -35,6 +35,14 @@ public class FormErrors {
     public static final String REQUIRED = "{reason.REQUIRED}";
 
     /**
+     * The failure that {@link #raiseIfAny} raises, kept to be raised later: a handler gives it to the page of its refusal (see
+     * {@code Pages.failureAfter}), which raises it after the screen service registered that page, so the page shows it.
+     */
+    public Runnable pending(BindingResult errors) {
+        return () -> raiseIfAny(errors);
+    }
+
+    /**
      * @throws ValidationException VALIDATION_FAILED naming every field that failed, the first in the order of the paths
      */
     public void raiseIfAny(BindingResult errors) {

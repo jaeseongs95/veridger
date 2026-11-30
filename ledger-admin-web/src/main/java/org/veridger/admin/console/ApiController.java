@@ -23,6 +23,17 @@ public class ApiController {
     }
 
     public record SessionView(boolean authenticated, String name, SignIn signIn) {
+
+        /** Who is signed in and how: the token is the way of a client that sent no session. */
+        static SessionView of(Authentication authentication) {
+            SignIn signIn = switch (authentication) {
+                case OAuth2AuthenticationToken oidc -> SignIn.OIDC;
+                case WebAuthnAuthentication passkey -> SignIn.PASSKEY;
+                case OneTimeTokenAuthentication code -> SignIn.CODE;
+                default -> SignIn.TOKEN;
+            };
+            return new SessionView(authentication.isAuthenticated(), authentication.getName(), signIn);
+        }
     }
 
     private final OverviewService overview;
@@ -33,13 +44,7 @@ public class ApiController {
 
     @GetMapping("/api/session")
     SessionView session(Authentication authentication) {
-        SignIn signIn = switch (authentication) {
-            case OAuth2AuthenticationToken oidc -> SignIn.OIDC;
-            case WebAuthnAuthentication passkey -> SignIn.PASSKEY;
-            case OneTimeTokenAuthentication code -> SignIn.CODE;
-            default -> SignIn.TOKEN;
-        };
-        return new SessionView(authentication.isAuthenticated(), authentication.getName(), signIn);
+        return SessionView.of(authentication);
     }
 
     @GetMapping("/api/overview")
