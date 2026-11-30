@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
@@ -14,8 +15,6 @@ import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -103,6 +102,14 @@ class AttachmentLocationScreenTest {
     private void useInstallationDirectory(Browser browser, String csrf) throws Exception {
         browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
                 .andExpect(status().is3xxRedirection());
+    }
+
+    private static void link(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            assumeTrue(false, "symbolic links cannot be created here: " + unavailable);
+        }
     }
 
     @Test
@@ -204,12 +211,11 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @EnabledOnOs({OS.LINUX, OS.MAC})
-    @DisplayName("I0101-34 (POSIX; runs on CI Ubuntu): a place that is a link out of the attachment directory is refused and nothing is recorded")
+    @DisplayName("I0101-34 (runs where the file system can make a link): a place that is a link out of the attachment directory is refused and nothing is recorded")
     void i0101_34_linkOutOfTheRoot() throws Exception {
         Path outside = Files.createDirectories(BASE.resolve("outside-34"));
         Files.createDirectories(DIRECTORY.resolve("locations"));
-        Files.createSymbolicLink(DIRECTORY.resolve("locations").resolve("link-34"), outside);
+        link(DIRECTORY.resolve("locations").resolve("link-34"), outside);
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
