@@ -286,6 +286,7 @@ class BatchAndErrorsTest {
         }
     }
 
+    @DisplayName("DOM-049: the 18 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
     @Test
     void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
         List<String> schema = List.of("SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
@@ -295,12 +296,27 @@ class BatchAndErrorsTest {
                 "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "JVM_ZONE_NOT_UTC", "SESSION_ZONE_NOT_UTC",
                 "SESSION_CLOCK_UNREADABLE");
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
+        ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
+        assertThat(schema).hasSize(18);
+        Object[] marked = {"<0>", "<1>", "<2>", "<3>"};
         for (String token : schema) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);
             assertThat(code.category()).isEqualTo(ErrorCategory.INFRASTRUCTURE);
             assertThat(code.token()).isEqualTo(token);
             assertThat(en.getString(code.messageKey())).as(token).isNotBlank();
+            assertThat(ko.getString(code.messageKey())).as(token + " in Korean").isNotBlank().containsPattern("[가-힣]");
+            // the same arguments stand in the English and in the Korean message: each argument keeps its meaning
+            String english = new MessageFormat(en.getString(code.messageKey())).format(marked);
+            String korean = new MessageFormat(ko.getString(code.messageKey())).format(marked);
+            for (String argument : List.of("<0>", "<1>", "<2>", "<3>")) {
+                assertThat(korean.contains(argument)).as("%s uses %s in Korean as in English", token, argument)
+                        .isEqualTo(english.contains(argument));
+            }
         }
+        assertThat(new MessageFormat(ko.getString("error.SCHEMA_DIGEST_MISMATCH"))
+                .format(new Object[] {"3", "V3__x.sql", "aaa", "bbb"})).contains("V3", "V3__x.sql", "aaa", "bbb");
+        assertThat(new MessageFormat(ko.getString("error.SCHEMA_VERSION_GAP")).format(new Object[] {"2", "4"}))
+                .contains("2", "V4");
         // the arguments of the patterns are filled in the order the throwing code gives them
         assertThat(new MessageFormat(en.getString("error.SCHEMA_DIGEST_MISMATCH"))
                 .format(new Object[] {"3", "V3__x.sql", "aaa", "bbb"}))
