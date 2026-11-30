@@ -59,6 +59,11 @@ public record DateQuery(Column field, Instant from, Instant until, Column sort, 
             sql.append(" AND ").append(column).append(" IS NULL AND ").append(id).append(cmp).append(":dateAfterId");
             return;
         }
+        if (!nullable) {
+            // the same bound again as a plain range ("<=" or ">="): the OR form below does not narrow an index range
+            // by itself, so a deep page would read every newer row; the bound makes the index start at the position
+            sql.append(" AND ").append(column).append(ascending ? " >= " : " <= ").append(":dateAfter");
+        }
         sql.append(" AND (").append(column).append(cmp).append(":dateAfter OR (").append(column)
                 .append(" = :dateAfter AND ").append(id).append(cmp).append(":dateAfterId)");
         if (nullable) {
