@@ -165,49 +165,57 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
             + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + "))";
 
+    /**
+     * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
+     * criterion child still reads the longest id that the key starts with; a row about an issue is read by the primary key
+     * of the issue, {@link #beforeFirstSeparator}). The answer is whether a row exists: the query stops at the first one in
+     * the order of the id instead of counting them all.
+     */
+    private static final String ATTACHMENT_IN_PROJECTS = """
+            SELECT 1 FROM history h
+            WHERE h.attachment_id = :attachmentId
+              AND EXISTS (
+              SELECT 1 FROM project granted WHERE granted.id IN (:projects)
+                AND granted.id = CASE h.entity
+                WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
+                WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
+                WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
+                WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
+                WHEN 'SPEC_TASK' THEN (
+                  SELECT p.project_id FROM spec p
+                  WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                    AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                        AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                    )
+                )
+                WHEN 'CRITERION_LINK' THEN (
+                  SELECT p.project_id FROM milestone_criterion p
+                  WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                    AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                        AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                    )
+                )
+                ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
+                  SELECT p.project_id FROM issue p WHERE p.id = %s
+                ) END
+              END)
+            ORDER BY h.id
+            """.formatted(beforeFirstSeparator("h.entity_id"));
+
     /** Checks project access for attachments linked through non-deliverable history. */
     public boolean attachmentInProjects(String attachmentId, List<String> projectIds) {
         if (projectIds.isEmpty()) {
             return false;
         }
-        return jdbc.sql("""
-                SELECT COUNT(*) FROM history h
-                WHERE h.attachment_id = :attachmentId
-                  AND EXISTS (
-                  SELECT 1 FROM project granted WHERE granted.id IN (:projects)
-                    AND granted.id = CASE h.entity
-                    WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
-                    WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
-                    WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
-                    WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
-                    WHEN 'SPEC_TASK' THEN (
-                      SELECT p.project_id FROM spec p
-                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                        AND NOT EXISTS (
-                          SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                            AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
-                        )
-                    )
-                    WHEN 'CRITERION_LINK' THEN (
-                      SELECT p.project_id FROM milestone_criterion p
-                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                        AND NOT EXISTS (
-                          SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                            AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
-                        )
-                    )
-                    ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
-                      SELECT p.project_id FROM issue p
-                      WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                    ) END
-                  END)
-                """)
-                .param("attachmentId", attachmentId).param("projects", projectIds).query(Long.class).single() > 0;
+        return !jdbc.sql(sqlBuilder.applyLimit(ATTACHMENT_IN_PROJECTS, "1"))
+                .param("attachmentId", attachmentId).param("projects", projectIds).query(Integer.class).list()
+                .isEmpty();
     }
 
     public record DeliverableAttachmentOrigin(String changes, String beforeData) {}
@@ -225,13 +233,17 @@ public class HistoryQueryRepository {
                 .query((rs, row) -> new DeliverableAttachmentOrigin(rs.getString(1), rs.getString(2))).list();
     }
 
+    /** Whether the issue, spec or task is of one of the projects: the primary key row, read once (no count). */
     public boolean deliverableTargetInProjects(DeliverableTarget target, String id, List<String> projectIds) {
         JdbcClient.StatementSpec statement = switch (target) {
-            case ISSUE -> jdbc.sql("SELECT COUNT(*) FROM issue WHERE id = :id AND project_id IN (:projects)");
-            case SPEC -> jdbc.sql("SELECT COUNT(*) FROM spec WHERE id = :id AND project_id IN (:projects)");
-            case TASK -> jdbc.sql("SELECT COUNT(*) FROM task WHERE id = :id AND project_id IN (:projects)");
+            case ISSUE -> jdbc.sql(sqlBuilder.applyLimit(
+                    "SELECT 1 FROM issue WHERE id = :id AND project_id IN (:projects) ORDER BY id", "1"));
+            case SPEC -> jdbc.sql(sqlBuilder.applyLimit(
+                    "SELECT 1 FROM spec WHERE id = :id AND project_id IN (:projects) ORDER BY id", "1"));
+            case TASK -> jdbc.sql(sqlBuilder.applyLimit(
+                    "SELECT 1 FROM task WHERE id = :id AND project_id IN (:projects) ORDER BY id", "1"));
         };
-        return statement.param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
+        return !statement.param("id", id).param("projects", projectIds).query(Integer.class).list().isEmpty();
     }
 
     public Map<String, String> caseAttachments(List<String> caseKeys) {
