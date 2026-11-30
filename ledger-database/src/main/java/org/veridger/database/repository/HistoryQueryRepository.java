@@ -292,35 +292,43 @@ public class HistoryQueryRepository {
     private static final String VERSION_CRITERION_ARMS = "(h.entity = 'CRITERION_LINK' AND " + ITEM_PREFIXES_KEY + " AND "
             + itemWithoutLongerOwner("milestone_criterion") + ")";
 
-    /** The row {@code ref} is an item of {@code kind} that the history row is about: its direct row or one of the arms. */
-    private static String versionOwner(String kind, String directEntity, String arms) {
-        return "(ref.item_kind = '" + kind + "' AND ((h.entity = '" + directEntity + "' AND h.entity_id = ref.item_id) OR "
-                + arms + "))";
+    /**
+     * The row {@code ref} is an item of the kind that the history row is about: its direct row or one of the arms. The
+     * kind and the direct entity are the fixed SQL literals of the kind (for example {@code 'issue'}, {@code 'ISSUE'}),
+     * so that every kind has its own fixed text and the planner reads the kind as a constant.
+     */
+    private static String versionOwner(String kindLiteral, String directEntityLiteral, String arms) {
+        return "(ref.item_kind = " + kindLiteral + " AND ((h.entity = " + directEntityLiteral
+                + " AND h.entity_id = ref.item_id) OR " + arms + "))";
     }
 
-    /** The history row is the direct row of an item of {@code kind} or belongs to it by one of the arms (read behind {@code gate}). */
-    private static String inVersion(String kind, String directEntity, String arms, String gate) {
+    /**
+     * The history row is the direct row of an item of the kind or belongs to it by one of the arms (read behind
+     * {@code gate}); the kind and the direct entity are fixed SQL literals as in {@link #versionOwner}.
+     */
+    private static String inVersion(String kindLiteral, String directEntityLiteral, String arms, String gate) {
         String items = "SELECT 1 FROM project_version_item ref WHERE ref.project_id = :project "
-                + "AND ref.version_id = :projectVersionId AND ref.item_kind = '" + kind + "'";
-        return "((h.entity = '" + directEntity + "' AND h.entity_id IN (SELECT ref.item_id FROM project_version_item ref "
-                + "WHERE ref.project_id = :project AND ref.version_id = :projectVersionId AND ref.item_kind = '" + kind
-                + "')) OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
+                + "AND ref.version_id = :projectVersionId AND ref.item_kind = " + kindLiteral;
+        return "((h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM project_version_item "
+                + "ref WHERE ref.project_id = :project AND ref.version_id = :projectVersionId AND ref.item_kind = "
+                + kindLiteral + ")) OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
     }
 
     /** The history row belongs to an item of the row {@code ref} of project_version_item (any kind). */
-    private static final String VERSION_OWNER = "(" + versionOwner("issue", "ISSUE", VERSION_ISSUE_ARMS) + " OR "
-            + versionOwner("spec", "SPEC", VERSION_SPEC_ARMS) + " OR " + versionOwner("task", "TASK", VERSION_TASK_ARMS)
-            + " OR " + versionOwner("criterion", "CRITERION", VERSION_CRITERION_ARMS) + ")";
+    private static final String VERSION_OWNER = "(" + versionOwner("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS) + " OR "
+            + versionOwner("'spec'", "'SPEC'", VERSION_SPEC_ARMS) + " OR "
+            + versionOwner("'task'", "'TASK'", VERSION_TASK_ARMS) + " OR "
+            + versionOwner("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS) + ")";
 
     /** The history row belongs to an item of the version {@code :projectVersionId} of the project {@code :project}. */
     private static final String IN_VERSION = "("
-            + inVersion("issue", "ISSUE", VERSION_ISSUE_ARMS,
+            + inVersion("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS,
                     "h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'DELIVERABLE')") + " OR "
-            + inVersion("spec", "SPEC", VERSION_SPEC_ARMS,
+            + inVersion("'spec'", "'SPEC'", VERSION_SPEC_ARMS,
                     "(h.entity = 'SPEC_TASK' OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))")
-            + " OR " + inVersion("task", "TASK", VERSION_TASK_ARMS,
+            + " OR " + inVersion("'task'", "'TASK'", VERSION_TASK_ARMS,
                     "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')") + " OR "
-            + inVersion("criterion", "CRITERION", VERSION_CRITERION_ARMS, "h.entity = 'CRITERION_LINK'") + ")";
+            + inVersion("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS, "h.entity = 'CRITERION_LINK'") + ")";
 
     private static final String PROJECT_VERSIONS = "SELECT DISTINCT h.id, pv.name FROM history h "
             + "JOIN project_version_item ref ON " + VERSION_OWNER
