@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * R9-D0095 (e): {@code deploy/install.cmd --java <path-to-java.exe>}, a Java other than the first one of the PATH, which the
@@ -129,6 +130,8 @@ class InstallCmdJavaOptionTest {
                 Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c", launcher.toString())
                 .redirectErrorStream(true);
         builder.environment().putAll(environment);
+        // a run of a piece of the installer reaches no Scheduled Task of this machine either
+        InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();

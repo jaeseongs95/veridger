@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * I-0122: the installation and the update start the resident program, which is a server that runs until it is stopped. The two
@@ -26,7 +27,9 @@ import org.veridger.hookclient.ResidentAddress;
  * of the steps is seen: the old program is stopped, the new one is started, then the smoke test of each host runs. With
  * {@code --no-autostart}: the registration of the program with the system (a Scheduled Task, a systemd user service) is tested
  * with fakes of the system commands ({@code InstallHookCmdTest} and {@code InstallHookShTest} of the CLI module); this test
- * never makes one.
+ * never makes one. On Windows {@code --no-autostart} still asks the Task Scheduler for the task of the user and deletes it: the
+ * run takes the environment of {@link InstallerSandbox}, so that it asks a {@code schtasks.cmd} of the test and never the real
+ * program.
  */
 @ExtendWith(HookExtension.class)
 class InstallScriptStartsResidentTest {
@@ -42,6 +45,7 @@ class InstallScriptStartsResidentTest {
         Path log = workspace.root().resolve("java-calls.log");
         Path jars = HookJar.JAR.getParent();
         Path wrapper = windows ? windowsWrapper(workspace, log) : posixWrapper(workspace, log);
+        InstallerSandbox sandbox = InstallerSandbox.in(workspace.root());
         List<String> command = windows
                 ? List.of("cmd.exe", "/d", "/c", windowsRunner(workspace, jars, wrapper).toString())
                 : List.of("sh", DEPLOY.resolve("install-hook.sh").toString(), "--hosts=codex", "--jars=" + jars,
@@ -52,7 +56,7 @@ class InstallScriptStartsResidentTest {
         }
 
         assertThat(Residents.running(home)).as("nothing runs before the installation").isEmpty();
-        String first = install(workspace, command, windows);
+        String first = install(workspace, sandbox, command, windows);
         ResidentAddress installed = Residents.running(home).getFirst();
         assertThat(Residents.running(home)).as("the installation left one resident program running: %s", first).hasSize(1);
         assertThat(Residents.startsOf(home)).as("one start in all: the installer started it, the smoke test found it").isEqualTo(1);
@@ -61,15 +65,20 @@ class InstallScriptStartsResidentTest {
         assertThat(calls.indexOf("start")).as("start comes after stop").isGreaterThan(calls.indexOf("stop"));
         assertThat(calls.indexOf("codex")).as("the smoke test comes after start").isGreaterThan(calls.indexOf("start"));
 
-        String second = install(workspace, command, windows);
+        String second = install(workspace, sandbox, command, windows);
         List<ResidentAddress> after = Residents.running(home);
         assertThat(after).as("the update left one resident program running: %s", second).hasSize(1);
         assertThat(after.getFirst().pid()).as("a new program: the old one was stopped").isNotEqualTo(installed.pid());
         assertThat(Residents.isLive(installed)).as("the program of the first installation has ended").isFalse();
+        if (windows) {
+            assertThat(sandbox.calls()).as("--no-autostart asked the schtasks of the test (and only it) for the task, once per run")
+                    .containsExactly("/Query /TN \"Veridger Hook Resident\"", "/Query /TN \"Veridger Hook Resident\"");
+        }
     }
 
     /** One run of the installer; fails the test with its output if it does not end with exit 0. */
-    private static String install(TestWorkspace workspace, List<String> command, boolean windows) throws Exception {
+    private static String install(TestWorkspace workspace, InstallerSandbox sandbox, List<String> command, boolean windows)
+            throws Exception {
         Path out = workspace.root().resolve("install-" + System.nanoTime() + ".out");
         ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
                 .redirectOutput(out.toFile());
@@ -79,6 +88,7 @@ class InstallScriptStartsResidentTest {
         if (windows) {
             builder.environment().put("USERPROFILE", workspace.home().toString());
             builder.environment().put("LOCALAPPDATA", workspace.root().resolve("local").toString());
+            sandbox.apply(builder);
         } else {
             builder.environment().put("HOME", workspace.home().toString());
             builder.environment().put("XDG_DATA_HOME", workspace.root().resolve("data").toString());

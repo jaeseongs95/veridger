@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * D-0026 / T-0039: the install and update scripts pin the version of the release they belong to, verify the SSH signature
@@ -830,6 +831,7 @@ class ReleaseSignatureScriptsTest {
             prepare(tools, keys, dir, state);
             Path home = Files.createDirectories(tmp.resolve("home-" + state));
             Path local = Files.createDirectories(tmp.resolve("local-" + state));
+            InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox-" + state));
             Path runner = Files.writeString(tmp.resolve("run-" + state + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
                     + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
             ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
@@ -838,14 +840,18 @@ class ReleaseSignatureScriptsTest {
             builder.environment().put("LOCALAPPDATA", local.toString());
             // Windows PowerShell started from PowerShell 7 would take its module path
             builder.environment().remove("PSModulePath");
+            sandbox.apply(builder);
             Process process = builder.start();
             String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
             if (state == Sig.GOOD) {
                 assertThat(process.exitValue()).as(out).isZero();
                 assertThat(local.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
+                assertThat(sandbox.calls()).as("the task was registered with the schtasks of the test, not with the real one")
+                        .hasSize(1).first().asString().startsWith("/Create /TN \"Veridger Hook Resident\" /XML ");
                 continue;
             }
+            assertThat(sandbox.calls()).as("a refused directory reaches no schtasks: " + state).isEmpty();
             assertThat(process.exitValue()).as(state + ": " + out).isNotZero();
             assertThat(local.resolve("Programs")).as("nothing is installed: " + state).doesNotExist();
             assertThat(out).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key",
@@ -860,12 +866,14 @@ class ReleaseSignatureScriptsTest {
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = Path.of(System.getProperty("ledger.docs.root")).resolve("deploy/install.cmd");
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
         for (Sig state : List.of(Sig.MISSING, Sig.OTHER_KEY)) {
             Path dir = tmp.resolve("jars-" + state);
             prepare(tools, keys, dir, state);
             ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString(), dir.toString(), "winsw.exe",
                     "driver.jar", "org.postgresql.Driver", "owner", "app", "jdbc:postgresql://127.0.0.1/x").redirectErrorStream(true);
             builder.environment().remove("PSModulePath");
+            sandbox.apply(builder);
             Process process = builder.start();
             String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
@@ -873,6 +881,7 @@ class ReleaseSignatureScriptsTest {
             assertThat(out).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key");
             assertThat(out).as("nothing of the installer ran: " + state).doesNotContain("render-deploy", "install-default");
         }
+        assertThat(sandbox.calls()).as("a refused directory reaches no schtasks").isEmpty();
     }
 
     @Test
@@ -930,6 +939,7 @@ class ReleaseSignatureScriptsTest {
         builder.environment().put("FAKE_RELEASE", release.toString());
         builder.environment().put("TEMP", Files.createDirectories(tmp.resolve("temp-" + release.getFileName())).toString());
         builder.environment().remove("PSModulePath");
+        InstallerSandbox.in(tmp.resolve("sandbox-" + release.getFileName())).apply(builder);
         Process process = builder.start();
         String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(out).isTrue();

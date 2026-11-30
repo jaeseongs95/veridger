@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.InstallerSandbox;
 import org.w3c.dom.Document;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -29,8 +30,9 @@ import tools.jackson.databind.ObjectMapper;
  * I-0119, I-0102 and I-0124 on Windows: {@code deploy/install-hook.cmd} run by the real cmd.exe and PowerShell, with a jar that
  * plays the hook ({@link FakeHookJar}) and the real Java that runs the tests, in a home folder of the test (the real home folder
  * and the real configuration of the hosts are never touched). The Scheduled Task is the one thing that must never be made for
- * real: every run puts a {@code schtasks.cmd} of the test first on the PATH, which records its arguments and keeps the task
- * file; no run of the installer reaches the {@code schtasks.exe} of Windows.
+ * real: every run takes its environment from {@link InstallerSandbox} (a {@code schtasks.cmd} of the test first on the one PATH
+ * variable, which records its arguments and keeps the task file); no run of the installer reaches the {@code schtasks.exe} of
+ * Windows.
  */
 class InstallHookCmdTest {
 
@@ -58,34 +60,17 @@ class InstallHookCmdTest {
         return Path.of(System.getProperty("java.home"), "bin", "java.exe");
     }
 
-    /** The folder with the schtasks.cmd of the test: it logs its arguments, keeps the task file and answers {@code /Query} with FAKE_SCHTASKS_QUERY. */
-    private static Path fakeBin(Path tmp) throws IOException {
-        Path bin = Files.createDirectories(tmp.resolve("fakebin"));
-        Files.writeString(bin.resolve("schtasks.cmd"), String.join("\r\n", "@echo off",
-                "echo %* >> \"%FAKE_SCHTASKS_LOG%\"",
-                "if /I \"%~1\"==\"/Create\" copy /y \"%~5\" \"%FAKE_SCHTASKS_LOG%.xml\" >nul",
-                "if /I \"%~1\"==\"/Create\" exit /b %FAKE_SCHTASKS_CREATE%",
-                "if /I \"%~1\"==\"/Query\" exit /b %FAKE_SCHTASKS_QUERY%",
-                "exit /b 0", ""), StandardCharsets.US_ASCII);
-        return bin;
-    }
-
-    /** The environment of a run: the home folders of the test, the schtasks of the test first on the PATH, the Git Bash that is named. */
-    private static Map<String, String> environment(Path tmp, Path home, Path local, String gitBash) throws IOException {
-        Path bin = fakeBin(tmp);
+    /** The variables of a run: the home folders of the test and the Git Bash that is named (the PATH and the schtasks are the sandbox's). */
+    private static Map<String, String> environment(Path tmp, Path home, Path local, String gitBash) {
         Map<String, String> env = new java.util.HashMap<>();
         env.put("USERPROFILE", home.toString());
         env.put("LOCALAPPDATA", local.toString());
-        env.put("PATH", bin + ";" + System.getenv("PATH"));
-        env.put("FAKE_SCHTASKS_LOG", tmp.resolve("schtasks.log").toString());
-        env.put("FAKE_SCHTASKS_CREATE", "0");
-        env.put("FAKE_SCHTASKS_QUERY", "1");
         env.put("FAKE_HOOK_LOG", tmp.resolve("hook-calls.log").toString());
         env.put("CLAUDE_CODE_GIT_BASH_PATH", gitBash);
         return env;
     }
 
-    private static Run install(Path tmp, Map<String, String> env, String... options) throws Exception {
+    private static Run install(Path tmp, InstallerSandbox sandbox, Map<String, String> env, String... options) throws Exception {
         Path jars = tmp.resolve("jars");
         if (!Files.exists(jars)) {
             FakeHookJar.build(jars);
@@ -98,15 +83,11 @@ class InstallHookCmdTest {
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).directory(tmp.toFile())
                 .redirectErrorStream(true);
         builder.environment().putAll(env);
+        sandbox.apply(builder);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
-    }
-
-    /** The arguments of every call of schtasks, one line each (echo leaves a space at the end of the line). */
-    private static List<String> schtasksCalls(Path tmp) throws IOException {
-        return Files.readAllLines(tmp.resolve("schtasks.log"), StandardCharsets.ISO_8859_1).stream().map(String::strip).toList();
     }
 
     private static JsonNode json(Path file) throws IOException {
@@ -166,7 +147,9 @@ class InstallHookCmdTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
 
-        Run run = install(tmp, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=claude");
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=claude");
 
         assertThat(run.exit()).as(run.output()).isZero();
         String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
@@ -188,7 +171,9 @@ class InstallHookCmdTest {
         Path home = Files.createDirectories(odd.resolve("home"));
         Path local = Files.createDirectories(odd.resolve("l'ocal $dir"));
 
-        Run run = install(tmp, environment(tmp, home, local, bash.toString()), "--hosts=claude");
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, bash.toString()), "--hosts=claude");
 
         assertThat(run.exit()).as(run.output()).isZero();
         String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
@@ -208,7 +193,9 @@ class InstallHookCmdTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("%PATH%").resolve("local"));
 
-        Run run = install(tmp, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=antigravity");
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=antigravity");
 
         assertThat(run.exit()).as(run.output()).isNotZero();
         assertThat(run.output()).contains("antigravity smoke test failed", "did not run in cmd.exe");
@@ -221,7 +208,9 @@ class InstallHookCmdTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
 
-        Run run = install(tmp, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()),
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()),
                 "--hosts=codex,antigravity");
 
         assertThat(run.exit()).as(run.output()).isZero();
@@ -245,15 +234,16 @@ class InstallHookCmdTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
         Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
 
-        Run run = install(tmp, env, "--hosts=claude");
+        Run run = install(tmp, sandbox, env, "--hosts=claude");
 
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(run.output()).contains("Registered the Scheduled Task \"Veridger Hook Resident\"");
-        List<String> calls = schtasksCalls(tmp);
+        List<String> calls = sandbox.calls();
         assertThat(calls).hasSize(1);
         assertThat(calls.getFirst()).startsWith("/Create /TN \"Veridger Hook Resident\" /XML ").endsWith(" /F");
-        Path taskFile = tmp.resolve("schtasks.log.xml");
+        Path taskFile = sandbox.taskFile();
         Document task = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder()
                 .parse(new ByteArrayInputStream(Files.readAllBytes(taskFile)));
         assertThat(task.getElementsByTagName("LogonTrigger").getLength()).isEqualTo(1);
@@ -281,9 +271,9 @@ class InstallHookCmdTest {
         }
 
         // an update: the task is made again, with the jar of the new installation
-        Run update = install(tmp, env, "--hosts=claude", "--version=v4.2.0");
+        Run update = install(tmp, sandbox, env, "--hosts=claude", "--version=v4.2.0");
         assertThat(update.exit()).as(update.output()).isZero();
-        assertThat(schtasksCalls(tmp)).hasSize(2);
+        assertThat(sandbox.calls()).hasSize(2);
     }
 
     @Test
@@ -293,24 +283,24 @@ class InstallHookCmdTest {
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
         Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp).createExitCode(1);
 
-        env.put("FAKE_SCHTASKS_CREATE", "1");
-        Run failed = install(tmp, env, "--hosts=claude");
+        Run failed = install(tmp, sandbox, env, "--hosts=claude");
         assertThat(failed.exit()).as(failed.output()).isZero();
         assertThat(failed.output()).contains("could not be registered", "verified");
 
-        Files.delete(tmp.resolve("schtasks.log"));
-        env.put("FAKE_SCHTASKS_QUERY", "0");
-        Run removed = install(tmp, env, "--hosts=claude", "--no-autostart");
+        sandbox.reset();
+        sandbox.queryExitCode(0);
+        Run removed = install(tmp, sandbox, env, "--hosts=claude", "--no-autostart");
         assertThat(removed.exit()).as(removed.output()).isZero();
         assertThat(removed.output()).contains("Removed the Scheduled Task");
-        assertThat(schtasksCalls(tmp)).containsExactly("/Query /TN \"Veridger Hook Resident\"",
+        assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"",
                 "/Delete /TN \"Veridger Hook Resident\" /F");
 
-        Files.delete(tmp.resolve("schtasks.log"));
-        env.put("FAKE_SCHTASKS_QUERY", "1");
-        Run none = install(tmp, env, "--hosts=claude", "--no-autostart");
+        sandbox.reset();
+        sandbox.queryExitCode(1);
+        Run none = install(tmp, sandbox, env, "--hosts=claude", "--no-autostart");
         assertThat(none.exit()).as(none.output()).isZero();
-        assertThat(schtasksCalls(tmp)).containsExactly("/Query /TN \"Veridger Hook Resident\"");
+        assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"");
     }
 }

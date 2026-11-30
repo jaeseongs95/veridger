@@ -27,6 +27,7 @@ import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.veridger.cli.deploy.DeployOptions;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * Verifies security, backward-compatibility, checksum-verification, and least-privilege updater invariants across the
@@ -278,6 +279,8 @@ class InstallScriptsTest {
                 + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala4.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
                 StandardCharsets.US_ASCII);
 
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
         // Case 1: unquoted --flag=value and comma-separated --hosts=codex,claude,antigravity with spaces/&/() in --jars
         java.nio.file.Path runner1 = tmp.resolve("run1.cmd");
         java.nio.file.Files.writeString(runner1, "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
@@ -286,12 +289,14 @@ class InstallScriptsTest {
         ProcessBuilder pb = new ProcessBuilder("cmd.exe", "/d", "/c", runner1.toString()).redirectErrorStream(true);
         pb.environment().put("USERPROFILE", homeDir.toString());
         pb.environment().put("LOCALAPPDATA", localDir.toString());
-        isolateHookInstaller(pb, tmp);
+        isolateHookInstaller(pb, sandbox, tmp);
         Process proc = pb.start();
         String out = proc.inputReader(StandardCharsets.UTF_8).lines()
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertThat(proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out).isTrue();
         assertThat(proc.exitValue()).as(out).isZero();
+        assertThat(sandbox.calls()).as("the installer registered its task with the schtasks of the test, not with the real one")
+                .hasSize(1).first().asString().startsWith("/Create /TN \"Veridger Hook Resident\" /XML ");
 
         for (String rel : List.of(".codex/hooks.json", ".claude/settings.json", ".gemini/config/hooks.json")) {
             byte[] raw = java.nio.file.Files.readAllBytes(homeDir.resolve(rel));
@@ -342,7 +347,7 @@ class InstallScriptsTest {
         ProcessBuilder pb2 = new ProcessBuilder("cmd.exe", "/d", "/c", runner2.toString()).redirectErrorStream(true);
         pb2.environment().put("USERPROFILE", homeDir.toString());
         pb2.environment().put("LOCALAPPDATA", localDir.toString());
-        isolateHookInstaller(pb2, tmp);
+        isolateHookInstaller(pb2, sandbox, tmp);
         Process proc2 = pb2.start();
         String out2 = proc2.inputReader(StandardCharsets.UTF_8).lines()
                 .collect(java.util.stream.Collectors.joining("\n"));
@@ -367,7 +372,7 @@ class InstallScriptsTest {
         ProcessBuilder pb3 = new ProcessBuilder("cmd.exe", "/d", "/c", runner3.toString()).redirectErrorStream(true);
         pb3.environment().put("USERPROFILE", oddHome.toString());
         pb3.environment().put("LOCALAPPDATA", oddRoot.resolve("l'ocal $dir").toString());
-        isolateHookInstaller(pb3, tmp);
+        isolateHookInstaller(pb3, sandbox, tmp);
         Process proc3 = pb3.start();
         String out3 = proc3.inputReader(StandardCharsets.UTF_8).lines()
                 .collect(java.util.stream.Collectors.joining("\n"));
@@ -391,6 +396,7 @@ class InstallScriptsTest {
         }
 
         // Case 4: a host that is no client of the product is refused before anything is installed
+        int registrations = sandbox.calls().size();
         java.nio.file.Path runner4 = tmp.resolve("run4.cmd");
         java.nio.file.Files.writeString(runner4, "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
                 + "\" --version=v4.1.0 --hosts=claude,opencode --jars=\"" + jarsDir
@@ -398,29 +404,27 @@ class InstallScriptsTest {
         ProcessBuilder pb4 = new ProcessBuilder("cmd.exe", "/d", "/c", runner4.toString()).redirectErrorStream(true);
         pb4.environment().put("USERPROFILE", tmp.resolve("home4").toString());
         pb4.environment().put("LOCALAPPDATA", tmp.resolve("local4").toString());
-        isolateHookInstaller(pb4, tmp);
+        isolateHookInstaller(pb4, sandbox, tmp);
         Process proc4 = pb4.start();
         String out4 = proc4.inputReader(StandardCharsets.UTF_8).lines()
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertThat(proc4.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out4).isTrue();
         assertThat(proc4.exitValue()).as(out4).isNotZero();
         assertThat(out4).contains("Unknown host: opencode");
+        assertThat(sandbox.calls()).as("a refused host reaches no schtasks: only the registrations of the runs before")
+                .hasSize(registrations);
         assertThat(tmp.resolve("home4/.claude")).as("no hook configuration is written for a refused host").doesNotExist();
         assertThat(tmp.resolve("local4/Programs")).as("no jar is installed for a refused host").doesNotExist();
     }
 
     /**
-     * What the runs of the hook installer need so that they touch nothing of this machine: a {@code schtasks.cmd} of the test
-     * first on the PATH (the installer registers a Scheduled Task, and a run must never reach the real one), and no Git Bash
-     * (the fake Java of these runs is a {@code .cmd} file, which Git Bash cannot run; with no Git Bash Claude Code runs its
-     * command in PowerShell, and the installer verifies it there).
+     * What the runs of the hook installer need so that they touch nothing of this machine: the environment of the sandbox (a
+     * {@code schtasks.cmd} of the test first on the one PATH variable: the installer registers a Scheduled Task, and a run must never
+     * reach the real one), and no Git Bash (the fake Java of these runs is a {@code .cmd} file, which Git Bash cannot run; with no
+     * Git Bash Claude Code runs its command in PowerShell, and the installer verifies it there).
      */
-    private static void isolateHookInstaller(ProcessBuilder builder, java.nio.file.Path tmp) throws java.io.IOException {
-        java.nio.file.Path bin = java.nio.file.Files.createDirectories(tmp.resolve("fake-schtasks"));
-        java.nio.file.Files.writeString(bin.resolve("schtasks.cmd"), "@echo off\r\nexit /b %FAKE_SCHTASKS_QUERY_EXIT%\r\n",
-                StandardCharsets.US_ASCII);
-        builder.environment().put("PATH", bin + ";" + System.getenv("PATH"));
-        builder.environment().put("FAKE_SCHTASKS_QUERY_EXIT", "1");
+    private static void isolateHookInstaller(ProcessBuilder builder, InstallerSandbox sandbox, java.nio.file.Path tmp) {
+        sandbox.apply(builder);
         builder.environment().put("CLAUDE_CODE_GIT_BASH_PATH", tmp.resolve("no-git-bash/bash.exe").toString());
     }
 
