@@ -16,6 +16,13 @@ rem with the pinned release key and then the SHA-256 of each file, and installs 
 rem   deploy\install.cmd --download [latest|v10.0.3]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
+rem Another Java than the first java.exe of the PATH: give --java <path-to-java.exe> as the very first argument, before --stdin, --download
+rem and the others: deploy\install.cmd --java "C:\Program Files\Eclipse Adoptium\jdk-25\bin\java.exe" [--stdin] <jars-dir> ... (a path with a
+rem space is put in quotes). The installer runs that java and registers the services with it. Without --java the java of the PATH is used.
+rem The path is checked before anything else happens: it has to be an existing java.exe file. The names in it (and in the home of the
+rem installation) are written into the definitions of the services, so they have letters, digits and . _ + - only, and --java also spaces:
+rem no parentheses (not "Program Files (x86)"), no letters outside ASCII. A java at another path is used by --java.
+rem
 rem The secret folder (common, admin, mcp, tool) and secrets belong to the installing user with read for LocalService
 rem (nothing is handed over). Run it again as the same user. Passwords are never given on a command line.
 rem A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
@@ -25,6 +32,15 @@ set "STDIN="
 set "DL_DIR="
 set "SCRIPT_DIR=%~dp0"
 set "VI_SELF=%~f0"
+set "JAVA_ARG="
+if /i not "%~1"=="--java" goto :args
+if "%~2"=="" (echo install.cmd: --java needs the path of java.exe& exit /b 1)
+set "VI_JAVA_ARG=%~2"
+call :check_java_arg || exit /b 1
+set "JAVA_ARG=%VI_JAVA_ARG:\=/%"
+shift
+shift
+:args
 if /i "%~1"=="--download" goto :download_mode
 if "%~1"=="" goto :download_mode
 if /i "%~1"=="--stdin" (
@@ -75,7 +91,8 @@ set "MORE_ARG="
 
 :run_install
 if not defined DL_DIR call :verify_local || exit /b 1
-for %%I in (java.exe) do set "JAVA=%%~$PATH:I"
+set "JAVA=%JAVA_ARG%"
+if not defined JAVA for %%I in (java.exe) do set "JAVA=%%~$PATH:I"
 if not defined JAVA (
   echo install.cmd: java is not installed
   exit /b 1
@@ -170,6 +187,14 @@ if not defined %2 (
 call set "VALUE=%%%2%%"
 for /f "delims=%~3" %%X in ("%VALUE%") do echo install.cmd: install-default %1 is not of the form its value has& exit /b 1
 exit /b 0
+
+:check_java_arg
+powershell -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[A-Za-z0-9._+ -]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
+set "VI_RC=%ERRORLEVEL%"
+if "%VI_RC%"=="0" exit /b 0
+if "%VI_RC%"=="3" (echo install.cmd: --java is not an existing file. Put a path with spaces in quotes& exit /b 1)
+if "%VI_RC%"=="2" (echo install.cmd: --java must be the path of java.exe below a drive, with letters, digits and . _ + - and spaces in its names, no parentheses and no letters outside ASCII& exit /b 1)
+echo install.cmd: --java could not be checked& exit /b 1
 
 :verify_local
 set "VI_MODE=local"
