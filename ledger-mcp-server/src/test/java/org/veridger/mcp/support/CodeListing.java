@@ -2,9 +2,13 @@
 
 package org.veridger.mcp.support;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.Comparator;
 import java.util.List;
-import org.veridger.mcp.catalog.ToolCatalog;
+import java.util.PropertyResourceBundle;
+import java.util.ResourceBundle;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
 /**
@@ -35,7 +39,18 @@ public final class CodeListing {
         if (!"RELATION_KIND".equals(row.group())) {
             return "";
         }
-        return "GIVEN".equals(row.direction()) ? ToolCatalog.DIRECTED_NOTE : ToolCatalog.UNDIRECTED_NOTE;
+        return " " + MODEL_TEXTS.getString("GIVEN".equals(row.direction()) ? "catalog.directed" : "catalog.undirected");
+    }
+
+    /** The English bundle that the model reads: the note that ends the line of a relation kind is one of its texts. */
+    private static final ResourceBundle MODEL_TEXTS = modelTexts();
+
+    private static ResourceBundle modelTexts() {
+        try (InputStream stream = CodeListing.class.getResourceAsStream("/messages/mcp.properties")) {
+            return new PropertyResourceBundle(stream);
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException(unreadable);
+        }
     }
 
     /** The codes of the rows. */

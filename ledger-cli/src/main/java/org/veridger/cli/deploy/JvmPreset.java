@@ -23,9 +23,14 @@ final class JvmPreset {
     /**
      * The options for long-running server services (systemd and WinSW): pins UTC and forces immediate JVM exit on
      * {@code OutOfMemoryError} so the service supervisor restarts the server cleanly instead of leaving a dead
-     * Tomcat poller thread accepting connections without responding.
+     * Tomcat poller thread accepting connections without responding. {@code -XX:TieredStopAtLevel=1} keeps the JIT compiler to the
+     * C1 tier, the choice the client hook already makes for its own JVM (I-0127): on a host with two vCPUs the compiler threads
+     * used as much CPU as the start itself, and the MCP server and the admin web that start together (a restart of both, the
+     * host updater, a reboot) took 35 to 40 seconds to answer {@code /healthz}; with the option 16 to 18 seconds (the same two
+     * jars, two logical CPUs, the CPU time of one JVM from about 28 to 13 seconds). The servers are light: the C2 tier
+     * would pay only for a load that this product does not have.
      */
-    static final String SERVICE_OPTIONS = OPTIONS + " -XX:+ExitOnOutOfMemoryError";
+    static final String SERVICE_OPTIONS = OPTIONS + " -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1";
 
     private JvmPreset() {
     }

@@ -23,14 +23,16 @@ spring:
         type: SYNC
         protocol: STREAMABLE
         instructions: >-
-          Use ledger_search for unknown IDs and ledger_get for known IDs. Select needed fields and reuse returned row versions.
+          Use ledger_search for unknown IDs and ledger_get for known IDs. Select needed fields with the fields argument and reuse returned row versions as expected_version.
           For version-specific work, resolve the exact version with ledger_projects(include_versions=true).
           Create and link a record with ledger_batch save plus project_version, or link existing records with op=project_version.
           Register a missing version with op=project_version and create=true when its name is known.
-          When your client reads structuredContent, set structured_only=true. Use ledger_batch for author changes and
-          ledger_review for independent decisions. For local evidence, use attachments-upload plan, artifact_begin,
-          attachments-upload send and artifact_finish. Record the sealed attachment_id on ledger writes.
-          To download an original, use artifact_read and attachments-download, then read the saved local file.
+          When your client reads structuredContent, set structured_only=true. Make single author changes with the save, transition, record,
+          link and correct tools and several together with ledger_batch; make independent decisions with ledger_review.
+          For local evidence, run ledger-cli attachments-upload plan, call artifact_begin, run ledger-cli attachments-upload send
+          (add --url=<server address> unless the server runs on this machine) and call artifact_finish.
+          Record the sealed attachmentId as attachment_id on ledger writes of the same session.
+          To download an original, call artifact_read, run ledger-cli attachments-download (same --url rule), then read the saved local file.
         streamable-http:
           mcp-endpoint: /mcp
         # The catalog (ToolCatalog) is the only one that registers the tools, with the definitions built for this server. With the

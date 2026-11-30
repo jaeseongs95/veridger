@@ -15,6 +15,8 @@ MCP_PORT=8765
 ADMIN_PORT=8865
 REPO=jaeseongs95/veridger
 JAVA=java
+HEALTH_CEILING=600
+HEALTH_FAILURE=
 
 for arg in "$@"; do
   case $arg in
@@ -23,6 +25,7 @@ for arg in "$@"; do
     --admin-port=*) ADMIN_PORT=${arg#*=} ;;
     --repo=*) REPO=${arg#*=} ;;
     --java=*) JAVA=${arg#*=} ;;
+    --health-ceiling=*) HEALTH_CEILING=${arg#*=} ;;
     *) echo "veridger-updater.sh: unknown option $arg" >&2; exit 1 ;;
   esac
 done
@@ -32,6 +35,7 @@ case $NAME in
 esac
 printf '%s\n' "$MCP_PORT" | grep -Eq '^[0-9]+$' || { echo "veridger-updater.sh: invalid mcp-port" >&2; exit 1; }
 printf '%s\n' "$ADMIN_PORT" | grep -Eq '^[0-9]+$' || { echo "veridger-updater.sh: invalid admin-port" >&2; exit 1; }
+printf '%s\n' "$HEALTH_CEILING" | grep -Eq '^[0-9]+$' || { echo "veridger-updater.sh: invalid health-ceiling" >&2; exit 1; }
 printf '%s\n' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || { echo "veridger-updater.sh: invalid repo" >&2; exit 1; }
 
 LIB=/opt/$NAME
@@ -391,22 +395,63 @@ fi
 
 systemctl restart "$SVC" "$ADMIN" || rollback "systemctl restart failed"
 
-check_health() {
-  port=$1
-  i=0
-  while [ "$i" -lt 30 ]; do
+# --- begin service start wait (I-0127): the services get the time their start really takes ------------------------------
+# A start is not judged by a fixed number of seconds: how long a JVM takes depends on the host (on two vCPUs the two
+# services that start together took 30 to 40 seconds, I-0127). The updater waits for /healthz to return UP for as long as
+# systemd says the unit is starting or running, and gives up at once when the unit is not (it failed, it stopped, or it
+# crashed and waits for its restart). Only a service that keeps running without ever answering is given up on, at the
+# ceiling: the ceiling keeps the updater from waiting for ever, it is not the time a start may take. 600 seconds is some
+# fifteen times the longest start measured (about 40 seconds on two CPUs with both services starting together), and the two
+# waits together (MCP, then Admin) stay below the 30 minutes that the updater unit gets (TimeoutStartSec in install.sh).
+# The first line of the loop is the answer of /healthz: a service that is up is never held back by the checks below it.
+unit_property() {
+  systemctl show -p "$2" "$1" 2>/dev/null | sed -n "s/^$2=//p" | head -n 1
+}
+
+# wait_for_health <unit> <port> <label>: returns 0 when /healthz returns UP; returns 1 and sets HEALTH_FAILURE otherwise.
+wait_for_health() {
+  unit=$1
+  port=$2
+  label=$3
+  restarts_at_start=$(unit_property "$unit" NRestarts)
+  restarts_at_start=${restarts_at_start:-0}
+  waited=0
+  while :; do
     body=$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/healthz" 2>/dev/null || true)
     case $body in
       *'"status":"UP"'*) return 0 ;;
     esac
-    i=$((i + 1))
+    state=$(unit_property "$unit" ActiveState)
+    substate=$(unit_property "$unit" SubState)
+    restarts=$(unit_property "$unit" NRestarts)
+    restarts=${restarts:-0}
+    case $state in
+      active|activating) ;;
+      *)
+        HEALTH_FAILURE="$label service $unit is ${state:-unknown} (${substate:-unknown}); /healthz did not return UP"
+        return 1 ;;
+    esac
+    case $substate in
+      auto-restart*)
+        HEALTH_FAILURE="$label service $unit crashed and waits for its restart ($substate); /healthz did not return UP"
+        return 1 ;;
+    esac
+    if [ "$restarts" -gt "$restarts_at_start" ]; then
+      HEALTH_FAILURE="$label service $unit was restarted by systemd after a crash ($restarts_at_start to $restarts restarts); /healthz did not return UP"
+      return 1
+    fi
+    if [ "$waited" -ge "$HEALTH_CEILING" ]; then
+      HEALTH_FAILURE="$label service $unit is still running but /healthz did not return UP within the ${HEALTH_CEILING}s safety ceiling"
+      return 1
+    fi
+    waited=$((waited + 1))
     sleep 1
   done
-  return 1
 }
+# --- end service start wait ------------------------------------------------------------------------------------------------
 
-check_health "$MCP_PORT" || rollback "MCP /healthz did not return UP within 30s"
-check_health "$ADMIN_PORT" || rollback "Admin /healthz did not return UP within 30s"
+wait_for_health "$SVC" "$MCP_PORT" MCP || rollback "$HEALTH_FAILURE"
+wait_for_health "$ADMIN" "$ADMIN_PORT" Admin || rollback "$HEALTH_FAILURE"
 
 printf '%s\n' "$TARGET_VER" > "$WORK/.installed-version" || rollback "Failed to write the installed version"
 install -m 0644 -o root -g root "$WORK/.installed-version" "$LIB/.installed-version.new" || rollback "Failed to stage the installed version"
