@@ -93,7 +93,7 @@ import tools.jackson.databind.json.JsonMapper;
  * real application context (a freshly migrated schema, the real repositories and services, the real migrator) with the 1.x
  * ledger of {@link LegacyFixtures} (a schema of its own, {@code timestamptz}, {@code uuid} and {@code jsonb} columns as in the
  * real 1.x) as its source, read by the read-only account. Every test reads the tables of both sides with its own queries.
- * MIG-025 is test server stage work and is not here.
+ * MIG-025 (PostgreSQL to PostgreSQL in one database) is what these cases run on; {@code LegacyPostgresSourceTest} shows the pair.
  */
 class LegacyImportTest {
 
