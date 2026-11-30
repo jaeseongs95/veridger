@@ -33,6 +33,9 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
+import org.veridger.application.write.RecordCaseCommand;
+import org.veridger.application.write.RecordCaseService;
+import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DateQuery;
@@ -201,6 +204,175 @@ class ReadDefectsR9Test {
 
         assertThat(versionEntityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
         assertThat(versionEntityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+    }
+
+    private static Map<String, String> fieldsOf(Scenario s, String target, String title) {
+        return "spec".equals(target) ? s.specFields(title) : s.taskFields(title);
+    }
+
+    private static void deliver(Scenario s, String target, String id, String kind, String ref) {
+        var command = s.deliverableCommand(target, id, ref);
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                new RecordDeliverableCommand(command.operationKey(),
+                        command.targetEntity(), command.targetId(), kind, command.deliverableRef(), command.reason(),
+                        command.location(), command.summary(), command.checkRef(), command.checkResult(),
+                        command.checkedAt(), command.markDone(), command.attachmentId())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("D0080-01: a deliverable whose reference holds @ is a row of its own spec or task, not of one whose id continues the id with @<kind>:<text> in another project")
+    void aDeliverableReferenceWithAtDoesNotMoveTheRowToALongerId(String target, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-" + target + "-d80";
+        String longId = plainId + "@code_change:abc";
+        save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
+        save(s, target, longId, fieldsOf(s, target, "long"), other);
+        deliver(s, target, plainId, "code_change", "abc@def");
+        String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
+
+        assertThat(entityIds(s, s.projectId())).contains(key);
+        assertThat(entityIds(s, other)).doesNotContain(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("D0080-02: a deliverable whose reference reads as the kind and the reference of a deliverable of a longer id in another project stays a row of its own project")
+    void aDeliverableReferenceThatReadsAsAnotherKeyKeepsItsOwner(String target, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-" + target + "-d81";
+        String longId = plainId + "@code_change:abc";
+        save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
+        save(s, target, longId, fieldsOf(s, target, "long"), other);
+        deliver(s, target, plainId, "code_change", "abc@document:def");
+        deliver(s, target, longId, "document", "zzz");
+        String plainKey = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@document:def");
+        String longKey = HistoryKey.deliverableEntityId(target, longId, "document", "zzz");
+
+        assertThat(entityIds(s, s.projectId())).contains(plainKey).doesNotContain(longKey);
+        assertThat(entityIds(s, other)).contains(longKey).doesNotContain(plainKey);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("D0080-03: the same deliverable is a row of the version of its own spec or task, not of the version of one whose id continues the id with @<kind>:<text>")
+    void aDeliverableReferenceWithAtBelongsToTheVersionOfItsOwner(String target, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-" + target + "-d82";
+        String longId = plainId + "@code_change:abc";
+        save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
+        save(s, target, longId, fieldsOf(s, target, "long"), other);
+        String actor = s.actorWith("version_create", target + "_update");
+        s.grant(actor, other, "version_create", target + "_update");
+        var batch = s.bean(BatchService.class);
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0",
+                Scenario.REASON, true, null, null, null, null, versionItems(target, plainId), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "1.0.0", Scenario.REASON,
+                true, null, null, null, null, versionItems(target, longId), null)));
+        deliver(s, target, plainId, "code_change", "abc@def");
+        String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
+
+        assertThat(versionEntityIds(s, s.projectId())).contains(key);
+        assertThat(versionEntityIds(s, other)).doesNotContain(key);
+    }
+
+    private static BatchOpInput.VersionItems versionItems(String target, String id) {
+        return "spec".equals(target) ? new BatchOpInput.VersionItems(null, List.of(id), null, null)
+                : new BatchOpInput.VersionItems(null, null, List.of(id), null);
+    }
+
+    private static List<Long> historyIds(Scenario s, String project, String version) {
+        return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
+                null, null, null, 1000, null), DateQuery.NONE, false, version).items().stream().map(HistoryView::id)
+                .toList();
+    }
+
+    /** One item of each kind in a version of {@code project}. */
+    private static void inVersion(Scenario s, String actor, String project, String version, String issue, String spec,
+            String task, String criterion) {
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(project,
+                version, Scenario.REASON, true, null, null, null, null,
+                new BatchOpInput.VersionItems(List.of(issue), List.of(spec), List.of(task), List.of(criterion)),
+                null)));
+    }
+
+    @Test
+    @DisplayName("T0013-01: the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the version of the entity they are about, and of no other")
+    void theRowsAboutAnEntityBelongToItsProjectAndVersion(Scenario s) {
+        String other = otherProject(s);
+        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        s.grant(actor, other, "version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        String issueA = save(s, "issue", null, s.issueFields("a"), s.projectId());
+        String specA = save(s, "spec", s.code() + "-sa", s.specFields("a"), s.projectId());
+        String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
+        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("m", "a"), s.projectId());
+        String issueB = save(s, "issue", null, s.issueFields("b"), other);
+        String specB = save(s, "spec", s.code() + "-sb", s.specFields("b"), other);
+        String taskB = save(s, "task", null, s.taskFields("b"), other);
+        String criterionB = save(s, "criterion", s.code() + "-cb", s.criterionFields("m", "b"), other);
+        LinkService links = s.bean(LinkService.class);
+        List<Long> rowsA = List.of(
+                s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
+                        new RecordCaseCommand(Scenario.uuid(), issueA, "seen", Scenario.REASON, null, null, null))
+                        .historyId(),
+                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueA, taskA,
+                        Scenario.REASON, null)).historyId(),
+                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", specA, taskA,
+                        Scenario.REASON, null)).historyId(),
+                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionA, taskA,
+                        Scenario.REASON, null)).historyId(),
+                s.deliver(Scenario.AUTHOR, issueA, Scenario.ref('a')).historyId());
+        List<Long> rowsB = List.of(
+                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueB, taskB,
+                        Scenario.REASON, null)).historyId(),
+                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", specB, taskB,
+                        Scenario.REASON, null)).historyId(),
+                links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionB, taskB,
+                        Scenario.REASON, null)).historyId(),
+                s.deliver(Scenario.AUTHOR, issueB, Scenario.ref('b')).historyId());
+        inVersion(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA, criterionA);
+        inVersion(s, actor, other, "3.0.0", issueB, specB, taskB, criterionB);
+
+        assertThat(historyIds(s, s.projectId(), null)).containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
+        assertThat(historyIds(s, other, null)).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
+        assertThat(historyIds(s, s.projectId(), "2.0.0")).containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
+        assertThat(historyIds(s, other, "3.0.0")).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
+    }
+
+    @Test
+    @DisplayName("T0013-02: the rows of the filter by version are the rows whose list of versions names it (the filter and the list of a page read the same ownership)")
+    void theFilterByVersionAndTheVersionsOfARowAgree(Scenario s) {
+        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        String issue = save(s, "issue", null, s.issueFields("v"), s.projectId());
+        String spec = save(s, "spec", s.code() + "-sv2", s.specFields("v"), s.projectId());
+        String task = save(s, "task", null, s.taskFields("v"), s.projectId());
+        String criterion = save(s, "criterion", s.code() + "-cv2", s.criterionFields("m", "v"), s.projectId());
+        String lonely = save(s, "task", null, s.taskFields("lonely"), s.projectId());
+        LinkService links = s.bean(LinkService.class);
+        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issue, task, Scenario.REASON, null));
+        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", spec, task, Scenario.REASON, null));
+        links.link(Scenario.AUTHOR,
+                new LinkCommand(Scenario.uuid(), "criterion_task", criterion, task, Scenario.REASON, null));
+        s.deliver(Scenario.AUTHOR, issue, Scenario.ref('v'));
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", spec, Scenario.ref('w'))));
+        BatchService batch = s.bean(BatchService.class);
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "4.0.0",
+                Scenario.REASON, true, null, null, null, null,
+                new BatchOpInput.VersionItems(List.of(issue), List.of(spec), null, List.of(criterion)), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "5.0.0",
+                Scenario.REASON, true, null, null, null, null,
+                new BatchOpInput.VersionItems(null, null, List.of(lonely), null), null)));
+        List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
+                s.projectId(), null, null, null, null, null, 1000, null)).items();
+        Map<Long, List<String>> versionsOfRows = s.bean(HistoryService.class).projectVersions(all);
+
+        for (String version : List.of("4.0.0", "5.0.0")) {
+            List<Long> named = all.stream().map(HistoryView::id)
+                    .filter(id -> versionsOfRows.getOrDefault(id, List.of()).contains(version)).toList();
+            assertThat(named).as(version).isNotEmpty();
+            assertThat(historyIds(s, s.projectId(), version)).as(version).containsExactlyInAnyOrderElementsOf(named);
+        }
     }
 
     private static List<String> versionEntityIds(Scenario s, String project) {
