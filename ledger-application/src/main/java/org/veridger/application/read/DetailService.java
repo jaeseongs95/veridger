@@ -5,12 +5,14 @@ package org.veridger.application.read;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
@@ -60,6 +62,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class DetailService {
 
     public static final int RECENT_CHANGES = 5;
+
+    /** The most ids in one {@code IN} list of a statement; a longer list is read in chunks. */
+    private static final int IN_CHUNK_SIZE = 500;
 
     public record LastChange(Instant at, String author, String login, String assurance, String op, String reason) {
     }
@@ -314,34 +319,50 @@ public class DetailService {
         return new HistoryDigest(last, recent);
     }
 
+    /**
+     * The cases of an issue and of the issues merged into it: the cases of all the sources and the merged issues are read
+     * with one select for each (more only for a source list of more than {@link #IN_CHUNK_SIZE}), sorted by the observed
+     * instant (the instant of a merged symptom is its creation), the case id and the issue.
+     */
     private List<CaseView> cases(Issue root) {
         List<CaseView> out = new ArrayList<>();
         List<IssueId> sources = new ArrayList<>(List.of(root.id()));
         sources.addAll(mergeChain.mergedInto(root.id()));
-        Map<IssueId, List<IssueCase>> observations = new LinkedHashMap<>();
+        Map<IssueId, List<IssueCase>> observations = new HashMap<>();
         List<String> caseKeys = new ArrayList<>();
-        for (IssueId source : sources) {
-            List<IssueCase> observed = cases.findByIssueIdOrderById(source);
-            observations.put(source, observed);
-            observed.forEach(c -> caseKeys.add(source.value() + "|" + c.id()));
+        for (IssueCase observed : readInChunks(sources, cases::findByIssueIdInOrderById)) {
+            observations.computeIfAbsent(observed.issueId(), key -> new ArrayList<>()).add(observed);
+            caseKeys.add(observed.issueId().value() + "|" + observed.id());
         }
         Map<String, String> attachments = historyQueries.caseAttachments(caseKeys);
-        for (var sourceCases : observations.entrySet()) {
-            IssueId source = sourceCases.getKey();
-            for (IssueCase c : sourceCases.getValue()) {
+        Map<IssueId, Issue> merged = new HashMap<>();
+        List<IssueId> mergedIds = sources.stream().filter(source -> !Objects.equals(source, root.id())).toList();
+        readInChunks(mergedIds, issues::findByIdIn).forEach(issue -> merged.put(issue.id(), issue));
+        for (IssueId source : sources) {
+            for (IssueCase c : observations.getOrDefault(source, List.of())) {
                 out.add(new CaseView("case", source.value(), c.id(), c.observation(), c.evidence(), c.sourceQuote(),
                         c.observedAt(), c.recordedBy().value(), c.recordedAt(),
                         attachments.get(source.value() + "|" + c.id())));
             }
             if (!Objects.equals(source, root.id())) {
-                Issue merged = issues.findById(source).orElseThrow();
-                out.add(new CaseView("merged_symptom", source.value(), null, Texts.orEmpty(merged.symptom()), null,
-                        null, null, null, merged.createdAt(), null));
+                Issue mergedIssue = Optional.ofNullable(merged.get(source)).orElseThrow();
+                out.add(new CaseView("merged_symptom", source.value(), null, Texts.orEmpty(mergedIssue.symptom()),
+                        null, null, null, null, mergedIssue.createdAt(), null));
             }
         }
         out.sort(Comparator.comparing((CaseView c) -> c.observedAt() != null ? c.observedAt() : c.at())
                 .thenComparing(c -> c.caseId() == null ? Long.MIN_VALUE : c.caseId())
                 .thenComparing(CaseView::issue));
+        return out;
+    }
+
+    /** One read for each chunk of at most {@link #IN_CHUNK_SIZE} distinct ids; the rows of one id come from one chunk. */
+    private static <I, R> List<R> readInChunks(Collection<I> ids, Function<List<I>, List<R>> read) {
+        List<I> distinct = List.copyOf(new LinkedHashSet<>(ids));
+        List<R> out = new ArrayList<>();
+        for (int start = 0; start < distinct.size(); start += IN_CHUNK_SIZE) {
+            out.addAll(read.apply(distinct.subList(start, Math.min(start + IN_CHUNK_SIZE, distinct.size()))));
+        }
         return out;
     }
 
