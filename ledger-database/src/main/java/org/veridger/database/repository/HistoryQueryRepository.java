@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
@@ -83,6 +84,30 @@ public class HistoryQueryRepository {
                 + "AND SUBSTRING(h.entity_id FROM " + from + " + CHAR_LENGTH(" + alias + ".id) FOR 1) = '@')";
     }
 
+    /** The {@code #} and the SHA-256 hex that end the key of a deliverable whose key is longer than the column. */
+    private static final int DIGEST_TAIL_LENGTH = 65;
+
+    /**
+     * The history key of a deliverable of the spec or task {@code alias}: the row is the one of a deliverable that the
+     * spec or task has, so its key is that of the deliverable ({@code HistoryKey.deliverableEntityId}: {@code <token>:<id>@<kind>:<ref>},
+     * and for a key longer than the column the first characters, {@code #} and the digest of the reference). The id
+     * and the reference are free text with {@code @} in them, so the key cannot be read by its prefix alone: the id
+     * of another spec that continues the id with {@code @<kind>:<text>} would take the key of this one.
+     *
+     * @param target the literal of the target entity of the deliverable table ({@code 'SPEC'}, {@code 'TASK'})
+     * @param token the literal of the prefix of the key, with the {@code :} ({@code 'spec:'})
+     */
+    private static String deliverableKeyOf(String alias, String target, String token) {
+        String d = "dv" + alias;
+        String key = "(" + token + " || " + alias + ".id || '@' || " + d + ".kind || ':' || " + d + ".deliverable_ref)";
+        int kept = HistoryEntry.MAX_ENTITY_ID_LENGTH - DIGEST_TAIL_LENGTH;
+        return "EXISTS (SELECT 1 FROM deliverable " + d + " WHERE " + d + ".target_entity = " + target + " AND " + d
+                + ".target_id = " + alias + ".id AND (h.entity_id = " + key + " OR (CHAR_LENGTH(" + key + ") > "
+                + HistoryEntry.MAX_ENTITY_ID_LENGTH + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
+                + " AND SUBSTRING(h.entity_id FROM " + (kept + 1) + " FOR 1) = '#' AND SUBSTRING(h.entity_id FROM 1 FOR "
+                + kept + ") = SUBSTRING(" + key + " FROM 1 FOR " + kept + "))))";
+    }
+
     private static final String ISSUE_DIRECT = "h.entity_id IN (SELECT i.id FROM issue i WHERE i.project_id = :project)";
     private static final String SPEC_DIRECT = "h.entity_id IN (SELECT s.id FROM spec s WHERE s.project_id = :project)";
     private static final String TASK_DIRECT = "h.entity_id IN (SELECT t.id FROM task t WHERE t.project_id = :project)";
@@ -95,17 +120,20 @@ public class HistoryQueryRepository {
      * A deliverable row of a spec or task is owned by its key {@code <target>:<id>@<kind>:<ref>} alone, never by the
      * {@code childOf} reading of a link or case row: the id of a spec or task is free text, so a spec of another project
      * whose id is {@code spec:<id>} would otherwise take the key {@code spec:<id>@...} of the deliverable of the spec
-     * {@code <id>} as its own child. The
-     * prefix {@code <target>:<id>@} is kept by the digest form of a long key ({@code HistoryKey.deliverableEntityId}), so
-     * the match does not read the reference. An issue id has the fixed {@code <CODE>-<TYPE>-<NUM>} syntax without {@code :},
+     * {@code <id>} as its own child. The key is also not read by its prefix {@code <target>:<id>@} alone: the id and the
+     * reference both hold {@code @}, so a spec of another project whose id continues {@code <id>} with
+     * {@code @<kind>:<text>} would take the key of a deliverable of {@code <id>} whose reference reads on from there.
+     * A spec or task owns the key of a deliverable that it has ({@link #deliverableKeyOf}). An issue id has the fixed {@code <CODE>-<TYPE>-<NUM>} syntax without {@code :},
      * so the {@code childOf} reading of an issue (a row {@code <issue id>@...} without the prefix) cannot take the key of
      * a deliverable of another entity and stays.
      */
     private static final String DELIVERABLE_IN_PROJECT = "("
             + deliverableOf("'issue:'", ownedIssueInProject(alias -> deliverableMatch(alias, "'issue:'"))) + " "
             + "OR " + ownedIssueInProject(HistoryQueryRepository::childOf) + " "
-            + "OR " + deliverableOf("'spec:'", ownedInProject("spec", alias -> deliverableMatch(alias, "'spec:'"))) + " "
-            + "OR " + deliverableOf("'task:'", ownedInProject("task", alias -> deliverableMatch(alias, "'task:'")))
+            + "OR " + deliverableOf("'spec:'",
+                    ownedInProject("spec", alias -> deliverableKeyOf(alias, "'SPEC'", "'spec:'"))) + " "
+            + "OR " + deliverableOf("'task:'",
+                    ownedInProject("task", alias -> deliverableKeyOf(alias, "'TASK'", "'task:'")))
             + ")";
 
     private static final String IN_PROJECT = "("
@@ -199,8 +227,9 @@ public class HistoryQueryRepository {
 
     // Direct rows match the linked id. Composite rows belong to the longest matching id,
     // including when that owner is in a different project or has no version link. A deliverable row of a spec or task
-    // is read by its key prefix spec:<id>@ / task:<id>@ alone (never as the child of an id: a spec
-    // named spec:<id> would take it); an issue id has the fixed syntax without ':' or '@', so its child reading stays.
+    // is the one of a deliverable that the spec or task has (deliverableKeyOf; never as the child of an id: a spec
+    // named spec:<id> would take it, and never by the prefix alone: an id that continues the id with @<kind>:<text>
+    // would take it); an issue id has the fixed syntax without ':' or '@', so its child reading stays.
     private static final String VERSION_OWNER = """
             (
               (ref.item_kind = 'issue' AND (
@@ -232,12 +261,12 @@ public class HistoryQueryRepository {
                 ))
                 OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' AND EXISTS (
                   SELECT 1 FROM spec p WHERE p.project_id = ref.project_id AND p.id = ref.item_id
-                    AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id
-                    AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@'
+                    AND\s"""
+            + deliverableKeyOf("p", "'SPEC'", "'spec:'") + """
                     AND NOT EXISTS (
                       SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                        AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id
-                        AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@'
+                        AND\s"""
+            + deliverableKeyOf("q", "'SPEC'", "'spec:'") + """
                     )
                 ))
               ))
@@ -245,12 +274,12 @@ public class HistoryQueryRepository {
                 (h.entity = 'TASK' AND h.entity_id = ref.item_id)
                 OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' AND EXISTS (
                   SELECT 1 FROM task p WHERE p.project_id = ref.project_id AND p.id = ref.item_id
-                    AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id
-                    AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@'
+                    AND\s"""
+            + deliverableKeyOf("p", "'TASK'", "'task:'") + """
                     AND NOT EXISTS (
                       SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                        AND SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id
-                        AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@'
+                        AND\s"""
+            + deliverableKeyOf("q", "'TASK'", "'task:'") + """
                     )
                 ))
               ))

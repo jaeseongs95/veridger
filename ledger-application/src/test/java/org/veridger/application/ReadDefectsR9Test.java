@@ -33,6 +33,7 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
+import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DateQuery;
@@ -201,6 +202,81 @@ class ReadDefectsR9Test {
 
         assertThat(versionEntityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
         assertThat(versionEntityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+    }
+
+    private static Map<String, String> fieldsOf(Scenario s, String target, String title) {
+        return "spec".equals(target) ? s.specFields(title) : s.taskFields(title);
+    }
+
+    private static void deliver(Scenario s, String target, String id, String kind, String ref) {
+        var command = s.deliverableCommand(target, id, ref);
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                new RecordDeliverableCommand(command.operationKey(),
+                        command.targetEntity(), command.targetId(), kind, command.deliverableRef(), command.reason(),
+                        command.location(), command.summary(), command.checkRef(), command.checkResult(),
+                        command.checkedAt(), command.markDone(), command.attachmentId())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("D0080-01: a deliverable whose reference holds @ is a row of its own spec or task, not of one whose id continues the id with @<kind>:<text> in another project")
+    void aDeliverableReferenceWithAtDoesNotMoveTheRowToALongerId(String target, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-" + target + "-d80";
+        String longId = plainId + "@code_change:abc";
+        save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
+        save(s, target, longId, fieldsOf(s, target, "long"), other);
+        deliver(s, target, plainId, "code_change", "abc@def");
+        String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
+
+        assertThat(entityIds(s, s.projectId())).contains(key);
+        assertThat(entityIds(s, other)).doesNotContain(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("D0080-02: a deliverable whose reference reads as the kind and the reference of a deliverable of a longer id in another project stays a row of its own project")
+    void aDeliverableReferenceThatReadsAsAnotherKeyKeepsItsOwner(String target, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-" + target + "-d81";
+        String longId = plainId + "@code_change:abc";
+        save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
+        save(s, target, longId, fieldsOf(s, target, "long"), other);
+        deliver(s, target, plainId, "code_change", "abc@document:def");
+        deliver(s, target, longId, "document", "zzz");
+        String plainKey = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@document:def");
+        String longKey = HistoryKey.deliverableEntityId(target, longId, "document", "zzz");
+
+        assertThat(entityIds(s, s.projectId())).contains(plainKey).doesNotContain(longKey);
+        assertThat(entityIds(s, other)).contains(longKey).doesNotContain(plainKey);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spec", "task"})
+    @DisplayName("D0080-03: the same deliverable is a row of the version of its own spec or task, not of the version of one whose id continues the id with @<kind>:<text>")
+    void aDeliverableReferenceWithAtBelongsToTheVersionOfItsOwner(String target, Scenario s) {
+        String other = otherProject(s);
+        String plainId = s.code() + "-" + target + "-d82";
+        String longId = plainId + "@code_change:abc";
+        save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
+        save(s, target, longId, fieldsOf(s, target, "long"), other);
+        String actor = s.actorWith("version_create", target + "_update");
+        s.grant(actor, other, "version_create", target + "_update");
+        var batch = s.bean(BatchService.class);
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0",
+                Scenario.REASON, true, null, null, null, null, versionItems(target, plainId), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "1.0.0", Scenario.REASON,
+                true, null, null, null, null, versionItems(target, longId), null)));
+        deliver(s, target, plainId, "code_change", "abc@def");
+        String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
+
+        assertThat(versionEntityIds(s, s.projectId())).contains(key);
+        assertThat(versionEntityIds(s, other)).doesNotContain(key);
+    }
+
+    private static BatchOpInput.VersionItems versionItems(String target, String id) {
+        return "spec".equals(target) ? new BatchOpInput.VersionItems(null, List.of(id), null, null)
+                : new BatchOpInput.VersionItems(null, null, List.of(id), null);
     }
 
     private static List<String> versionEntityIds(Scenario s, String project) {
