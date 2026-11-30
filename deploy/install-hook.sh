@@ -4,7 +4,8 @@
 # verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 # installed when either fails), installs into a versioned directory (preserving prior versions
 # as rollback backup), stops any running resident hook, safely merges PreToolUse entries without clobbering unrelated
-# hooks/settings, and runs a live smoke test on mcp__veridger__ledger_ledger_whoami.
+# hooks/settings, starts the resident hook program (a server: it runs until it is stopped, so an installation or an update
+# leaves it running) and runs a live smoke test on mcp__veridger__ledger_ledger_whoami.
 #
 # Usage:
 #   sh install-hook.sh [--version=latest|v10.0.3] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
@@ -254,6 +255,12 @@ if "antigravity" in hosts or "gemini" in hosts:
     p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Updated antigravity hook config: {p}")
 PY
+
+# The resident program is a server: start it here and wait until it is ready, so that the first call of a host finds it running.
+# It keeps running until "java -jar ledger-client-hook.jar stop", a client of another build, or the end of its process (a
+# restart of the PC: the first call after that starts it again). A start that fails stops the installation.
+"$JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "$DEST/ledger-client-hook.jar" start \
+  || die "the resident hook program could not be started (see the message above, and resident.log in the state folder under ~/.veridger/resident)"
 
 smoke_hook() {
   client=$1

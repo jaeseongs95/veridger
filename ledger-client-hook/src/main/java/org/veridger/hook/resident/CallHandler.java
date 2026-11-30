@@ -26,17 +26,14 @@ final class CallHandler implements HttpHandler {
 
     private final HookService service;
     private final Wire wire;
-    private final IdleWatch idle;
 
-    CallHandler(HookService service, Wire wire, IdleWatch idle) {
+    CallHandler(HookService service, Wire wire) {
         this.service = service;
         this.wire = wire;
-        this.idle = idle;
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        idle.begin();
         try (exchange) {
             if (!"POST".equals(exchange.getRequestMethod())) {
                 reply(exchange, METHOD_NOT_ALLOWED, new byte[0]);
@@ -60,8 +57,6 @@ final class CallHandler implements HttpHandler {
             }
             HookAnswer answer = service.answer(call);
             reply(exchange, OK, wire.encode(answer));
-        } finally {
-            idle.end();
         }
     }
 

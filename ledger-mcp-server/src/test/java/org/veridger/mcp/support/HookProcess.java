@@ -51,8 +51,6 @@ public final class HookProcess {
         List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")
                 .forEach(builder.environment()::remove);
         builder.environment().put("LEDGER_HOOK_KEY_DIR", keys.toString());
-        // if a test does not end its program, the program ends itself soon
-        builder.environment().put("LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT", "PT2M");
         Process process = builder.start();
         try {
             if (!process.waitFor(60, TimeUnit.SECONDS)) {

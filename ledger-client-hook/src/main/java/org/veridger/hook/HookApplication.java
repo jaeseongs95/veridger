@@ -8,7 +8,6 @@ import org.veridger.hook.resident.HookService;
 import org.veridger.hook.resident.ResidentAccountProperties;
 import org.veridger.hook.resident.ResidentRunner;
 import org.veridger.hook.resident.ResidentServer;
-import org.veridger.hook.resident.ResidentSettings;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -44,5 +43,5 @@ import org.springframework.context.annotation.Import;
     HostKeyStore.class
 })
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
-@EnableConfigurationProperties({KeyStoreProperties.class, ResidentAccountProperties.class, ResidentSettings.class})
+@EnableConfigurationProperties({KeyStoreProperties.class, ResidentAccountProperties.class})
 public class HookApplication {}

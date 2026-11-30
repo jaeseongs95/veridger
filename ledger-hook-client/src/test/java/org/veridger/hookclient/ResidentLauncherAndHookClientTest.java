@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -121,7 +122,9 @@ class ResidentLauncherAndHookClientTest {
         handle.close();
 
         HttpServer callServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        AtomicInteger calls = new AtomicInteger();
         callServer.createContext("/call", ex -> {
+            calls.incrementAndGet();
             byte[] resp = wire.encode(new HookAnswer(0, "{\"ok\":true}".getBytes(StandardCharsets.UTF_8), new byte[0]));
             ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
             ex.sendResponseHeaders(200, resp.length);
@@ -133,11 +136,17 @@ class ResidentLauncherAndHookClientTest {
             HookClient hc = HookClient.of(environment);
             // Nothing running -> stop() is a clean no-op
             hc.stop();
+            // Nothing running -> start() starts a program: with a program file that cannot run it fails the way a call does
+            assertThatThrownBy(hc::start).isInstanceOf(ResidentException.class).hasMessageContaining("ended while starting");
 
             OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
             ResidentAddress usable = new ResidentAddress(callServer.getAddress().getPort(),
                     ProcessHandle.current().pid(), processes.startOfCurrent(), jar.build(), SECRET);
             addressFile.write(usable, files);
+
+            // A program of this build runs -> start() has nothing to do: no start, no request to it
+            hc.start();
+            assertThat(calls.get()).as("start asks the running program for nothing").isZero();
 
             HookAnswer answer = hc.call(new HookCall(List.of("pre-tool"), "{}".getBytes(StandardCharsets.UTF_8)));
             assertThat(answer.exit()).isZero();

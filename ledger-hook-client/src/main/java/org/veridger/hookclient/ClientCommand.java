@@ -13,7 +13,7 @@ import java.util.List;
  * the exit code out. It reads the input, has {@link HookClient} carry the call to the resident program, and prints what that
  * answers as it is: the bytes on the standard output are the answer of the hook, nothing is added to them and no log line can
  * reach them (the client logs nothing). The meaning of a call (the usage, the attestation, the refusals) is the resident
- * program's; the client knows one word of its own, {@code stop}.
+ * program's; the client knows two words of its own, {@code start} and {@code stop} (the pair that begins and ends the resident program).
  *
  * <p>The contract with the host stays as it always was: exit 0 after a JSON answer or silence, 2 when the call cannot be
  * answered. A resident program that cannot be reached or started is such a case, with a line on the standard error that names it.
@@ -22,6 +22,8 @@ public final class ClientCommand {
 
     /** The word that ends the resident program of the key folder. */
     static final String STOP = "stop";
+    /** The word that starts the resident program of the key folder and waits until it is ready (the installation uses it). */
+    static final String START = "start";
     /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
     static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
 
@@ -45,6 +47,10 @@ public final class ClientCommand {
         try {
             if (arguments.length == 1 && STOP.equals(arguments[0])) {
                 hook.stop();
+                return 0;
+            }
+            if (arguments.length == 1 && START.equals(arguments[0])) {
+                hook.start();
                 return 0;
             }
             HookAnswer answer = hook.call(new HookCall(List.of(arguments), readBounded(in, maxStdinBytes)));

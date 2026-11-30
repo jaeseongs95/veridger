@@ -677,7 +677,7 @@ class PackagedProductSystemTest {
      */
     private JavaProcess.Result hook(Path keyFolder, String stdin, String... arguments) throws IOException {
         return JavaProcess.run(runs, List.of("-Duser.home=" + work.resolve("hook-home")),
-                Map.of("LEDGER_HOOK_KEY_DIR", keyFolder.toString(), "LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT", "PT2M"), stdin, 60,
+                Map.of("LEDGER_HOOK_KEY_DIR", keyFolder.toString()), stdin, 60,
                 hookJar, arguments);
     }
 

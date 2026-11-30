@@ -19,7 +19,7 @@ import org.veridger.hookclient.Wire;
 /**
  * The resident program started directly by a test, with the JVM options and the environment the test chooses, the way the light
  * client starts it ({@code java <options> -jar ledger-hook-resident.jar start <state-folder> <build>}), so that a test can look at
- * the program itself (the classes it loads, its log, its idle end) without a light client in front of it. {@link #close()} ends it.
+ * the program itself (the classes it loads, its log) without a light client in front of it. {@link #close()} ends it.
  */
 final class ResidentProbe implements AutoCloseable {
 

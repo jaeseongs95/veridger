@@ -173,6 +173,7 @@ tasks.test {
     inputs.files(hookClientJar).withPropertyName("clientJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.dir(layout.buildDirectory.dir("client-plugins")).withPropertyName("stagedPlugins").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.layout.projectDirectory.dir("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.layout.projectDirectory.dir("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("olderJava", providers.environmentVariable("LEDGER_HOOK_OLDER_JAVA").orElse(""))
     // The cold start of the jar is measured and recorded (HK-017): the files are an output of the test task.
     outputs.dir(layout.buildDirectory.dir("hook-metrics")).withPropertyName("hookMetrics")
@@ -187,5 +188,7 @@ tasks.test {
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
     systemProperty("ledger.hook.metrics", layout.buildDirectory.dir("hook-metrics").get().asFile.absolutePath)
     systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
+    // the installers of deploy/ run for real in a home folder of the test (INS-054)
+    systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
     systemProperty("ledger.test.project-version", project.version.toString())
 }

@@ -11,8 +11,6 @@ import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -54,8 +52,8 @@ class ResidentServerLoopbackTest {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
         HookCli cli = new HookCli(null, null, null);
         HookService service = new HookService(cli);
-        ResidentServer server = new ResidentServer(service, new ResidentSettings(Duration.ofSeconds(15)),
-                new ResidentAccountProperties(""), Clock.systemUTC());
+        ResidentServer server = new ResidentServer(service,
+                new ResidentAccountProperties(""));
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
         Future<?> running = pool.submit(() -> {

@@ -32,7 +32,7 @@
 클라이언트는 `java.base`만 불러오며(Spring, Jackson, 로깅 라이브러리 없음) 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
 `ledger-hook-resident.jar`(Spring Boot 애플리케이션)에 보내고 그 답을 출력합니다. 호스트가 보는 것은 바뀌지 않았습니다. 표준 입력은
 호스트 JSON이고, 표준 출력에는 답만 나가며(JVM 줄도 로그 줄도 없음), 종료 코드와 실패의 의미도 같습니다. 플러그인 디렉터리는
-`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합한 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
+`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 쓰기는 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
 훅은 장부 도구 13종(쓰기 도구 12종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). 읽기 도구에는 증명이 붙지 않습니다.
@@ -46,11 +46,17 @@
 - 업그레이드: 평문 `<vendor>:<session-id>`를 보내는 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 서버(스키마 적용 포함)와 훅 JAR를 올린 뒤 PC마다 `host-key <server>`를 실행하고, 소유자가 그 출력을 `host-key-register`로 등록합니다. 그 전까지 그 PC의 쓰기와 `ledger_whoami`는 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다. 기존 이력과 부여는 바뀌지 않습니다.
 - 키 폴더를 쓸 수 없거나(`ledger: the host key of this PC cannot be used ...`) 인자를 정규형으로 만들 수 없으면(예: 숫자 `1e999`) 훅은 호출을 거부하며 아무것도 쓰지 않습니다.
 
-- 상주 프로그램은 첫 호출이 띄우며 설치 단계가 따로 없습니다. 주소 파일이 없거나, 이미 사라진 프로세스를 가리키거나(프로세스 번호와 시작
-  시각이 모두 맞아야 하므로 재사용된 번호는 그 프로그램으로 보지 않습니다) 응답하지 않으면 클라이언트가 프로그램의 복사본으로 `java -jar`를
-  실행하며, 호출 여러 개가 동시에 와도 하나만 뜹니다(상태 폴더의 잠금이 하나, 프로그램 자신의 잠금이 또 하나). 첫 호출은 약 1초, 이후
-  호출은 약 0.1초 걸립니다(측정은 릴리스 노트). 프로그램은 호출이 끝난 뒤에도 남아 있다가 15분 동안 호출이 없으면 스스로 끝납니다
-  (`LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT`, `PT30M` 같은 ISO-8601 기간). `java -jar ledger-client-hook.jar stop`으로도 끝낼 수 있습니다.
+- 상주 프로그램은 서버입니다. 설치기가 띄우며, 호출이 없다는 이유로는 끝나지 않고 계속 실행됩니다. `java -jar ledger-client-hook.jar stop`을
+  실행할 때, 판이 다른 클라이언트(갱신된 플러그인)가 교체할 때, 프로세스가 끝날 때(강제 종료, PC 종료)에만 끝납니다. `start`는 `stop`의
+  짝입니다. `java -jar ledger-client-hook.jar start`는 프로그램이 준비되면 종료 코드 0과 출력 없이 돌아옵니다. 같은 판의 프로그램이 떠 있으면
+  아무것도 하지 않고, 판이 다른 프로그램은 교체하며, 없으면 띄웁니다. `install-hook.sh`와 `install-hook.cmd`가 설치와 갱신의 끝에 이를
+  실행하므로(시작에 실패하면 설치기가 멈춥니다) 호스트의 첫 호출 전에 프로그램이 떠 있습니다. 떠 있는 프로그램에 대한 호출은 약 0.1초
+  걸립니다.
+- 실행 중인 프로그램이 없는 상태에서 온 호출(PC를 다시 시작한 뒤, 또는 `stop` 뒤)은 스스로 프로그램을 띄우고 답합니다. 이것은 정상 경로가
+  아니라 복구입니다. 주소 파일이 없거나, 이미 사라진 프로세스를 가리키거나(프로세스 번호와 시작 시각이 모두 맞아야 하므로 재사용된 번호는 그
+  프로그램으로 보지 않습니다) 응답하지 않으면 클라이언트가 프로그램의 복사본으로 `java -jar`를 실행하며, 호출 여러 개가 동시에 와도 하나만
+  뜹니다(상태 폴더의 잠금이 하나, 프로그램 자신의 잠금이 또 하나). 이 시작은 약 1초 걸리며 부하가 걸린 PC에서는 더 걸립니다. 직접 복사한
+  플러그인에는 설치기가 없으므로 복사하거나 갱신한 뒤 `start`를 한 번 실행합니다.
 - 상태 폴더 `~/.veridger/resident/<id>/`에는 주소 파일(포트, 프로세스 번호와 시작 시각, 판,
   시작할 때마다 새로 만드는 비밀 값), 잠금 파일 둘, 프로그램의 출력이 담긴 `resident.log`(비밀 값은 절대 쓰지 않음)가 있습니다. 프로그램은
   시스템이 고른 포트에서 `127.0.0.1`로만 연결을 받습니다. 모든 요청은 주소 파일의 비밀 값을 가져야 하고, 값은 상수 시간으로 비교하며
