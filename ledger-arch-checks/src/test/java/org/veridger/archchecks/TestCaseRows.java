@@ -49,7 +49,13 @@ final class TestCaseRows {
      */
     private static final Pattern TEXT_RANGE = Pattern.compile(
             "(?<![A-Z])(" + ID + ")\\s*+(?:\\.\\.|to)\\s*+(" + ID + "|" + NUMBER + ")");
-    private static final Pattern TEXT_SLASH = Pattern.compile("(" + ID + ")((?:/" + NUMBER + "[A-Za-z]?)+)");
+    /**
+     * A slash list in a label: {@code A-01/02/03}. As in {@link #TEXT_RANGE}, a start right after a capital letter is
+     * refused: an id that starts there is also read from the first letter of the run, and that one is found first, so no
+     * match is lost and a long run of capitals is not scanned again from every letter in it.
+     */
+    private static final Pattern TEXT_SLASH = Pattern.compile(
+            "(?<![A-Z])(" + ID + ")((?:/" + NUMBER + "[A-Za-z]?)+)");
     private static final Pattern SLASH_PART = Pattern.compile("/(" + NUMBER + ")");
     private static final Pattern LOWER_PREFIX = Pattern.compile("^([A-Za-z]+)(\\d+[a-z]?)_");
     private static final Pattern PREFIX_NUMBER = Pattern.compile("(.*-)(" + NUMBER + ")([A-Za-z]?)");
