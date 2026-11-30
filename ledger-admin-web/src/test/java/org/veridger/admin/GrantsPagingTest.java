@@ -237,8 +237,9 @@ class GrantsPagingTest {
         grant(former, first, "verify");
         grants.revoke(new RevokeCommand(former, first.project(), "verify"), TestOwners.OWNER);
         Browser browser = Browser.signedIn(mvc);
-        String firstName = "project " + first.project().substring("adm".length());
-        String secondName = "project " + second.project().substring("adm".length());
+        // Seeds gives a project no display name, so the name a project shows is its code (ADM<n>); "Project <n>" is its title.
+        String firstName = first.code().toLowerCase(Locale.ROOT);
+        String secondName = second.code().toLowerCase(Locale.ROOT);
 
         assertThat(cards(list(browser, "host", host, "project", firstName)))
                 .as("the sessions with a live grant on the first project: not the one whose grant was revoked")
