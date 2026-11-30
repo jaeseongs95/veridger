@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
@@ -72,7 +73,7 @@ public class AttachmentStorageRepository {
         List<AttachmentStorage> currents = new ArrayList<>(copies.size());
         for (AttachmentStorage copy : copies) {
             AttachmentStorage last = currents.isEmpty() ? null : currents.getLast();
-            if (last != null && last.seq() == copy.seq() && last.attachmentId().equals(copy.attachmentId())) {
+            if (last != null && last.seq() == copy.seq() && Objects.equals(last.attachmentId(), copy.attachmentId())) {
                 currents.set(currents.size() - 1, copy);
             } else {
                 currents.add(copy);
