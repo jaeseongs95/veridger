@@ -72,7 +72,8 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
      was done and the next run continues. The clients of 1.x are refused from now on, until the server of 2.0 runs. To keep 1.x running
      next to the new installation instead, do not run `stop-1x`, and give the new one its own `--name=<name>` and its own ports.
 3. **Create the two database accounts** of the new installation with the tools of your DBMS (see Installation: the application account and
-   the DDL account); the 1.x accounts stay as they are. When the new schema lives in the database of the 1.x ledger, set
+   the DDL account); the 1.x accounts stay as they are. The CI of this repository verifies PostgreSQL 18; the product checks no minimum version at
+   run time, and an earlier version has not been tested, so use 18 or later. When the new schema lives in the database of the 1.x ledger, set
    `ledger.schema.name` to a schema other than the 1.x schema `ledger`.
 4. **Install 2.0** with the installer of your host (see Installation). The installer knows nothing of 1.x; give it the host names that
    you gave `stop-1x`:
@@ -132,7 +133,7 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
 10. **Retire the 1.x database objects with `retire-1x`, after you accept 2.0.** The kept units (`<unit>.1x-backup`) and the 1.x database are the way
     back until then, and nothing deletes them before. The 1.x installer made functions, triggers, views, tables, a schema and
     four database roles in your database, and `import-1x` only reads them. Make a `pg_dump` backup of the 1.x database and test the restore of that 1.x backup: after the next step it is the
-    only way back. Stop the 1.x service (`stop-1x`), store the password of an account that owns the 1.x objects (the owner role of the 1.x installer
+    only way back, because dropping the objects cannot be undone. Stop the 1.x service (`stop-1x`), store the password of an account that owns the 1.x objects (the owner role of the 1.x installer
     or a role that has its rights) with `secret-set ledger.import.source.password`, set `ledger.import.source.username` to that account
     and run `retire-1x` without options:
 

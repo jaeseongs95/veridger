@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.deploy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * R9-D0095 (e): {@code deploy/install.cmd --java <path-to-java.exe>}, a Java other than the first one of the PATH, which the
+ * installer runs and with which it registers the services. The lines of the script that handle the option are cut out of the real
+ * file and run by cmd.exe in a harness that stops right after them (nothing of the installation runs: no jar, no service, no
+ * download), so the test needs the cmd.exe of Windows and is skipped elsewhere; the order of the steps is read as text everywhere.
+ * The root of the repository is passed in by the Gradle test task of this module.
+ */
+class InstallCmdJavaOptionTest {
+
+    private static final String OPTION_START = "set \"JAVA_ARG=\"";
+    private static final String OPTION_END = ":args";
+    private static final String ROUTINE = ":check_java_arg";
+    private static final String SELECT_START = "set \"JAVA=%JAVA_ARG%\"";
+    private static final String SELECT_END = "set \"JAVA=%JAVA:\\=/%\"";
+
+    private static List<String> code() throws IOException {
+        Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
+                "ledger.docs.root is set by the test task of ledger-cli"));
+        return Files.readAllLines(root.resolve("deploy/install.cmd"), StandardCharsets.UTF_8).stream()
+                .filter(line -> !line.isBlank() && !line.strip().toLowerCase(Locale.ROOT).startsWith("rem ")
+                        && !"@echo off".equalsIgnoreCase(line.strip()))
+                .toList();
+    }
+
+    private static int index(List<String> lines, String fragment) {
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).contains(fragment)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The lines from the first one that starts with {@code from} up to and with the first one that starts with {@code to}. */
+    private static List<String> between(List<String> lines, String from, String to) {
+        int start = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            if (start < 0 && lines.get(i).startsWith(from)) {
+                start = i;
+            }
+            if (start >= 0 && lines.get(i).startsWith(to)) {
+                return lines.subList(start, i + 1);
+            }
+        }
+        throw new AssertionError("install.cmd has no lines from " + from + " to " + to);
+    }
+
+    /** The routine after its label (the label included), up to the next label. */
+    private static List<String> routine(List<String> lines, String label) {
+        int from = lines.indexOf(label);
+        assertThat(from).as(label).isNotNegative();
+        int to = from + 1;
+        while (to < lines.size() && !lines.get(to).startsWith(":")) {
+            to++;
+        }
+        return lines.subList(from, to);
+    }
+
+    @Test
+    @DisplayName("R9-D0095 e: install.cmd checks --java before it looks for --download or --stdin and before anything is changed, never echoes the value, and runs the java of the option for every step (JAVA is the option first, the PATH only when there is none)")
+    void theOptionIsCheckedFirstAndItsJavaIsTheOneThatRuns() throws IOException {
+        List<String> code = code();
+        List<String> check = routine(code, ROUTINE);
+
+        assertThat(index(code, "call :check_java_arg")).isNotNegative().isLessThan(index(code, "\"%~1\"==\"--download\""));
+        assertThat(index(code, "\"%~1\"==\"--download\"")).isLessThan(index(code, "\"%~1\"==\"--stdin\""));
+        assertThat(index(code, "call :check_java_arg")).isLessThan(index(code, "render-deploy --check"))
+                .isLessThan(index(code, "stop /stopwait"));
+        assertThat(code.get(index(code, "call :check_java_arg"))).as("a refusal ends the script").endsWith("|| exit /b 1");
+        assertThat(check).as("the value of the option is never written to the screen").noneMatch(line -> line.contains("echo")
+                && (line.contains("VI_JAVA_ARG") || line.contains("JAVA_ARG")));
+        assertThat(check.get(1)).as("the file is a leaf of the file system, the form is the one of render-deploy")
+                .contains("Test-Path -LiteralPath $p -PathType Leaf", "java\\.exe$");
+        assertThat(index(code, SELECT_START)).as("the option first, then the PATH").isNotNegative()
+                .isLessThan(index(code, "for %%I in (java.exe) do set \"JAVA=%%~$PATH:I\""));
+        assertThat(code.get(index(code, "for %%I in (java.exe)"))).startsWith("if not defined JAVA for ");
+        assertThat(index(code, "--java=%JAVA%")).as("the service definitions are rendered with the same JAVA").isPositive();
+        assertThat(index(code, "VI_JAVA=%JAVA%")).as("so is the java the host updater uses").isPositive();
+    }
+
+    // ---- cmd.exe: the option ----
+
+    private record Run(int exit, String output) {
+    }
+
+    private static void requireWindows(Path tmp) {
+        var views = tmp.getFileSystem().supportedFileAttributeViews();
+        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(tmp.toString().matches("[A-Za-z]:[\\\\/]([A-Za-z0-9._+ -]+[\\\\/]?)+"),
+                "the temporary directory has a character that the installer refuses, so a path below it is no valid example");
+    }
+
+    private static Run cmd(Path tmp, List<String> script, Map<String, String> environment, String commandLine)
+            throws Exception {
+        Path harness = tmp.resolve("harness.cmd");
+        Files.writeString(harness, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
+        Path launcher = tmp.resolve("launcher.cmd");
+        Files.writeString(launcher, "@echo off\r\n\"" + harness + "\" " + commandLine + "\r\n", StandardCharsets.US_ASCII);
+        ProcessBuilder builder = new ProcessBuilder(
+                Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c", launcher.toString())
+                .redirectErrorStream(true);
+        builder.environment().putAll(environment);
+        Process process = builder.start();
+        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
+        return new Run(process.exitValue(), output);
+    }
+
+    /** The option lines of install.cmd, then a line that shows what they made, then the routine that checks the path. */
+    private static Run option(Path tmp, String commandLine, String value) throws Exception {
+        List<String> code = code();
+        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
+        script.addAll(between(code, OPTION_START, OPTION_END));
+        script.add("echo JAVA_ARG=[%JAVA_ARG%] NEXT=[%~1]");
+        script.add("exit /b 0");
+        script.addAll(routine(code, ROUTINE));
+        return cmd(tmp, script, Map.of("VI_TEST_JAVA", value), commandLine);
+    }
+
+    private static Path file(Path tmp, String... names) throws IOException {
+        Path file = tmp;
+        for (String name : names) {
+            file = file.resolve(name);
+        }
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "not a java", StandardCharsets.US_ASCII);
+        return file;
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("validPaths")
+    @DisplayName("R9-D0095 e: an existing java.exe is taken, written with / for the installer, and the options after it keep their place")
+    void anExistingJavaIsTaken(String name, String[] directories, @TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path java = file(tmp, directories);
+
+        Run run = option(tmp, "--java \"%VI_TEST_JAVA%\" dist other", java.toString());
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("JAVA_ARG=[" + java.toString().replace('\\', '/') + "] NEXT=[dist]");
+    }
+
+    static Stream<Arguments> validPaths() {
+        return Stream.of(
+                Arguments.of("a space in a name", new String[] { "jdk 25", "bin", "java.exe" }),
+                Arguments.of("a hyphen and a dot", new String[] { "jdk-25.0.2", "bin", "java.exe" }),
+                Arguments.of("a name with + and _", new String[] { "jdk_25+36", "bin", "java.exe" }));
+    }
+
+    @Test
+    @DisplayName("R9-D0095 e: the name java.exe is taken in any case, and a path in forward slashes is as good as one in backslashes")
+    void theCaseOfTheNameAndTheKindOfSlashDoNotMatter(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path java = file(tmp, "jdk", "bin", "java.exe");
+
+        Run upper = option(tmp, "--java \"%VI_TEST_JAVA%\" dist", java.getParent().resolve("JAVA.EXE").toString());
+        Run slashes = option(tmp, "--java \"%VI_TEST_JAVA%\" dist", java.toString().replace('\\', '/'));
+
+        assertThat(upper.exit()).as(upper.output()).isZero();
+        assertThat(slashes.exit()).as(slashes.output()).isZero();
+        assertThat(slashes.output()).contains("JAVA_ARG=[" + java.toString().replace('\\', '/') + "] NEXT=[dist]");
+    }
+
+    @Test
+    @DisplayName("R9-D0095 e: without --java nothing changes: JAVA_ARG is empty and the first argument is still the first argument")
+    void withoutTheOptionTheArgumentsAreUntouched(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+
+        Run run = option(tmp, "dist other", "unused");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("JAVA_ARG=[] NEXT=[dist]");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missingValues")
+    @DisplayName("R9-D0095 e: --java without a path (nothing after it, or an empty text) is refused with exit 1 and says so")
+    void aMissingPathIsRefused(String name, String commandLine, @TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+
+        Run run = option(tmp, commandLine, "");
+
+        assertThat(run.exit()).as(run.output()).isEqualTo(1);
+        assertThat(run.output()).contains("install.cmd: --java needs the path of java.exe").doesNotContain("JAVA_ARG=");
+    }
+
+    static Stream<Arguments> missingValues() {
+        return Stream.of(Arguments.of("nothing after it", "--java"), Arguments.of("an empty text", "--java \"%VI_TEST_JAVA%\""));
+    }
+
+    /** A path that is no existing java.exe file: the answer is that it is not an existing file. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missingFiles")
+    @DisplayName("R9-D0095 e: a java.exe that does not exist, and a directory with that name, are refused with exit 1 and the message about the file")
+    void aPathThatIsNoFileIsRefused(String name, boolean directory, @TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path java = tmp.resolve("nojdk").resolve("bin").resolve("java.exe");
+        if (directory) {
+            Files.createDirectories(java);
+        }
+
+        Run run = option(tmp, "--java \"%VI_TEST_JAVA%\" dist", java.toString());
+
+        assertThat(run.exit()).as(run.output()).isEqualTo(1);
+        assertThat(run.output()).contains("--java is not an existing file").doesNotContain("JAVA_ARG=");
+    }
+
+    static Stream<Arguments> missingFiles() {
+        return Stream.of(Arguments.of("no such file", false), Arguments.of("a directory named java.exe", true));
+    }
+
+    /**
+     * A path that the installer refuses by its form, whether the file is there or not (the file is made, so that the refusal
+     * is the form and not the missing file): the answer is the message about the form, exit 1, and nothing else is run (a
+     * command hidden in a name is no command).
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refusedForms")
+    @DisplayName("R9-D0095 e: a path with a parenthesis, a character outside ASCII, & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
+    void aRefusedFormIsRefused(String name, String[] names, @TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        String given;
+        if (names.length == 0) {
+            given = name.startsWith("a share") ? "\\\\server\\share\\java.exe" : "bin\\java.exe";
+        } else {
+            Path java = file(tmp, names);
+            Path home = java.getParent().getParent();
+            given = name.startsWith("a dot segment")
+                    ? home + "\\..\\" + home.getFileName() + "\\bin\\java.exe"
+                    : java.toString();
+        }
+
+        Run run = option(tmp, "--java \"%VI_TEST_JAVA%\" dist", given);
+
+        assertThat(run.exit()).as(run.output()).isEqualTo(1);
+        assertThat(run.output()).contains("--java must be the path of java.exe below a drive")
+                .doesNotContain("JAVA_ARG=").doesNotContain("PWNED").doesNotContain("is not an existing file");
+    }
+
+    static Stream<Arguments> refusedForms() {
+        return Stream.of(
+                Arguments.of("a parenthesis (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
+                Arguments.of("a character outside ASCII", new String[] { "\ud55c\uae00", "bin", "java.exe" }),
+                Arguments.of("an ampersand that hides a command", new String[] { "x&echo PWNED&y", "bin", "java.exe" }),
+                Arguments.of("a caret", new String[] { "a^b", "bin", "java.exe" }),
+                Arguments.of("a percent sign", new String[] { "%TEMP%", "bin", "java.exe" }),
+                Arguments.of("a dot segment", new String[] { "jdk", "bin", "java.exe" }),
+                Arguments.of("another file name", new String[] { "jdk", "bin", "javaw.exe" }),
+                Arguments.of("a relative path", new String[0]),
+                Arguments.of("a share", new String[0]));
+    }
+
+    // ---- cmd.exe: the java that is run ----
+
+    /** The lines that choose JAVA, run with a PATH of the test and the variables the option leaves. */
+    private static Run select(Path tmp, Map<String, String> environment) throws Exception {
+        List<String> code = code();
+        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
+        script.addAll(between(code, SELECT_START, SELECT_END));
+        script.add("echo JAVA=[%JAVA%]");
+        script.add("exit /b 0");
+        return cmd(tmp, script, environment, "");
+    }
+
+    @Test
+    @DisplayName("R9-D0095 e: JAVA is the path of the option when there is one, even if another java.exe is on the PATH; without the option it is the first java.exe of the PATH (with /); with neither the script stops with exit 1, and a JAVA of the environment is never taken")
+    void theJavaThatRunsIsTheOptionThenThePath(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path onPath = file(tmp, "path dir", "java.exe");
+        String chosen = "C:/chosen/jdk/bin/java.exe";
+
+        Run option = select(tmp, Map.of("JAVA_ARG", chosen, "PATH", onPath.getParent().toString()));
+        Run path = select(tmp, Map.of("PATH", onPath.getParent().toString(), "JAVA", "C:/stale/java.exe"));
+        Run none = select(tmp, Map.of("PATH", tmp.resolve("empty").toString(), "JAVA", "C:/stale/java.exe"));
+
+        assertThat(option.exit()).as(option.output()).isZero();
+        assertThat(option.output()).contains("JAVA=[" + chosen + "]");
+        assertThat(path.exit()).as(path.output()).isZero();
+        assertThat(path.output()).contains("JAVA=[" + onPath.toString().replace('\\', '/') + "]");
+        assertThat(none.exit()).as(none.output()).isEqualTo(1);
+        assertThat(none.output()).contains("install.cmd: java is not installed").doesNotContain("stale");
+    }
+}
