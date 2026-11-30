@@ -13,11 +13,14 @@ import org.springframework.stereotype.Component;
 
 /**
  * The server address of an attachment transfer. {@code --url} names the server (an MCP endpoint address such as
- * {@code https://host/mcp} is accepted and reduced to {@code https://host}); without it the transfer goes to the local
- * server (loopback and the MCP port of the install defaults). The address is chosen by the operator and never by a plan or a
- * ticket, so a forged plan cannot send a ticket to another host. It has no user information, query or fragment, so nothing
- * secret can be part of it. The ticket and the bytes of a file leave the machine only over {@code https}: plain {@code http} is
- * accepted for a loopback host only ({@code localhost}, {@code 127.0.0.0/8}, {@code ::1}); there is no option that allows more.
+ * {@code https://host/mcp} is accepted and reduced to {@code https://host}). Without it the address is the {@code transferUrl}
+ * that the server gave in the data object of {@code artifact_begin} or {@code artifact_read} (the owner of the server sets it), and
+ * without that the transfer goes to the local server (loopback and the MCP port of the install defaults). {@code --url} always wins
+ * over the address of the data object. The address of the data object is held to exactly the rules of {@code --url}: it has no
+ * user information, query or fragment, so nothing secret can be part of it, and the ticket and the bytes of a file leave the machine
+ * only over {@code https}: plain {@code http} is accepted for a loopback host only ({@code localhost}, {@code 127.0.0.0/8},
+ * {@code ::1}); there is no option that allows more. So the data object of a server can name an https host, and no other kind of
+ * address.
  */
 @Component
 class TransferEndpoint {
@@ -26,6 +29,24 @@ class TransferEndpoint {
 
     TransferEndpoint(InstallDefaults defaults) {
         this.defaults = defaults;
+    }
+
+    /**
+     * The {@code scheme://authority} of the server: the {@code --url} value when there is one, else the {@code transferUrl} of the
+     * data object that the server gave ({@code advertised}, held to the same rules), else the local server.
+     *
+     * @throws UsageException {@code INVALID_OPTION_VALUE} for a {@code --url} that is not allowed,
+     *                        {@code ATTACHMENTS_TRANSFER_URL_INVALID} for an address of the data object that is not
+     */
+    URI resolve(String urlOption, String advertised) {
+        if (urlOption != null || advertised == null || advertised.isBlank()) {
+            return resolve(urlOption);
+        }
+        try {
+            return resolve(advertised);
+        } catch (UsageException notAllowed) {
+            throw new UsageException(ErrorCode.ATTACHMENTS_TRANSFER_URL_INVALID, notAllowed);
+        }
     }
 
     /** The {@code scheme://authority} of the server for the {@code --url} value, or of the local server when it is null. */

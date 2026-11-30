@@ -1,19 +1,22 @@
 #!/bin/sh
 # deploy/install-hook.sh: one-stop Veridger client hook installer for Codex, Claude Code, and Gemini/Antigravity on
-# Linux/macOS. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
+# Linux/macOS. Downloads ledger-client-hook.jar, ledger-hook-resident.jar and ledger-cli.jar from GitHub Releases (or uses --jars=<dir>),
 # verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 # installed when either fails), installs into a versioned directory (preserving prior versions
 # as rollback backup), stops any running resident hook, safely merges PreToolUse entries without clobbering unrelated
 # hooks/settings, starts the resident hook program (a server: it runs until it is stopped, so an installation or an update
 # leaves it running), registers it to start at login (a systemd user service on Linux, a launchd agent on macOS: the resident
 # program is gone after a restart of the PC; --no-autostart does not register it and removes the registration of an earlier
-# installation) and runs a live smoke test on mcp__veridger__ledger_ledger_whoami. The smoke test runs the command that is
+# installation), puts the ledger-cli command on this PC (ledger-cli.jar in ~/.local/share/veridger-cli/<version>, and the command
+# ledger-cli in ~/.local/bin, or in the folder of --cli-bin: it runs that jar with the Java of this installation, which the files
+# of an attachment need: ledger-cli attachments-upload and attachments-download) and runs a live smoke test on
+# mcp__veridger__ledger_ledger_whoami. The smoke test runs the command that is
 # stored in the configuration of each host, in a shell like the one in which that host runs it (sh -c), so a stored command
 # that its host cannot run fails the installation here.
 #
 # Usage:
 #   sh install-hook.sh [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
-#                      [--java=<path>] [--repo=jaeseongs95/veridger] [--no-autostart]
+#                      [--java=<path>] [--repo=jaeseongs95/veridger] [--no-autostart] [--cli-bin=<dir>]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
 umask 077
@@ -25,6 +28,7 @@ JARS=
 HOSTS=codex,claude,antigravity
 JAVA=
 AUTOSTART=1
+CLI_BIN=
 TMP_DIR=
 
 die() { echo "install-hook.sh: $*" >&2; exit 1; }
@@ -39,8 +43,9 @@ for arg in "$@"; do
     --hosts=*) HOSTS=${arg#*=} ;;
     --java=*) JAVA=${arg#*=} ;;
     --no-autostart) AUTOSTART=0 ;;
+    --cli-bin=*) CLI_BIN=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v11.0.2] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart]"
+      echo "Usage: sh install-hook.sh [--version=latest|v11.0.2] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac
@@ -53,6 +58,7 @@ for requested in $(printf '%s' "$HOSTS" | tr 'A-Z,' 'a-z '); do
   esac
 done
 
+[ -n "$CLI_BIN" ] || CLI_BIN="$HOME/.local/bin"
 [ -n "$JAVA" ] || JAVA=$(command -v java) || die "Java 25 is required (give --java=<path>)"
 command -v python3 >/dev/null 2>&1 || die "python3 is required to merge JSON hook configs safely"
 
@@ -151,6 +157,8 @@ verify_local_release() {
   for f in ledger-client-hook.jar ledger-hook-resident.jar; do
     verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/$f" "$f"
   done
+  # the jar of the ledger-cli command is checked too when the directory has it (the directory of a release always has)
+  if [ -f "$JARS/ledger-cli.jar" ]; then verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/ledger-cli.jar" ledger-cli.jar; fi
 }
 
 if [ -z "$JARS" ]; then
@@ -168,7 +176,7 @@ if [ -z "$JARS" ]; then
   reason=$(verify_release_signature "$TMP_DIR/SHA256SUMS" "$TMP_DIR/SHA256SUMS.sig") || die "$reason"
   release_tag=$(verify_release_version "$TMP_DIR/SHA256SUMS" "$VERSION") || die "$release_tag"
   echo "install-hook.sh: the signature is valid for release $release_tag"
-  for f in ledger-client-hook.jar ledger-hook-resident.jar; do
+  for f in ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar; do
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/$f" -o "$TMP_DIR/$f" || die "failed to download $f"
     verify_sha256_entry "$TMP_DIR/SHA256SUMS" "$TMP_DIR/$f" "$f"
   done
@@ -384,6 +392,46 @@ unregister_autostart() {
 }
 
 if [ "$AUTOSTART" = 1 ]; then register_autostart; else unregister_autostart; fi
+
+# I-0134: the ledger-cli command. The files of an attachment travel with ledger-cli attachments-upload and attachments-download
+# (the instructions of the server say so), and a client PC has no other way to get that command: the jar is installed beside the
+# hook, in the folder of its own version, and the command is a small script that runs it with the Java of this installation. It is
+# written into ~/.local/bin (a folder that the PATH of the user has on most systems) or into the folder of --cli-bin. A file of that
+# name that this installer did not write is kept as ledger-cli.backup. A directory of your own jars (--jars) that has no
+# ledger-cli.jar installs no command.
+CLI_MARKER='# Written by deploy/install-hook.sh'
+
+# one word of a shell command, in single quotes (a single quote in it is written as '\'')
+sh_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+install_cli_command() {
+  if [ ! -f "$JARS/ledger-cli.jar" ]; then
+    echo "install-hook.sh: no ledger-cli.jar in $JARS: the ledger-cli command is not installed."
+    return 0
+  fi
+  cli_dest="${XDG_DATA_HOME:-$HOME/.local/share}/veridger-cli/$INSTALL_TAG"
+  mkdir -p "$cli_dest" "$CLI_BIN" || die "cannot create $cli_dest or $CLI_BIN for the ledger-cli command"
+  cp -f "$JARS/ledger-cli.jar" "$cli_dest/ledger-cli.jar"
+  chmod 0644 "$cli_dest/ledger-cli.jar"
+  cli_file="$CLI_BIN/ledger-cli"
+  if [ -e "$cli_file" ] && ! grep -q "^$CLI_MARKER" "$cli_file" 2>/dev/null; then
+    mv -f "$cli_file" "$cli_file.backup" || die "cannot keep the file $cli_file as $cli_file.backup"
+    echo "install-hook.sh: the file $cli_file was not written by this installer: kept as $cli_file.backup."
+  fi
+  {
+    echo '#!/bin/sh'
+    echo "$CLI_MARKER: runs the ledger-cli.jar of the installation $INSTALL_TAG with the Java of that installation. The next run of the installer replaces this file."
+    printf 'exec %s -jar %s "$@"\n' "$(sh_word "$(absolute_java)")" "$(sh_word "$cli_dest/ledger-cli.jar")"
+  } > "$cli_file" || die "cannot write the command $cli_file"
+  chmod 0755 "$cli_file"
+  echo "install-hook.sh: installed the ledger-cli command ($cli_file, which runs $cli_dest/ledger-cli.jar)."
+  case ":$PATH:" in
+    *":$CLI_BIN:"*) ;;
+    *) echo "install-hook.sh: warning: $CLI_BIN is not on your PATH: add it to the PATH in your shell profile to run ledger-cli by its name." >&2 ;;
+  esac
+}
+
+install_cli_command
 
 # I-0119: the command that is STORED in the configuration of a host
 stored_command() {

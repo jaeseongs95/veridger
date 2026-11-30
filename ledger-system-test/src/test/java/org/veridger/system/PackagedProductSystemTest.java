@@ -1438,6 +1438,7 @@ class PackagedProductSystemTest {
         }
         arguments.add("--ledger.jdbc.pool-size=2");
         arguments.addAll(instance.attachmentArguments());
+        arguments.addAll(instance.mcpChunkArguments());
         Path log = work.resolve(serverStarts == 0 ? "server.log" : "server-" + serverStarts + ".log");
         serverStarts++;
         serverLogs.add(log);

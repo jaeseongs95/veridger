@@ -33,6 +33,14 @@ public final class McpTestSettings {
     public static final String ATTACHMENTS_KEY_DIRECTORY = "ledger.attachments.key-directory";
     public static final String ATTACHMENTS_ACTIVE_KEY_ID = "ledger.attachments.active-key-id";
 
+    /**
+     * The owner's switch of {@code artifact_chunk} (off in a real installation). The test contexts turn it on, because many tests move
+     * bytes through that tool; {@link AttachmentTestInitializer} sets it with the lowest priority, so a test class that states the
+     * setting itself (an {@code @TestPropertySource}) wins.
+     */
+    public static final String ATTACHMENTS_MCP_CHUNKS = "ledger.attachments.transfer.mcp-chunks";
+    public static final String ATTACHMENTS_TRANSFER_URL = "ledger.attachments.transfer.url";
+
     /** The host names the test server allows in the Host header (the defaults of the server). */
     public static final String ALLOWED_HOST = "localhost";
 

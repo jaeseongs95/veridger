@@ -1,19 +1,22 @@
 @echo off
 rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Codex, Claude Code, and Gemini/Antigravity on
-rem Windows. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
+rem Windows. Downloads ledger-client-hook.jar, ledger-hook-resident.jar and ledger-cli.jar from GitHub Releases (or uses --jars=<dir>),
 rem verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 rem installed when either fails), stops any running resident hook before copying into a
 rem versioned directory under %LOCALAPPDATA%\Programs\veridger-hook (preserving prior versions as rollback backup),
 rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), starts the resident hook
 rem program (a server: it runs until it is stopped, so an installation or an update leaves it running), registers a Scheduled Task
 rem of the current user that starts it at every logon (the resident program is gone after a restart of the PC; --no-autostart does
-rem not register the task and removes the one of an earlier installation), and runs a live smoke test on
+rem not register the task and removes the one of an earlier installation), puts the ledger-cli command on this PC (ledger-cli.jar in
+rem %LOCALAPPDATA%\Programs\veridger-cli\<version>, and the command ledger-cli.cmd in %LOCALAPPDATA%\Microsoft\WindowsApps, a folder that
+rem the PATH of every user has, or in the folder of --cli-bin: it runs that jar with the Java of this installation, which the files of an
+rem attachment need: ledger-cli attachments-upload and attachments-download), and runs a live smoke test on
 rem mcp__veridger__ledger_ledger_whoami. The smoke test runs the command that is stored in the configuration of each host, in the
 rem shell in which that host runs it (Codex: cmd.exe and PowerShell, Claude Code: Git Bash, or PowerShell when Git Bash is not
 rem installed, Antigravity: cmd.exe), so a stored command that its host cannot run fails the installation here.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart]
+rem   deploy\install-hook.cmd [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
 set "VH_VER=v11.0.2"
@@ -23,6 +26,7 @@ set "VH_JARS="
 set "VH_HOSTS=codex,claude,antigravity"
 set "VH_JAVA="
 set "VH_AUTOSTART=1"
+set "VH_CLIBIN="
 set "VH_SELF=%~f0"
 
 :parse
@@ -34,11 +38,13 @@ if /i "%A%"=="--jars" goto :opt_jars
 if /i "%A%"=="--java" goto :opt_java
 if /i "%A%"=="--hosts" goto :opt_hosts
 if /i "%A%"=="--no-autostart" goto :opt_noautostart
+if /i "%A%"=="--cli-bin" goto :opt_clibin
 if /i "%A:~0,10%"=="--version=" goto :eq_version
 if /i "%A:~0,7%"=="--repo=" goto :eq_repo
 if /i "%A:~0,7%"=="--jars=" goto :eq_jars
 if /i "%A:~0,8%"=="--hosts=" goto :eq_hosts
 if /i "%A:~0,7%"=="--java=" goto :eq_java
+if /i "%A:~0,10%"=="--cli-bin=" goto :eq_clibin
 echo install-hook.cmd: unknown option
 exit /b 1
 
@@ -73,6 +79,13 @@ goto :parse
 
 :opt_noautostart
 set "VH_AUTOSTART=0"
+shift
+goto :parse
+
+:opt_clibin
+if "%~2"=="" goto :missing
+set "VH_CLIBIN=%~2"
+shift
 shift
 goto :parse
 
@@ -117,6 +130,11 @@ set "VH_JAVA=%A:~7%"
 shift
 goto :parse
 
+:eq_clibin
+set "VH_CLIBIN=%A:~10%"
+shift
+goto :parse
+
 :missing
 echo install-hook.cmd: missing value for option
 exit /b 1
@@ -134,6 +152,8 @@ $jars = $env:VH_JARS
 $hostsCsv = $env:VH_HOSTS
 $java = $env:VH_JAVA
 $autostart = ($env:VH_AUTOSTART -ne '0')
+# the folder of the command ledger-cli.cmd: Microsoft\WindowsApps of the user is on the PATH of every user, so nothing of the PATH is changed
+$cliBin = if ($env:VH_CLIBIN) { $env:VH_CLIBIN } else { Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps' }
 
 if ($ver -ne 'latest' -and $ver -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid --version tag (expected latest or vX.Y.Z)' }
 if (-not $java) {
@@ -283,13 +303,16 @@ try {
     Test-ReleaseSignature (Join-Path $tmp 'SHA256SUMS') (Join-Path $tmp 'SHA256SUMS.sig')
     $releaseTag = Test-ReleaseVersion (Join-Path $tmp 'SHA256SUMS') $ver
     Write-Host ('The signature is valid for release ' + $releaseTag + '.')
-    foreach ($f in @('ledger-client-hook.jar', 'ledger-hook-resident.jar')) {
+    foreach ($f in @('ledger-client-hook.jar', 'ledger-hook-resident.jar', 'ledger-cli.jar')) {
       Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $tmp $f)
     }
-    Test-Sha256Entries (Join-Path $tmp 'SHA256SUMS') $tmp @('ledger-client-hook.jar', 'ledger-hook-resident.jar')
+    Test-Sha256Entries (Join-Path $tmp 'SHA256SUMS') $tmp @('ledger-client-hook.jar', 'ledger-hook-resident.jar', 'ledger-cli.jar')
     $jars = $tmp
   } else {
-    Test-LocalRelease $jars @('ledger-client-hook.jar', 'ledger-hook-resident.jar')
+    # the jar of the ledger-cli command is checked too when the directory has it (the directory of a release always has)
+    $verified = @('ledger-client-hook.jar', 'ledger-hook-resident.jar')
+    if (Test-Path -LiteralPath (Join-Path $jars 'ledger-cli.jar') -PathType Leaf) { $verified += 'ledger-cli.jar' }
+    Test-LocalRelease $jars $verified
   }
   # jars of your own (--jars) without a --version of a release are installed as 'local', not as the version of this script
   $tag = if ($tmp) { if ($ver -eq 'latest') { 'latest' } else { $ver.TrimStart('v') } } elseif ($ver -eq 'latest' -or -not $env:VH_VER_GIVEN) { 'local' } else { $ver.TrimStart('v') }
@@ -487,6 +510,45 @@ try {
     else { Write-Warning ('The Scheduled Task "' + $taskName + '" could not be removed (schtasks said: ' + $result.Text + ').') }
   }
   if ($autostart) { Register-HookAutostart } else { Unregister-HookAutostart }
+
+  # I-0134: the ledger-cli command. The files of an attachment travel with ledger-cli attachments-upload and attachments-download (the
+  # instructions of the server say so), and a client PC has no other way to get that command: the jar is installed beside the hook, in
+  # the folder of its own version, and the command is a small batch file that runs it with the Java of this installation. It is written
+  # into Microsoft\WindowsApps of the user (on the PATH of every user, so no PATH is edited) or into the folder of --cli-bin, in the
+  # OEM code page of the console (cmd.exe reads a batch file in it). A file of that name that this installer did not write is kept as
+  # ledger-cli.cmd.backup. A directory of your own jars (--jars) that has no ledger-cli.jar installs no command.
+  function Install-CliCommand {
+    $sourceCli = Join-Path $jars 'ledger-cli.jar'
+    if (-not (Test-Path -LiteralPath $sourceCli -PathType Leaf)) {
+      Write-Host ('install-hook.cmd: no ledger-cli.jar in ' + $jars + ': the ledger-cli command is not installed.')
+      return
+    }
+    $cliDest = Join-Path (Join-Path $env:LOCALAPPDATA 'Programs\veridger-cli') $tag
+    New-Item -ItemType Directory -Force -Path $cliDest | Out-Null
+    New-Item -ItemType Directory -Force -Path $cliBin | Out-Null
+    $cliJar = Join-Path $cliDest 'ledger-cli.jar'
+    Copy-Item -Force -LiteralPath $sourceCli -Destination $cliJar
+    $cmdFile = Join-Path $cliBin 'ledger-cli.cmd'
+    $marker = 'rem Written by deploy\install-hook.cmd'
+    if ((Test-Path -LiteralPath $cmdFile -PathType Leaf) -and -not (Select-String -LiteralPath $cmdFile -SimpleMatch -Pattern $marker -Quiet)) {
+      Move-Item -Force -LiteralPath $cmdFile -Destination ($cmdFile + '.backup')
+      Write-Host ('The file ' + $cmdFile + ' was not written by this installer: kept as ' + $cmdFile + '.backup.')
+    }
+    $javaFull = (Resolve-Path -LiteralPath $java).ProviderPath
+    # a percent sign is doubled in a batch file; a double quote cannot be in a path of Windows
+    $javaWord = '"' + $javaFull.Replace('%', '%%') + '"'
+    $jarWord = '"' + $cliJar.Replace('%', '%%') + '"'
+    $lines = @('@echo off', ($marker + ': runs the ledger-cli.jar of the installation ' + $tag + ' with the Java of that installation. The next run of the installer replaces this file.'),
+      ($javaWord + ' -jar ' + $jarWord + ' %*'), 'exit /b %ERRORLEVEL%')
+    $oem = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+    [System.IO.File]::WriteAllText($cmdFile, (($lines -join "`r`n") + "`r`n"), $oem)
+    Write-Host ('Installed the ledger-cli command (' + $cmdFile + ', which runs ' + $cliJar + ').')
+    $folders = @(($env:PATH -split ';') | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') })
+    if ($folders -notcontains $cliBin.TrimEnd('\')) {
+      Write-Warning ('The folder ' + $cliBin + ' is not on your PATH: add it to the PATH of your user to run ledger-cli by its name.')
+    }
+  }
+  Install-CliCommand
 
   # I-0119: the smoke test runs the command that is STORED in the configuration of the host, in the shell in which that host runs
   # it, not Java directly: a stored command that its host cannot run (a quoted path in front of PowerShell, for one) fails here

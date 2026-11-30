@@ -104,7 +104,7 @@ public class UploadClient {
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
     BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption) {
-        URI base = endpoint.resolve(urlOption);
+        URI base = endpoint.resolve(urlOption, staging.transferUrl());
         List<PendingFile> pending = new ArrayList<>(paths.size());
         try (HttpClient client = TransferHttp.client()) {
             for (int index = 0; index < paths.size(); index++) {

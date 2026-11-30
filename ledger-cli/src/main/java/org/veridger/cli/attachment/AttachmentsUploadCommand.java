@@ -151,8 +151,9 @@ public class AttachmentsUploadCommand implements Command {
     private record Plan(String operationKey, List<PreparedFile> files) {
     }
 
+    /** The data object of {@code artifact_begin}; {@code transferUrl} is the address the server gave for the transfer, or null. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Staging(String attachmentId, List<StagedFile> files) {
+    record Staging(String attachmentId, List<StagedFile> files, String transferUrl) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

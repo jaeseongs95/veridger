@@ -84,7 +84,8 @@ class ToolErrorMapperTest {
     @CsvSource(value = {"ARTIFACT_BUSY,-,true", "ARTIFACT_INCOMPLETE,-,false", "ARTIFACT_LIMIT,staging-budget,true",
             "ARTIFACT_LIMIT,open-uploads,true", "ARTIFACT_LIMIT,file-size,false", "ARTIFACT_LIMIT,attachment-budget,false",
             "ARTIFACT_STORAGE_FULL,-,false", "ARTIFACT_EXPIRED,-,false", "ARTIFACT_HASH_MISMATCH,-,false",
-            "CHUNK_HASH_MISMATCH,-,false", "ARTIFACT_CHUNK_CONFLICT,-,false", "ARTIFACT_OPERATION_CONFLICT,-,false"})
+            "CHUNK_HASH_MISMATCH,-,false", "ARTIFACT_CHUNK_CONFLICT,-,false", "ARTIFACT_OPERATION_CONFLICT,-,false",
+            "ARTIFACT_MCP_CHUNK_DISABLED,-,false"})
     @DisplayName("ATA-040: the conflict codes of the upload tools say whether the same request sent later can succeed")
     void ata040_retryableOfTheConflictCodes(String token, String limit, String retryable) {
         ConflictException failure = new ConflictException(ConflictCode.valueOf(token), Failures.ARGS);
