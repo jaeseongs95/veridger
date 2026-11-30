@@ -106,6 +106,19 @@ definitions without a restart. A change made by another process (the admin web, 
  "observed_at": "2026-11-05T10:00:00Z", "reason": "second report of the same failure"}
 ```
 
+### Tool description versions
+
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 11.1.0]`, and the
+server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
+definition (a client that loaded the tools before the server was updated): connect again or open a new session.
+
+Each tool declares the version of its own description in `ledger-mcp-server/src/main/resources/messages/mcp.properties` (the key
+`<tool>.descriptionVersion`; the Korean bundle has no such key, so the version is written in one place). The version of the server is the
+version of the build. At every release, read the description of each tool against what the tool does and move its `descriptionVersion` to
+the new version. A test fails for a tool without a declaration and for a tool whose declared version is not the version of the build, so a
+tool that nobody read again cannot ship. The marker is added by the server (`ToolCatalog`), never typed into a description, and a
+registration again after a change of the common codes keeps it.
+
 ## Project permissions
 
 Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone archiving and restoration, and session grant administration are owner operations.
