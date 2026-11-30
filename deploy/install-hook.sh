@@ -453,9 +453,11 @@ PY
 }
 
 # The smoke test runs that stored command, in the shell in which the host runs it, not Java directly: a stored command that its
-# host cannot run fails here and not at the first write of the user. Codex runs it with the shell of the session (-c; its
-# default is /bin/sh, codex-rs/hooks/src/engine/command_runner.rs, build_command and default_shell_program), Claude Code with
-# "sh -c" on Linux and macOS (the hooks reference of Claude Code); Antigravity does not say which shell, and "sh -c" is used.
+# host cannot run fails here and not at the first write of the user. Codex runs it with the shell of the session (the shell of the
+# user, bash or zsh, with -c; only a Codex without a session shell runs "$SHELL -lc", /bin/sh by default;
+# openai/codex@ae78265f08244e7543e783f217a8b07102653208, codex-rs/shell-command/src/shell_detect.rs default_user_shell_from_path and
+# codex-rs/hooks/src/engine/command_runner.rs build_command and default_shell_program; read 2026-12-01), Claude Code with "sh -c"
+# on Linux and macOS (the hooks reference of Claude Code); Antigravity does not say which shell, and "sh -c" is used.
 smoke_hook() {
   client=$1
   config=$2

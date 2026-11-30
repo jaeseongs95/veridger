@@ -12,9 +12,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Assumptions;
@@ -84,6 +87,8 @@ class InstallHookCmdTest {
                 .redirectErrorStream(true);
         builder.environment().putAll(env);
         sandbox.apply(builder);
+        // a variable that names no bash.exe is ignored (I-0136): the Git of this PC must not be found in its place
+        GitBashIsolation.apply(builder, tmp);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
@@ -302,5 +307,179 @@ class InstallHookCmdTest {
         Run none = install(tmp, sandbox, env, "--hosts=claude", "--no-autostart");
         assertThat(none.exit()).as(none.output()).isZero();
         assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"");
+    }
+
+    // ---- I-0136: the Git Bash that Claude Code runs the hook in -------------------------------------------------------------
+
+    private record Found(String path, List<String> warnings) {
+    }
+
+    /** The function {@code Find-GitBash} as the installer has it (the file is the one that is run: no copy of the function here). */
+    private static String findGitBashFunction() throws IOException {
+        String text = Files.readString(root().resolve("deploy/install-hook.cmd"), StandardCharsets.UTF_8);
+        Matcher function = Pattern.compile("(?s)  function Find-GitBash \\{.*?\\r?\\n  \\}").matcher(text);
+        assertThat(function.find()).as("the installer has the function Find-GitBash").isTrue();
+        return function.group();
+    }
+
+    /** A folder of a fake Git for Windows: {@code cmd/git.exe} (for the PATH) and {@code bin/bash.exe}, both empty files. */
+    private static Path fakeGit(Path folder) throws IOException {
+        Files.createDirectories(folder.resolve("cmd"));
+        Files.createDirectories(folder.resolve("bin"));
+        Files.writeString(folder.resolve("cmd/git.exe"), "", StandardCharsets.US_ASCII);
+        Files.writeString(folder.resolve("bin/bash.exe"), "", StandardCharsets.US_ASCII);
+        return folder.resolve("bin/bash.exe");
+    }
+
+    /**
+     * Runs {@code Find-GitBash} of the installer in the real Windows PowerShell with the variable {@code variable} (null: not set),
+     * a PATH that is {@code pathFolder} only (it holds a {@code git.exe}) or an empty folder (null), and a Program Files folder of the
+     * test, and returns what it found ({@code null}: nothing) and the warnings it wrote. The Git of this PC is in no place it looks.
+     */
+    private static Found findGitBash(Path tmp, String variable, Path pathFolder, Path programFiles) throws Exception {
+        Path nothing = Files.createDirectories(tmp.resolve("nothing"));
+        String script = findGitBashFunction() + "\n$answer = Find-GitBash 3>&1 | ForEach-Object { "
+                + "if ($_ -is [System.Management.Automation.WarningRecord]) { 'WARNING:' + $_.Message } else { 'FOUND:' + $_ } }\n$answer\n";
+        Path powershell = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        ProcessBuilder builder = new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE))).redirectErrorStream(true);
+        Map<String, String> env = builder.environment();
+        // Windows PowerShell started from PowerShell 7 would take its module path
+        env.remove("PSModulePath");
+        env.remove("CLAUDE_CODE_GIT_BASH_PATH");
+        if (variable != null) {
+            env.put("CLAUDE_CODE_GIT_BASH_PATH", variable);
+        }
+        env.put("PATH", (pathFolder == null ? nothing : pathFolder).toString());
+        env.put("ProgramFiles", programFiles.toString());
+        env.put("ProgramFiles(x86)", nothing.toString());
+        env.put("LOCALAPPDATA", nothing.toString());
+        Process process = builder.start();
+        List<String> lines = process.inputReader(StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty())
+                .toList();
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(String.join("\n", lines)).isTrue();
+        assertThat(process.exitValue()).as(String.join("\n", lines)).isZero();
+        String found = null;
+        List<String> warnings = new ArrayList<>();
+        for (String line : lines) {
+            if (line.startsWith("FOUND:")) {
+                found = line.substring("FOUND:".length());
+            } else if (line.startsWith("WARNING:")) {
+                warnings.add(line);
+            } else {
+                throw new AssertionError("unexpected line of Find-GitBash: " + line + " in " + lines);
+            }
+        }
+        return new Found(found == null || found.isEmpty() ? null : found, warnings);
+    }
+
+    @Test
+    @DisplayName("I0136-01 (I-0136) CLAUDE_CODE_GIT_BASH_PATH that names an existing file called bash.exe, sh.exe, bash or sh (in any case) is the Git Bash, as Claude Code v2.1.219 and later read it, and it wins over the Git on the PATH; no warning")
+    void i0136_01_aValidVariableIsTheGitBash(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        fakeGit(tmp.resolve("git"));
+        for (String name : List.of("bash.exe", "sh.exe", "bash", "sh", "BASH.EXE", "Sh.Exe")) {
+            Path file = Files.createDirectories(tmp.resolve("own-" + name.toLowerCase(Locale.ROOT))).resolve(name);
+            Files.writeString(file, "", StandardCharsets.US_ASCII);
+
+            Found found = findGitBash(tmp, file.toString(), tmp.resolve("git/cmd"), tmp.resolve("programs"));
+
+            assertThat(found.path()).as(name).isEqualTo(file.toString());
+            assertThat(found.warnings()).as(name).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I0136-02 (I-0136) a variable that names an existing file of another name (a wrapper script, a text file) or a folder called bash.exe is ignored as if it were not set: the Git on the PATH is found, with a warning that names the variable")
+    void i0136_02_aFileOfAnotherNameIsIgnored(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path git = fakeGit(tmp.resolve("git"));
+        Path own = Files.createDirectories(tmp.resolve("own"));
+        Path wrapper = Files.writeString(own.resolve("git-bash-wrapper.cmd"), "", StandardCharsets.US_ASCII);
+        Path text = Files.writeString(own.resolve("bash.exe.txt"), "", StandardCharsets.US_ASCII);
+        Path folder = Files.createDirectories(own.resolve("bash.exe"));
+
+        for (Path variable : List.of(wrapper, text, folder)) {
+            Found found = findGitBash(tmp, variable.toString(), tmp.resolve("git/cmd"), tmp.resolve("programs"));
+
+            assertThat(found.path()).as(variable.toString()).isEqualToIgnoringCase(git.toString());
+            assertThat(found.warnings()).as(variable.toString()).hasSize(1).first().asString()
+                    .contains("CLAUDE_CODE_GIT_BASH_PATH", variable.toString(), "v2.1.219");
+        }
+    }
+
+    @Test
+    @DisplayName("I0136-03 (I-0136) a variable that names no file does not mean that there is no Git Bash: the Git on the PATH is found, else the one under Program Files, else none; a warning each time")
+    void i0136_03_aMissingFileIsIgnored(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        String missing = tmp.resolve("no-such/bash.exe").toString();
+        Path onPath = fakeGit(tmp.resolve("on-path"));
+        Path underProgramFiles = fakeGit(tmp.resolve("programs/Git"));
+
+        Found viaPath = findGitBash(tmp, missing, tmp.resolve("on-path/cmd"), tmp.resolve("programs"));
+        Found viaProgramFiles = findGitBash(tmp, missing, null, tmp.resolve("programs"));
+        Found none = findGitBash(tmp, missing, null, tmp.resolve("empty-programs"));
+
+        assertThat(viaPath.path()).isEqualToIgnoringCase(onPath.toString());
+        assertThat(viaProgramFiles.path()).isEqualToIgnoringCase(underProgramFiles.toString());
+        assertThat(none.path()).as("no Git Bash at all: the installer stores the PowerShell command").isNull();
+        for (Found found : List.of(viaPath, viaProgramFiles, none)) {
+            assertThat(found.warnings()).hasSize(1).first().asString().contains("CLAUDE_CODE_GIT_BASH_PATH", missing);
+        }
+    }
+
+    @Test
+    @DisplayName("I0136-04 (I-0136) with no variable the Git on the PATH comes before the Git under Program Files and nothing is warned; with no Git anywhere there is none")
+    void i0136_04_withoutTheVariableTheGitIsFound(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path onPath = fakeGit(tmp.resolve("on-path"));
+        fakeGit(tmp.resolve("programs/Git"));
+
+        Found preferred = findGitBash(tmp, null, tmp.resolve("on-path/cmd"), tmp.resolve("programs"));
+        Found none = findGitBash(tmp, null, null, tmp.resolve("empty-programs"));
+
+        assertThat(preferred.path()).isEqualToIgnoringCase(onPath.toString());
+        assertThat(preferred.warnings()).isEmpty();
+        assertThat(none.path()).isNull();
+        assertThat(none.warnings()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("I0136-05 (I-0136) the installer run with a variable that names an existing file that is not a bash or sh, and no Git on the PC, goes on as without the variable: exit 0, a warning that names the variable, and the PowerShell command stored for Claude Code")
+    void i0136_05_theInstallerGoesOnWithAnIgnoredVariable(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        Path other = Files.writeString(tmp.resolve("git-bash-wrapper.cmd"), "@exit /b 0\r\n", StandardCharsets.US_ASCII);
+
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, other.toString()), "--hosts=claude");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("CLAUDE_CODE_GIT_BASH_PATH", "verified");
+        String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
+        assertThat(command).startsWith("powershell.exe ");
+    }
+
+    @Test
+    @DisplayName("I0136-06 (I-0136) Codex starts the stored command on Windows as PowerShell -NoProfile -Command with the lines that map the exit code after it, and the installation is verified: the stored command runs that way and signs for codex:install-smoke")
+    void i0136_06_codexStartsThePowerShellWithTheExitCodeLines(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=codex");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("verified");
+        String codex = storedCommand(home, ".codex/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
+        // build_command of codex-rs/hooks/src/engine/command_runner.rs: the command, then the lines of the exit code
+        String script = codex + "\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1";
+        Run shell = runStored(tmp, List.of("powershell.exe", "-NoProfile", "-Command", script), codex, WHOAMI);
+        assertThat(shell.exit()).as(shell.output()).isZero();
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
     }
 }

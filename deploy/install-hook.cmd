@@ -12,8 +12,9 @@ rem %LOCALAPPDATA%\Programs\veridger-cli\<version>, and the command ledger-cli.c
 rem the PATH of every user has, or in the folder of --cli-bin: it runs that jar with the Java of this installation, which the files of an
 rem attachment need: ledger-cli attachments-upload and attachments-download), and runs a live smoke test on
 rem mcp__veridger__ledger_ledger_whoami. The smoke test runs the command that is stored in the configuration of each host, in the
-rem shell in which that host runs it (Codex: cmd.exe and PowerShell, Claude Code: Git Bash, or PowerShell when Git Bash is not
-rem installed, Antigravity: cmd.exe), so a stored command that its host cannot run fails the installation here.
+rem shell in which that host runs it (Codex: PowerShell, and cmd.exe, which it uses when it finds no PowerShell; Claude Code: Git Bash,
+rem or PowerShell when Git Bash is not installed; Antigravity: cmd.exe), so a stored command that its host cannot run fails the
+rem installation here.
 rem
 rem Usage:
 rem   deploy\install-hook.cmd [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
@@ -375,8 +376,10 @@ try {
   }
 
   # A command that works in any shell: an explicit PowerShell invocation of the Java call (no quoted path in front for PowerShell to
-  # read as a string). cmd.exe, PowerShell and Git Bash all run it. Codex uses the shell of the session, which is cmd.exe or
-  # PowerShell on Windows (codex-rs/hooks/src/engine/command_runner.rs, build_command); Claude Code runs a command in PowerShell
+  # read as a string). cmd.exe, PowerShell and Git Bash all run it. Codex runs a hook command in the shell of the session, which
+  # on Windows is PowerShell (pwsh, else powershell) and cmd.exe only when it finds no PowerShell
+  # (openai/codex@ae78265f08244e7543e783f217a8b07102653208, codex-rs/shell-command/src/shell_detect.rs, default_user_shell_from_path,
+  # and codex-rs/hooks/src/engine/command_runner.rs, build_command; read 2026-12-01); Claude Code runs a command in PowerShell
   # when Git Bash is not installed (the hooks reference of Claude Code, field "shell").
   function New-PowerShellHookCommand($client) {
     $script = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' " + $client + "; exit `$LASTEXITCODE"
@@ -403,14 +406,17 @@ try {
     [void]$word.Append('"')
     return $word.ToString()
   }
-  # The bash.exe of Git for Windows that Claude Code runs hook commands in: the one that CLAUDE_CODE_GIT_BASH_PATH names (when it
-  # is set and names no file, there is none: Claude Code does not look further), else the one of the Git on the PATH, else the
-  # usual folders of Git for Windows. $null when there is none.
+  # The bash.exe of Git for Windows that Claude Code runs hook commands in. CLAUDE_CODE_GIT_BASH_PATH names it when that is a file
+  # named bash.exe, sh.exe, bash or sh (the case of the name does not matter). A variable that names no file, or a file of another
+  # name, is ignored: Claude Code goes on as if the variable were not set and finds Git Bash itself, and so does this function,
+  # in the way of Claude Code: the Git on the PATH, then the usual folders of Git for Windows. $null when there is none.
+  # Source: https://code.claude.com/docs/en/env-vars (CLAUDE_CODE_GIT_BASH_PATH), read 2026-12-01. A Claude Code before v2.1.219
+  # does not ignore such a variable: it exits at startup when the path does not exist, and runs any existing file as the shell.
   function Find-GitBash {
     $explicit = $env:CLAUDE_CODE_GIT_BASH_PATH
     if ($explicit) {
-      if (Test-Path -LiteralPath $explicit -PathType Leaf) { return $explicit }
-      return $null
+      if ((Test-Path -LiteralPath $explicit -PathType Leaf) -and (@('bash.exe', 'sh.exe', 'bash', 'sh') -contains (Split-Path -Leaf $explicit).ToLowerInvariant())) { return $explicit }
+      Write-Warning ('CLAUDE_CODE_GIT_BASH_PATH (' + $explicit + ') is not an existing file named bash.exe, sh.exe, bash or sh: Claude Code v2.1.219 and later ignore it and find Git Bash as if it were not set, and so does this installer; before v2.1.219 Claude Code exits at startup when the path does not exist and runs any existing file as its shell, so correct or remove the variable.')
     }
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
     $candidates = @()
@@ -552,9 +558,12 @@ try {
 
   # I-0119: the smoke test runs the command that is STORED in the configuration of the host, in the shell in which that host runs
   # it, not Java directly: a stored command that its host cannot run (a quoted path in front of PowerShell, for one) fails here
-  # and not at the first write of the user. cmd.exe runs it as 'cmd.exe /d /s /c "<command>"' (Codex runs the session shell as
-  # 'cmd /C "<command>"', command_runner.rs), PowerShell as -EncodedCommand of the command text (the text that Codex gives to
-  # -Command), Git Bash as 'bash -c <command>'.
+  # and not at the first write of the user. cmd.exe runs it as 'cmd.exe /d /s /c "<command>"' (Codex gets to cmd.exe only when it
+  # finds no PowerShell, as 'cmd.exe /c "<command>"', or when it has no session shell, as '%COMSPEC% /C "<command>"'),
+  # PowerShell as -EncodedCommand of the command text, Git Bash as 'bash -c <command>'. The PowerShell of Codex is the 'codexps'
+  # kind: pwsh (else powershell) with '-NoProfile -Command "<command>" plus the lines that map the exit code' as Codex builds it
+  # (openai/codex@ae78265f08244e7543e783f217a8b07102653208, codex-rs/hooks/src/engine/command_runner.rs build_command,
+  # codex-rs/core/src/shell.rs derive_exec_args; read 2026-12-01).
   function Get-StoredHookCommand($file, $client) {
     $doc = Load-JsonObj $file
     $entries = @()
@@ -584,6 +593,13 @@ try {
       if ($shell.Kind -eq 'cmd') {
         $program = Join-Path $env:SystemRoot 'System32\cmd.exe'
         $arguments = '/d /s /c "' + $command + '"'
+      } elseif ($shell.Kind -eq 'codexps') {
+        # the line Codex runs: pwsh, or powershell when there is no pwsh, -NoProfile -Command with one argument (the command and
+        # the lines that turn the result of the last command into the exit code)
+        $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+        $program = if ($pwsh) { $pwsh.Source } else { Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' }
+        $script = $command + "`n" + 'if ($?) { exit 0 }' + "`n" + 'if ($LASTEXITCODE) { exit $LASTEXITCODE }' + "`n" + 'exit 1'
+        $arguments = '-NoProfile -Command ' + (ConvertTo-ArgvWord $script)
       } elseif ($shell.Kind -eq 'powershell') {
         $program = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
@@ -610,8 +626,9 @@ try {
   }
   $cmdShell = [pscustomobject]@{ Name = 'cmd.exe'; Kind = 'cmd'; Path = $null }
   $powerShell = [pscustomobject]@{ Name = 'PowerShell'; Kind = 'powershell'; Path = $null }
+  $codexPowerShell = [pscustomobject]@{ Name = 'PowerShell (as Codex runs it)'; Kind = 'codexps'; Path = $null }
   if ($hosts -contains 'codex') {
-    Test-HookClient 'codex' (Join-Path $env:USERPROFILE '.codex\hooks.json') @($cmdShell, $powerShell) '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
+    Test-HookClient 'codex' (Join-Path $env:USERPROFILE '.codex\hooks.json') @($codexPowerShell, $cmdShell) '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
   }
   if ($hosts -contains 'claude') {
     $claudeShell = if ($gitBash) { [pscustomobject]@{ Name = 'Git Bash'; Kind = 'bash'; Path = $gitBash } } else { $powerShell }
