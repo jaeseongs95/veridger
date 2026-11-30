@@ -137,15 +137,34 @@ public class AttachmentStore {
     private void prepareRoot() {
         if (installationDefault) {
             files.ensureDirectory(directory);
+        } else if (managed()) {
+            // a place that the owner's screen chose by its name: made here, owner-only, when an upload first needs it (the screen
+            // runs in a process that may not write below the attachment directory)
+            files.ensureDirectory(properties.locationsDirectory());
+            files.ensureDirectory(directory);
+            files.ensureDirectory(directory.resolve(QUARANTINE));
         } else {
             files.requireDirectory(directory);
         }
+    }
+
+    /** True for a place below {@code <installation directory>/locations}: the folder is the product's to make. */
+    private boolean managed() {
+        return !installationDefault && Objects.equals(directory.getParent(), properties.locationsDirectory());
+    }
+
+    /** A place that was chosen and not made yet (no upload has begun in it): it holds nothing and there is nothing to prepare. */
+    private boolean pending() {
+        return managed() && !Files.exists(directory);
     }
 
     // ------------------------------------------------------------------------------------------------ start
 
     /** Makes the attachment directory and the quarantine folder, owner-only, when they are missing and requires both to be directories. */
     public void prepare() {
+        if (pending()) {
+            return;
+        }
         prepareRoot();
         files.ensureDirectory(directory.resolve(QUARANTINE));
     }
@@ -685,6 +704,9 @@ public class AttachmentStore {
     /** Every file of the attachment folders (the quarantine is not listed) with its time of last write. */
     public List<StoredFile> list() {
         List<StoredFile> found = new ArrayList<>();
+        if (pending()) {
+            return found;
+        }
         Path root = directory;
         try (Stream<Path> folders = Files.list(root)) {
             for (Path folder : folders.filter(p -> Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
@@ -701,6 +723,9 @@ public class AttachmentStore {
 
     /** Every file of the quarantine with its time of last write. */
     public List<StoredFile> listQuarantined() {
+        if (pending()) {
+            return List.of();
+        }
         try {
             return filesOf(directory.resolve(QUARANTINE));
         } catch (IOException failure) {

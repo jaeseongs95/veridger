@@ -23,6 +23,14 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class ProjectsController {
 
+    /** The inputs of the add form by the wire path of the failure that names them (the domain values and the constraints of the command). */
+    private static final Map<String, String> ADD_INPUTS = Map.of("id", "id", "project_id", "id", "code", "code",
+            "project_code", "code", "project_title", "title", "project_name", "displayName");
+
+    /** The inputs of the edit form; the id and the version are hidden, so a failure of them keeps the banner of the failure. */
+    private static final Map<String, String> EDIT_INPUTS = Map.of("project_name", "displayName", "project_title",
+            "title");
+
     private final Choices choices;
     private final ProjectService projects;
 
@@ -40,7 +48,7 @@ public class ProjectsController {
     @PostMapping("/projects")
     String add(@ModelAttribute ProjectCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "projects", () -> recovery("projectForm", command));
+        AdminHttpExceptionAdvice.recoverHtml(request, "projects", () -> recovery("projectForm", command), ADD_INPUTS);
         projects.add(command, actor);
         flash.addFlashAttribute("flashKey", "flash.projectAdded");
         return "redirect:/projects";
@@ -60,7 +68,7 @@ public class ProjectsController {
     @PostMapping("/projects/edit")
     String edit(@ModelAttribute EditCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "projects", () -> recovery("editForm", command));
+        AdminHttpExceptionAdvice.recoverHtml(request, "projects", () -> recovery("editForm", command), EDIT_INPUTS);
         projects.edit(command, actor);
         flash.addFlashAttribute("flashKey", "flash.projectEdited");
         return "redirect:/projects";

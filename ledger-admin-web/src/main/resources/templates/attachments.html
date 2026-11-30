@@ -28,6 +28,17 @@
       <button type="submit" th:text="#{attachments.storage.save}">Save storage path</button>
     </form>
     <p id="attachment-storage-help" class="hint" th:text="#{attachments.storage.help}">Choose a directory prepared on the server.</p>
+    <form method="post" th:action="@{/attachments/storage/new}" class="form-inline attachment-storage-new-form">
+      <div class="form-field">
+        <label for="attachment-storage-name" th:text="#{attachments.storage.new.label}">New location name</label>
+        <input id="attachment-storage-name" name="name" type="text" required maxlength="63" autocomplete="off"
+               pattern="[a-z0-9][a-z0-9_\-]{0,62}" th:title="#{attachments.storage.new.help(${locationsFolder})}"
+               aria-describedby="attachment-storage-new-help">
+      </div>
+      <button type="submit" th:text="#{attachments.storage.new.save}">Create and use</button>
+    </form>
+    <p id="attachment-storage-new-help" class="hint"
+       th:text="#{attachments.storage.new.help(${locationsFolder})}">Makes a folder below the attachment directory.</p>
   </section>
 
   <p th:if="${uploadLimitSaved != null}" class="alert" role="status"

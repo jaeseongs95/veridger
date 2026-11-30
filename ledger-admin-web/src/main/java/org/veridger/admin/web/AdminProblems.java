@@ -2,8 +2,10 @@
 
 package org.veridger.admin.web;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -130,6 +132,31 @@ public class AdminProblems {
             problem = plain(failure, failure.args(), locale);
         }
         return problem;
+    }
+
+    /**
+     * The sentences for the inputs of a form that failed validation, by the wire path of the input, in the order of the
+     * issues (the first sentence of a path wins). Unlike the problem detail for an API client, a sentence here is made
+     * for a person: it names no internal field and no pattern. The bundle key {@code form.error.<path>.<REASON>} has the
+     * sentence of one input, {@code form.error.<REASON>} the one of the reason for any input; a reason that has neither
+     * falls back to the sentence of the reason bundles.
+     */
+    public Map<String, String> fieldMessages(ValidationException failure, Locale locale) {
+        Map<String, String> sentences = new LinkedHashMap<>();
+        for (ValidationIssue issue : failure.issues()) {
+            String reason = issue.reason().name();
+            MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
+                    new String[] {"form.error." + issue.path() + "." + reason, "form.error." + reason,
+                        issue.reason().messageKey()},
+                    issue.reasonArgs().toArray(), reason);
+            sentences.putIfAbsent(issue.path(), messages.getMessage(resolvable, locale));
+        }
+        return sentences;
+    }
+
+    /** The one sentence above a form whose inputs are marked: the details are next to the inputs. */
+    public String formSummary(Locale locale) {
+        return messages.getMessage("form.error.summary", new Object[0], "form.error.summary", locale);
     }
 
     /** One failed input of a form: where, why, and the allowed values of a closed set. */

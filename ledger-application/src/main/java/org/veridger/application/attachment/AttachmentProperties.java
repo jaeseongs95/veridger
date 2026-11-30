@@ -49,6 +49,14 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
     /** The largest chunk of {@code artifact-chunk} and the largest page of {@code artifact-read}: 256 KiB, a contract constant. */
     public static final int CHUNK_BYTES = 262_144;
 
+    /**
+     * The folder of the attachment directory below which the owner's screen makes the places of new uploads
+     * ({@code <directory>/locations/<name>}). It is inside the one directory that the service may write, so a new place needs no
+     * change of the host; its name is longer than the two characters of the folders of the files and is not the quarantine, so
+     * the check of the installation directory never takes it for a folder of files.
+     */
+    public static final String LOCATIONS_FOLDER = "locations";
+
     @ConstructorBinding
     public AttachmentProperties {
         allowedDirectories = allowedDirectories == null ? List.of()
@@ -75,6 +83,11 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
             Duration uploadTtl, Duration orphanGrace, Duration reaperInterval) {
         this(directory, keyDirectory, activeKeyId, maxFileBytes, stagingBudgetBytes, attachmentBudgetBytes,
                 maxOpenPerOwner, diskMarginBytes, uploadTtl, orphanGrace, reaperInterval, List.of());
+    }
+
+    /** The folder below which the owner's screen makes a place for new uploads: {@code <directory>/locations}. */
+    public Path locationsDirectory() {
+        return directory.resolve(LOCATIONS_FOLDER);
     }
 
     private static boolean isPositive(Duration value) {

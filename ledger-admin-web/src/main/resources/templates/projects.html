@@ -113,24 +113,48 @@
       </div>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
-      <form method="post" th:action="@{/projects}" class="form-wide">
+      <form method="post" th:action="@{/projects}" class="form-wide"
+            th:with="addErrors=${projectForm != null ? fieldErrors : null}">
         <div class="form-grid">
           <div class="form-field">
             <label for="id" th:text="#{projects.id.label}">Project id</label>
-            <input id="id" name="id" type="text" required autocomplete="off" th:value="${projectForm != null} ? ${projectForm.id()}">
+            <input id="id" name="id" type="text" required autocomplete="off" maxlength="64" pattern="[A-Za-z0-9_\-]{1,64}"
+                   th:title="#{projects.id.hint}"
+                   th:value="${projectForm != null} ? ${projectForm.id()}"
+                   th:aria-invalid="${addErrors != null and addErrors.containsKey('id')} ? 'true'"
+                   th:aria-describedby="${addErrors != null and addErrors.containsKey('id')} ? 'id-hint id-error' : 'id-hint'">
+            <p id="id-hint" class="hint" th:text="#{projects.id.hint}">Letters, digits, underscores and hyphens.</p>
+            <p th:if="${addErrors != null and addErrors.containsKey('id')}" id="id-error" class="field-error"
+               th:text="${addErrors.get('id')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="code" th:text="#{projects.code.label}">Code (upper case, the prefix of issue, spec, and task ids)</label>
-            <input id="code" name="code" type="text" required autocomplete="off" th:value="${projectForm != null} ? ${projectForm.code()}">
+            <input id="code" name="code" type="text" required autocomplete="off" maxlength="32" pattern="[A-Z][A-Z0-9_]{0,31}"
+                   th:title="#{projects.code.hint}"
+                   th:value="${projectForm != null} ? ${projectForm.code()}"
+                   th:aria-invalid="${addErrors != null and addErrors.containsKey('code')} ? 'true'"
+                   th:aria-describedby="${addErrors != null and addErrors.containsKey('code')} ? 'code-hint code-error' : 'code-hint'">
+            <p id="code-hint" class="hint" th:text="#{projects.code.hint}">Uppercase letters, digits and underscores.</p>
+            <p th:if="${addErrors != null and addErrors.containsKey('code')}" id="code-error" class="field-error"
+               th:text="${addErrors.get('code')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="displayName" th:text="#{projects.name}">Project name</label>
             <input id="displayName" name="displayName" type="text" required maxlength="200"
-                   th:value="${projectForm != null} ? ${projectForm.displayName()}">
+                   th:value="${projectForm != null} ? ${projectForm.displayName()}"
+                   th:aria-invalid="${addErrors != null and addErrors.containsKey('displayName')} ? 'true'"
+                   th:aria-describedby="${addErrors != null and addErrors.containsKey('displayName')} ? 'displayName-error'">
+            <p th:if="${addErrors != null and addErrors.containsKey('displayName')}" id="displayName-error"
+               class="field-error" th:text="${addErrors.get('displayName')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="title" th:text="#{projects.description}">Project description</label>
-            <input id="title" name="title" type="text" required maxlength="200" autocomplete="off" th:value="${projectForm != null} ? ${projectForm.title()}">
+            <input id="title" name="title" type="text" required maxlength="200" autocomplete="off"
+                   th:value="${projectForm != null} ? ${projectForm.title()}"
+                   th:aria-invalid="${addErrors != null and addErrors.containsKey('title')} ? 'true'"
+                   th:aria-describedby="${addErrors != null and addErrors.containsKey('title')} ? 'title-error'">
+            <p th:if="${addErrors != null and addErrors.containsKey('title')}" id="title-error"
+               class="field-error" th:text="${addErrors.get('title')}">Not valid.</p>
           </div>
         </div>
         <div class="modal-footer">
@@ -152,19 +176,28 @@
     <div class="modal-body">
       <p th:if="${editForm != null and formErrorDetail != null}" class="alert alert-danger"
          data-project-edit-error role="alert" th:text="${formErrorDetail}">Could not edit the project.</p>
-      <form method="post" th:action="@{/projects/edit}" class="form-wide">
+      <form method="post" th:action="@{/projects/edit}" class="form-wide"
+            th:with="editErrors=${editForm != null ? fieldErrors : null}">
         <input id="edit-project" name="id" type="hidden" th:value="${editForm != null} ? ${editForm.id()}">
         <input id="edit-project-version" name="version" type="hidden"
                th:value="${editForm != null} ? ${editForm.version()}">
         <div class="form-field">
           <label for="edit-project-name" th:text="#{projects.name}">Project name</label>
           <input id="edit-project-name" name="displayName" type="text" required maxlength="200" autofocus
-                 th:value="${editForm != null} ? ${editForm.displayName()}">
+                 th:value="${editForm != null} ? ${editForm.displayName()}"
+                 th:aria-invalid="${editErrors != null and editErrors.containsKey('displayName')} ? 'true'"
+                 th:aria-describedby="${editErrors != null and editErrors.containsKey('displayName')} ? 'edit-project-name-error'">
+          <p th:if="${editErrors != null and editErrors.containsKey('displayName')}" id="edit-project-name-error"
+             class="field-error" th:text="${editErrors.get('displayName')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-project-description" th:text="#{projects.description}">Project description</label>
           <textarea id="edit-project-description" name="title" required maxlength="200" rows="3"
+                    th:aria-invalid="${editErrors != null and editErrors.containsKey('title')} ? 'true'"
+                    th:aria-describedby="${editErrors != null and editErrors.containsKey('title')} ? 'edit-project-description-error'"
                     th:text="${editForm != null ? editForm.title() : ''}"></textarea>
+          <p th:if="${editErrors != null and editErrors.containsKey('title')}" id="edit-project-description-error"
+             class="field-error" th:text="${editErrors.get('title')}">Not valid.</p>
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">

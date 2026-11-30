@@ -88,7 +88,11 @@ through `spring.config.import`, which the installers put into the service defini
 
 ### Choosing an attachment directory
 
-Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
+There are two cases.
+
+**A new location inside the installation's attachment directory (no host work, no restart).** In the administrator's **Attachments** page type a name in **New location name** and press **Create and use**. The name is one step of lower-case letters, digits, underscores and hyphens (at most 63 characters; no dots, slashes, drive letters or device names such as `con`). The page records `<attachment directory>/locations/<name>` (`/var/lib/<name>/attachments/locations/<name>` on Linux) and the MCP server makes the folder, readable by the service account only (`0700` on Linux, an ACL of the service account on Windows), when the next upload begins. Uploads that begin afterwards use it; no setting changes and no service restarts. The page refuses a name that leads out of the attachment directory (a link or junction), and a folder of that name that already exists and holds anything but the folders of the product. Because the folder is inside the one directory that the service may write, a standard installation (including one made by an earlier version) needs no change of `ReadWritePaths` or of `local.yaml`, so an update that replaces the jars is enough.
+
+**A separate volume or another directory outside it (host work).** Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
 
 Add the path to the `ledger.attachments.allowed-directories` list in `local.yaml` and restart both services. Select and save the path in the administrator's **Attachments** page. Uploads that begin after the change use the selected path. Earlier uploads and files remain in their original directories. Keep those directories mounted and backed up.
 
