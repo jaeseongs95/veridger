@@ -307,7 +307,7 @@ class WriteCallTest {
     // ------------------------------------------------------------------------------------- MCW-010 .. MCW-013
 
     @Test
-    @DisplayName("MCW-010: whoami of a granted attestation: session_user, author, author_format_ok, can_verify_login, "
+    @DisplayName("E-06 / MCW-010: whoami of a granted attestation: session_user, author, author_format_ok, can_verify_login, "
             + "grants")
     void whoamiOfAGrantedAuthor(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("issue-only", "issue");

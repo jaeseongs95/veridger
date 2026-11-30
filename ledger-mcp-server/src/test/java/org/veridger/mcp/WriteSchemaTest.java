@@ -34,7 +34,7 @@ class WriteSchemaTest {
     }
 
     @Test
-    @DisplayName("MCW-001: tools/list holds the 13 write tools and no tool that executes SQL or searches objects")
+    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds the 13 write tools and no tool that executes SQL or searches objects")
     void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
         List<String> names = session.tools().stream().map(Tool::name).toList();
 
@@ -132,7 +132,7 @@ class WriteSchemaTest {
     }
 
     @Test
-    @DisplayName("MCW-014: sending VERIFIED to ledger_transition is VALIDATION_FAILED naming the allowed states")
+    @DisplayName("E-16 / MCW-014: sending VERIFIED to ledger_transition is VALIDATION_FAILED naming the allowed states")
     void transitionRefusesVerified(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         List<String> allowed = input(session, "ledger_transition").properties().get("to").allowed();
