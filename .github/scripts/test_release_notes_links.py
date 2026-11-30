@@ -6,6 +6,7 @@ import re
 import runpy
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -130,6 +131,35 @@ class RewriteTest(unittest.TestCase):
     def test_the_second_run_changes_nothing(self):
         once = fixed("[a](../a.md#x) ![i](../i.png)\n[1]: ../r.md\n")
         self.assertEqual(fixed(once), once)
+
+    def test_the_borders_of_the_link_patterns(self):
+        # the target runs to the first blank or parenthesis; what follows it up to the closing parenthesis is the tail
+        self.assertEqual(fixed("[a](../a.md \"t (x\")"), f"[a]({BASE}/docs/a.md \"t (x\")")
+        self.assertEqual(fixed("[a](  ../a.md  )"), f"[a](  {BASE}/docs/a.md  )")
+        self.assertEqual(fixed("[a](../a.md<b)"), f"[a]({BASE}/docs/a.md<b)")
+        self.assertEqual(fixed("[a](<../a.md>x)"), f"[a](<{BASE}/docs/a.md>x)")
+        self.assertEqual(fixed("[a](<../a b.md> \"t\")"), f"[a](<{BASE}/docs/a%20b.md> \"t\")")
+        # no closing parenthesis on the line, an angle target that is not closed, or an empty target: nothing to fix
+        for text in ("[a](../a.md", "[a](<../a.md", "[a]()", "[a](   )", "[a](../a.md\n)"):
+            self.assertEqual(fixed(text), text, text)
+        self.assertEqual(fixed("[a](../a.md\n[b](../b.md)"), f"[a](../a.md\n[b]({BASE}/docs/b.md)")
+        # a reference definition: any number of blanks, a closed angle target, a title; four blanks make it code; no target no link
+        self.assertEqual(fixed("[1]:    ../a.md"), f"[1]:    {BASE}/docs/a.md")
+        self.assertEqual(fixed("[1]: <../a b.md> \"t\""), f"[1]: <{BASE}/docs/a%20b.md> \"t\"")
+        self.assertEqual(fixed("[1]: ../a.md \"t\" more"), f"[1]: {BASE}/docs/a.md \"t\" more")
+        for text in ("    [1]: ../a.md", "[1]:", "[1]:   ", "[]: ../a.md"):
+            self.assertEqual(fixed(text), text, text)
+
+    def test_long_lines_with_no_closing_parenthesis_are_read_in_one_pass(self):
+        run = "x" * 200_000
+        started = time.perf_counter()
+        for text in ("[a](" + run, "[a](" + run + " " + run, "![a](<" + run + " " + run, "[a](" + run + "\n"):
+            self.assertEqual(fixed(text), text)
+        folder = f"{BASE}/docs/release-notes/"
+        self.assertEqual(fixed("[1]: " + run), f"[1]: {folder}{run}")
+        self.assertEqual(fixed("[1]: " + run + " " + run), f"[1]: {folder}{run} {run}")
+        self.assertEqual(fixed("[1]: " + run + "\n"), f"[1]: {folder}{run}\n")
+        self.assertLess(time.perf_counter() - started, 20.0)
 
     def test_a_folder_of_another_depth(self):
         self.assertEqual(fixed("[a](b.md)", folder="docs/"), f"[a]({BASE}/docs/b.md)")

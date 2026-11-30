@@ -27,10 +27,14 @@ REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 CODE_SPAN = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)")
-# [text](target "title") and ![alt](target): the target is <...> or runs to the first blank or the closing parenthesis
-INLINE_LINK = re.compile(r"(?P<head>\]\(\s*)(?P<target><[^>\n]*>|[^\s)<>]+)(?P<tail>[^)\n]*\))")
-# [id]: target "title"
-REFERENCE_DEFINITION = re.compile(r"^(?P<head> {0,3}\[[^\]\n]+\]:\s*)(?P<target><[^>\n]*>|\S+)(?P<tail>.*)$")
+# [text](target "title") and ![alt](target): the target is <...> or runs to the first blank or the closing parenthesis. The run is
+# the whole run: a shorter one would be followed by a character of the run, which the look ahead refuses, so the tail, which may
+# hold the same characters, is never read again for a shorter target.
+INLINE_LINK = re.compile(r"(?P<head>\]\(\s*)(?P<target><[^>\n]*>|[^\s)<>]+(?![^\s)<>]))(?P<tail>[^)\n]*\))")
+# [id]: target "title". The same: the target is the whole run of characters that are no blank (and <...> when it is closed), and the
+# second branch is left to what the first one does not take
+REFERENCE_DEFINITION = re.compile(
+    r"^(?P<head> {0,3}\[[^\]\n]+\]:\s*)(?P<target><[^>\n]*>|(?!<[^>\n]*>)\S+(?!\S))(?P<tail>.*)$")
 # <a href="target"> and <img src="target"> inside a note
 HTML_ATTRIBUTE = re.compile(r"(?P<head>\b(?:href|src)\s*=\s*[\"'])(?P<target>[^\"']*)(?P<tail>[\"'])", re.IGNORECASE)
 
