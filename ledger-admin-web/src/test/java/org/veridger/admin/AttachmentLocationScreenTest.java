@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.Duration;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Seeds;
+import org.veridger.application.attachment.AttachmentKeys;
+import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.attachment.PrivateFiles;
+import org.veridger.database.repository.AttachmentLocationRepository;
+import org.veridger.database.repository.AttachmentStorageRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.unit.DataSize;
+
+/**
+ * I-0101: the owner makes a place for new uploads on the attachments page by a name alone. The next upload (the real upload flow, in
+ * this process, with no restart) is stored in the folder below {@code <attachment directory>/locations}, the earlier files stay where
+ * they are and stay readable, and every refusal changes nothing.
+ */
+@AdminTest
+class AttachmentLocationScreenTest {
+
+    private static final Path BASE = base();
+    private static final Path DIRECTORY = BASE.resolve("attachments");
+    private static final Path ALTERNATE = BASE.resolve("alternate");
+    private static final Path KEY_DIRECTORY = BASE.resolve("keys");
+    private static final String KEY_ID = newKey();
+
+    @DynamicPropertySource
+    static void attachments(DynamicPropertyRegistry registry) {
+        registry.add("ledger.attachments.directory", DIRECTORY::toString);
+        registry.add("ledger.attachments.allowed-directories[0]", ALTERNATE::toString);
+        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
+        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
+    }
+
+    private static Path base() {
+        try {
+            return Files.createTempDirectory("ledger-admin-locations");
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    private static String newKey() {
+        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
+                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64),
+                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
+        return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private Seeds seeds;
+
+    @Autowired
+    private AttachmentStore store;
+
+    @Autowired
+    private AttachmentLocationRepository locations;
+
+    @Autowired
+    private AttachmentStorageRepository storages;
+
+    @BeforeEach
+    void folders() {
+        store.prepare();
+    }
+
+    private String page(Browser browser, String language) throws Exception {
+        return browser.perform(browser.get("/attachments").header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private void createPlace(Browser browser, String csrf, String name) throws Exception {
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", name), csrf))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    private void useInstallationDirectory(Browser browser, String csrf) throws Exception {
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    private static void link(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            assumeTrue(false, "symbolic links cannot be created here: " + unavailable);
+        }
+    }
+
+    @Test
+    @DisplayName("I0101-30: a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
+    void i0101_30_createThenUpload() throws Exception {
+        seeds.project();
+        byte[] before = {1, 2, 3};
+        byte[] after = {4, 5, 6};
+        String earlier = seeds.attachment("before.bin", "application/octet-stream", before);
+        Path place = DIRECTORY.resolve("locations").resolve("archive-30");
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "archive-30"), null))
+                .andExpect(status().isForbidden());
+        assertThat(locations.active()).isNull();
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.form("/attachments/storage/new", Form.of("name", "archive-30"),
+                anonymous.csrfOf("/login"))).andExpect(status().is3xxRedirection());
+        assertThat(locations.active()).isNull();
+        try {
+            createPlace(browser, csrf, "archive-30");
+            assertThat(page(browser, "en")).contains("Saved the new location.");
+            assertThat(locations.active()).isEqualTo(place.toString());
+            assertThat(place).as("the page's process makes no folder, the upload does").doesNotExist();
+
+            String recent = seeds.attachment("after.bin", "application/octet-stream", after);
+
+            var storage = storages.current(recent, 0).orElseThrow();
+            assertThat(storage.storageDirectory()).isEqualTo(place.toString());
+            assertThat(place.resolve(storage.storageKey().folder()).resolve(storage.storageKey().hex())).isRegularFile();
+            assertThat(store.at(storage.storageDirectory()).exists(storage.storageKey())).isTrue();
+            assertThat(storages.current(earlier, 0).orElseThrow().storageDirectory()).isNull();
+            assertThat(browser.perform(browser.get("/attachments/{id}/download", earlier)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray()).isEqualTo(before);
+            assertThat(browser.perform(browser.get("/attachments/{id}/download", recent)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
+            String listed = page(browser, "en");
+            assertThat(listed).contains("id=\"attachments-counts\"").doesNotContain("id=\"attachments-failed\"")
+                    .contains("value=\"" + place + "\"");
+        } finally {
+            useInstallationDirectory(browser, csrf);
+        }
+    }
+
+    @Test
+    @DisplayName("I0101-31: a place that is chosen and not made yet does not break the check of the page (it runs in a process that may not write there), and the place can be chosen again from the list")
+    void i0101_31_pendingPlaceAndTheList() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+        Path place = DIRECTORY.resolve("locations").resolve("pending-31");
+        try {
+            createPlace(browser, csrf, "pending-31");
+
+            String html = page(browser, "en");
+            assertThat(html).contains("id=\"attachments-counts\"").doesNotContain("id=\"attachments-failed\"");
+            assertThat(place).doesNotExist();
+
+            useInstallationDirectory(browser, csrf);
+            assertThat(locations.active()).isNull();
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", place.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(locations.active()).isEqualTo(place.toString());
+        } finally {
+            useInstallationDirectory(browser, csrf);
+        }
+    }
+
+    @Test
+    @DisplayName("I0101-32: names that leave the folder or are not plain names (.., separators, a drive, upper case, a device name) are refused with the sentence of the rule, in English and in Korean; nothing is recorded and no folder appears")
+    void i0101_32_refusals() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        for (String name : new String[] {"..", "../escape", "a/b", "a\\b", "C:", "Archive", "con", "x.y", ""}) {
+            createPlace(browser, csrf, name);
+            assertThat(page(browser, "en")).as(name).contains("Use a plain name of lower-case letters");
+            assertThat(locations.active()).as(name).isNull();
+        }
+        createPlace(browser, csrf, "..");
+        assertThat(page(browser, "ko")).contains("영문 소문자, 숫자, 밑줄, 하이픈만 쓴 이름");
+        assertThat(BASE.resolve("escape")).doesNotExist();
+        assertThat(DIRECTORY.resolve("escape")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("I0101-33: a folder of that name that already exists and holds other files is refused (NOT_EMPTY) and left as it is")
+    void i0101_33_foreignFolder() throws Exception {
+        Path foreign = Files.createDirectories(DIRECTORY.resolve("locations").resolve("foreign-33"));
+        Path file = Files.writeString(foreign.resolve("notes.txt"), "mine");
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        createPlace(browser, csrf, "foreign-33");
+
+        assertThat(page(browser, "en")).contains("already exists and holds files that are not attachments");
+        assertThat(locations.active()).isNull();
+        assertThat(file).hasContent("mine");
+    }
+
+    @Test
+    @DisplayName("I0101-34 (runs where the file system can make a link): a place that is a link out of the attachment directory is refused and nothing is recorded")
+    void i0101_34_linkOutOfTheRoot() throws Exception {
+        Path outside = Files.createDirectories(BASE.resolve("outside-34"));
+        Files.createDirectories(DIRECTORY.resolve("locations"));
+        link(DIRECTORY.resolve("locations").resolve("link-34"), outside);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        createPlace(browser, csrf, "link-34");
+
+        assertThat(page(browser, "en")).contains("The server cannot use this directory");
+        assertThat(locations.active()).isNull();
+        try (var entries = Files.list(outside)) {
+            assertThat(entries).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I0101-35: the path of an allowed directory of local.yaml is still selected as before (compatibility), and the page shows the form of the new name with its rule and the folder, in English and in Korean")
+    void i0101_35_allowedDirectoryAndTheForm() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+        try {
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", ALTERNATE.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(locations.active()).isEqualTo(ALTERNATE.toString());
+        } finally {
+            useInstallationDirectory(browser, csrf);
+        }
+
+        String english = page(browser, "en");
+        assertThat(english).contains("action=\"/attachments/storage/new\"", "id=\"attachment-storage-name\"",
+                "maxlength=\"63\"", "pattern=\"[a-z0-9][a-z0-9_\\-]{0,62}\"", "New location name",
+                DIRECTORY.resolve("locations").toString());
+        assertThat(page(browser, "ko")).contains("새 저장 위치 이름", "만들고 사용");
+    }
+}
