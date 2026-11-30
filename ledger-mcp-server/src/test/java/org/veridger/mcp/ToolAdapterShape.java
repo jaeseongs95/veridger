@@ -97,7 +97,7 @@ final class ToolAdapterShape {
         if (element instanceof InvokeInstruction call) {
             String owner = call.owner().asInternalName().replace('/', '.');
             String name = call.name().stringValue();
-            if (!Objects.equals("<init>", name) && service.test(owner)) {
+            if (!"<init>".equals(name) && service.test(owner)) {
                 calls.add(simple(owner) + "." + name);
             }
         } else if (element instanceof InvokeDynamicInstruction dynamic) {
