@@ -2,21 +2,26 @@
 
 package org.veridger.admin.console;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The specifications of a project (filtered, paged) and the detail of one with its deliverables and recent history. */
 @Controller
@@ -32,14 +37,16 @@ public class SpecsController {
     private final DetailService details;
     private final Links links;
     private final SessionNames sessionNames;
+    private final StatusPanels statuses;
 
     public SpecsController(Choices choices, ListService lists, DetailService details, Links links,
-            SessionNames sessionNames) {
+            SessionNames sessionNames, StatusPanels statuses) {
         this.choices = choices;
         this.lists = lists;
         this.details = details;
         this.links = links;
         this.sessionNames = sessionNames;
+        this.statuses = statuses;
     }
 
     @GetMapping("/specs")
@@ -82,12 +89,37 @@ public class SpecsController {
      */
     @GetMapping("/specs/detail")
     String detail(@RequestParam("id") String id, Model model) {
+        model.addAllAttributes(specModel(id));
+        model.addAllAttributes(statuses.model("spec", id, null));
+        return "spec";
+    }
+
+    /** The owner moves the specification to another state (S-0008); a refusal shows the page again with the reason. */
+    @PostMapping("/specs/status")
+    String status(@RequestParam("id") String id, @RequestParam(required = false) Long version,
+            @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        var form = new StatusPanels.StatusForm("spec", id, version, to, reason, operationKey);
+        AdminHttpExceptionAdvice.recoverHtml(request, "spec", () -> {
+            Map<String, Object> model = new LinkedHashMap<>(specModel(id));
+            model.putAll(statuses.model("spec", id, form));
+            return model;
+        });
+        statuses.change(owner, form);
+        flash.addFlashAttribute("flashKey", "status.changed");
+        flash.addAttribute("id", id);
+        return "redirect:/specs/detail";
+    }
+
+    private Map<String, Object> specModel(String id) {
         var spec = details.spec(id);
         sessionNames.loadFor(Stream.of(Stream.of(spec.ownerActorId(), spec.createdBy(), spec.completedBy()),
                 spec.deliverables().stream().map(DetailService.DeliverableView::by),
                 spec.recentChanges().stream().map(DetailService.ChangeSummary::author)).flatMap(authors -> authors));
-        model.addAttribute("spec", spec);
-        model.addAttribute("relatedVersions", spec.relatedVersions());
-        return "spec";
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("spec", spec);
+        model.put("relatedVersions", spec.relatedVersions());
+        return model;
     }
 }

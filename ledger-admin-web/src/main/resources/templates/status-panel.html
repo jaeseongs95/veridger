@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<body>
+<!--/* The panel that changes the state of a record on its detail page (S-0008). Model: statusChoices, statusOperationKey, statusForm. */-->
+<section th:fragment="panel(choices)" id="status-change" class="card"
+         th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : @{/criteria/status(id=${choices.id()})}))">
+  <h2 th:text="#{status.title}">Change the state</h2>
+  <p class="hint">
+    <span th:text="#{status.current}">Current state</span>:
+    <span th:class="'badge badge-' + ${choices.state()}" th:text="${@labels.historyState(choices.entity(), choices.state())}">Open</span>
+  </p>
+  <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
+  <p th:if="${#lists.isEmpty(choices.targets())}" class="hint" th:text="#{status.none}">No other state.</p>
+  <form th:unless="${#lists.isEmpty(choices.targets())}" method="post" th:action="${action}" data-spa-anchor="status-change">
+    <input type="hidden" name="version" th:value="${choices.version()}">
+    <input type="hidden" name="operationKey" th:value="${statusOperationKey}">
+    <div class="form-field">
+      <label for="status-to" th:text="#{status.to}">New state</label>
+      <select id="status-to" name="to" required>
+        <option value="" th:text="#{status.select}">Select a state</option>
+        <option th:each="target : ${choices.targets()}" th:value="${target}"
+                th:selected="${statusForm != null and statusForm.to() == target}"
+                th:text="${target == choices.reopen()} ? #{status.reopenAs(${@labels.historyState(choices.entity(), target)})} : ${@labels.historyState(choices.entity(), target)}">State</option>
+      </select>
+    </div>
+    <div class="form-field">
+      <label for="status-reason" th:text="#{status.reason}">Reason</label>
+      <textarea id="status-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                th:text="${statusForm != null ? statusForm.reason() : ''}"></textarea>
+      <p class="hint" th:text="#{status.hint}">The reason is recorded in the history with your sign-in.</p>
+    </div>
+    <button type="submit" th:text="#{status.submit}">Change state</button>
+  </form>
+</section>
+</body>
+</html>

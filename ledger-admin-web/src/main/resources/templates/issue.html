@@ -92,6 +92,8 @@
     </div>
 
     <aside class="detail-aside">
+      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+
       <section id="project-versions" class="card compact-version-card">
         <div class="card-header">
           <h2 th:text="#{versions.related}">Related versions</h2>
@@ -99,7 +101,7 @@
           <a class="button secondary btn-sm" th:href="@{/projects/versions(project=${issue.projectId()})}"
              th:text="#{versions.title}">Project versions</a>
         </div>
-        <p th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the relationship.</p>
+        <p th:if="${formErrorDetail != null and statusFormFailed == null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the relationship.</p>
         <ul th:unless="${linkedVersions.isEmpty()}" class="version-links">
           <li th:each="v : ${linkedVersions}">
             <a th:href="@{/projects/versions/{id}(id=${v.id()},project=${issue.projectId()},kind='issue')}" th:text="${v.name()}">Version</a>

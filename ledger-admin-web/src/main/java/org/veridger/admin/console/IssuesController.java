@@ -14,6 +14,7 @@ import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
@@ -39,15 +40,17 @@ public class IssuesController {
     private final Links links;
     private final ProjectVersionService versions;
     private final SessionNames sessionNames;
+    private final StatusPanels statuses;
 
     public IssuesController(Choices choices, ListService lists, DetailService details,
-            Links links, ProjectVersionService versions, SessionNames sessionNames) {
+            Links links, ProjectVersionService versions, SessionNames sessionNames, StatusPanels statuses) {
         this.choices = choices;
         this.lists = lists;
         this.details = details;
         this.links = links;
         this.versions = versions;
         this.sessionNames = sessionNames;
+        this.statuses = statuses;
     }
 
     @GetMapping("/issues")
@@ -92,6 +95,7 @@ public class IssuesController {
     @GetMapping("/issues/{id}")
     String detail(@PathVariable("id") String id, Model model) {
         model.addAllAttributes(issueModel(id));
+        model.addAllAttributes(statuses.model("issue", id, null));
         return "issue";
     }
 
@@ -103,6 +107,23 @@ public class IssuesController {
         versions.changeIssueLink(id, name, !remove);
         flash.addFlashAttribute("flashKey", "versions.issueSaved");
         return "redirect:/issues/{id}#project-versions";
+    }
+
+    /** The owner moves the issue to another state (S-0008); a refusal shows the page again with the reason of it. */
+    @PostMapping("/issues/{id}/status")
+    String status(@PathVariable("id") String id, @RequestParam(required = false) Long version,
+            @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        var form = new StatusPanels.StatusForm("issue", id, version, to, reason, operationKey);
+        AdminHttpExceptionAdvice.recoverHtml(request, "issue", () -> {
+            Map<String, Object> model = new LinkedHashMap<>(issueModel(id));
+            model.putAll(statuses.model("issue", id, form));
+            return model;
+        });
+        statuses.change(owner, form);
+        flash.addFlashAttribute("flashKey", "status.changed");
+        return "redirect:/issues/{id}";
     }
 
     private Map<String, Object> issueModel(String id) {

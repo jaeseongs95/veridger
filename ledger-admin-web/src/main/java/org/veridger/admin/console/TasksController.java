@@ -2,10 +2,12 @@
 
 package org.veridger.admin.console;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
 import java.util.Objects;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.MilestoneAdminService;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.ListService;
@@ -48,15 +50,17 @@ public class TasksController {
     private final Links links;
     private final MilestoneAdminService milestones;
     private final SessionNames sessionNames;
+    private final StatusPanels statuses;
 
     public TasksController(Choices choices, ListService lists, DetailService details, Links links,
-            MilestoneAdminService milestones, SessionNames sessionNames) {
+            MilestoneAdminService milestones, SessionNames sessionNames, StatusPanels statuses) {
         this.choices = choices;
         this.lists = lists;
         this.details = details;
         this.links = links;
         this.milestones = milestones;
         this.sessionNames = sessionNames;
+        this.statuses = statuses;
     }
 
     @GetMapping("/tasks")
@@ -99,12 +103,37 @@ public class TasksController {
      */
     @GetMapping("/tasks/detail")
     String task(@RequestParam("id") String id, Model model) {
+        model.addAllAttributes(taskModel(id));
+        model.addAllAttributes(statuses.model("task", id, null));
+        return "task";
+    }
+
+    /** The owner moves the task to another state (S-0008); a refusal shows the page again with the reason. */
+    @PostMapping("/tasks/status")
+    String taskStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
+            @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        var form = new StatusPanels.StatusForm("task", id, version, to, reason, operationKey);
+        AdminHttpExceptionAdvice.recoverHtml(request, "task", () -> {
+            Map<String, Object> model = new LinkedHashMap<>(taskModel(id));
+            model.putAll(statuses.model("task", id, form));
+            return model;
+        });
+        statuses.change(owner, form);
+        flash.addFlashAttribute("flashKey", "status.changed");
+        flash.addAttribute("id", id);
+        return "redirect:/tasks/detail";
+    }
+
+    private Map<String, Object> taskModel(String id) {
         var task = details.task(id);
         sessionNames.loadFor(Stream.concat(Stream.of(task.ownerActorId(), task.createdBy(), task.completedBy()),
                 task.deliverables().stream().map(DetailService.DeliverableView::by)));
-        model.addAttribute("task", task);
-        model.addAttribute("relatedVersions", task.relatedVersions());
-        return "task";
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("task", task);
+        model.put("relatedVersions", task.relatedVersions());
+        return model;
     }
 
     @GetMapping("/criteria")
@@ -173,11 +202,36 @@ public class TasksController {
      */
     @GetMapping("/criteria/detail")
     String criterion(@RequestParam("id") String id, Model model) {
+        model.addAllAttributes(criterionModel(id));
+        model.addAllAttributes(statuses.model("criterion", id, null));
+        return "criterion";
+    }
+
+    /** The owner moves the release gate to another state (S-0008); a refusal shows the page again with the reason. */
+    @PostMapping("/criteria/status")
+    String criterionStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
+            @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        var form = new StatusPanels.StatusForm("criterion", id, version, to, reason, operationKey);
+        AdminHttpExceptionAdvice.recoverHtml(request, "criterion", () -> {
+            Map<String, Object> model = new LinkedHashMap<>(criterionModel(id));
+            model.putAll(statuses.model("criterion", id, form));
+            return model;
+        });
+        statuses.change(owner, form);
+        flash.addFlashAttribute("flashKey", "status.changed");
+        flash.addAttribute("id", id);
+        return "redirect:/criteria/detail";
+    }
+
+    private Map<String, Object> criterionModel(String id) {
         var criterion = details.criterion(id);
         sessionNames.loadFor(Stream.concat(Stream.of(criterion.createdBy()),
                 criterion.recentChanges().stream().map(DetailService.ChangeSummary::author)));
-        model.addAttribute("criterion", criterion);
-        model.addAttribute("relatedVersions", criterion.relatedVersions());
-        return "criterion";
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("criterion", criterion);
+        model.put("relatedVersions", criterion.relatedVersions());
+        return model;
     }
 }

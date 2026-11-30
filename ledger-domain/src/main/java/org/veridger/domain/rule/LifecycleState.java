@@ -21,6 +21,22 @@ public sealed interface LifecycleState extends Token
                 || ("COMPLETED".equals(from) && "ACTIVE".equals(to));
     }
 
+    /**
+     * An independent reviewer may undo a return of reported work while nobody has changed the record since: the move
+     * from the working state back to the reported state ({@code OPEN} to {@code RESOLVED}, {@code ACTIVE} to
+     * {@code COMPLETED}) or straight to {@code VERIFIED}. Whether the return stands is a fact of the history, not of
+     * the two names, so this only says which moves are candidates.
+     */
+    static boolean isReviewReversal(String from, String to) {
+        return ("OPEN".equals(from) && ("RESOLVED".equals(to) || "VERIFIED".equals(to)))
+                || ("ACTIVE".equals(from) && ("COMPLETED".equals(to) || "VERIFIED".equals(to)));
+    }
+
+    /** The reported state a return from {@code returned} left: {@code OPEN} came from {@code RESOLVED}, {@code ACTIVE} from {@code COMPLETED}. */
+    static String reportedStateOf(String returned) {
+        return "OPEN".equals(returned) ? "RESOLVED" : "COMPLETED";
+    }
+
     @Override
     default String token() {
         return name();

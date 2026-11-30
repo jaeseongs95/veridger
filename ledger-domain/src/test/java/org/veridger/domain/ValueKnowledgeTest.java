@@ -212,6 +212,26 @@ class ValueKnowledgeTest {
         Expect.invalid(() -> transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
     }
 
+    @Test
+    @DisplayName("DOM-S0007-01: the undoing of a return is a review decision, whatever the entity")
+    void reversalOfAReturnIsAReviewDecision() {
+        assertThat(LifecycleState.isReviewReversal("OPEN", "RESOLVED")).isTrue();
+        assertThat(LifecycleState.isReviewReversal("OPEN", "VERIFIED")).isTrue();
+        assertThat(LifecycleState.isReviewReversal("ACTIVE", "COMPLETED")).isTrue();
+        assertThat(LifecycleState.isReviewReversal("ACTIVE", "VERIFIED")).isTrue();
+        assertThat(LifecycleState.isReviewReversal("OPEN", "DISPUTED")).isFalse();
+        assertThat(LifecycleState.isReviewReversal("RESOLVED", "OPEN")).isFalse();
+        assertThat(LifecycleState.isReviewReversal("PLANNED", "VERIFIED")).isFalse();
+        assertThat(LifecycleState.isReviewReversal(null, "VERIFIED")).isFalse();
+        assertThat(LifecycleState.reportedStateOf("OPEN")).isEqualTo("RESOLVED");
+        assertThat(LifecycleState.reportedStateOf("ACTIVE")).isEqualTo("COMPLETED");
+
+        assertThat(transition("OPEN", "RESOLVED", Channel.REVIEWER).involvesVerification()).isTrue();
+        assertThat(transition("OPEN", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();
+        assertThat(transition("OPEN", "RESOLVED", Channel.AUTHOR).involvesVerification()).isFalse();
+        Expect.invalid(() -> transition("OPEN", "VERIFIED", Channel.AUTHOR));
+    }
+
     private static HistoryEntry transition(String from, String to, Channel channel) {
         return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.OWNER, channel.login(), ActorAssurance.DECLARED,
                 HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.TRANSITION, from, to, JsonDocument.EMPTY_OBJECT,

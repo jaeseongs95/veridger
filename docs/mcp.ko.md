@@ -128,6 +128,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 이슈 `RESOLVED → VERIFIED`, 명세·작업 `COMPLETED → VERIFIED` | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. 이슈는 산출물도 필요합니다. |
 | 출시 기준을 `MET` 또는 `NOT_MET`로 판정 | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. |
 | 이슈 `RESOLVED → OPEN`, 명세·작업·출시 기준 `COMPLETED → ACTIVE`로 재작업 반려 | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. |
+| 반려 뒤 검수자 외에는 아무도 기록을 바꾸지 않은 동안 자신의 반려 번복: 이슈 `OPEN → RESOLVED` 또는 `OPEN → VERIFIED`, 명세·작업 `ACTIVE → COMPLETED` 또는 `ACTIVE → VERIFIED`, 출시 기준 `ACTIVE → COMPLETED` | `ledger_review`에 `verify`, 근거, 독립 세션이 필요하며 반려와 같은 규칙입니다. 이력 행은 검수 결정입니다. 검수자 외의 편집·상태 변경·정정·산출물·관측 사례가 있으면 번복할 수 없고 작업자가 다시 보고해야 하며, 그 외에 `OPEN`·`ACTIVE`는 `VERIFIED`로 갈 수 없습니다. |
 | 작업 `VERIFIED → ACTIVE`와 같은 판정 철회 | `ledger_review`에 `verify`와 근거가 필요합니다. |
 | 판정 철회와 함께 명세·작업 취소 또는 이슈 기각·분쟁·병합 | `ledger_review`에 `verify`, 해당 항목의 수정 권한, 근거가 필요합니다. 병합은 양쪽 프로젝트를 확인합니다. |
 | 작성자가 검수 전 보고를 철회 | `ledger_transition`에 해당 항목의 수정 권한이 필요합니다. |

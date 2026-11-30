@@ -15,7 +15,14 @@ public sealed interface WriteResult {
 
     record TransitionResult(WriteStatus status, String entity, String id, String from, String to, long version,
             long historyId, String author, String login,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewReturn) implements WriteResult {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewReturn,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewReversal) implements WriteResult {
+
+        /** A result of an ordinary transition or of a return (no reversal). */
+        public TransitionResult(WriteStatus status, String entity, String id, String from, String to, long version,
+                long historyId, String author, String login, Boolean reviewReturn) {
+            this(status, entity, id, from, to, version, historyId, author, login, reviewReturn, null);
+        }
     }
 
     record RecordDeliverableResult(WriteStatus status, String targetEntity, String targetId, long deliverableId,
