@@ -65,8 +65,7 @@ class NoDriverTest {
         Outcome stop = tool.withServiceControl(new ScriptedServiceControl()).run(tmp.resolve("secrets-a"), null,
                 new RecordingOutput(), "stop-1x", "--unit-dir=" + units);
         // nothing of 1.x is in the directory: the command ran and said so (it is no refusal for the missing driver)
-        assertThat(stop.code()).doesNotContain(ErrorCode.DRIVER_NOT_CONFIGURED);
-        assertThat(stop.code()).isPresent();
+        assertThat(stop.code()).isPresent().get().isNotEqualTo(ErrorCode.DRIVER_NOT_CONFIGURED);
 
         Path secrets = tmp.resolve("secrets-b");
         Outcome secret = tool.withStandardInput("DBHUB_AUTH_TOKEN=" + AGENT + "\n").run(secrets, null, new RecordingOutput(),
