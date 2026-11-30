@@ -190,7 +190,7 @@ class InstallHookCliCommandTest {
         Path runner = tmp.resolve("call-" + System.nanoTime() + ".cmd");
         Files.writeString(runner, "@echo off\r\ncall \"" + command + "\" " + arguments + "\r\n", StandardCharsets.UTF_8);
         Process process = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), Charset.defaultCharset());
+        String output = process.inputReader(Charset.defaultCharset()).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
