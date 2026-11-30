@@ -753,7 +753,10 @@ class ReleaseSignatureScriptsTest {
         Matcher release = Pattern.compile("(?ms)^function Test-ReleaseVersion.*?^}").matcher(text);
         assertThat(sig.find()).as(script).isTrue();
         assertThat(release.find()).as(script).isTrue();
-        Path harness = Files.writeString(tmp.resolve("harness.ps1"), "$releaseSigningKey = '" + keys.aPublic + "'\r\n" + sig.group()
+        // the updater (SYSTEM) keeps the files of the signature check in its closed work folder, which is $work; the installers
+        // take a temporary file of the folder of the user that runs them and do not read it
+        Path harness = Files.writeString(tmp.resolve("harness.ps1"), "$releaseSigningKey = '" + keys.aPublic + "'\r\n"
+                + "$work = '" + tmp.toString().replace("'", "''") + "'\r\n" + sig.group()
                 + "\r\n" + release.group() + "\r\n"
                 + "$mode = $args[0]\r\n"
                 + "try {\r\n"
