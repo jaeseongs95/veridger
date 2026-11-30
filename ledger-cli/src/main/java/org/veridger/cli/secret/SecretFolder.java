@@ -2,6 +2,8 @@
 
 package org.veridger.cli.secret;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,7 +38,8 @@ import org.veridger.cli.FailureException;
  * are no secret of this directory and are kept outside every tree ({@code DeployLayout#attachmentKeyDirectory}).
  *
  * <p>The same table decides which option of a command line is refused ({@link #refusedOnCommandLine}): a secret is never
- * given as an option, so the names here are the one list of what a command line must not carry.
+ * given as an option, so the names here are the one list of what a command line must not carry. The value of an option is
+ * refused too when it is a JDBC URL with the password in it ({@link #carriesPassword}), whatever the option is called.
  */
 public enum SecretFolder {
 
@@ -70,6 +73,9 @@ public enum SecretFolder {
             .of("spring.security.oauth2.client.registration");
     /** The last element of the key of a client secret, in the uniform form of Spring Boot (lower case, no dash). */
     private static final String OIDC_SECRET_ELEMENT = "clientsecret";
+
+    private static final String JDBC_SCHEME = "jdbc:";
+    private static final String PASSWORD_PARAMETER = "password";
 
     private final String directory;
 
@@ -127,5 +133,68 @@ public enum SecretFolder {
             return Optional.of(OIDC_PREFIX + "<id>" + OIDC_SUFFIX);
         }
         return NAMED.keySet().stream().filter(name -> Objects.equals(ConfigurationPropertyName.of(name), given)).findFirst();
+    }
+
+    /**
+     * Whether a value is a JDBC URL that holds a password, so that the option it is given as must be refused whatever its name
+     * (the value is only looked at, never kept or reported). A URL is one that starts with {@code jdbc:} in any case, and it holds
+     * a password when
+     *
+     * <ul>
+     * <li>a parameter is named {@code password} (any case, blanks around the name ignored; the name is compared exactly, so
+     *     {@code passwordFile} and {@code passfile} are no password): the parameters of the form {@code ?name=value&name=value}
+     *     (PostgreSQL, https://jdbc.postgresql.org/documentation/use/ "Connecting to the Database": {@code ?user=fred&password=secret}) and
+     *     of the form {@code ;name=value;name=value} (SQL Server, {@code ;user=...;password=...}, and Derby and H2 in the same
+     *     form) are both read, the name is read after URL decoding;
+     * <li>the part after {@code //} up to the next {@code /}, {@code ?} or {@code ;} has user information with a password,
+     *     {@code user:password@host}.
+     * </ul>
+     */
+    public static boolean carriesPassword(String value) {
+        String url = value.strip();
+        return url.regionMatches(true, 0, JDBC_SCHEME, 0, JDBC_SCHEME.length())
+                && (hasPasswordParameter(url) || hasPasswordInUserInfo(url));
+    }
+
+    /** The first part is the URL up to its first parameter; each other part is {@code name=value}. */
+    private static boolean hasPasswordParameter(String url) {
+        String[] parts = url.split("[?&;]");
+        for (int i = 1; i < parts.length; i++) {
+            int equals = parts[i].indexOf('=');
+            if (equals >= 0 && PASSWORD_PARAMETER.equalsIgnoreCase(decoded(parts[i].substring(0, equals)).strip())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String decoded(String name) {
+        try {
+            return URLDecoder.decode(name, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformedEscape) {
+            // not a name that a driver can decode either: it is compared as written
+            return name;
+        }
+    }
+
+    private static boolean hasPasswordInUserInfo(String url) {
+        int slashes = url.indexOf("//");
+        if (slashes < 0) {
+            return false;
+        }
+        String rest = url.substring(slashes + 2);
+        int end = rest.length();
+        for (char delimiter : new char[] { '/', '?', ';' }) {
+            int at = rest.indexOf(delimiter);
+            end = at < 0 ? end : Math.min(end, at);
+        }
+        String authority = rest.substring(0, end);
+        int at = authority.lastIndexOf('@');
+        if (at < 0) {
+            return false;
+        }
+        String userInfo = authority.substring(0, at);
+        int colon = userInfo.indexOf(':');
+        return colon >= 0 && colon < userInfo.length() - 1;
     }
 }

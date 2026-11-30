@@ -22,8 +22,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * CLI-012: no command prints or logs a secret. The database password and the bearer token are in the secret store, the password
- * inside a JDBC URL is given to the commands as the setting it is (I0131-01: a secret is never an option of the command line, so the
- * two named secrets are no options any more), the commands run in the ways that print the most (refusals, the debug
+ * inside a JDBC URL is a setting of the operator's file (I0131-01, I0131-09: a secret is never an option of the command line, so
+ * none of the three is an option any more), the commands run in the ways that print the most (refusals, the debug
  * log of Spring Boot), and the captured standard streams, the logs and what the commands printed are searched for them.
  */
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
@@ -41,7 +41,11 @@ class OutputSecrecyTest {
         Path secrets = tmp.resolve("secrets");
         StoredSecrets.store(secrets, "common", "ledger.jdbc.password", PASSWORD);
         StoredSecrets.store(secrets, "mcp", "ledger.mcp.token", TOKEN);
-        return cli.withArguments("--ledger.jdbc.url=jdbc:postgresql://db.example/ledger?user=ledger&password=" + DSN_PASSWORD);
+        // the URL with a password in it is a setting of the operator's file, not an option: the runner refuses it on the command line
+        Path home = tmp.resolve("home");
+        StoredSecrets.settings(home, "ledger.jdbc.url: \"jdbc:postgresql://db.example/ledger?user=ledger&password=" + DSN_PASSWORD
+                + "\"\n");
+        return cli.withArguments("--ledger.secrets.home=" + home.toString().replace('\\', '/'));
     }
 
     private static void assertNoSecret(CapturedOutput captured, RecordingOutput output) {

@@ -34,7 +34,7 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 
 /**
- * I0131-01 .. I0131-05 (ARC-035, the CLI argument model; defect PG_LEDGER_MCP-I-0131): a secret is never given as an option of the
+ * I0131-01 .. I0131-05, I0131-09 and I0131-10 (ARC-035, the CLI argument model; defect PG_LEDGER_MCP-I-0131): a secret is never given as an option of the
  * command line. The runner refuses an option that names a secret of the product, in every spelling that Spring Boot binds to the same
  * name, before any command runs, and the refusal and everything printed hold the name of the secret and never its value. The
  * options with a dot that are no secret ({@code ledger.secrets.home}, a path) still pass. The tests name the new error code by its
@@ -72,6 +72,29 @@ class SecretOnCommandLineTest {
                 Arguments.of("Spring.Security.OAuth2.Client.Registration.Second.CLIENT_SECRET", OIDC),
                 // the JSON of settings that Spring Boot reads from the command line can carry every secret above
                 Arguments.of(JSON, JSON));
+    }
+
+    /** The password that nothing may print, store or put into an exception when it is inside a URL. */
+    private static final String URL_PASSWORD = "Url-Password-0123-unique";
+
+    /** An option (any name) whose value is a JDBC URL with a password in it. */
+    static Stream<Arguments> urlsWithPassword() {
+        return Stream.of(
+                Arguments.of("ledger.jdbc.url", "jdbc:postgresql://db.example/ledger?user=a&password=" + URL_PASSWORD),
+                Arguments.of("ledger.import.source.url", "jdbc:postgresql://db.example/old?PASSWORD=" + URL_PASSWORD),
+                Arguments.of("ledger.jdbc.url", "jdbc:postgresql://db.example/ledger?password=" + URL_PASSWORD + "&ssl=true"),
+                Arguments.of("some.other.setting", "JDBC:sqlserver://db.example:1433;databaseName=x;password=" + URL_PASSWORD),
+                Arguments.of("ledger.jdbc.url", "jdbc:h2:mem:x;user=a; Password =" + URL_PASSWORD),
+                Arguments.of("ledger.jdbc.url", "jdbc:postgresql://u:" + URL_PASSWORD + "@db.example/ledger"),
+                Arguments.of("jdbc-url", "jdbc:postgresql://db.example/ledger?user=a&password=" + URL_PASSWORD));
+    }
+
+    /** JDBC URLs (and one value that is no JDBC URL) without a password: they pass the runner. */
+    static Stream<String> urlsWithoutPassword() {
+        return Stream.of("jdbc:postgresql://db.example/ledger?user=x&ssl=true",
+                "jdbc:postgresql://db.example/ledger?user=x&passwordFile=/etc/veridger/pgpass",
+                "jdbc:sqlserver://db.example:1433;databaseName=x;user=a", "jdbc:postgresql://u@db.example/ledger",
+                "https://u:p@db.example/ledger?password=x");
     }
 
     private static String assignment(String option) {
@@ -150,6 +173,33 @@ class SecretOnCommandLineTest {
         String home = tmp.resolve("home").toString().replace('\\', '/');
 
         Outcome result = run(cli, output, "mcp-check", "--ledger.secrets.home=" + home, "--ledger.secrets.instance=other");
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.MCP_TOKEN_MISSING);
+    }
+
+    @ParameterizedTest(name = "[{index}] --{0}")
+    @MethodSource("urlsWithPassword")
+    @DisplayName("I0131-09 (ARC-035) an option of any name whose value is a JDBC URL with a password in it (?password=, &PASSWORD=, ;password=, user:password@) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing is stored, and the password is in no output, log or exception")
+    void aUrlWithAPasswordIsRefused(String option, String url, Cli cli, CapturedOutput captured) {
+        RecordingOutput output = new RecordingOutput();
+
+        Outcome result = run(cli, output, "secret-set", "ledger.mcp.token", "--stdin", "--" + option + "=" + url);
+
+        assertRefused(result, option);
+        assertThat(tmp.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token")).doesNotExist();
+        assertThat(captured.getAll()).doesNotContain(URL_PASSWORD);
+        assertThat(output.info()).doesNotContain(URL_PASSWORD);
+        for (Throwable cause = result.failure(); cause != null; cause = cause.getCause()) {
+            assertThat(String.valueOf(cause.getMessage())).doesNotContain(URL_PASSWORD);
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("urlsWithoutPassword")
+    @DisplayName("I0131-10 a JDBC URL without a password (?user=x&ssl=true, passwordFile=, ;user=, user without a password, a value that is no JDBC URL) passes the runner: mcp-check goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
+    void aUrlWithoutAPasswordPasses(String url, Cli cli) {
+        Outcome result = run(cli, new RecordingOutput(), "mcp-check", "--ledger.jdbc.url=" + url);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.MCP_TOKEN_MISSING);

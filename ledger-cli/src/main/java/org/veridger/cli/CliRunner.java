@@ -16,8 +16,8 @@ import org.veridger.cli.secret.SecretFolder;
 /**
  * Dispatches the first non-option argument to its {@link Command}. An option that is neither a Spring property (a dot in
  * its name), a Boot flag nor declared by the command is refused (UNKNOWN_OPTION), so a mistyped option never passes
- * silently. An option that names a secret of the product ({@link SecretFolder#refusedOnCommandLine}) is refused before any
- * command runs (SECRET_ON_COMMAND_LINE): a secret on the command line is visible in the process list and the shell history, so it
+ * silently. An option that names a secret of the product ({@link SecretFolder#refusedOnCommandLine}), or whose value is a JDBC URL
+ * with a password in it ({@link SecretFolder#carriesPassword}), is refused before any command runs (SECRET_ON_COMMAND_LINE): a secret on the command line is visible in the process list and the shell history, so it
  * enters only through {@code secret-set} and the secret store. A refusal is thrown as a {@link CliException}; Boot maps it to the
  * exit code ({@link CliExitCodeMapper}) and reports it ({@link CliFailureAnalyzer}).
  */
@@ -77,13 +77,26 @@ public class CliRunner implements ApplicationRunner {
     }
 
     /**
-     * The refusal names the secret and never the value: the value of the option is not read here, and the name that the
-     * message shows is the product's own name of the secret, not the text that was typed.
+     * The refusal names the secret (or the option, for a JDBC URL with a password) and never the value: a value is only looked at
+     * here, never kept, and the refusal carries no part of it.
      */
     private static void refuseSecrets(ApplicationArguments arguments) {
-        arguments.getOptionNames().stream().map(SecretFolder::refusedOnCommandLine).flatMap(Optional::stream).findFirst()
+        arguments.getOptionNames().stream().map(option -> refusedOption(arguments, option)).flatMap(Optional::stream).findFirst()
                 .ifPresent(name -> {
                     throw new UsageException(ErrorCode.SECRET_ON_COMMAND_LINE, name);
                 });
+    }
+
+    /**
+     * What the refusal names for an option: the secret that its name stands for, or, for an option of any other name, the option
+     * itself when its value is a JDBC URL with the password in it ({@link SecretFolder#carriesPassword}).
+     */
+    private static Optional<String> refusedOption(ApplicationArguments arguments, String option) {
+        Optional<String> named = SecretFolder.refusedOnCommandLine(option);
+        if (named.isPresent()) {
+            return named;
+        }
+        List<String> values = Optional.ofNullable(arguments.getOptionValues(option)).orElse(List.of());
+        return values.stream().anyMatch(SecretFolder::carriesPassword) ? Optional.of(option) : Optional.empty();
     }
 }

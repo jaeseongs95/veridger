@@ -69,4 +69,33 @@ class SecretOnCommandLineTest {
 
         assertThat(result.code()).contains(ErrorCode.DRIVER_NOT_CONFIGURED);
     }
+
+    @Test
+    @DisplayName("I0131-12 import-1x with a JDBC URL that holds a password as the value of an option (?password=, &PASSWORD=, ;password=, user:password@; the option may have any name) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing printed, the password in no output or exception; a URL without a password passes the runner")
+    void aUrlWithAPasswordIsRefusedByTheMigrationTool(Tool tool, CapturedOutput captured) {
+        String urlPassword = "Url-Password-0123-unique";
+        for (String[] line : List.of(
+                new String[] { "ledger.jdbc.url", "jdbc:postgresql://old.example/ledger?user=a&password=" + urlPassword },
+                new String[] { "some.other.setting", "jdbc:postgresql://old.example/ledger?PASSWORD=" + urlPassword },
+                new String[] { "ledger.jdbc.url", "jdbc:sqlserver://old.example:1433;databaseName=x;password=" + urlPassword },
+                new String[] { "ledger.jdbc.url", "jdbc:postgresql://u:" + urlPassword + "@old.example/ledger" })) {
+            RecordingOutput output = new RecordingOutput();
+
+            Outcome result = run(tool, output, "import-1x", "--verify-only", "--" + line[0] + "=" + line[1]);
+
+            assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+            // by name: the code is the one that the fix adds, so that the test runs (and fails) on the code before the fix
+            assertThat(result.code().map(ErrorKey::name)).contains("SECRET_ON_COMMAND_LINE");
+            assertThat(result.refusal().orElseThrow().arguments()).containsExactly(line[0]);
+            assertThat(output.info()).isEmpty();
+            assertThat(captured.getAll()).doesNotContain(urlPassword);
+            for (Throwable cause = result.failure(); cause != null; cause = cause.getCause()) {
+                assertThat(String.valueOf(cause.getMessage())).doesNotContain(urlPassword);
+            }
+        }
+
+        Outcome plain = run(tool, new RecordingOutput(), "import-1x", "--some.other.setting=jdbc:postgresql://old.example/ledger?user=x&ssl=true");
+
+        assertThat(plain.code()).contains(ErrorCode.DRIVER_NOT_CONFIGURED);
+    }
 }

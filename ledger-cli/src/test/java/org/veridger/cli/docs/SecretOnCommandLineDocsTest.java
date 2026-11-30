@@ -67,4 +67,14 @@ class SecretOnCommandLineDocsTest {
                 .allSatisfy(row -> assertThat(row).contains("`mcp-check [--url=<url>] [--oauth]`").contains("`secret-set ledger.mcp.token`")
                         .doesNotContain("--ledger.mcp.token"));
     }
+
+    @ParameterizedTest
+    @EnumSource(Language.class)
+    @DisplayName("I0131-13 the administration guide says in both languages that an option whose value is a JDBC URL with a password is refused too (the parameter password after ? or ;, or user:password@) and that the password is stored as ledger.jdbc.password")
+    void theAdministrationGuideTellsTheUrlRefusal(Language language) {
+        String text = Repository.read("docs/administration" + (language == Language.KO ? ".ko.md" : ".md"));
+
+        assertThat(text).contains("`?password=...`").contains("`;password=...`").contains("`user:password@host`")
+                .contains("`password`").contains("`ledger.jdbc.password`");
+    }
 }

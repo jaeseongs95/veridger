@@ -18,7 +18,8 @@
 비밀은 옵션으로 주지 않습니다. 제품의 비밀을 가리키는 옵션(`ledger.jdbc.password`, `ledger.mcp.token`,
 `ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, OpenID Connect 등록의 클라이언트 시크릿. Spring Boot가
 같은 이름으로 묶는 모든 표기 포함)과, 어떤 설정이든 실을 수 있는 옵션 `spring.application.json`은 명령을 실행하기 전에
-`SECRET_ON_COMMAND_LINE`(종료 코드 `2`)으로 거절하며 값은 출력하지 않습니다. 비밀은 `secret-set`(숨김 입력 또는 `--stdin`)으로 저장하고,
+`SECRET_ON_COMMAND_LINE`(종료 코드 `2`)으로 거절하며 값은 출력하지 않습니다. 값이 비밀번호가 든 JDBC URL인 옵션(이름이 `password`인 매개변수, 곧 `?password=...`나 `;password=...`, 또는 사용자 정보 `user:password@host`)은 옵션 이름과 상관없이 같은 방식으로 거절합니다. URL에는 비밀번호를 빼고 비밀번호는 `ledger.jdbc.password`로 저장합니다.
+비밀은 `secret-set`(숨김 입력 또는 `--stdin`)으로 저장하고,
 명령은 비밀 저장소에서 읽습니다.
 
 | 명령 | 구문 | 내용 |

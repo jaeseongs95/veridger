@@ -184,7 +184,12 @@ class DriverRegisterTest {
         RecordingOutput output = new RecordingOutput();
 
         // a URL of another DBMS: the PostgreSQL driver does not accept it
-        Outcome result = configured(cli, "jdbc:other://db.example/ledger?password=secret-value")
+        // the URL with a password in it is a setting of the operator's file: the runner refuses it as an option (I0131-09)
+        Path home = root.resolve("home");
+        StoredSecrets.settings(home, "ledger.jdbc.url: \"jdbc:other://db.example/ledger?password=secret-value\"\n");
+        Outcome result = cli.withArguments("--ledger.cli.driver.file=" + slashed(file),
+                        "--ledger.cli.driver.directory=" + slashed(drivers), "--ledger.secrets.home=" + slashed(home))
+                .asProcessUser("alice")
                 .run(root.resolve("secrets"), null, output, "driver-register", "--jar=" + jar, "--class=" + DRIVER);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
