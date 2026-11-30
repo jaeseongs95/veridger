@@ -6,11 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.Attachment;
@@ -21,6 +23,7 @@ import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 
 /**
@@ -143,5 +146,38 @@ class AttachmentRepositoryTest {
         })).isInstanceOf(DuplicateKeyException.class);
         assertThat(storages.current(attachmentId, 0)).hasValueSatisfying(
                 current -> assertThat(current.storageKey()).isEqualTo(StorageKey.of("8".repeat(32))));
+    }
+
+    /** T0014-07 (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
+    @Test
+    @DisplayName("T0014-07: the quota counters change by delta, move bytes from open to kept and refuse a negative value")
+    void t001407_theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
+        UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
+        QuotaCounters start = uploads.quotaCounters();
+
+        ctx.tx(() -> {
+            uploads.addStagingBytes(300L);
+            return null;
+        });
+        assertThat(uploads.quotaCounters()).isEqualTo(new QuotaCounters(start.stagingBytes() + 300L, start.keptBytes()));
+        ctx.tx(() -> {
+            uploads.moveStagingToKept(200L);
+            return null;
+        });
+        assertThat(uploads.quotaCounters())
+                .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
+
+        assertThatThrownBy(() -> ctx.tx(() -> {
+            uploads.addStagingBytes(-(start.stagingBytes() + 101L));
+            return null;
+        })).as("a counter below zero is refused by the CHECK of the schema").isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(uploads.quotaCounters()).as("and the refused change left nothing behind")
+                .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
+
+        ctx.tx(() -> {
+            uploads.setQuotaCounters(start);
+            return null;
+        });
+        assertThat(uploads.quotaCounters()).isEqualTo(start);
     }
 }

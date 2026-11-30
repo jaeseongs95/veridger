@@ -85,6 +85,8 @@ class UploadCompleteTest {
                 ctx.bean(AttachmentProperties.class), ctx.bean(StorageKeys.class),
                 ctx.bean(Clock.class));
 
+        UploadStagingRepository.QuotaCounters counters = ctx.bean(UploadStagingRepository.class).quotaCounters();
+
         assertThatThrownBy(() -> ctx.tx(() -> completing.completeUpload(actor, attachmentId, List.copyOf(closed))))
                 .as("the completion fails with an error; it never answers Finished with no files")
                 .isInstanceOf(LedgerException.class);
@@ -93,5 +95,7 @@ class UploadCompleteTest {
         assertThat(ctx.bean(AttachmentFileRepository.class).ofAttachment(attachmentId)).isEmpty();
         assertThat(Uploads.row(ctx, begun.files().get(0).uploadId()).state()).as("the first row was not completed for good")
                 .isEqualTo(UploadState.STAGING);
+        assertThat(ctx.bean(UploadStagingRepository.class).quotaCounters())
+                .as("T0014: the rolled back completion moved no bytes from the open uploads to the kept files").isEqualTo(counters);
     }
 }

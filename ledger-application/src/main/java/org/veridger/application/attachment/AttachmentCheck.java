@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.veridger.application.attachment.AttachmentMaintenanceService.KeyState;
 import org.veridger.application.attachment.AttachmentMaintenanceService.KeyUse;
+import org.veridger.application.attachment.AttachmentMaintenanceService.QuotaDrift;
 import org.veridger.application.attachment.AttachmentMaintenanceService.StoredEntry;
 import org.veridger.application.attachment.AttachmentStore.Content;
 import org.veridger.application.attachment.AttachmentStore.StoredFile;
@@ -35,12 +36,19 @@ public class AttachmentCheck {
             int quarantined,
             List<String> missing,
             List<String> damaged,
-            List<String> unreferenced) {
+            List<String> unreferenced,
+            long stagingBytesDrift,
+            long keptBytesDrift) {
 
         public Report {
             missing = List.copyOf(missing);
             damaged = List.copyOf(damaged);
             unreferenced = List.copyOf(unreferenced);
+        }
+
+        /** Whether a counter of the upload quota differed from the sum it counts (it is corrected unless the check only previews). */
+        public boolean quotaDrifted() {
+            return stagingBytesDrift != 0L || keptBytesDrift != 0L;
         }
 
         public boolean clean() {
@@ -146,6 +154,7 @@ public class AttachmentCheck {
         }
         damaged.removeAll(missing);
         List<String> unreferenced = maintenance.unreferencedAttachmentIds();
+        QuotaDrift quota = maintenance.reconcileQuota(move);
         return new Report(
                 attachmentIds.size(),
                 orphansQuarantined,
@@ -155,7 +164,9 @@ public class AttachmentCheck {
                 quarantined,
                 List.copyOf(missing),
                 List.copyOf(damaged),
-                unreferenced);
+                unreferenced,
+                quota.stagingBytes(),
+                quota.keptBytes());
     }
 
     /**

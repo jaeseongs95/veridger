@@ -30,6 +30,7 @@ import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -218,6 +219,7 @@ public class UploadService {
                     storageDirectory));
             begunFiles.add(new BegunFile(seq, uploadId, file.size(), file.sha256().hex()));
         }
+        uploads.addStagingBytes(totalDeclared);
         return new Begun(attachmentId, List.copyOf(begunFiles), AttachmentProperties.CHUNK_BYTES, expiresAt,
                 owner.value());
     }
@@ -270,13 +272,16 @@ public class UploadService {
             throw limitConflict("open-uploads",
                     "Author has too many open upload bundles (" + openBundles + ", max " + properties.maxOpenPerOwner() + ")");
         }
-        long declaredOpen = uploads.declaredOpenBytes();
+        // two counters of the gate row instead of a sum over every open upload and every kept file (V27); the application changes them
+        // in the transaction that changes the rows, the attachment check compares them with the sums
+        QuotaCounters counters = uploads.quotaCounters();
+        long declaredOpen = counters.stagingBytes();
         long stagingBudget = properties.stagingBudgetBytes().toBytes();
         if (addSaturating(declaredOpen, totalDeclared) > stagingBudget) {
             throw limitConflict("staging-budget",
                     "Staging upload budget exceeded (" + addSaturating(declaredOpen, totalDeclared) + " > " + stagingBudget + ")");
         }
-        long keptBytes = files.totalBytes();
+        long keptBytes = counters.keptBytes();
         long attachmentBudget = properties.attachmentBudgetBytes().toBytes();
         if (addSaturating(keptBytes, addSaturating(declaredOpen, totalDeclared)) > attachmentBudget) {
             throw limitConflict("attachment-budget",
@@ -475,6 +480,8 @@ public class UploadService {
             storages.insert(new AttachmentStorage(attachmentId, row.seq(), 0, row.storageKey(), row.keyId(), now,
                     row.storageDirectory()));
         }
+        // last statement: the gate row stays locked only until the commit that follows
+        uploads.moveStagingToKept(rows.stream().mapToLong(UploadStaging::declaredSize).sum());
         return finishedOf(attachmentId);
     }
 

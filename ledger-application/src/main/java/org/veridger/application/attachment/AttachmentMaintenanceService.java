@@ -20,6 +20,7 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Attachment;
@@ -51,6 +52,14 @@ public class AttachmentMaintenanceService {
 
     /** Storage key status plus replacement timestamp (populated when {@link KeyState#REPLACED}). */
     public record KeyUse(KeyState state, Instant replacedAt) {
+    }
+
+    /** Counter minus sum, in bytes, for the bytes of open uploads and for the bytes of kept files; both are 0 when they agree. */
+    public record QuotaDrift(long stagingBytes, long keptBytes) {
+
+        public boolean drifted() {
+            return stagingBytes != 0L || keptBytes != 0L;
+        }
     }
 
     /** One bundle file paired with its highest-rev storage copy; {@code file} or {@code current} is null if missing. */
@@ -96,9 +105,33 @@ public class AttachmentMaintenanceService {
         return uploads.completed(limit);
     }
 
+    /** Removes an expired open upload and releases the bytes that it held in the quota gate, in one transaction. */
     @Transactional
     public boolean removeExpired(String uploadId, Instant now) {
-        return uploads.deleteExpired(uploadId, now);
+        Optional<UploadStaging> row = uploads.findById(uploadId);
+        if (row.isEmpty() || !uploads.deleteExpired(uploadId, now)) {
+            return false;
+        }
+        uploads.addStagingBytes(-row.orElseThrow().declaredSize());
+        return true;
+    }
+
+    /**
+     * The counters of the quota gate against the sums of the rows they count. The gate is locked first, so every transaction that
+     * changed rows and counters has committed both or neither when the sums are read. With {@code correct} a difference is written
+     * back, otherwise it is only reported.
+     */
+    @Transactional
+    public QuotaDrift reconcileQuota(boolean correct) {
+        uploads.lockQuotaGate();
+        QuotaCounters counters = uploads.quotaCounters();
+        QuotaCounters actual = new QuotaCounters(uploads.declaredOpenBytes(), files.totalBytes());
+        QuotaDrift drift = new QuotaDrift(counters.stagingBytes() - actual.stagingBytes(),
+                counters.keptBytes() - actual.keptBytes());
+        if (correct && drift.drifted()) {
+            uploads.setQuotaCounters(actual);
+        }
+        return drift;
     }
 
     @Transactional

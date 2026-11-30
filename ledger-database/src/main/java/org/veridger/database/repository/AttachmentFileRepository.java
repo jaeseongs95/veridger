@@ -58,6 +58,7 @@ public class AttachmentFileRepository {
                 .query(MAPPER).list();
     }
 
+    /** The sum that the kept-bytes counter of the quota gate counts: a scan of every file, for the check that compares the two. */
     public long totalBytes() {
         return jdbc.sql("SELECT COALESCE(SUM(size_bytes), 0) FROM attachment_file")
                 .query(Long.class).single();
