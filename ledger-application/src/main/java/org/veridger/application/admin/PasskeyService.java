@@ -36,10 +36,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ul>
  * <li>{@link #issueCode}: the one-time enrolment code the owner asks for on the server ({@code passkey-code}); with the removal
- *     flag every live passkey is closed first (the reset of an owner who lost every passkey).</li>
+ *     flag every live passkey is closed first (the reset of an owner who lost every passkey); without it a live passkey
+ *     refuses the code, because the code could not be used to register anything.</li>
  * <li>{@link #spendCode}: the sign-in with a code (an enrolment session) spends it.</li>
- * <li>{@link #save}: a passkey that the WebAuthn registration made is stored (an existing one is left as it is: the history of
- *     a credential is never changed).</li>
+ * <li>{@link #save}: a passkey that the WebAuthn registration made is stored, only while no other passkey is live (one passkey
+ *     at a time); an existing one is left as it is: the history of a credential is never changed.</li>
  * <li>{@link #revoke}: one passkey is closed by a revocation row; the last live one is never closed here.</li>
  * </ul>
  *
@@ -53,6 +54,15 @@ import org.springframework.transaction.annotation.Transactional;
  * the counter {@code OWNER_AUDIT} and keeps it until the transaction ends: the second one waits for the first one's commit
  * and then reads what it wrote (READ COMMITTED). It is the only number of the transaction, so the order of the numbers of
  * {@code Counter} holds. A refusal (or any failure) rolls the audit row back with everything else.
+ *
+ * <p>One live passkey at most: {@link #save} of a new credential and {@link #issueCode} without the removal flag are refused
+ * with {@code PASSKEY_ALREADY_REGISTERED} while a passkey is live, and the refusal writes no row (not even an audit row). The
+ * check is made after the audit row has taken the lock described above, so two registrations at the same moment cannot both
+ * see "no live passkey": the second one waits, then sees the first one's credential and is refused. That lock needs no
+ * schema change and no foreign key or database-specific locking statement (the ANSI schema rule of this repository): it is the
+ * same row of {@code Counter} that already serializes every other owner operation on the passkeys. An installation that already
+ * holds several live passkeys keeps them (nothing is closed automatically and each still signs in); it is only refused a
+ * further registration, until the owner closes down to none with {@code passkey-code --remove-existing}.
  */
 @Service
 @Transactional
@@ -96,7 +106,10 @@ public class PasskeyService {
 
     /**
      * Issues a one-time code (the earlier unused one ends). With {@code removeExisting} every live passkey is closed first, in
-     * the same transaction; without it the live passkeys stay. Both are recorded in the owner's audit trail.
+     * the same transaction. Without it no passkey is touched, and a live passkey refuses the code: only one passkey may be
+     * registered, so the code could not be used and none is handed out. Both are recorded in the owner's audit trail.
+     *
+     * @throws AdminException PASSKEY_ALREADY_REGISTERED when no removal was asked for and a passkey is live
      */
     public IssuedCode issueCode(OwnerIdentity actor, boolean removeExisting) {
         Instant now = clock.instant();
@@ -104,6 +117,9 @@ public class PasskeyService {
         // the first write: it takes the row of the counter of the audit rows, which serializes the owner's operations on the
         // passkeys (see the class comment), so what follows reads what the operation before it committed
         audit.record(actor, OwnerAction.PASSKEY_CODE_ISSUED, PASSKEY_SUBJECT, "expires=" + expiresAt);
+        if (!removeExisting && passkeys.countLive() > 0) {
+            throw new AdminException(AdminCode.PASSKEY_ALREADY_REGISTERED, List.of());
+        }
         int closed = removeExisting ? passkeys.revokeAllLive(actor.value(), now) : 0;
         codes.expireOpen(now);
         String code = newCode();
@@ -128,7 +144,10 @@ public class PasskeyService {
     /**
      * Stores a passkey that the WebAuthn registration made and records who registered it. For an already-registered
      * credential id, the immutable {@code owner_passkey} row is never changed, while a higher WebAuthn
-     * {@code signatureCount} is persisted monotonically in {@code owner_passkey_counter} for clone/rollback detection.
+     * {@code signatureCount} is persisted monotonically in {@code owner_passkey_counter} for clone/rollback detection. A new
+     * credential is stored only while no passkey is live.
+     *
+     * @throws AdminException PASSKEY_ALREADY_REGISTERED when a passkey is live; nothing is written, not even an audit row
      */
     public void save(NewPasskey passkey, OwnerIdentity actor) {
         if (passkeys.exists(passkey.credentialId())) {
@@ -152,10 +171,15 @@ public class PasskeyService {
         String label = label(passkey.label());
         Instant now = clock.instant();
         String fingerprint = fingerprint(passkey.publicKey());
+        // the first write, as in issueCode and revoke: it takes the lock that serializes the owner's operations on the passkeys,
+        // so the count below is the count after every registration before this one; a refusal rolls the audit row back
+        audit.record(actor, OwnerAction.PASSKEY_REGISTERED, fingerprint, "label=" + label);
+        if (passkeys.countLive() > 0) {
+            throw new AdminException(AdminCode.PASSKEY_ALREADY_REGISTERED, List.of());
+        }
         passkeys.insert(new OwnerPasskey(passkey.credentialId(), passkey.userId(), passkey.publicKey(),
                 passkey.signatureCount(), passkey.uvInitialized(), passkey.backupEligible(), passkey.backupState(),
                 passkey.transports(), passkey.attestationObject(), label, fingerprint, actor.value(), now));
-        audit.record(actor, OwnerAction.PASSKEY_REGISTERED, fingerprint, "label=" + label);
     }
 
     /**

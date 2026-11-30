@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.veridger.admin.support.PasskeyCeremonies.loginBody;
+import static org.veridger.admin.support.PasskeyCeremonies.post;
+
+import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.EnrolmentCodes;
+import org.veridger.admin.support.PasskeyCeremonies;
+import org.veridger.admin.support.TestPasskeys;
+import org.veridger.application.admin.PasskeyService;
+import org.veridger.database.repository.PasskeyRepository;
+import org.veridger.domain.model.OwnerPasskey;
+import org.veridger.domain.model.PasskeyUser;
+import org.veridger.testing.SoftwarePasskey;
+import org.veridger.testing.TestOwners;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.util.MultiValueMap;
+
+/**
+ * The registration of the one passkey of the owner (S-0006, PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01), in a context whose
+ * database has no live passkey to begin with ({@link AdminTestInfrastructure#OWNER_PASSKEY_PROPERTY} is {@code false}): only one
+ * passkey may be live, so these tests cannot run where {@link TestPasskeys#OWNER} is registered. Every test starts from the reset
+ * of the owner's shell ({@code passkey-code --remove-existing}, whose code opens the enrolment session).
+ */
+@AdminTest
+class PasskeyRegistrationTest {
+
+    @DynamicPropertySource
+    static void withoutTheOwnerPasskey(DynamicPropertyRegistry registry) {
+        registry.add(AdminTestInfrastructure.OWNER_PASSKEY_PROPERTY, () -> "false");
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private PasskeyService passkeys;
+
+    @Autowired
+    private PasskeyRepository repository;
+
+    @Autowired
+    private EnrolmentCodes enrolmentCodes;
+
+    private static String unique() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
+    private static MultiValueMap<String, String> project(String id) {
+        return Form.of("id", id, "code", id.toUpperCase(java.util.Locale.ROOT), "title", "t");
+    }
+
+    private int count(String table) {
+        return jdbc.sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single();
+    }
+
+    /** The reset of the owner's shell and the sign-in with its code: an enrolment session with no live passkey. */
+    private Browser enrol() throws Exception {
+        Browser browser = new Browser(mvc);
+        browser.signInWithCode(passkeys.issueCode(TestOwners.OWNER, true).code()).andExpect(status().is3xxRedirection());
+        return browser;
+    }
+
+    /** A second enrolment session, with a code that was issued while no passkey was live (and so is still open). */
+    private Browser anotherEnrolment() throws Exception {
+        Browser browser = new Browser(mvc);
+        browser.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
+        return browser;
+    }
+
+    /** A passkey row as an installation from before the one-passkey rule has it: live, without the registration. */
+    private void legacy(SoftwarePasskey key, String label) {
+        PasskeyUser owner = passkeys.owner().orElseGet(() -> {
+            passkeys.saveOwner(new PasskeyUser(TestPasskeys.USER_ID, "owner", "Owner"));
+            return passkeys.owner().orElseThrow();
+        });
+        repository.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
+                key.attestationObject(TestPasskeys.RP_ID), label, PasskeyService.fingerprint(key.publicKey()), "legacy",
+                Instant.now()));
+    }
+
+    private void assertRefused(Browser enrolling, String path, String body, String language) throws Exception {
+        String csrf = enrolling.csrfOf("/passkeys");
+        enrolling.perform(post(enrolling, path, csrf, body).header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PASSKEY_ALREADY_REGISTERED"));
+    }
+
+    @Test
+    @DisplayName("PSK-ENR-04 (S-0006): with no live passkey the session of a one-time code registers one (label, audit row by code:enroll), the passkey signs in a browser that writes directly, and the only passkey cannot be closed (409 PASSKEY_LAST_KEY)")
+    void enr04_registerSignInAndTheOnlyOneIsKept() throws Exception {
+        Browser enrolling = enrol();
+        SoftwarePasskey added = new SoftwarePasskey();
+
+        PasskeyCeremonies.register(enrolling, added, "laptop");
+
+        assertThat(passkeys.live()).extracting(live -> live.label()).containsExactly("laptop");
+        assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED' AND detail = 'label=laptop'")
+                .query(String.class).list()).containsExactly("code:enroll");
+
+        Browser signedIn = PasskeyCeremonies.signIn(mvc, added);
+        String id = "e" + unique();
+        signedIn.perform(signedIn.form("/projects", project(id), signedIn.csrfOf("/projects")))
+                .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM project WHERE id = :id").param("id", id).query(Integer.class).single())
+                .isEqualTo(1);
+
+        Browser closing = Browser.signedIn(mvc);
+        closing.perform(closing.form("/passkeys/revoke", Form.of("credentialId", added.credentialId()),
+                closing.csrfOf("/passkeys")).accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PASSKEY_LAST_KEY"));
+        assertThat(passkeys.live()).extracting(live -> live.credentialId()).containsExactly(added.credentialId());
+    }
+
+    @Test
+    @DisplayName("PSK-ENR-06 (S-0006): while a passkey is live the registration endpoints answer 409 PASSKEY_ALREADY_REGISTERED (the options and the credential, in English and in Korean) and no row is added: no credential, counter or audit row")
+    void enr06_aSecondPasskeyIsRefusedAtTheEndpoints() throws Exception {
+        Browser first = enrol();
+        Browser second = anotherEnrolment();
+        PasskeyCeremonies.register(first, new SoftwarePasskey(), "only-one");
+        int passkeyRows = count("owner_passkey");
+        int counterRows = count("owner_passkey_counter");
+        int auditRows = count("owner_audit");
+        SoftwarePasskey other = new SoftwarePasskey();
+        String body = PasskeyCeremonies.registrationBody(other.registration("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                TestPasskeys.RP_ID, TestPasskeys.ORIGIN), "second");
+
+        assertRefused(second, "/webauthn/register/options", null, "en");
+        assertRefused(second, "/webauthn/register", body, "en");
+        assertRefused(second, "/webauthn/register/options", null, "ko");
+        String csrf = second.csrfOf("/passkeys");
+        second.perform(post(second, "/webauthn/register", csrf, body).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value(
+                        org.hamcrest.Matchers.containsString("하나만")));
+        second.perform(post(second, "/webauthn/register", csrf, body).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value(
+                        org.hamcrest.Matchers.containsString("Only one passkey")));
+
+        assertThat(count("owner_passkey")).isEqualTo(passkeyRows);
+        assertThat(count("owner_passkey_counter")).isEqualTo(counterRows);
+        assertThat(count("owner_audit")).isEqualTo(auditRows);
+        assertThat(passkeys.live()).extracting(live -> live.label()).containsExactly("only-one");
+    }
+
+    @Test
+    @DisplayName("PSK-ENR-07 (S-0006): the passkey page offers the Register button only while no passkey is live; otherwise it says that one passkey is allowed (English and Korean, enrolment session and owner session)")
+    void enr07_thePageShowsTheNoticeInsteadOfTheButton() throws Exception {
+        Browser empty = enrol();
+        Browser owner = Browser.signedIn(mvc);
+
+        String registering = empty.perform(empty.get("/passkeys")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        String ownerEmpty = owner.perform(owner.get("/passkeys")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+
+        assertThat(registering).contains("id=\"passkey-register\"").doesNotContain("passkey-only-one");
+        assertThat(ownerEmpty).doesNotContain("passkey-only-one").contains("ledger-cli passkey-code");
+
+        Browser second = anotherEnrolment();
+        PasskeyCeremonies.register(empty, new SoftwarePasskey(), "page-test");
+
+        for (Browser browser : new Browser[] {second, owner}) {
+            String english = browser.perform(browser.get("/passkeys").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String korean = browser.perform(browser.get("/passkeys").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(english).contains("id=\"passkey-only-one\"").contains("Only one passkey can be registered")
+                    .doesNotContain("id=\"passkey-register\"");
+            assertThat(korean).contains("id=\"passkey-only-one\"").contains("패스키는 하나만 등록할 수 있고")
+                    .doesNotContain("id=\"passkey-register\"");
+        }
+    }
+
+    @Test
+    @DisplayName("PSK-ENR-08 (S-0006): after the reset (passkey-code --remove-existing) the passkey registers again: the old one is closed (a revocation row, its credential row stays), the new one is the one live passkey and signs in")
+    void enr08_aNewPasskeyRegistersAfterTheReset() throws Exception {
+        Browser first = enrol();
+        SoftwarePasskey old = new SoftwarePasskey();
+        PasskeyCeremonies.register(first, old, "old");
+        int credentialRows = count("owner_passkey");
+
+        Browser again = enrol();
+        SoftwarePasskey replacement = new SoftwarePasskey();
+        PasskeyCeremonies.register(again, replacement, "replacement");
+
+        assertThat(passkeys.live()).extracting(live -> live.credentialId()).containsExactly(replacement.credentialId());
+        assertThat(passkeys.findLive(old.credentialId())).isEmpty();
+        assertThat(count("owner_passkey")).as("the closed credential row stays").isEqualTo(credentialRows + 1);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_passkey_revocation WHERE credential_id = :id")
+                .param("id", old.credentialId()).query(Integer.class).single()).isEqualTo(1);
+        PasskeyCeremonies.signIn(mvc, replacement);
+    }
+
+    @Test
+    @DisplayName("PSK-ENR-09 (S-0006): an installation that already holds two live passkeys keeps them: both sign in, a new registration is refused, one can be closed on the page, the last one cannot, and the registration is open again only after the reset")
+    void enr09_anInstallationWithTwoPasskeysKeepsThem() throws Exception {
+        passkeys.issueCode(TestOwners.OWNER, true);
+        SoftwarePasskey one = new SoftwarePasskey();
+        SoftwarePasskey two = new SoftwarePasskey();
+        legacy(one, "legacy-one");
+        legacy(two, "legacy-two");
+        Browser enrolling = anotherEnrolment();
+        int passkeyRows = count("owner_passkey");
+
+        PasskeyCeremonies.signIn(mvc, one);
+        PasskeyCeremonies.signIn(mvc, two);
+        assertRefused(enrolling, "/webauthn/register/options", null, "en");
+        assertThat(passkeys.live()).as("nothing is closed automatically").hasSize(2);
+        assertThat(count("owner_passkey")).isEqualTo(passkeyRows);
+
+        Browser owner = Browser.signedIn(mvc);
+        owner.perform(owner.form("/passkeys/revoke", Form.of("credentialId", one.credentialId()), owner.csrfOf("/passkeys")))
+                .andExpect(status().is3xxRedirection());
+        owner.perform(owner.form("/passkeys/revoke", Form.of("credentialId", two.credentialId()), owner.csrfOf("/passkeys"))
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PASSKEY_LAST_KEY"));
+        assertRefused(enrolling, "/webauthn/register/options", null, "en");
+        assertThat(passkeys.live()).extracting(live -> live.credentialId()).containsExactly(two.credentialId());
+
+        Browser reset = enrol();
+        PasskeyCeremonies.register(reset, new SoftwarePasskey(), "after-reset");
+        assertThat(passkeys.live()).extracting(live -> live.label()).containsExactly("after-reset");
+    }
+
+    @Test
+    @DisplayName("SEC-AW-01: WebAuthn signatureCount advances monotonically in V13 owner_passkey_counter and rejects rolled-back or cloned assertions")
+    void aw01_signCountRollbackIsRejectedWhileAdvancingCounterSucceeds() throws Exception {
+        Browser enrolling = enrol();
+        SoftwarePasskey hw = new SoftwarePasskey();
+        PasskeyCeremonies.register(enrolling, hw, "hw-key");
+
+        // First sign-in with signCount=10 succeeds and persists 10
+        Browser b1 = new Browser(mvc);
+        String c1 = b1.csrfOf("/login");
+        String ch1 = JsonPath.read(b1.perform(post(b1, "/webauthn/authenticate/options", c1, null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.challenge");
+        b1.perform(post(b1, "/login/webauthn", c1,
+                loginBody(hw.assertionWithSignCount(ch1, TestPasskeys.RP_ID, TestPasskeys.ORIGIN, 10))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true));
+        assertThat(passkeys.findLive(hw.credentialId()).orElseThrow().signatureCount()).isEqualTo(10L);
+
+        // Cloned/replayed assertion with signCount=10 (not greater than stored 10) must be rejected
+        Browser b2 = new Browser(mvc);
+        String c2 = b2.csrfOf("/login");
+        String ch2 = JsonPath.read(b2.perform(post(b2, "/webauthn/authenticate/options", c2, null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.challenge");
+        MvcResult replay = b2.perform(post(b2, "/login/webauthn", c2,
+                loginBody(hw.assertionWithSignCount(ch2, TestPasskeys.RP_ID, TestPasskeys.ORIGIN, 10)))).andReturn();
+        assertThat(replay.getResponse().getStatus()).isGreaterThanOrEqualTo(400);
+
+        // Advancing counter to signCount=11 succeeds and persists 11
+        Browser b3 = new Browser(mvc);
+        String c3 = b3.csrfOf("/login");
+        String ch3 = JsonPath.read(b3.perform(post(b3, "/webauthn/authenticate/options", c3, null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.challenge");
+        b3.perform(post(b3, "/login/webauthn", c3,
+                loginBody(hw.assertionWithSignCount(ch3, TestPasskeys.RP_ID, TestPasskeys.ORIGIN, 11))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true));
+        assertThat(passkeys.findLive(hw.credentialId()).orElseThrow().signatureCount()).isEqualTo(11L);
+    }
+}

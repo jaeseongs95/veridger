@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
-import org.veridger.application.admin.PasskeyService;
+import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -38,7 +38,7 @@ class NoClientLockTest {
     private MockMvc mvc;
 
     @Autowired
-    private PasskeyService passkeys;
+    private EnrolmentCodes enrolmentCodes;
 
     private ResultActions bearer(Browser browser, String token) throws Exception {
         return browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)
@@ -82,7 +82,7 @@ class NoClientLockTest {
         }
 
         bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
-        browser.signInWithCode(passkeys.issueCode(TestOwners.OWNER, false).code()).andExpect(status().is3xxRedirection())
+        browser.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/passkeys")));
         browser.perform(browser.get("/passkeys")).andExpect(status().isOk());
     }
