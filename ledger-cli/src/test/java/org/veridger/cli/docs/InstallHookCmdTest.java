@@ -355,7 +355,9 @@ class InstallHookCmdTest {
             env.put("CLAUDE_CODE_GIT_BASH_PATH", variable);
         }
         env.put("PATH", (pathFolder == null ? nothing : pathFolder).toString());
+        // a 64-bit child gets its ProgramFiles from ProgramW6432: both are set, or the real Program Files is back in the child
         env.put("ProgramFiles", programFiles.toString());
+        env.put("ProgramW6432", programFiles.toString());
         env.put("ProgramFiles(x86)", nothing.toString());
         env.put("LOCALAPPDATA", nothing.toString());
         Process process = builder.start();
