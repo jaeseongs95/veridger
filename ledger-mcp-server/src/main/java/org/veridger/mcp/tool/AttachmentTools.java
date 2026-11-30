@@ -5,7 +5,9 @@ package org.veridger.mcp.tool;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import java.util.List;
+import org.veridger.application.attachment.AttachmentChunkTransfer;
 import org.veridger.application.attachment.AttachmentFlow;
+import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.domain.error.ValidationException;
@@ -33,13 +35,19 @@ public class AttachmentTools implements ToolAdapter {
 
     private final AttachmentFlow flow;
 
+    private final AttachmentChunkTransfer chunks;
+
+    private final AttachmentTransferProperties transfer;
+
     private final AttachmentDownloadTickets downloads;
 
     private final AttachmentUploadTickets uploads;
 
-    public AttachmentTools(AttachmentFlow flow, AttachmentDownloadTickets downloads,
-            AttachmentUploadTickets uploads) {
+    public AttachmentTools(AttachmentFlow flow, AttachmentChunkTransfer chunks, AttachmentTransferProperties transfer,
+            AttachmentDownloadTickets downloads, AttachmentUploadTickets uploads) {
         this.flow = flow;
+        this.chunks = chunks;
+        this.transfer = transfer;
         this.downloads = downloads;
         this.uploads = uploads;
     }
@@ -51,7 +59,7 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_purpose", required = false) String purpose,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.begun(flow.begin(_hostAttestation, beginCommand(operationKey, files, purpose)),
-                uploads);
+                uploads, transfer.url());
     }
 
     @McpTool(name = "artifact_chunk", description = "tool.artifact_chunk", generateOutputSchema = true)
@@ -61,7 +69,7 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_data", required = true) String data,
             @McpToolParam(description = "param.artifact_chunk_sha256", required = true) String chunkSha256,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return AttachmentOutputs.of(flow.chunk(_hostAttestation, uploadId, sequence, data, chunkSha256));
+        return AttachmentOutputs.of(chunks.chunk(_hostAttestation, uploadId, sequence, data, chunkSha256));
     }
 
     @McpTool(name = "artifact_finish", description = "tool.artifact_finish", generateOutputSchema = true)
@@ -85,7 +93,7 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_seq", required = false) Integer seq,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.download(flow.requestDownload(_hostAttestation, attachmentId, seq), attachmentId,
-                downloads);
+                downloads, transfer.url());
     }
 
     @McpTool(name = "artifact_download_chunk", description = "tool.artifact_download_chunk",

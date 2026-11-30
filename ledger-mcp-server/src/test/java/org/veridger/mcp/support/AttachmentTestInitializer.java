@@ -27,7 +27,8 @@ import org.springframework.util.unit.DataSize;
  * Gives a test context of the server what every installation has: an attachment directory and a key directory (two folders of a
  * temporary folder of their own, never inside each other), one key file made by {@link AttachmentKeys#create()} (a random 256-bit
  * key, private to the account of the test), and the settings {@code ledger.attachments.directory}, {@code key-directory} and
- * {@code active-key-id} that name them. Without the directory setting the attachments (and their five tools) do not exist; with it
+ * {@code active-key-id} that name them. It also turns on {@code ledger.attachments.transfer.mcp-chunks} with the lowest priority of all
+ * (the tests move bytes through {@code artifact_chunk}; a test class can still say otherwise). Without the directory setting the attachments (and their five tools) do not exist; with it
  * the server runs the start check of the attachments like a deployed one, which is why the key is made before the context starts.
  * The temporary folder is removed when the context closes. Used as {@code initializers} of the test annotations of the server, next to
  * the {@link org.veridger.testing.database.TestSchemaInitializer}, so the contexts that share a configuration share the folders.
@@ -50,6 +51,8 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
                 Map.of(McpTestSettings.ATTACHMENTS_DIRECTORY, directory.toString(),
                         McpTestSettings.ATTACHMENTS_KEY_DIRECTORY, keyDirectory.toString(),
                         McpTestSettings.ATTACHMENTS_ACTIVE_KEY_ID, keyId)));
+        context.getEnvironment().getPropertySources().addLast(new MapPropertySource("ledger-test-attachments-transfer",
+                Map.of(McpTestSettings.ATTACHMENTS_MCP_CHUNKS, "true")));
         context.addApplicationListener(event -> {
             if (event instanceof ContextClosedEvent closed && closed.getApplicationContext() == context) {
                 remove(root);

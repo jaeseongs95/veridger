@@ -45,7 +45,7 @@ class AttachmentCatalogTest {
         return Stream.of(
                 new Expected("artifact_begin", List.of("operationKey", "files", "purpose"),
                         List.of("operationKey", "files"),
-                        List.of("attachmentId", "files", "maxChunkBytes", "expiresAt")),
+                        List.of("attachmentId", "files", "maxChunkBytes", "expiresAt", "transferUrl")),
                 new Expected("artifact_chunk", List.of("uploadId", "sequence", "data", "chunkSha256"),
                         List.of("uploadId", "sequence", "data", "chunkSha256"), List.of("sequence", "received")),
                 new Expected("artifact_finish", List.of("attachmentId"), List.of("attachmentId"),
@@ -55,7 +55,7 @@ class AttachmentCatalogTest {
                                 "sha256", "expiresAt", "received", "sequence", "files")),
                 new Expected("artifact_read", List.of("attachmentId", "seq"), List.of("attachmentId"),
                         List.of("attachmentId", "seq", "fileName", "mediaType", "size", "sha256",
-                                "downloadTicket", "expiresAt")),
+                                "downloadTicket", "expiresAt", "transferUrl")),
                 new Expected("artifact_download_chunk", List.of("downloadTicket", "offsetBytes", "maxBytes"),
                         List.of("downloadTicket", "offsetBytes"),
                         List.of("attachmentId", "seq", "offsetBytes", "totalBytes", "size", "data", "mediaType",
@@ -152,7 +152,7 @@ class AttachmentCatalogTest {
         assertThat(beginInput.properties().get("operationKey").description()).contains("Required");
         assertThat(chunk).contains("262144", "attachments-upload send",
                 "ARTIFACT_BUSY", "retry the same chunk later");
-        assertThat(finish).contains("ARTIFACT_INCOMPLETE", "resume with artifact_status and artifact_chunk",
+        assertThat(finish).contains("ARTIFACT_INCOMPLETE", "rerun attachments-upload send",
                 "ARTIFACT_HASH_MISMATCH", "bytes are kept until expiry", "attachment_id");
     }
 
@@ -203,7 +203,8 @@ class AttachmentCatalogTest {
         for (String code : List.of("ARTIFACT_UNSUPPORTED_PURPOSE", "ARTIFACT_NOT_FOUND", "ARTIFACT_EXPIRED",
                 "ARTIFACT_CHUNK_CONFLICT", "ARTIFACT_BUSY", "ARTIFACT_INCOMPLETE", "ARTIFACT_OPERATION_CONFLICT",
                 "ARTIFACT_LIMIT", "ARTIFACT_HASH_MISMATCH", "CHUNK_HASH_MISMATCH", "ARTIFACT_CORRUPTED",
-                "ARTIFACT_STORAGE_FULL", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR")) {
+                "ARTIFACT_STORAGE_FULL", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR",
+                "ARTIFACT_MCP_CHUNK_DISABLED")) {
             String key = "error." + code;
             assertThat(english.containsKey(key)).as(key + " in English").isTrue();
             assertThat(korean.containsKey(key)).as(key + " in Korean").isTrue();

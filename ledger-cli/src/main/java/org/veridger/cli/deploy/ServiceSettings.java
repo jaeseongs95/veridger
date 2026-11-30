@@ -40,7 +40,23 @@ final class ServiceSettings {
         StringBuilder yaml = head(p.mcpPort());
         Text.line(yaml, "  mcp:");
         hosts(yaml, p.mcpHost());
+        transferUrl(yaml, p.mcpHost());
         return yaml.toString();
+    }
+
+    /**
+     * The address of the server for the transfer of the attachments, so that {@code artifact_begin} and {@code artifact_read} give it to
+     * the client ({@code ledger-cli attachments-upload send} and {@code attachments-download} then need no {@code --url}): the name of the
+     * operator's reverse proxy over https, which is what that name is (the proxy brings the certificate). Nothing is written without a name:
+     * the server then gives no address and the client uses its own {@code --url} or the local server.
+     */
+    private static void transferUrl(StringBuilder yaml, String mcpHost) {
+        if (mcpHost == null) {
+            return;
+        }
+        Text.line(yaml, "  attachments:");
+        Text.line(yaml, "    transfer:");
+        Text.line(yaml, "      url: " + Text.quoted("https://" + mcpHost));
     }
 
     static String admin(DeployParameters p) {

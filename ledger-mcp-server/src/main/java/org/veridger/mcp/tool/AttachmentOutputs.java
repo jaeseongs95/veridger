@@ -29,13 +29,18 @@ public final class AttachmentOutputs {
         }
     }
 
-    /** What {@code artifact_begin} answers for a bundle upload. */
+    /**
+     * What {@code artifact_begin} answers for a bundle upload. {@code transferUrl} is the address of this server for the
+     * {@code ledger-cli attachments-upload send} that follows ({@code ledger.attachments.transfer.url}); it is null when the
+     * server does not know its address, and then the client gives {@code --url} or uses the local server.
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Begun(
             @JsonProperty("attachmentId") String attachmentId,
             @JsonProperty("files") List<BegunFile> files,
             @JsonProperty("maxChunkBytes") long maxChunkBytes,
-            @JsonProperty("expiresAt") Instant expiresAt) {
+            @JsonProperty("expiresAt") Instant expiresAt,
+            @JsonProperty("transferUrl") String transferUrl) {
     }
 
     /** What {@code artifact_chunk} answers: the number of the chunk and the plain bytes the upload holds now. */
@@ -81,7 +86,10 @@ public final class AttachmentOutputs {
             @JsonProperty("files") List<KeptFile> files) {
     }
 
-    /** A single-file plan for the local client. It carries no content or server path. */
+    /**
+     * A single-file plan for the local client. It carries no content or server path. {@code transferUrl} is as in {@link Begun}: the
+     * address for the {@code ledger-cli attachments-download} that follows, or null.
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Download(
             @JsonProperty("attachmentId") String attachmentId,
@@ -91,7 +99,8 @@ public final class AttachmentOutputs {
             @JsonProperty("size") long size,
             @JsonProperty("sha256") String sha256,
             @JsonProperty("downloadTicket") String downloadTicket,
-            @JsonProperty("expiresAt") Instant expiresAt) {
+            @JsonProperty("expiresAt") Instant expiresAt,
+            @JsonProperty("transferUrl") String transferUrl) {
         @Override
         public String toString() {
             return "Download[attachmentId=" + attachmentId + ", seq=" + seq + ", expiresAt=" + expiresAt + "]";
@@ -111,27 +120,32 @@ public final class AttachmentOutputs {
             @JsonProperty("fileName") String fileName) {
     }
 
-    public static Begun of(UploadCommands.Begun begun, Function<UploadCommands.BegunFile, String> uploadTickets) {
+    public static Begun of(UploadCommands.Begun begun, Function<UploadCommands.BegunFile, String> uploadTickets,
+            String transferUrl) {
         return new Begun(
                 begun.attachmentId(),
                 begun.files().stream().map(f -> new BegunFile(f.seq(), f.uploadId(), uploadTickets.apply(f))).toList(),
                 begun.maxChunkBytes(),
-                begun.expiresAt());
+                begun.expiresAt(),
+                transferUrl);
     }
 
-    /** The answer of {@code artifact_begin}: one upload ticket per file, signed for the author that owns the upload. */
-    public static Begun begun(UploadCommands.Begun begun, AttachmentUploadTickets uploads) {
+    /**
+     * The answer of {@code artifact_begin}: one upload ticket per file, signed for the author that owns the upload, and the address
+     * of this server for the transfer (null when the server does not know it).
+     */
+    public static Begun begun(UploadCommands.Begun begun, AttachmentUploadTickets uploads, String transferUrl) {
         return of(begun, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(), file.size(),
-                file.sha256(), begun.expiresAt()).value());
+                file.sha256(), begun.expiresAt()).value(), transferUrl);
     }
 
-    /** The answer of {@code artifact_read}: the facts of the file and a download ticket for the reader. */
+    /** The answer of {@code artifact_read}: the facts of the file, a download ticket for the reader and the address of this server. */
     public static Download download(AttachmentFlow.DownloadMetadata metadata, String attachmentId,
-            AttachmentDownloadTickets downloads) {
+            AttachmentDownloadTickets downloads, String transferUrl) {
         var file = metadata.file();
         var ticket = downloads.issue(metadata.reader().value(), attachmentId, file.seq());
         return new Download(attachmentId, file.seq(), file.fileName(), file.mediaType(), file.size(), file.sha256(),
-                ticket.value(), ticket.expiresAt());
+                ticket.value(), ticket.expiresAt(), transferUrl);
     }
 
     /** The answer of {@code artifact_download_chunk}: the page, its bytes in base64. */
