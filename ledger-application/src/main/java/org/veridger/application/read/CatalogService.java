@@ -51,6 +51,10 @@ public class CatalogService {
 
     public record VersionView(String name, String description) {}
 
+    /** A project as listed with its versions; {@code versions} is {@code null} when the list was asked without them. */
+    public record ProjectListing(ProjectView project, List<VersionView> versions) {
+    }
+
     /** A code as listed; {@code direction} is how a relation of the code keeps its two ends (CANONICAL outside RELATION_KIND). */
     public record CodeView(String group, String code, String nameKo, String nameEn, String descriptionKo,
             String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
@@ -73,6 +77,20 @@ public class CatalogService {
         return versions.list(projects.stream().map(ProjectView::id).toList()).stream()
                 .collect(Collectors.groupingBy(ProjectVersionRepository.Entry::projectId,
                         Collectors.mapping(v -> new VersionView(v.name(), v.description()), Collectors.toList())));
+    }
+
+    /**
+     * One page of projects, each with its versions when {@code includeVersions} is true (a project without a version has an
+     * empty list) and with {@code null} versions otherwise, also when it is {@code null}.
+     */
+    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeVersions) {
+        Page<ProjectView> page = projects(q);
+        Map<String, List<VersionView>> byProject = Boolean.TRUE.equals(includeVersions)
+                ? versionsByProject(page.items()) : null;
+        List<ProjectListing> listed = page.items().stream()
+                .map(p -> new ProjectListing(p, byProject == null ? null : byProject.getOrDefault(p.id(), List.of())))
+                .toList();
+        return new Page<>(listed, page.truncated(), page.nextCursor(), page.matchingCount());
     }
 
     public String projectName(ProjectId id) {

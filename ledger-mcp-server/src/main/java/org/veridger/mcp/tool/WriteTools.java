@@ -73,6 +73,11 @@ public class WriteTools implements ToolAdapter {
         return value == null ? Patch.absent() : Patch.set(value);
     }
 
+    /** The operations of a {@code ledger_batch} call as the application takes them; a missing entry stays missing. */
+    private static List<BatchOpInput> batchInputs(List<BatchOp> ops, String defaultReason) {
+        return ops.stream().map(op -> op == null ? null : op.toInput(defaultReason)).toList();
+    }
+
     @McpTool(name = "ledger_issue_save", description = "tool.ledger_issue_save", generateOutputSchema = true)
     public WriteOutputs.Saved saveIssue(
             @McpToolParam(description = "field.project_id", required = false) String project_id,
@@ -258,8 +263,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.batch_default_reason", required = false) String default_reason,
             @McpToolParam(description = "param.batch_operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        List<BatchOpInput> inputs = ops.stream().map(op -> op == null ? null : op.toInput(default_reason)).toList();
-        return WriteOutputs.of(batch.batch(_hostAttestation, operationKey, inputs));
+        return WriteOutputs.of(batch.batch(_hostAttestation, operationKey, batchInputs(ops, default_reason)));
     }
 
     @McpTool(name = "ledger_review", description = "tool.ledger_review", generateOutputSchema = true)

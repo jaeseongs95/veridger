@@ -4,14 +4,12 @@ package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
-import java.util.Base64;
 import java.util.List;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -52,13 +50,8 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_files", required = true) List<BeginFileInput> files,
             @McpToolParam(description = "param.artifact_purpose", required = false) String purpose,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        List<UploadCommands.BeginFile> commandFiles = files == null ? null : files.stream()
-                .map(f -> f == null ? null : new UploadCommands.BeginFile(f.fileName(), f.mediaType(), f.size(), f.sha256()))
-                .toList();
-        UploadCommands.Begun begun = flow.begin(_hostAttestation,
-                new UploadCommands.Begin(operationKey, commandFiles, purpose));
-        return AttachmentOutputs.of(begun, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(),
-                file.size(), file.sha256(), begun.expiresAt()).value());
+        return AttachmentOutputs.begun(flow.begin(_hostAttestation, beginCommand(operationKey, files, purpose)),
+                uploads);
     }
 
     @McpTool(name = "artifact_chunk", description = "tool.artifact_chunk", generateOutputSchema = true)
@@ -68,11 +61,7 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_data", required = true) String data,
             @McpToolParam(description = "param.artifact_chunk_sha256", required = true) String chunkSha256,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        if (sequence == null) {
-            throw ValidationException.invalid("sequence", ValidationReason.REQUIRED);
-        }
-        return AttachmentOutputs.of(flow.chunk(_hostAttestation,
-                new UploadCommands.Chunk(uploadId, sequence, data, chunkSha256)));
+        return AttachmentOutputs.of(flow.chunk(_hostAttestation, uploadId, sequence, data, chunkSha256));
     }
 
     @McpTool(name = "artifact_finish", description = "tool.artifact_finish", generateOutputSchema = true)
@@ -87,10 +76,6 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_status_upload_id", required = false) String uploadId,
             @McpToolParam(description = "param.artifact_status_attachment_id", required = false) String attachmentId,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        if ((uploadId == null) == (attachmentId == null)) {
-            throw ValidationException.invalid("uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "uploadId",
-                    "attachmentId");
-        }
         return AttachmentOutputs.of(flow.status(_hostAttestation, uploadId, attachmentId));
     }
 
@@ -99,12 +84,8 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_attachment_id", required = true) String attachmentId,
             @McpToolParam(description = "param.artifact_seq", required = false) Integer seq,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        int fileSeq = seq == null ? 0 : seq;
-        var metadata = flow.downloadMetadata(_hostAttestation, attachmentId, fileSeq);
-        var file = metadata.file();
-        var ticket = downloads.issue(metadata.reader().value(), attachmentId, fileSeq);
-        return new AttachmentOutputs.Download(attachmentId, file.seq(), file.fileName(), file.mediaType(),
-                file.size(), file.sha256(), ticket.value(), ticket.expiresAt());
+        return AttachmentOutputs.download(flow.requestDownload(_hostAttestation, attachmentId, seq), attachmentId,
+                downloads);
     }
 
     @McpTool(name = "artifact_download_chunk", description = "tool.artifact_download_chunk",
@@ -114,15 +95,23 @@ public class AttachmentTools implements ToolAdapter {
             @McpToolParam(description = "param.artifact_offset_bytes", required = true) Long offsetBytes,
             @McpToolParam(description = "param.artifact_max_bytes", required = false) Integer maxBytes,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        if (offsetBytes == null) {
-            throw ValidationException.invalid("offsetBytes", ValidationReason.REQUIRED);
-        }
+        return AttachmentOutputs.downloadChunk(
+                flow.readWithTicket(offsetBytes, maxBytes, () -> ticketedRead(downloadTicket)));
+    }
+
+    /** The files of an {@code artifact_begin} call as the application takes them; a missing list or entry stays missing. */
+    private static UploadCommands.Begin beginCommand(String operationKey, List<BeginFileInput> files, String purpose) {
+        List<UploadCommands.BeginFile> commandFiles = files == null ? null : files.stream()
+                .map(f -> f == null ? null : new UploadCommands.BeginFile(f.fileName(), f.mediaType(), f.size(), f.sha256()))
+                .toList();
+        return new UploadCommands.Begin(operationKey, commandFiles, purpose);
+    }
+
+    /** What the download ticket says, or the failure of a ticket that is not live (the ticket is signed by this server). */
+    private AttachmentFlow.TicketedRead ticketedRead(String downloadTicket) {
         var claims = downloads.verify(downloadTicket)
                 .orElseThrow(() -> ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH,
                         "a live download ticket"));
-        int pageBytes = maxBytes == null ? 262_144 : maxBytes;
-        var page = flow.read(AuthorId.of(claims.author()), claims.attachmentId(), claims.seq(), offsetBytes, pageBytes);
-        return new AttachmentOutputs.DownloadChunk(page.attachmentId(), page.seq(), page.offsetBytes(), page.totalBytes(),
-                page.size(), Base64.getEncoder().encodeToString(page.data()), page.mediaType(), page.fileName());
+        return new AttachmentFlow.TicketedRead(claims.author(), claims.attachmentId(), claims.seq());
     }
 }

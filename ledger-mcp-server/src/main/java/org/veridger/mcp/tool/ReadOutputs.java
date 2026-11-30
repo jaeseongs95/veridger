@@ -14,6 +14,7 @@ import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.GetService;
+import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.ListService;
 import org.veridger.application.read.Page;
@@ -260,6 +261,10 @@ public final class ReadOutputs {
         return new Items<>(page.items().stream().map(view).toList(), page.truncated(), page.nextCursor());
     }
 
+    public static Got got(GetWithDetailsService.Detailed detailed) {
+        return got(detailed.result(), detailed.details());
+    }
+
     public static Got got(GetService.Result result, DetailService.Details details) {
         return new Got(result.items().stream().map(i -> new GotItem(i.entity(), i.id(), i.state(), i.version(),
                 i.projectId(), i.mergedInto())).toList(), result.notFound(),
@@ -326,6 +331,12 @@ public final class ReadOutputs {
                 h.correctsId(), h.operationKey(), h.sourceRef(), h.attachmentId());
     }
 
+    /** The view of a history row for a call that asked, or did not ask ({@code null} is not), for {@code before_data}. */
+    public static Function<HistoryService.HistoryView, History> historyView(Boolean includeBefore) {
+        boolean withBefore = Boolean.TRUE.equals(includeBefore);
+        return row -> history(row, withBefore);
+    }
+
     private static String beforeData(HistoryService.HistoryView h, boolean includeBefore) {
         if (!includeBefore) {
             return null;
@@ -374,6 +385,10 @@ public final class ReadOutputs {
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.VersionView> versions) {
         return new ProjectRow(p.id(), p.code(), p.displayName(), p.title(), versions == null ? null
                 : versions.stream().map(v -> new ProjectVersion(v.name(), v.description())).toList());
+    }
+
+    public static ProjectRow projectRow(CatalogService.ProjectListing listing) {
+        return projectRow(listing.project(), listing.versions());
     }
 
     public static CodeRow codeRow(CatalogService.CodeView c) {
