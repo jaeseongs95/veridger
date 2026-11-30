@@ -16,6 +16,12 @@ For navigating and maintaining project records, use the [user guide](user-guide.
 `--ledger.jdbc.url=...`) is passed the same way. The tool runs as the user that owns the secret directory (on Linux the
 service user), and every owner operation is recorded with that user.
 
+A secret is never given as an option. An option that names a secret of the product (`ledger.jdbc.password`, `ledger.mcp.token`,
+`ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, or the client secret of an OpenID Connect
+registration, in every spelling that Spring Boot binds to the same name) and the option `spring.application.json`, which can carry
+any setting, are refused with `SECRET_ON_COMMAND_LINE` (exit code `2`) before the command runs, and the value is never printed.
+Store a secret with `secret-set` (hidden input, or `--stdin`); the commands read it from the secret store.
+
 | Command | Syntax | What |
 |---|---|---|
 | `secret-set` | `secret-set <name> [--stdin] [--if-absent]` | store a secret from hidden input, or with `--stdin` from the first line of standard input (never from an argument or the environment); `--if-absent` keeps an existing secret and asks for nothing; the line read with `--stdin` is UTF-8 and a line that is not is refused (`INVALID_ENCODING`): Windows PowerShell 5.1 encodes what it pipes to a program with `$OutputEncoding`, which is ASCII unless it is changed, so set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` (UTF-8 without a byte order mark) before piping a secret that has other characters |
@@ -40,7 +46,7 @@ service user), and every owner operation is recorded with that user.
 | `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file> [--url=<url>]` | send one file over HTTP to `POST /attachments/upload-chunk` with the signed upload ticket of `artifact_begin`, read from the first line of the file, or of the standard input when the file is `-`, never from an argument (the only credential: no MCP connection, no bearer token, no browser sign-in) |
 | `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | plan the files, or send them over HTTP with the upload tickets of the `artifact_begin` data (`--staging`); the server address is `--url`, the local server by default |
 | `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | save a verified original over HTTP from `GET /attachments/download` with the signed download ticket of the `artifact_read` plan; no MCP connection, no bearer token, no browser sign-in |
-| `mcp-check` | `mcp-check [--url=<url>] [--oauth] [--ledger.mcp.token=<token>]` | connect with OAuth or a static token and check the tools |
+| `mcp-check` | `mcp-check [--url=<url>] [--oauth]` | connect with OAuth or with the token of the secret store (`secret-set ledger.mcp.token`) and check the tools |
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | write the service definitions (systemd units, or WinSW configurations on Windows) and the settings; the installers call it |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | prepare the files of the host (run as root, or elevated on Windows): the folders with owner and mode, or their ACLs (on Windows the access of LocalService and the secret folders of the installing user), the copies of the jars and the driver (on Windows also of WinSW), and what `render-deploy` writes; the installers call it |
 | `install-default` | `install-default <name>` | print one default of the installation from the seed bundle (`instance-name`, `mcp-port` or `admin-port`); the installers ask for their defaults with it |

@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.core.io.ClassPathResource;
+import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.Outcome;
+import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.RecordingOutput;
+
+/**
+ * I0131-01 .. I0131-05 (ARC-035, the CLI argument model; defect PG_LEDGER_MCP-I-0131): a secret is never given as an option of the
+ * command line. The runner refuses an option that names a secret of the product, in every spelling that Spring Boot binds to the same
+ * name, before any command runs, and the refusal and everything printed hold the name of the secret and never its value. The
+ * options with a dot that are no secret ({@code ledger.secrets.home}, a path) still pass. The tests name the new error code by its
+ * name, so that they run (and fail) on the code before the fix.
+ */
+@ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
+class SecretOnCommandLineTest {
+
+    /** The value that nothing may print, store or put into an exception. */
+    private static final String VALUE = "Argv-Secret-Value-0123-unique";
+    private static final String OIDC = "spring.security.oauth2.client.registration.<id>.client-secret";
+    private static final String JSON = "spring.application.json";
+
+    @TempDir
+    Path tmp;
+
+    /** An option (without the dashes) and the name of the secret that the refusal shows for it. */
+    static Stream<Arguments> secretOptions() {
+        return Stream.of(
+                Arguments.of("ledger.jdbc.password", "ledger.jdbc.password"),
+                Arguments.of("ledger.mcp.token", "ledger.mcp.token"),
+                Arguments.of("ledger.import.source.password", "ledger.import.source.password"),
+                Arguments.of("ledger.admin.token", "ledger.admin.token"),
+                Arguments.of("ledger.admin.agent-token", "ledger.admin.agent-token"),
+                // the spellings of the relaxed binding of Spring Boot (case, camel case, underscore, a dash in the middle of a word)
+                Arguments.of("LEDGER.JDBC.PASSWORD", "ledger.jdbc.password"),
+                Arguments.of("ledger.mcp.Token", "ledger.mcp.token"),
+                Arguments.of("ledger.import.source.pass-word", "ledger.import.source.password"),
+                Arguments.of("ledger.admin.agentToken", "ledger.admin.agent-token"),
+                Arguments.of("ledger.admin.agent_token", "ledger.admin.agent-token"),
+                // the client secret of an OpenID Connect registration, whatever the id of the registration is
+                Arguments.of("spring.security.oauth2.client.registration.google.client-secret", OIDC),
+                Arguments.of("spring.security.oauth2.client.registration.my-idp.clientSecret", OIDC),
+                Arguments.of("spring.security.oauth2.client.registration[google].client-secret", OIDC),
+                Arguments.of("Spring.Security.OAuth2.Client.Registration.Second.CLIENT_SECRET", OIDC),
+                // the JSON of settings that Spring Boot reads from the command line can carry every secret above
+                Arguments.of(JSON, JSON));
+    }
+
+    private static String assignment(String option) {
+        // the value of the JSON option is a JSON object that holds the secret under the key of the setting
+        String value = JSON.equals(option) ? "{\"ledger\":{\"mcp\":{\"token\":\"" + VALUE + "\"}}}" : VALUE;
+        return "--" + option + "=" + value;
+    }
+
+    private Outcome run(Cli cli, RecordingOutput output, String... args) {
+        return cli.withStandardInput("typed-secret\n").run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    private static void assertRefused(Outcome result, String name) {
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        // by name: the code is the one that the fix adds
+        assertThat(result.code().map(ErrorKey::name)).contains("SECRET_ON_COMMAND_LINE");
+        assertThat(result.refusal().orElseThrow()).isInstanceOf(UsageException.class);
+        assertThat(result.refusal().orElseThrow().arguments()).containsExactly(name);
+    }
+
+    private static void assertNoValue(Outcome result, CapturedOutput captured, RecordingOutput output) {
+        assertThat(captured.getAll()).doesNotContain(VALUE);
+        assertThat(output.info()).doesNotContain(VALUE);
+        for (Throwable cause = result.failure(); cause != null; cause = cause.getCause()) {
+            assertThat(String.valueOf(cause.getMessage())).doesNotContain(VALUE);
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] --{0}")
+    @MethodSource("secretOptions")
+    @DisplayName("I0131-01 (ARC-035) a secret of the product given as an option (each name, its relaxed spellings, the client secret of any OpenID Connect registration, spring.application.json) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the secret, nothing is stored, and the value is in no output, log or exception")
+    void aSecretOptionIsRefusedBeforeTheCommandRuns(String option, String name, Cli cli, CapturedOutput captured) {
+        RecordingOutput output = new RecordingOutput();
+
+        // secret-set would store the line of its standard input: it must not run
+        Outcome result = run(cli, output, "secret-set", "ledger.mcp.token", "--stdin", assignment(option));
+
+        assertRefused(result, name);
+        assertThat(tmp.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token")).doesNotExist();
+        assertNoValue(result, captured, output);
+    }
+
+    @Test
+    @DisplayName("I0131-02 the refusal comes before the command is looked up and before any command runs: no word, an unknown word, a command that needs no database, one that needs the database and one that stores are refused alike (exit 2)")
+    void theRefusalComesBeforeEveryCommand(Cli cli, CapturedOutput captured) {
+        for (String[] line : List.of(new String[] {}, new String[] { "no-such-command" }, new String[] { "mcp-check" },
+                new String[] { "migrate" }, new String[] { "secret-set", "ledger.jdbc.password", "--stdin" })) {
+            RecordingOutput output = new RecordingOutput();
+            List<String> all = new ArrayList<>(List.of(line));
+            all.add(assignment("ledger.jdbc.password"));
+
+            Outcome result = run(cli, output, all.toArray(String[]::new));
+
+            assertRefused(result, "ledger.jdbc.password");
+            assertNoValue(result, captured, output);
+        }
+        assertThat(tmp.resolve("secrets").resolve("common").resolve("ledger.jdbc.password")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("I0131-02 the usage text of the report lists the commands without a secret option: mcp-check has --url and --oauth, and no text shows --ledger.mcp.token or --ledger.jdbc.password")
+    void theReportListsTheCommandsWithoutAnArgvSecret(Cli cli, CapturedOutput captured) {
+        RecordingOutput output = new RecordingOutput();
+
+        Outcome result = run(cli, output, "mcp-check", assignment("ledger.mcp.token"));
+
+        assertRefused(result, "ledger.mcp.token");
+        assertThat(captured.getAll()).contains("secret-set").contains("mcp-check [--url=<url>] [--oauth]")
+                .doesNotContain("--ledger.mcp.token").doesNotContain("--ledger.jdbc.password");
+    }
+
+    @Test
+    @DisplayName("I0131-03 the same command with a setting that is no secret passes the runner: mcp-check with --ledger.secrets.home goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
+    void aPlainSettingPassesTheRunner(Cli cli) {
+        RecordingOutput output = new RecordingOutput();
+        String home = tmp.resolve("home").toString().replace('\\', '/');
+
+        Outcome result = run(cli, output, "mcp-check", "--ledger.secrets.home=" + home, "--ledger.secrets.instance=other");
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.MCP_TOKEN_MISSING);
+    }
+
+    @Test
+    @DisplayName("I0131-04 the refusal says the secret by its name and how to store it, in English and in Korean: secret-set stores it, an option never does")
+    void theRefusalTextPointsToTheSecretStore(Cli cli, CapturedOutput captured) {
+        Outcome english = run(cli, new RecordingOutput(), "mcp-check", assignment("ledger.mcp.token"));
+        assertRefused(english, "ledger.mcp.token");
+        assertThat(captured.getAll()).contains("The option ledger.mcp.token is a secret").contains("secret-set ledger.mcp.token")
+                .contains("Nothing was run");
+
+        LocaleContextHolder.setLocale(Locale.KOREAN);
+        try {
+            Outcome korean = run(cli, new RecordingOutput(), "mcp-check", assignment(JSON));
+            assertRefused(korean, JSON);
+            assertThat(captured.getAll()).contains("옵션 " + JSON).contains("secret-set ledger.mcp.token")
+                    .contains("아무것도 실행하지 않았습니다").doesNotContain(VALUE);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    private static Properties bundle(String name) throws IOException {
+        Properties properties = new Properties();
+        try (InputStream stream = new ClassPathResource(name).getInputStream()) {
+            properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        }
+        return properties;
+    }
+
+    @Test
+    @DisplayName("I0131-05 no text of either bundle offers a secret as an option: the usage line of mcp-check and MCP_TOKEN_MISSING name secret-set ledger.mcp.token only, and no value of a bundle spells --ledger.<secret>=")
+    void noTextOffersASecretOnTheCommandLine() throws IOException {
+        Pattern argvSecret = Pattern.compile("--(ledger\\.(jdbc\\.password|mcp\\.token|import\\.source\\.password|admin\\.token|"
+                + "admin\\.agent-token)|spring\\.security\\.oauth2\\.client\\.registration\\.\\S*client-secret|spring\\.application\\.json)");
+        for (String file : List.of("messages.properties", "messages_ko.properties")) {
+            Properties messages = bundle(file);
+
+            assertThat(messages.getProperty("usage.mcp-check")).as(file).contains("mcp-check [--url=<url>] [--oauth]")
+                    .contains("secret-set ledger.mcp.token");
+            assertThat(messages.getProperty(ErrorCode.MCP_TOKEN_MISSING.messageKey())).as(file)
+                    .contains("secret-set ledger.mcp.token");
+            assertThat(messages.getProperty("error.SECRET_ON_COMMAND_LINE")).as(file).contains("{0}")
+                    .contains("secret-set");
+            for (String key : messages.stringPropertyNames()) {
+                assertThat(argvSecret.matcher(messages.getProperty(key)).find()).as("%s of %s", key, file).isFalse();
+            }
+        }
+    }
+}

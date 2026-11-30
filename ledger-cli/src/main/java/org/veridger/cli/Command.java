@@ -15,7 +15,8 @@ public interface Command {
 
     /**
      * The names of the options of this command ({@code --name=value}, a single word without a dot). Every other option
-     * of that form is refused by the runner; an option with a dot in its name is a Spring property and always passes.
+     * of that form is refused by the runner; an option with a dot in its name is a Spring property and passes, unless it names a secret
+     * ({@link CliRunner}: SECRET_ON_COMMAND_LINE).
      */
     default Set<String> options() {
         return Set.of();

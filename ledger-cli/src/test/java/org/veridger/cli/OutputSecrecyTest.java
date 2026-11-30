@@ -15,13 +15,15 @@ import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.StoredSecrets;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * CLI-012: no command prints or logs a secret. The database password, the password inside a JDBC URL and the bearer token are
- * given to the commands (as the settings they are), the commands run in the ways that print the most (refusals, the debug
+ * CLI-012: no command prints or logs a secret. The database password and the bearer token are in the secret store, the password
+ * inside a JDBC URL is given to the commands as the setting it is (I0131-01: a secret is never an option of the command line, so the
+ * two named secrets are no options any more), the commands run in the ways that print the most (refusals, the debug
  * log of Spring Boot), and the captured standard streams, the logs and what the commands printed are searched for them.
  */
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
@@ -36,8 +38,10 @@ class OutputSecrecyTest {
     Path tmp;
 
     private Cli withSecrets(Cli cli) {
-        return cli.withArguments("--ledger.jdbc.password=" + PASSWORD, "--ledger.mcp.token=" + TOKEN,
-                "--ledger.jdbc.url=jdbc:postgresql://db.example/ledger?user=ledger&password=" + DSN_PASSWORD);
+        Path secrets = tmp.resolve("secrets");
+        StoredSecrets.store(secrets, "common", "ledger.jdbc.password", PASSWORD);
+        StoredSecrets.store(secrets, "mcp", "ledger.mcp.token", TOKEN);
+        return cli.withArguments("--ledger.jdbc.url=jdbc:postgresql://db.example/ledger?user=ledger&password=" + DSN_PASSWORD);
     }
 
     private static void assertNoSecret(CapturedOutput captured, RecordingOutput output) {
