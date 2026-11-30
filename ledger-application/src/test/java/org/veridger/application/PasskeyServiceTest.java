@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.Base64;
@@ -15,8 +16,10 @@ import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LegacyPasskeys;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
+import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.model.OwnerPasskey;
@@ -25,9 +28,10 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
 /**
- * PSK-SVC-01 .. PSK-SVC-09 (TEST_CASES section 39): the one-time code, its spending, the reset from the owner's shell, the
- * storage of a passkey (append-only history), the closing of a passkey by a revocation row, the one owner entity and the audit
- * rows, on the PostgreSQL of the test PC. The passkeys are one set per database: every test starts from the reset of that set (a
+ * PSK-SVC-01 .. PSK-SVC-13 (TEST_CASES section 39): the one-time code, its spending, the reset from the owner's shell, the
+ * storage of a passkey (append-only history), the one live passkey (a second registration and a code for it are refused),
+ * the closing of a passkey by a revocation row, the one owner entity and the audit rows, on the PostgreSQL of the test PC.
+ * An installation made before the one-passkey rule can hold several live passkeys: {@link LegacyPasskeys} writes them. The passkeys are one set per database: every test starts from the reset of that set (a
  * code issued with the removal of the existing passkeys), which is itself the operation under test in PSK-SVC-04.
  */
 @LedgerServiceTest
@@ -104,19 +108,18 @@ class PasskeyServiceTest {
     }
 
     @Test
-    @DisplayName("PSK-SVC-04: a code without the flag keeps the live passkeys; with it every live passkey gets a revocation row (PASSKEY_RESET and PASSKEY_CODE_ISSUED rows with the count) and the credential rows stay")
+    @DisplayName("PSK-SVC-04: a code without the flag is refused while a passkey is live and keeps the live passkeys; with it every live passkey gets a revocation row (PASSKEY_RESET and PASSKEY_CODE_ISSUED rows with the count) and the credential rows stay")
     void svc04_resetNeedsTheFlag(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
-        service.save(passkey("one"), WEB);
-        service.save(passkey("two"), WEB);
+        LegacyPasskeys.insert(s, passkey("one"));
+        LegacyPasskeys.insert(s, passkey("two"));
         int resets = audit(s, "PASSKEY_RESET").size();
         int rows = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey").query(Integer.class).single();
 
-        IssuedCode keep = service.issueCode(CLI, false);
+        Expect.failure(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
-        assertThat(keep.closedPasskeys()).isZero();
-        assertThat(service.live()).hasSize(2);
+        assertThat(service.live()).as("a refused code touches no passkey").hasSize(2);
         assertThat(audit(s, "PASSKEY_RESET")).as("no reset row without the flag").hasSize(resets);
 
         IssuedCode removed = service.issueCode(CLI, true);
@@ -173,7 +176,7 @@ class PasskeyServiceTest {
         service.save(one, WEB);
 
         Expect.failure(() -> service.revoke(one.credentialId(), WEB), AdminCode.PASSKEY_LAST_KEY);
-        service.save(two, WEB);
+        LegacyPasskeys.insert(s, two);
         service.revoke(one.credentialId(), WEB);
 
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
@@ -233,11 +236,105 @@ class PasskeyServiceTest {
         NewPasskey a = passkey("a");
         NewPasskey b = passkey("b");
         s.ctx().clock().set(TestClock.START);
-        service.save(a, WEB);
+        LegacyPasskeys.insert(s, a);
         s.ctx().clock().set(TestClock.START.plusSeconds(5));
-        service.save(b, WEB);
+        LegacyPasskeys.insert(s, b);
         s.ctx().clock().set(TestClock.START);
 
         assertThat(service.live()).extracting(OwnerPasskey::label).containsExactly("a", "b");
+    }
+
+    private static int rows(Scenario s, String table) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single();
+    }
+
+    @Test
+    @DisplayName("PSK-SVC-10: with no live passkey one registers; a second registration is PASSKEY_ALREADY_REGISTERED and adds no row (no credential, counter, revocation or audit row), and the first passkey is as it was")
+    void svc10_aSecondRegistrationIsRefused(Scenario s) {
+        PasskeyService service = s.bean(PasskeyService.class);
+        reset(s);
+        NewPasskey first = passkey("first");
+        service.save(first, WEB);
+        int passkeyRows = rows(s, "owner_passkey");
+        int counterRows = rows(s, "owner_passkey_counter");
+        int auditRows = rows(s, "owner_audit");
+        int revocations = rows(s, "owner_passkey_revocation");
+
+        Expect.failure(() -> service.save(passkey("second"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+
+        assertThat(rows(s, "owner_passkey")).isEqualTo(passkeyRows);
+        assertThat(rows(s, "owner_passkey_counter")).isEqualTo(counterRows);
+        assertThat(rows(s, "owner_audit")).as("the refusal leaves no audit row").isEqualTo(auditRows);
+        assertThat(rows(s, "owner_passkey_revocation")).isEqualTo(revocations);
+        assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
+                .isEqualTo(first.credentialId()));
+    }
+
+    @Test
+    @DisplayName("PSK-SVC-11: after the passkey is closed (a reset, or a revocation row) a new one registers; a closed credential id is not accepted again")
+    void svc11_aClosedPasskeyMakesRoomForANewOne(Scenario s) {
+        PasskeyService service = s.bean(PasskeyService.class);
+        reset(s);
+        NewPasskey first = passkey("first");
+        service.save(first, WEB);
+
+        service.issueCode(CLI, true);
+        NewPasskey second = passkey("second");
+        service.save(second, WEB);
+
+        assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
+                .isEqualTo(second.credentialId()));
+        s.bean(PasskeyRepository.class).revoke(second.credentialId(), WEB.value(), s.ctx().clock().instant());
+        assertThat(service.live()).isEmpty();
+        NewPasskey third = passkey("third");
+        service.save(third, WEB);
+        assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
+                .isEqualTo(third.credentialId()));
+        assertThatThrownBy(() -> service.save(first, WEB)).as("a closed credential is not made live by a repeat save")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("PSK-SVC-12: a code without the flag is refused while a passkey is live (PASSKEY_ALREADY_REGISTERED) and adds no code row and no audit row; with the flag the code is issued; with none live no flag is needed")
+    void svc12_aCodeIsNotIssuedForAnOccupiedSlot(Scenario s) {
+        PasskeyService service = s.bean(PasskeyService.class);
+        reset(s);
+        IssuedCode open = service.issueCode(CLI, false);
+        service.save(passkey("only"), WEB);
+        int codeRows = rows(s, "owner_passkey_code");
+        int auditRows = rows(s, "owner_audit");
+
+        Expect.failure(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
+
+        assertThat(rows(s, "owner_passkey_code")).isEqualTo(codeRows);
+        assertThat(rows(s, "owner_audit")).isEqualTo(auditRows);
+        assertThat(service.live()).hasSize(1);
+        service.spendCode(open.code());
+        IssuedCode removed = service.issueCode(CLI, true);
+        assertThat(removed.closedPasskeys()).isEqualTo(1);
+        assertThat(service.live()).isEmpty();
+        assertThat(service.issueCode(CLI, false).closedPasskeys()).isZero();
+    }
+
+    @Test
+    @DisplayName("PSK-SVC-13: an installation that holds two live passkeys keeps both (both are found), a new registration is refused, one of the two can be closed, and still no registration while one is live")
+    void svc13_anInstallationWithSeveralPasskeysKeepsThem(Scenario s) {
+        PasskeyService service = s.bean(PasskeyService.class);
+        reset(s);
+        NewPasskey one = passkey("one");
+        NewPasskey two = passkey("two");
+        LegacyPasskeys.insert(s, one);
+        LegacyPasskeys.insert(s, two);
+
+        assertThat(service.live()).hasSize(2);
+        assertThat(service.findLive(one.credentialId())).isPresent();
+        assertThat(service.findLive(two.credentialId())).isPresent();
+        Expect.failure(() -> service.save(passkey("third"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        assertThat(service.live()).as("a refusal closes nothing").hasSize(2);
+
+        service.revoke(one.credentialId(), WEB);
+        Expect.failure(() -> service.save(passkey("fourth"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
+                .isEqualTo(two.credentialId()));
     }
 }

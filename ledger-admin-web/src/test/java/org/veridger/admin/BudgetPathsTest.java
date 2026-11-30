@@ -16,7 +16,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.RecordingLoginDelay;
 import org.veridger.admin.support.TestPasskeys;
-import org.veridger.application.admin.PasskeyService;
+import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestDatabaseScanFilter;
@@ -66,7 +66,7 @@ class BudgetPathsTest {
     private RecordingLoginDelay delays;
 
     @Autowired
-    private PasskeyService passkeys;
+    private EnrolmentCodes enrolmentCodes;
 
     /** A new window, and the number of delays recorded before the test starts. */
     private int freshWindow() {
@@ -159,7 +159,7 @@ class BudgetPathsTest {
         int start = freshWindow();
 
         for (int i = 0; i < 3; i++) {
-            new Browser(mvc).signInWithCode(passkeys.issueCode(TestOwners.OWNER, false).code()).andExpect(status().is3xxRedirection());
+            new Browser(mvc).signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
         }
         bearer(AdminTestSettings.TOKEN).andExpect(status().isOk());
 

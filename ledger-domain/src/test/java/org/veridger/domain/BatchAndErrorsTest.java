@@ -122,7 +122,8 @@ class BatchAndErrorsTest {
         // PCS-041: ATTESTATION_VERSION_UNSUPPORTED is gone (no release had the version 1 token), so 87
         // PCS-014: MANAGEMENT_PORT_SEPARATE (the start is refused with a port of the actuator of its own) is one more: 88
         // R6-F2: CONCURRENT_MODIFICATION (concurrent entity move/pin contention) is one more: 89
-        assertThat(codes).hasSize(89);
+        // S-0006: PASSKEY_ALREADY_REGISTERED (one live passkey at most) is one more: 90
+        assertThat(codes).hasSize(90);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

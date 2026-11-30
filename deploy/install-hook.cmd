@@ -1,21 +1,22 @@
 @echo off
-rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Claude Code and Gemini/Antigravity on
+rem deploy\install-hook.cmd: one-stop Veridger client hook installer for Codex, Claude Code, and Gemini/Antigravity on
 rem Windows. Downloads ledger-client-hook.jar and ledger-hook-resident.jar from GitHub Releases (or uses --jars=<dir>),
 rem verifies the SSH signature of SHA256SUMS with the pinned release key and then every artifact against it (nothing is
 rem installed when either fails), stops any running resident hook before copying into a
 rem versioned directory under %LOCALAPPDATA%\Programs\veridger-hook (preserving prior versions as rollback backup),
-rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), and runs a live
+rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), starts the resident hook
+rem program (a server: it runs until it is stopped, so an installation or an update leaves it running), and runs a live
 rem smoke test on mcp__veridger__ledger_ledger_whoami.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v11.0.0] [--jars=<local-dir>] [--hosts=claude,antigravity] [--java=<path>]
+rem   deploy\install-hook.cmd [--version=latest|v11.0.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
 set "VH_VER=v11.0.0"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
-set "VH_HOSTS=claude,antigravity"
+set "VH_HOSTS=codex,claude,antigravity"
 set "VH_JAVA="
 set "VH_SELF=%~f0"
 
@@ -129,7 +130,7 @@ if (-not $java) {
   $java = $cmd.Source
 }
 foreach ($requested in ($hostsCsv.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })) {
-  if (@('claude', 'antigravity', 'gemini') -notcontains $requested) { throw ('Unknown host: ' + $requested + ' (expected claude, antigravity or gemini)') }
+  if (@('codex', 'claude', 'antigravity', 'gemini') -notcontains $requested) { throw ('Unknown host: ' + $requested + ' (expected codex, claude, antigravity or gemini)') }
 }
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tmp = $null
@@ -338,6 +339,12 @@ try {
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
+  if ($hosts -contains 'codex') {
+    # Codex uses the session shell on Windows. Encode an explicit invocation so both cmd and PowerShell preserve paths.
+    $codexScript = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' codex; exit `$LASTEXITCODE"
+    $codexCommand = 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codexScript))
+    Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' $codexCommand
+  }
   if ($hosts -contains 'claude') { Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" claude') }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
@@ -359,6 +366,12 @@ try {
     Write-Host ('Updated antigravity hook config: ' + $agyFile)
   }
 
+  # The resident program is a server: start it here and wait until it is ready, so that the first call of a host finds it running.
+  # It keeps running until 'java -jar ledger-client-hook.jar stop', a client of another build, or the end of its process (a
+  # restart of the PC: the first call after that starts it again). A start that fails stops the installation.
+  & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath start
+  if ($LASTEXITCODE -ne 0) { throw ('The resident hook program could not be started (exit code ' + $LASTEXITCODE + '; see the message above, and resident.log in the state folder under .veridger\resident of your user folder).') }
+
   function Test-HookClient($client, $eventJson, $expected) {
     # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the author is the second part in unpadded base64url
     $expectedPart = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expected)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
@@ -366,6 +379,9 @@ try {
     if ($LASTEXITCODE -ne 0 -or $smoke -notlike ('*"_hostAttestation":"ala4.' + $expectedPart + '.*')) {
       throw ($client + ' smoke test failed: ' + $smoke)
     }
+  }
+  if ($hosts -contains 'codex') {
+    Test-HookClient 'codex' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
   }
   if ($hosts -contains 'claude') {
     Test-HookClient 'claude' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke'
@@ -376,6 +392,7 @@ try {
   Write-Host ('install-hook.cmd: verified (' + $jarPath + ').')
   Write-Host 'install-hook.cmd: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,'
   Write-Host ('  who registers it with host-key-register: "' + $java + '" -jar "' + $jarPath + '" host-key <server>')
+  Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
 } finally {
   if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -Recurse -Force -LiteralPath $tmp }
 }

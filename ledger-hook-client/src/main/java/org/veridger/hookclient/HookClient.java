@@ -68,6 +68,16 @@ public final class HookClient {
         }
     }
 
+    /**
+     * Makes sure the resident program of this build runs for this key folder and waits until it is ready: nothing to do when it
+     * runs already (the same build), the replacement flow of {@link ResidentLauncher} when one of another build runs, a start when
+     * there is none. The installation and the update call it, so that the program is up before the first hook call; a call that
+     * finds no program starts one itself, as the recovery after a restart of the PC.
+     */
+    public void start() throws ResidentException, IOException {
+        running();
+    }
+
     /** Ends the resident program of this key folder if there is one, whatever its build. */
     public void stop() throws ResidentException, IOException {
         ResidentAddress address = switch (finder.find(jar.build())) {

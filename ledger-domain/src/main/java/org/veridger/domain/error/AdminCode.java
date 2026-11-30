@@ -26,7 +26,9 @@ public enum AdminCode implements ErrorCode {
     /** The assertion does not verify (signature, challenge, type, user verification, unknown credential). */
     PASSKEY_ASSERTION_INVALID,
     /** The last live passkey cannot be closed in the admin web (reset it from the owner's shell instead). */
-    PASSKEY_LAST_KEY;
+    PASSKEY_LAST_KEY,
+    /** A passkey is live already: only one passkey is registered, so neither a second one nor a code for it is accepted. */
+    PASSKEY_ALREADY_REGISTERED;
 
     @Override
     public ErrorCategory category() {

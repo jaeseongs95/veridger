@@ -31,13 +31,43 @@ public final class AddressFile {
     private static final String BUILD = "build";
     private static final String SECRET = "secret";
     private static final int SECRET_BYTES = 32;
-    private static final int MOVE_ATTEMPTS = 10;
-    private static final long MOVE_RETRY_MILLIS = 10;
+    /** The first wait of the replacement, in milliseconds; every further wait is twice the one before. */
+    private static final long MOVE_FIRST_WAIT_MILLIS = 5;
+    /** The longest single wait: a reader that is slow to let go is polled about five times a second, not less often. */
+    private static final long MOVE_LONGEST_WAIT_MILLIS = 200;
+    /**
+     * How long a replacement waits in all for the readers of the old file to let go. Windows refuses to replace a file that
+     * another handle holds open ({@link AccessDeniedException}), and the clients that poll the file hold it for a read that is
+     * short, but a busy or slow machine (a virus scan, a loaded CI runner) can stretch that to a few hundred milliseconds. The
+     * limit is far above that and far below the time that matters: a hook is allowed 10 seconds by its host, the client gives
+     * up waiting for the program to start after {@link HookClient#START_DEADLINE_MILLIS} (8 s), and the program writes its
+     * address at the end of its own start. 2 seconds are a quarter of that wait, so a refusal that really lasts (a file that
+     * is held, or a folder that is not ours) still becomes an error well before the host kills the call.
+     */
+    static final long MOVE_WAIT_LIMIT_MILLIS = 2_000;
 
     private final Path file;
+    private final long moveWaitLimitMillis;
+    private final Move move;
 
     public AddressFile(Path file) {
+        this(file, MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace);
+    }
+
+    AddressFile(Path file, long moveWaitLimitMillis, Move move) {
         this.file = file;
+        this.moveWaitLimitMillis = moveWaitLimitMillis;
+        this.move = move;
+    }
+
+    /** The one step that puts the new file over the old one; a seam for the tests of the wait. */
+    @FunctionalInterface
+    interface Move {
+        void replace(Path temporary, Path target) throws IOException;
+    }
+
+    static void replace(Path temporary, Path target) throws IOException {
+        Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
     /** The address in the file, or empty if there is none or the file is not an address file. */
@@ -68,23 +98,28 @@ public final class AddressFile {
         }
     }
 
-    private static void moveAtomic(Path temporary, Path target) throws IOException {
-        for (int attempt = 1;; attempt++) {
+    private void moveAtomic(Path temporary, Path target) throws IOException {
+        long waited = 0;
+        long wait = MOVE_FIRST_WAIT_MILLIS;
+        while (true) {
             try {
-                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                move.replace(temporary, target);
                 return;
             } catch (AccessDeniedException transientBusy) {
-                if (attempt >= MOVE_ATTEMPTS || !Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                long pause = Math.min(wait, moveWaitLimitMillis - waited);
+                if (pause <= 0 || !Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                     throw transientBusy;
                 }
-                pauseBeforeRetry(transientBusy);
+                pauseBeforeRetry(pause, transientBusy);
+                waited += pause;
+                wait = Math.min(wait * 2, MOVE_LONGEST_WAIT_MILLIS);
             }
         }
     }
 
-    private static void pauseBeforeRetry(AccessDeniedException cause) throws IOException {
+    private static void pauseBeforeRetry(long millis, AccessDeniedException cause) throws IOException {
         try {
-            Thread.sleep(MOVE_RETRY_MILLIS);
+            Thread.sleep(millis);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             cause.addSuppressed(interrupted);

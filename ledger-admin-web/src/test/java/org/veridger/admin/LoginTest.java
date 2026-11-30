@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +30,7 @@ class LoginTest {
     private MockMvc mvc;
 
     @Autowired
-    private org.veridger.application.admin.PasskeyService passkeys;
+    private EnrolmentCodes enrolmentCodes;
 
     @Test
     @DisplayName("ADM-007: a page of an anonymous browser redirects to the login; a JSON endpoint answers 401 UNAUTHORIZED")
@@ -72,7 +73,7 @@ class LoginTest {
     @Test
     @DisplayName("ADM-009/PSK-ENR-01: the one-time code of the owner's shell opens the enrolment session (a new session id), once")
     void adm009_codeOpensAnEnrollmentSession() throws Exception {
-        String code = passkeys.issueCode(TestOwners.OWNER, false).code();
+        String code = enrolmentCodes.issue();
         Browser browser = new Browser(mvc);
 
         browser.signInWithCode(code).andExpect(status().is3xxRedirection())
@@ -91,7 +92,7 @@ class LoginTest {
     @DisplayName("PSK-ENR-02: the enrolment session may register a passkey and nothing else: the console is refused, the passkey page is open")
     void psk_enrollmentSessionIsNarrow() throws Exception {
         Browser browser = new Browser(mvc);
-        browser.signInWithCode(passkeys.issueCode(TestOwners.OWNER, false).code()).andExpect(status().is3xxRedirection());
+        browser.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
 
         browser.perform(browser.get("/grants").accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
         browser.perform(browser.get("/projects").accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());

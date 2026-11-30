@@ -54,7 +54,7 @@ class ValueKnowledgeTest {
     @DisplayName("DOM-037 session key extracts vendor cleanly")
     void sessionKeyClient() {
         assertThat(new SessionKey("claude:1").vendor()).hasValue("claude");
-        assertThat(new SessionKey("antigravity:7").vendor()).hasValue("antigravity");
+        assertThat(new SessionKey("codex:7").vendor()).hasValue("codex");
         assertThat(ActorId.ofStored("claude:1").sessionKey().vendor()).hasValue("claude");
         assertThat(new ImportedActorId("someone").sessionKey().vendor()).isEmpty();
         assertThat(new ImportedActorId(":x").sessionKey().vendor()).isEmpty();

@@ -374,7 +374,10 @@ class ReleaseSignatureScriptsTest {
 
     /** A java that prints the answer of the resident hook; the scripts run it by the path they are given with --java. */
     private static Path fakeJava(Path dir) throws IOException {
-        Path java = Files.writeString(Files.createDirectories(dir).resolve("fake-java"), "#!/bin/sh\necho '" + ATTESTATION + "'\n");
+        // the hook signs for the client that is its last argument: the author of the smoke test is <vendor>:install-smoke
+        Path java = Files.writeString(Files.createDirectories(dir).resolve("fake-java"), "#!/bin/sh\nfor last in \"$@\"; do :; done\n"
+                + "if [ \"$last\" = codex ]; then echo '" + ATTESTATION.replace("Y2xhdWRlOmluc3RhbGwtc21va2U", "Y29kZXg6aW5zdGFsbC1zbW9rZQ")
+                + "'; else echo '" + ATTESTATION + "'; fi\n");
         java.toFile().setExecutable(true);
         return java;
     }
@@ -641,6 +644,22 @@ class ReleaseSignatureScriptsTest {
         Files.writeString(lone.resolve("SHA256SUMS.sig"), "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----\n");
         assertThat(hookOutcome(tools, script, lone, tmp, Files.createDirectories(tmp.resolve("lone-home")), "--hosts=claude",
                 "--jars=" + lone)).startsWith("1 ").contains("holds SHA256SUMS.sig but no SHA256SUMS");
+
+        // the Codex host takes the same path: nothing of it is written for a release that is not verified, and a verified
+        // release is installed and passes the smoke test of Codex (the signed attestation of codex:install-smoke)
+        Path codexBad = tmp.resolve("codex-forged");
+        prepare(tools, keys, codexBad, Sig.FORGED);
+        Path codexBadHome = Files.createDirectories(tmp.resolve("codex-forged-home"));
+        assertThat(hookOutcome(tools, script, codexBad, tmp, codexBadHome, "--hosts=codex")).startsWith("1 ");
+        assertThat(requests(codexBad)).doesNotContain("ledger-client-hook.jar");
+        assertThat(codexBadHome.resolve(".codex")).doesNotExist();
+        assertThat(codexBadHome.resolve("data")).doesNotExist();
+        Path codexOk = tmp.resolve("codex-good");
+        prepare(tools, keys, codexOk, Sig.GOOD);
+        Path codexOkHome = Files.createDirectories(tmp.resolve("codex-good-home"));
+        assertThat(hookOutcome(tools, script, codexOk, tmp, codexOkHome, "--hosts=codex")).startsWith("0 ")
+                .contains("verified");
+        assertThat(codexOkHome.resolve("data/veridger-hook/" + rootVersion() + "/ledger-client-hook.jar")).isRegularFile();
     }
 
     private static String hookOutcome(Tools tools, Path script, Path release, Path tmp, Path home, String... options) throws Exception {

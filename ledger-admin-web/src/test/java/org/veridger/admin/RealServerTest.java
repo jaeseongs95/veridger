@@ -29,6 +29,7 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestSchemaInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
+import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.RealHttp.Reply;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -96,7 +97,7 @@ class RealServerTest {
     private Sessions.Catcher catcher;
 
     @Autowired
-    private org.veridger.application.admin.PasskeyService passkeys;
+    private EnrolmentCodes enrolmentCodes;
 
     private RealHttp http() {
         return new RealHttp(port);
@@ -114,7 +115,7 @@ class RealServerTest {
                 .contains("Path=/").doesNotContain("Secure");
 
         String before = page.sessionId().orElseThrow();
-        Reply login = http.postForm("/login/ott", "token=" + passkeys.issueCode(TestOwners.OWNER, false).code() + "&_csrf="
+        Reply login = http.postForm("/login/ott", "token=" + enrolmentCodes.issue() + "&_csrf="
                 + page.csrf(), "Cookie", RealHttp.cookie(before));
         String after = login.sessionId().orElseThrow();
 
@@ -131,7 +132,7 @@ class RealServerTest {
     @DisplayName("ADM-012/PSK-ENR-03: the session of the sign-in with a code lives a quarter of an hour (the time to register a passkey) and is rejected once its lifetime has passed")
     void adm012_sessionLifetime() throws InterruptedException {
         RealHttp http = http();
-        String session = http.signIn(passkeys.issueCode(TestOwners.OWNER, false).code());
+        String session = http.signIn(enrolmentCodes.issue());
         HttpSession held = catcher.session(session);
 
         assertThat(held.getMaxInactiveInterval()).isEqualTo(15 * 60);

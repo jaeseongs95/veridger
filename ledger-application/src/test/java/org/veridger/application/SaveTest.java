@@ -243,19 +243,19 @@ class SaveTest {
         Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
                 with(s.issueFields("i"), "owner_actor_id", "someone"))), TrustCode.AUTHOR_ID_FORMAT);
         SaveResult ok = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
-                with(s.issueFields("i"), "owner_actor_id", "antigravity:owner1")));
-        assertThat(s.issue(ok.id()).ownerActorId().value()).isEqualTo("antigravity:owner1");
+                with(s.issueFields("i"), "owner_actor_id", "codex:owner1")));
+        assertThat(s.issue(ok.id()).ownerActorId().value()).isEqualTo("codex:owner1");
     }
 
     @Test
     @DisplayName("SVC-SAV-12: a task starts PLANNED at version 1, an edit moves updated_at")
     void sav12_task(Scenario s) {
-        var fields = with(with(s.taskFields("t"), "owner_actor_id", "antigravity:owner1"), "origin_ref", "ref-1");
+        var fields = with(with(s.taskFields("t"), "owner_actor_id", "codex:owner1"), "origin_ref", "ref-1");
         SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.PLANNED);
         assertThat(s.task(t.id()).version()).isEqualTo(1);
         assertThat(s.task(t.id()).originRef()).isEqualTo("ref-1");
-        assertThat(s.task(t.id()).ownerActorId().value()).isEqualTo("antigravity:owner1");
+        assertThat(s.task(t.id()).ownerActorId().value()).isEqualTo("codex:owner1");
         s.ctx().clock().set(Instant.parse("2026-11-05T13:00:00Z"));
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", t.id(), 1, Map.of("title", "t2")));
         assertThat(s.task(t.id()).updatedAt()).isEqualTo(Instant.parse("2026-11-05T13:00:00Z"));

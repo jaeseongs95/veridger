@@ -8,10 +8,11 @@ In the host's MCP settings, register a Streamable HTTP server with the instance'
 
 ## Install or update the hook
 
-Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=claude,antigravity` on Windows. Keep only the host names you use. The installer takes the release it belongs to; `--version=vX.Y.Z` (or `latest`) selects another release, which is verified in the same way.
+Run the installer on the host where the agent runs, with Java 25 available on its `PATH`. Use `sh deploy/install-hook.sh --hosts=codex,claude,antigravity` on Linux or `deploy\install-hook.cmd --hosts=codex,claude,antigravity` on Windows. Keep only the host names you use. The installer takes the release it belongs to; `--version=vX.Y.Z` (or `latest`) selects another release, which is verified in the same way.
 
 | Host | Hook configuration and session identity |
 |---|---|
+| [Codex](../clients/codex/README.md) | Review and trust the installed hook in `/hooks`. Grants use `codex:<session_id>`. |
 | [Claude Code](../clients/claude/README.md) | Load the hook in Claude Code's `PreToolUse` configuration. Grants use `claude:<session_id>`. |
 | [Antigravity](../clients/antigravity/README.md) | Load the Antigravity hook. The installer uses `antigravity` and grants use `gemini:<conversationId>`. |
 
@@ -28,17 +29,17 @@ The vendor pages describe plugin and manual installation. Keep `ledger-client-ho
 
 The hook is two programs that lie next to each other in the plugin folder. The hosts run the **light client**,
 `ledger-client-hook.jar`, which serves all clients; the first argument selects the client:
-`java -jar ledger-client-hook.jar claude` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
+`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
 logging library) and, for every call, carries the input of the host over the loopback to the **resident program**,
 `ledger-hook-resident.jar` (a Spring Boot application), and prints what that answers. What the host sees did not change: the host
 JSON on the standard input, only the answer on the standard output (no JVM line, no log line), the exit codes and what a failure
-means. The plugin directories are in `clients/claude` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download the hook JARs of their own release, verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then both digests, safely merge Claude and Antigravity hook configurations with backups, and run a live smoke test. The hook
+means. The plugin directories are in `clients/claude`, `clients/codex` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows), which download the hook JARs of their own release, verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then both digests, safely merge Codex, Claude and Antigravity hook configurations with backups, start the resident program, and run a live smoke test. The hook
 needs a Java 25 runtime on the `PATH` of the client host; with no hook, or a failing hook, a write is refused with
 `HOST_ATTESTATION_REQUIRED`.
 
-The hook signs only the thirteen ledger tools (the twelve write tools and `ledger_whoami`) and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>`. Read tools carry no attestation.
+The hook signs only the thirteen ledger tools (the twelve write tools and `ledger_whoami`) and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>` (Codex Apps: `mcp__codex_apps__app_<app>_ledger_<op>`). Read tools carry no attestation.
 The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`. The author is `<vendor>:<session-id>` (for example
-`claude:1f2e3d4c` or `gemini:9a8b7c6d`). The signature covers the author, the tool, the `operationKey`, the digest of the arguments (SHA-256 of their RFC 8785 canonical form), the issue time and the `keyId`, which is the fingerprint of the host key. If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`). A token signed for one call cannot be used for another tool, another `operationKey` or other arguments.
+`claude:1f2e3d4c` or `codex:9a8b7c6d`). The signature covers the author, the tool, the `operationKey`, the digest of the arguments (SHA-256 of their RFC 8785 canonical form), the issue time and the `keyId`, which is the fingerprint of the host key. If the model supplies `_hostAttestation` itself, the hook refuses the call (`RESERVED_FIELD`). A token signed for one call cannot be used for another tool, another `operationKey` or other arguments.
 
 - The host key is one Ed25519 key pair for each PC account and each MCP server name. The hook creates it on first use and keeps it in `~/.veridger/host-keys` (set the absolute path in `LEDGER_HOOK_KEY_DIR` to use another folder), in a file named after the SHA-256 of the server name plus `.key`. The folder and the file are owner-only (POSIX `rwx------` and `rw-------`, or an ACL for the one account). A session has no key of its own: every session on that PC signs with the same host key, and the `grant` of its author still decides what the session may do. `java -jar ledger-client-hook.jar host-key <server>` prints the server, the public key (X.509 DER in base64) and the fingerprint (SHA-256, 64 hex characters) for the owner, and never the private key.
 - Only the owner registers keys: `host-key-register <label> <public-key-or-block> <fingerprint>`, `host-key-revoke <fingerprint-or-label>` and `host-key-list` of `ledger-cli` (see the [administrator guide](administration.md)). No MCP tool and no admin web page registers a key. A revoked key is closed, not deleted, and the owner audit trail records the registration and the revocation.
@@ -46,12 +47,19 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
 - Upgrading: a hook that sends the plain `<vendor>:<session-id>` is refused with `ATTESTATION_UNSIGNED`. After the server (with the schema applied) and the hook JAR are updated, run `host-key <server>` on each PC and let the owner register the output with `host-key-register`. Until then the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`. Existing history and grants are unchanged.
 - The hook refuses the call, and writes nothing, when the key folder cannot be used (`ledger: the host key of this PC cannot be used ...`) or when the arguments have no canonical form (for example the number `1e999`).
 
-- The resident program is started by the first call and needs no installation step: when the address file is missing, names a process
-  that is gone (the process id and the start time must both match, so a reused id is not taken for it) or does not answer, the client
-  starts `java -jar` of a copy of the program, and only one starts even when several calls arrive together (a lock on the state
-  folder; the program holds a second lock of its own). The first call takes about a second, the later ones about a tenth of a second
-  (measurements in the release notes). The program keeps running after the call and ends by itself after 15 minutes without a call
-  (`LEDGER_HOOK_RESIDENT_IDLE_TIMEOUT`, an ISO-8601 duration such as `PT30M`), or with `java -jar ledger-client-hook.jar stop`.
+- The resident program is a server. The installers start it, and it keeps running: nothing ends it because nobody calls it. It ends
+  only with `java -jar ledger-client-hook.jar stop`, when a client of another build replaces it (an updated plugin), or when its
+  process ends (it is killed, the PC shuts down). The word `start` is the pair of `stop`: `java -jar ledger-client-hook.jar start`
+  returns (exit code 0, no output) when the program is ready; it does nothing when a program of this build runs, replaces one of
+  another build and starts one when none runs. `install-hook.sh` and `install-hook.cmd` run it at the end of an installation and of
+  an update (a failed start stops the installer), so the program is up before the first call of a host. A call to the running
+  program takes about a tenth of a second.
+- A call that finds no program (after a restart of the PC, or after a `stop`) starts one itself and is answered: this is the
+  recovery, not the normal case. When the address file is missing, names a process that is gone (the process id and the start time
+  must both match, so a reused id is not taken for it) or does not answer, the client starts `java -jar` of a copy of the program,
+  and only one starts even when several calls arrive together (a lock on the state folder; the program holds a second lock of its
+  own). That start takes about a second, more on a loaded PC; a plugin that was copied by hand has no installer, so run `start`
+  once after copying or updating it.
 - Its state folder, `~/.veridger/resident/<id>/`, holds the address file (the port,
   the process id and start time, the build, and a secret that is new for every start), the two lock files and `resident.log`, which
   has the output of the program and never a secret. The program listens on `127.0.0.1` only, at a port that the system chooses. Every

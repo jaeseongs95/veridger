@@ -22,12 +22,12 @@ class AttachmentDownloadTicketsTest {
         JsonMapper json = JsonMapper.builder().build();
         AttachmentDownloadTickets signer = new AttachmentDownloadTickets(clock, json);
         String id = "fe516cc0-f343-456e-98bf-dfef6fc499c4";
-        var ticket = signer.issue("antigravity:example", id, 12);
+        var ticket = signer.issue("codex:example", id, 12);
         long expiration = now.plusSeconds(300).getEpochSecond();
 
         assertThat(ticket.expiresAt()).isEqualTo(Instant.ofEpochSecond(expiration));
         assertThat(signer.verify(ticket.value())).contains(
-                new AttachmentDownloadTickets.Claims("download", "antigravity:example", id, 12, expiration));
+                new AttachmentDownloadTickets.Claims("download", "codex:example", id, 12, expiration));
         assertThat(signer.verify(null)).isEmpty();
         assertThat(signer.verify("a".repeat(2049))).isEmpty();
         assertThat(signer.verify("no-separator")).isEmpty();

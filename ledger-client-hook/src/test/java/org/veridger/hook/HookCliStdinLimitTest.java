@@ -19,7 +19,7 @@ class HookCliStdinLimitTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-        int exit = cli.run(new String[] {"claude"}, new ByteArrayInputStream(new byte[65]), out, err);
+        int exit = cli.run(new String[] {"codex"}, new ByteArrayInputStream(new byte[65]), out, err);
 
         assertThat(exit).isEqualTo(2);
         assertThat(out.size()).isZero();

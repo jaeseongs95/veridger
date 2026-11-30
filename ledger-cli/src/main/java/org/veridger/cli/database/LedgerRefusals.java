@@ -4,6 +4,7 @@ package org.veridger.cli.database;
 
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -34,7 +35,9 @@ public final class LedgerRefusals {
         /** {@code host-key-register}. */
         HOST_KEY_REGISTER,
         /** {@code host-key-revoke}. */
-        HOST_KEY_REVOKE
+        HOST_KEY_REVOKE,
+        /** {@code passkey-code}: a live passkey refuses a code that could not be used (one passkey is allowed). */
+        PASSKEY_CODE
     }
 
     public FailureException translate(LedgerException refused, Context context) {
@@ -45,8 +48,15 @@ public final class LedgerRefusals {
             case TrustException trust -> generic(trust);
             case InfrastructureException infrastructure -> generic(infrastructure);
             case TransitionException transition -> generic(transition);
-            case AdminException admin -> generic(admin);
+            case AdminException admin -> admin(admin, context);
         };
+    }
+
+    private static FailureException admin(AdminException refused, Context context) {
+        if (context == Context.PASSKEY_CODE && refused.code() == AdminCode.PASSKEY_ALREADY_REGISTERED) {
+            return new FailureException(ErrorCode.PASSKEY_ALREADY_REGISTERED, refused);
+        }
+        return generic(refused);
     }
 
     private static FailureException conflict(ConflictException refused, Context context) {
