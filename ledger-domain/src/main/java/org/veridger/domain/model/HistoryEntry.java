@@ -58,9 +58,9 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
 
     /**
      * A row that does not store its owner ({@code owner_key} null): a row of an entity itself, and a row whose owner was not certain
-     * when the column was filled (a row written before the column existed, or imported from 1.x). {@code ownerKey} is the id of the entity that a case, link or deliverable row belongs to, a plain
-     * column without a foreign key that the write fills from its command and the history list reads to find the project and the
-     * version of the row.
+     * when the column was filled (a row written before the column existed, or imported from an older ledger). {@code ownerKey} is
+     * the id of the entity that a case, link or deliverable row belongs to, a plain column without a foreign key that the write
+     * fills from its command and the history list reads to find the project and the version of the row.
      */
     public HistoryEntry(Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
             HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,

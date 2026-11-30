@@ -62,6 +62,8 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("SELECT \"a;b\"\"c\" FROM t; SELECT 'it''s'")).containsExactly("SELECT \"a;b\"\"c\" FROM t",
                 "SELECT 'it''s'");
         assertThat(SqlScriptSplitter.split("SELECT '''';")).containsExactly("SELECT ''''");
+        // 'a''' is the string a' (a doubled quote, then the closing one): closed, so the semicolon after it ends the statement
+        assertThat(SqlScriptSplitter.split("SELECT 'a'''; SELECT 2")).containsExactly("SELECT 'a'''", "SELECT 2");
     }
 
     @Test
@@ -69,7 +71,7 @@ class SqlScriptSplitterTest {
             + "opens, never read to the end of the script as one statement")
     void anUnclosedConstructIsRefused() {
         for (String script : List.of("SELECT 1;\nSELECT 'open; SELECT 2;", "SELECT 1;\nSELECT \"open; SELECT 2;",
-                "SELECT 1;\nSELECT 2 /* open; SELECT 3;", "SELECT 1;\nSELECT 'a'''")) {
+                "SELECT 1;\nSELECT 2 /* open; SELECT 3;", "SELECT 1;\nSELECT 'a''")) {
             assertThatThrownBy(() -> SqlScriptSplitter.split(script)).as(script)
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_FILES_UNREADABLE);

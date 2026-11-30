@@ -5,6 +5,7 @@ package org.veridger.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.CriterionLink;
@@ -162,6 +163,7 @@ class LinksAndHistoryTest {
 
     /** T0013B-02: a link names the entity its history rows belong to from its own ends, not from the text of the key. */
     @Test
+    @DisplayName("T0013B-02: the history owner of a link comes from its own ends, also for ids that hold |")
     void t0013b02_aLinkNamesTheEntityItsHistoryRowsBelongTo() {
         CodeValue kind = CodeValue.of("caused_by");
         assertThat(new IssueTaskLink(I1, TaskId.of("E2E-T-0001"), AuthorId.OWNER).historyOwner()).isEqualTo("E2E-I-0001");
@@ -185,6 +187,7 @@ class LinksAndHistoryTest {
 
     /** T0013B-03: the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
     @Test
+    @DisplayName("T0013B-03: the owner of a history row is one entity id of 1 to 300 characters or none")
     void t0013b03_theOwnerOfAHistoryRowIsOneEntityIdOrNone() {
         assertThat(ownedEntry("S1").ownerKey()).isEqualTo("S1");
         assertThat(ownedEntry(null).ownerKey()).isNull();
