@@ -12,7 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * ATA-020 for the texts of the attachment tools after the HTTP ticket transfer: a local file travels with the CLI,
+ * ATA-047 (docs/testing/TEST_CASES.md) for the texts of the attachment tools after the HTTP ticket transfer: a local file travels with the CLI,
  * and artifact_chunk and artifact_download_chunk are only for clients that have no HTTP path to the server. The test reads
  * the message bundles directly, so it needs no database.
  */
@@ -28,7 +28,7 @@ class AttachmentDescriptionsTest {
     }
 
     @Test
-    @DisplayName("ATA-020: artifact_chunk is the path of a client without HTTP, never of a local file; begin and read name the CLI")
+    @DisplayName("ATA-047: artifact_chunk is the path of a client without HTTP, never of a local file; begin and read name the CLI")
     void englishDescriptionsSendLocalFilesThroughTheCli() throws IOException {
         ResourceBundle english = messages("/messages/mcp.properties");
 
@@ -48,7 +48,7 @@ class AttachmentDescriptionsTest {
     }
 
     @Test
-    @DisplayName("ATA-020: the Korean descriptions say the same about artifact_chunk, artifact_begin and artifact_read")
+    @DisplayName("ATA-047: the Korean descriptions say the same about artifact_chunk, artifact_begin and artifact_read")
     void koreanDescriptionsSayTheSame() throws IOException {
         ResourceBundle korean = messages("/messages/mcp_ko.properties");
 
