@@ -108,7 +108,7 @@ class AttachmentReadPlanTest {
         within.put("maxBytes", PAGE_LIMIT);
         AttachmentOutputs.DownloadChunk page = session.ok("artifact_download_chunk", within,
                 AttachmentOutputs.DownloadChunk.class);
-        assertThat(new String(Base64.getDecoder().decode(page.data()), StandardCharsets.UTF_8)).isEqualTo(EVIDENCE);
+        assertThat(Base64.getDecoder().decode(page.data())).isEqualTo(EVIDENCE.getBytes(StandardCharsets.UTF_8));
 
         Map<String, Object> beyond = new LinkedHashMap<>(within);
         beyond.put("maxBytes", PAGE_LIMIT + 1);
