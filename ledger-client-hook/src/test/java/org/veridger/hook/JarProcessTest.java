@@ -30,9 +30,9 @@ import tools.jackson.databind.JsonNode;
 /**
  * Tests that start the light client of the staged plugin folder, the way a host does, with the resident program next to it:
  * HK-015, HK-016, HK-017, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server (I-0122): the
- * installation starts it (the word {@code start}) and it runs until it is stopped. The host limit of 5 s is therefore asserted
- * for a call to a program that runs; the start of a program that is not running (the recovery after a restart of the PC) is
- * tested for what it must do (one program, a right answer) and its time is only recorded.
+ * installation starts it (the word {@code start}) and it runs until it is stopped. A call to a program that runs is the normal
+ * call; a call that finds no program (the recovery after a restart of the PC) starts it itself and is a host call too. The host
+ * limit of 5 s is asserted for both: the call that starts the program must answer inside it as well.
  */
 @ExtendWith(HookExtension.class)
 class JarProcessTest {
@@ -129,7 +129,7 @@ class JarProcessTest {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3})
-    @DisplayName("HK-017 recovery start (changed by I-0122: the program is a server that the installation starts): when no resident program is running (after a restart of the PC) the call starts it and is answered with a valid attestation, and the program is left running; the measured time of each start is recorded, no limit is asserted")
+    @DisplayName("HK-017 recovery start (changed by I-0122: the program is a server that the installation starts): when no resident program is running (after a restart of the PC) the call starts it and is answered with a valid attestation inside the 5 s host hook limit, and the program is left running; the measured time of each start is recorded")
     void aCallStartsTheResidentProgramWhenNoneRuns(int start, HookJar jar) throws IOException {
         CodexHost codex = new CodexHost();
         assertThat(Residents.running(jar.home())).as("nothing runs before the first call").isEmpty();
@@ -139,7 +139,8 @@ class JarProcessTest {
         assertThat(timed.run().document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
         assertThat(Residents.running(jar.home())).as("the resident program is left running").hasSize(1);
         record("hk-017-first-call", start, timed, "recovery start (resident program started by the call)",
-                "no limit asserted");
+                "limit " + HOST_LIMIT_MILLIS + " ms");
+        assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
     }
 
     @ParameterizedTest
@@ -267,8 +268,8 @@ class JarProcessTest {
     }
 
     @Test
-    @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by I-0122): 4 concurrent calls, with no resident program running (the recovery after a restart of the PC), start exactly one resident program and each is answered with a valid attested answer; 4 more concurrent calls are answered by the same program inside the 5 s limit")
-    void rem008_concurrentFirstCallsStartOneResidentProgram(HookJar jar) throws Exception {
+    @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by I-0122): 4 concurrent calls, with no resident program running (the recovery after a restart of the PC), start exactly one resident program and each is answered with a valid attested answer inside the 5 s limit; 4 more concurrent calls are answered by the same program inside the 5 s limit")
+    void rem008_concurrentFirstCallsStartOneResidentProgramInsideTheLimit(HookJar jar) throws Exception {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
         assertThat(Residents.startsOf(jar.home())).as("no resident program before the calls").isZero();
@@ -278,6 +279,7 @@ class JarProcessTest {
             assertThat(timed.run().exit()).isZero();
             assertThat(timed.run().json().path("hookSpecificOutput").path("updatedInput").path(Json.RESERVED_KEY).isString())
                     .as("a valid attested answer: %s", timed.run().out()).isTrue();
+            assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
         }
         List<ResidentAddress> running = Residents.running(jar.home());
         assertThat(running).as("one resident program, found by its address file").hasSize(1);
