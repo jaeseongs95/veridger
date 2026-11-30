@@ -29,10 +29,10 @@ final class WinswServices {
         Text.line(xml, "  <id>" + service.name() + "</id>");
         Text.line(xml, "  <name>" + service.name() + "</name>");
         Text.line(xml, "  <description>" + service.name() + ": " + service.description() + "</description>");
-        Text.line(xml, "  <executable>" + backslashes(p.java()) + "</executable>");
-        Text.line(xml, "  <arguments>" + service.arguments(p.layout()) + "</arguments>");
+        Text.line(xml, "  <executable>" + escaped(backslashes(p.java())) + "</executable>");
+        Text.line(xml, "  <arguments>" + escaped(service.arguments(p.layout())) + "</arguments>");
         Text.line(xml, "  <startmode>Automatic</startmode>");
-        Text.line(xml, "  <logpath>" + backslashes(p.layout().logs()) + "</logpath>");
+        Text.line(xml, "  <logpath>" + escaped(backslashes(p.layout().logs())) + "</logpath>");
         Text.line(xml, "  <log mode=\"roll-by-size\">");
         Text.line(xml, "    <sizeThreshold>10240</sizeThreshold>");
         Text.line(xml, "    <keepFiles>8</keepFiles>");
@@ -47,5 +47,15 @@ final class WinswServices {
 
     private static String backslashes(String path) {
         return path.replace('/', '\\');
+    }
+
+    /**
+     * The text of an XML element. The values are checked before they get here ({@link DeployForms}: none of these five
+     * characters is allowed in a path), so this changes nothing of a value that passed; it keeps the file well-formed and keeps
+     * a value that comes from anywhere else from changing what the file means.
+     */
+    static String escaped(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+                .replace("'", "&apos;");
     }
 }

@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
 @Component
 final class LinuxPlatform implements ServicePlatform {
 
-    /** Plain path segments only (letters, digits and {@code . _ + -}), each with its slash: the form of every path of a Linux installation. */
+    /** Plain path segments only ({@link DeployForms#NAME_CHARACTERS}: letters of any script, digits, parentheses and {@code . _ + -}), each with its slash: the form of every path of a Linux installation. */
     private static final String PATH = "(?:/" + DeployForms.SEGMENT + ")+";
 
     private final HostAccounts accounts;

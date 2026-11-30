@@ -22,11 +22,23 @@ public final class DeployForms {
     static final int MAX_URL = 600;
 
     /**
-     * A path segment of plain characters (letters, digits and {@code . _ + -}); {@code .} and {@code ..} are no segment (they would
+     * The characters of a name in a path, written out so that no other character gets in: the letters, the combining marks and
+     * the digits of Unicode (a folder of Korean letters, {@code café}), and {@code . _ + - ( )}. A parenthesis is plain in every
+     * file that a path is written to (an XML text, a single-quoted YAML scalar, a systemd {@code ExecStart} word, a word of the
+     * command line of a Windows service, a quoted word of {@code cmd.exe}); controls, format characters (a zero width space, the
+     * right-to-left override) and symbols are neither letters, marks nor digits. What a file would read as syntax
+     * ({@code " ' % & | ^ $ ! ; < > ` \ = , # * ? { } [ ]}, a space, a line end) is not in the set, so it needs no escape: it is
+     * refused. The one platform that allows a space ({@code Program Files}) adds it for the Java runtime only
+     * ({@link WindowsPlatform}).
+     */
+    static final String NAME_CHARACTERS = "\\p{L}\\p{M}\\p{N}._+()-";
+
+    /**
+     * A path segment of plain characters ({@link #NAME_CHARACTERS}); {@code .} and {@code ..} are no segment (they would
      * leave the directory). The form of a whole path, with its slashes and its drive, is the platform's that writes it
      * ({@link ServicePlatform}); this is what the platforms share.
      */
-    static final String SEGMENT = "(?!\\.{1,2}(?:/|$))[A-Za-z0-9._+-]+";
+    static final String SEGMENT = "(?!\\.{1,2}(?:/|$))[" + NAME_CHARACTERS + "]+";
     static final String HOST = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*+";
     /**
      * The characters of a URI without quotes, backslash, {@code $}, braces and white space, and no password word anywhere:
