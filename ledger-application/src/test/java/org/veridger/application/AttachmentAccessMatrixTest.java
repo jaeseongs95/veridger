@@ -30,8 +30,8 @@ import org.veridger.domain.error.LookupCode;
 /**
  * T-0016: who may read an attachment that a record of a project holds. The answer of the access check (the creator, or a
  * reader with a live grant on the project of a record that holds the attachment; the project of a deliverable row is the one
- * of the issue, spec or task it is about) is the same whether the check counts the matching history rows or stops at the first.
- * The matrix is written so that it also passes on the code that counts.
+ * of the issue, spec or task it is about) is the same whether the attachment check counts the matching history rows or stops
+ * at the first. The matrix is written so that it also passes on the code that counts.
  */
 @AttachmentContext
 class AttachmentAccessMatrixTest {

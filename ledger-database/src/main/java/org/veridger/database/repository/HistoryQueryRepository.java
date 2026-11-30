@@ -233,17 +233,13 @@ public class HistoryQueryRepository {
                 .query((rs, row) -> new DeliverableAttachmentOrigin(rs.getString(1), rs.getString(2))).list();
     }
 
-    /** Whether the issue, spec or task is of one of the projects: the primary key row, read once (no count). */
     public boolean deliverableTargetInProjects(DeliverableTarget target, String id, List<String> projectIds) {
         JdbcClient.StatementSpec statement = switch (target) {
-            case ISSUE -> jdbc.sql(sqlBuilder.applyLimit(
-                    "SELECT 1 FROM issue WHERE id = :id AND project_id IN (:projects) ORDER BY id", "1"));
-            case SPEC -> jdbc.sql(sqlBuilder.applyLimit(
-                    "SELECT 1 FROM spec WHERE id = :id AND project_id IN (:projects) ORDER BY id", "1"));
-            case TASK -> jdbc.sql(sqlBuilder.applyLimit(
-                    "SELECT 1 FROM task WHERE id = :id AND project_id IN (:projects) ORDER BY id", "1"));
+            case ISSUE -> jdbc.sql("SELECT COUNT(*) FROM issue WHERE id = :id AND project_id IN (:projects)");
+            case SPEC -> jdbc.sql("SELECT COUNT(*) FROM spec WHERE id = :id AND project_id IN (:projects)");
+            case TASK -> jdbc.sql("SELECT COUNT(*) FROM task WHERE id = :id AND project_id IN (:projects)");
         };
-        return !statement.param("id", id).param("projects", projectIds).query(Integer.class).list().isEmpty();
+        return statement.param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
     }
 
     public Map<String, String> caseAttachments(List<String> caseKeys) {
