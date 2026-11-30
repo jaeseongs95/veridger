@@ -101,7 +101,7 @@ final class ToolAdapterShape {
                 calls.add(simple(owner) + "." + name);
             }
         } else if (element instanceof InvokeDynamicInstruction dynamic) {
-            for (LoadableConstantEntry argument : dynamic.bootstrapArgs()) {
+            for (LoadableConstantEntry argument : dynamic.invokedynamic().bootstrap().arguments()) {
                 if (argument instanceof MethodHandleEntry handle) {
                     String owner = handle.reference().owner().asInternalName().replace('/', '.');
                     if (service.test(owner)) {
