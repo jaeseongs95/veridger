@@ -148,7 +148,7 @@ class TimeZoneTest {
         }
     }
 
-    @DisplayName("REPO-030: a session that is not utc stops the application and utc starts it")
+    @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
     void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt(Databases databases) {
         try (LedgerTestContext seoul = LedgerTestContext.create(databases, "Asia/Seoul")) {

@@ -76,7 +76,7 @@ class KeyStorePropertiesTest {
     }
 
     @Test
-    @DisplayName("HK-051 R9-D0095 c: the home folder is that of the process (user.home) and the account is the account of the process as the server and the command line tool know it (ProcessHandle: with its domain on Windows), not the bare user.name")
+    @DisplayName("HK-051 R9-D0095-C: the home folder is that of the process (user.home) and the account is the account of the process as the server and the command line tool know it (ProcessHandle: with its domain on Windows), not the bare user.name")
     void homeAndAccountAreThoseOfTheProcess() {
         runner(Map.of()).run(context -> {
             assertThat(context).hasNotFailed();
@@ -88,7 +88,7 @@ class KeyStorePropertiesTest {
     }
 
     @Test
-    @DisplayName("R9-D0095 c: an account named by the setting ledger.hook.user-name is used as it is")
+    @DisplayName("R9-D0095-C: an account named by the setting ledger.hook.user-name is used as it is")
     void anAccountGivenIsUsedAsItIs() {
         runner(Map.of(), "ledger.hook.user-name=someone").run(context -> {
             assertThat(context).hasNotFailed();

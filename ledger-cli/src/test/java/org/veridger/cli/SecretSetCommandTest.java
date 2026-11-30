@@ -242,7 +242,7 @@ class SecretSetCommandTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("usageErrors")
-    @DisplayName("SEC-004 / CLI-001 read-back, unknown commands and wrong argument counts are usage errors (exit 2) with the usage text, before any prompt")
+    @DisplayName("SEC-004 / CLI-001 / CLI-029 read-back, unknown commands, wrong argument counts and an unknown option of secret-set (--force) are usage errors (exit 2) with the usage text, before any prompt")
     void usageErrorsExitWithTwoAndPrintTheUsage(Refusal refusal, Cli cli, CapturedOutput captured) {
         ScriptedSecretInput input = new ScriptedSecretInput(VALUE.toCharArray());
         RecordingOutput output = new RecordingOutput();

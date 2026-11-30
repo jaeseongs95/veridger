@@ -13,7 +13,7 @@ import org.veridger.files.ProcessAccount;
 class MainTest {
 
     @Test
-    @DisplayName("R9-D0095 c: Main.environment().userName() uses ProcessAccount.name() (including Windows domain prefix), not bare user.name")
+    @DisplayName("R9-D0095-C: Main.environment().userName() uses ProcessAccount.name() (including Windows domain prefix), not bare user.name")
     void environmentUsesProcessAccountName() throws URISyntaxException {
         assertThat(Main.environment().userName()).isEqualTo(ProcessAccount.name().orElse(""));
     }
