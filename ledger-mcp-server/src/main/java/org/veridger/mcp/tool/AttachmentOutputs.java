@@ -5,9 +5,13 @@ package org.veridger.mcp.tool;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.function.Function;
+import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
+import org.veridger.mcp.upload.AttachmentDownloadTickets;
+import org.veridger.mcp.upload.AttachmentUploadTickets;
 
 /** Wire output records returned by {@link AttachmentTools}. */
 public final class AttachmentOutputs {
@@ -113,6 +117,27 @@ public final class AttachmentOutputs {
                 begun.files().stream().map(f -> new BegunFile(f.seq(), f.uploadId(), uploadTickets.apply(f))).toList(),
                 begun.maxChunkBytes(),
                 begun.expiresAt());
+    }
+
+    /** The answer of {@code artifact_begin}: one upload ticket per file, signed for the author that owns the upload. */
+    public static Begun begun(UploadCommands.Begun begun, AttachmentUploadTickets uploads) {
+        return of(begun, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(), file.size(),
+                file.sha256(), begun.expiresAt()).value());
+    }
+
+    /** The answer of {@code artifact_read}: the facts of the file and a download ticket for the reader. */
+    public static Download download(AttachmentFlow.DownloadMetadata metadata, String attachmentId,
+            AttachmentDownloadTickets downloads) {
+        var file = metadata.file();
+        var ticket = downloads.issue(metadata.reader().value(), attachmentId, file.seq());
+        return new Download(attachmentId, file.seq(), file.fileName(), file.mediaType(), file.size(), file.sha256(),
+                ticket.value(), ticket.expiresAt());
+    }
+
+    /** The answer of {@code artifact_download_chunk}: the page, its bytes in base64. */
+    public static DownloadChunk downloadChunk(UploadCommands.Page page) {
+        return new DownloadChunk(page.attachmentId(), page.seq(), page.offsetBytes(), page.totalBytes(), page.size(),
+                Base64.getEncoder().encodeToString(page.data()), page.mediaType(), page.fileName());
     }
 
     public static Received of(UploadCommands.Received received) {

@@ -8,25 +8,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.mcp.archfixture.FatTool;
+import org.veridger.mcp.archfixture.FixtureService;
 import org.veridger.mcp.archfixture.LeakyTokenCheck;
+import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 import java.util.Map;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.stereotype.Component;
 
 /**
  * The ARC rules that apply to the MCP server module (the shared rules come from the attestation test fixtures), and the
@@ -164,6 +172,50 @@ class ArchitectureTest {
 
         assertThatThrownBy(() -> noOrdinaryComparisonIn("..archfixture..").check(leaky))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("LeakyTokenCheck");
+    }
+
+    /** Whether a class is an application service: a Spring component of the application module (a {@code @Service} is one). */
+    private static boolean isApplicationService(String className) {
+        if (!className.startsWith("org.veridger.application.")) {
+            return false;
+        }
+        try {
+            return AnnotatedElementUtils.hasAnnotation(Class.forName(className), Component.class);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("the class " + className + " is named by a tool and is not on the classpath", e);
+        }
+    }
+
+    @Test
+    @DisplayName("ARC-021 each @McpTool method calls exactly one application-service method and has no branch (no if, no "
+            + "conditional expression, no loop, no switch, also in its lambdas)")
+    void arc021_aToolCallsOneServiceMethodAndBranchesNowhere() {
+        List<Class<?>> adapters = MAIN.stream().filter(type -> type.isAssignableTo(ToolAdapter.class))
+                .filter(type -> !type.isInterface()).<Class<?>>map(JavaClass::reflect).toList();
+
+        assertThat(adapters).isNotEmpty();
+        assertThat(ToolAdapterShape.toolCount(adapters)).isGreaterThan(0);
+        assertThat(ToolAdapterShape.problems(adapters, ArchitectureTest::isApplicationService)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARC-021: the rule fails on a tool that calls two service methods (also by a method reference), none, "
+            + "or that branches (an if, a conditional expression, a branch in a lambda), and passes the clean one "
+            + "(the rule can fail)")
+    void arc021_theRuleCanFail() {
+        List<String> problems = ToolAdapterShape.problems(List.of(FatTool.class),
+                name -> Objects.equals(FixtureService.class.getName(), name));
+
+        assertThat(problems.stream().map(problem -> problem.substring(0, problem.indexOf(' '))).distinct().toList())
+                .containsExactlyInAnyOrder("FatTool.twoCalls", "FatTool.branch", "FatTool.ternary",
+                        "FatTool.lambdaBranch", "FatTool.methodReference", "FatTool.noCall");
+        assertThat(problems).anyMatch(problem -> problem.startsWith("FatTool.twoCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.methodReference calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.noCall calls 0 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.branch branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.ternary branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.lambdaBranch branches "))
+                .noneMatch(problem -> problem.startsWith("FatTool.clean "));
     }
 
     @Test
