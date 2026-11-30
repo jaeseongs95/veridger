@@ -57,6 +57,11 @@ public class CriterionQueryRepository {
 
     private static final int MAX_IN_CLAUSE = 1000;
 
+    private static final String CRITERION_DATES = "(SELECT MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') "
+            + "THEN h.occurred_at END) FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id = c.id) "
+            + "AS created_at, (SELECT MAX(h.occurred_at) FROM history h WHERE h.entity = 'CRITERION' "
+            + "AND h.entity_id = c.id) AS updated_at ";
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -77,7 +82,7 @@ public class CriterionQueryRepository {
     public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
             Position after, String projectVersionId) {
         StringBuilder sql = new StringBuilder("SELECT c.id, c.milestone_name, c.goal_label, c.code, c.criterion_text, "
-                + "c.state, c.version, dates.created_at, dates.updated_at ");
+                + "c.state, c.version, " + (isDated(dates) ? "dates.created_at, dates.updated_at " : CRITERION_DATES));
         appendMatching(sql, filter, dates, projectVersionId);
         if (dates.sort() != null) {
             if (after != null) {
@@ -110,14 +115,28 @@ public class CriterionQueryRepository {
                 .query(Long.class).single();
     }
 
+    /**
+     * A criterion has no date columns; they come from its history. A list that filters or orders by a date needs the
+     * dates of every criterion of the project (a join with the grouped history). Without a date condition the dates
+     * are only shown, so they are read for the rows of the page alone (one index lookup each).
+     */
+    private static boolean isDated(DateQuery dates) {
+        return dates.sort() != null || dates.from() != null || dates.until() != null;
+    }
+
     private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId) {
-        sql.append("FROM milestone_criterion c "
-                + "LEFT JOIN (SELECT h.entity_id, "
-                + "MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') THEN h.occurred_at END) AS created_at, "
-                + "MAX(h.occurred_at) AS updated_at "
-                + "FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id IN "
-                + "(SELECT id FROM milestone_criterion WHERE project_id = :project) GROUP BY h.entity_id) dates "
-                + "ON dates.entity_id = c.id WHERE c.project_id = :project AND ")
+        if (isDated(dates)) {
+            sql.append("FROM milestone_criterion c "
+                    + "LEFT JOIN (SELECT h.entity_id, "
+                    + "MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') THEN h.occurred_at END) AS created_at, "
+                    + "MAX(h.occurred_at) AS updated_at "
+                    + "FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id IN "
+                    + "(SELECT id FROM milestone_criterion WHERE project_id = :project) GROUP BY h.entity_id) dates "
+                    + "ON dates.entity_id = c.id ");
+        } else {
+            sql.append("FROM milestone_criterion c ");
+        }
+        sql.append("WHERE c.project_id = :project AND ")
                 .append(filter.archived() ? MilestoneArchiveRepository.ARCHIVED : MilestoneArchiveRepository.ACTIVE);
         if (filter.state() != null) {
             sql.append(" AND state = :state");

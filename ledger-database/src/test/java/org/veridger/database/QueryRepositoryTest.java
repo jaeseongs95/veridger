@@ -249,9 +249,9 @@ class QueryRepositoryTest {
         LedgerTestContext.as(Seed.ALICE, () -> tasks.save(doneTask.transitioned(TaskState.COMPLETED,
                 LedgerTestContext.START)));
 
-        assertThat(stats.issuesByStatus(project.id())).containsEntry(IssueStatus.OPEN.name(), 2L)
+        assertThat(stats.issueBreakdown(project.id()).byStatus()).containsEntry(IssueStatus.OPEN.name(), 2L)
                 .containsEntry(IssueStatus.RESOLVED.name(), 1L).containsEntry(IssueStatus.VERIFIED.name(), 1L);
-        assertThat(stats.issuesBySeverity(project.id())).containsEntry("P2", 4L);
+        assertThat(stats.issueBreakdown(project.id()).bySeverity()).containsEntry("P2", 4L);
         assertThat(stats.specsByStatus(project.id())).containsEntry(SpecStatus.COMPLETED.name(), 1L);
         List<AttentionQueryRepository.Item> attention = attentionQueries
                 .page(project.id(), null, MaxRows.DEFAULT, null).rows();
