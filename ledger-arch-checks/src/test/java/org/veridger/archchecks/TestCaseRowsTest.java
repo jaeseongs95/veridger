@@ -516,7 +516,7 @@ class TestCaseRowsTest {
             Files.writeString(file, "class X {}\n");
         }
         List<String> found = TestCaseRows.testSources(directory).stream()
-                .map(file -> directory.relativize(file).toString().replace('\', '/')).toList();
+                .map(file -> directory.relativize(file).toString().replace('\\', '/')).toList();
 
         assertThat(found).containsExactlyInAnyOrderElementsOf(tests);
         // the same question on bare paths: the directory is right below src, its name has test in it, the path ends in .java
