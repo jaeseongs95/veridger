@@ -125,13 +125,13 @@ class ReleaseNotesFormTest {
     @DisplayName("I0138-08: the check finds ids, marks and rule names, and does not find a notation of the product (SHA-256, UTF-8, V28, <CODE>-D-0001, a header, a licence)")
     void theCheckFindsWhatItSaysAndNothingElse() {
         Set<String> ids = ReleaseNotes.caseRowIds();
-        List<String> kept = List.of("SHA-256", "UTF-8", "AES-256", "TLS-1.3", "V28", "`V27` and `V28`", "<CODE>-D-0001", "<CODE>-S-0001",
+        List<String> kept = List.of("SHA-256", "UTF-8", "AES-256", "TLS-1.3", "V28", "`V27` and `V28`", "<CODE>-D-0001", "<CODE>-S-0001", "<CODE>-T-0001", "<CODE>-D-00002", "S-1-5-18", "S-1-5-19", "S-1-5-32-544",
                 "<PROJECT_CODE>-T-NNNN", "AGPL-3.0-or-later", "X-Veridger-Download", "E2E", "SHA256SUMS", "OpenSSH 8.0", "ISO-8601",
                 "Java 25", "11.0.2", "#52");
         for (String text : kept) {
             assertThat(ReleaseNotes.disclosures(text, ids)).as(text).isEmpty();
         }
-        List<String> found = new ArrayList<>(List.of("I-0131", "S-0008", "T-0014", "D-0080", "PG_LEDGER_MCP-I-0138", "ARC-021",
+        List<String> found = new ArrayList<>(List.of("I-0131", "S-0008", "T-0014", "D-0080", "PG_LEDGER_MCP-I-0138", "PG_LEDGER_MCP-T-0002", "ARC-021",
                 "INS-023", "SEC-01", "W6-01", "CRITICAL", "SonarQube", "Sonar rule", "@SuppressWarnings(\"unchecked\")", "java:S1234"));
         for (String text : found) {
             assertThat(ReleaseNotes.disclosures("fixed in " + text + ".", ids)).as(text).isNotEmpty();
