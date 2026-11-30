@@ -57,7 +57,9 @@ public class AttachmentsController {
         AttachmentLocations storage = locations.getIfAvailable();
         if (storage != null) {
             model.addAttribute("storagePath", storage.activePath());
-            model.addAttribute("storagePaths", storage.availablePaths());
+            model.addAttribute("storagePaths", Stream.concat(storage.availablePaths().stream(),
+                    storage.createdPaths().stream()).distinct().toList());
+            model.addAttribute("locationsFolder", storage.locationsFolder());
         }
         AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
         if (policy != null) {
@@ -74,6 +76,23 @@ public class AttachmentsController {
         AttachmentLocations.Change result = storage == null
                 ? AttachmentLocations.Change.UNAVAILABLE : storage.select(directory, owner);
         flash.addFlashAttribute("storageMessage", "attachments.storage." + result.name().toLowerCase(Locale.ROOT));
+        flash.addFlashAttribute("storageSaved", result == AttachmentLocations.Change.SAVED
+                || result == AttachmentLocations.Change.UNCHANGED);
+        return "redirect:/attachments";
+    }
+
+    /**
+     * Makes a new place for new uploads by its name alone, below the folder that the installation provides for it; the
+     * server makes the folder when the next upload begins, and no restart is needed.
+     */
+    @PostMapping("/attachments/storage/new")
+    String createStorage(@RequestParam(name = "name", required = false) String name, OwnerIdentity owner,
+            RedirectAttributes flash) {
+        AttachmentLocations storage = locations.getIfAvailable();
+        AttachmentLocations.Change result = storage == null
+                ? AttachmentLocations.Change.UNAVAILABLE : storage.create(name, owner);
+        flash.addFlashAttribute("storageMessage", result == AttachmentLocations.Change.SAVED
+                ? "attachments.storage.created" : "attachments.storage." + result.name().toLowerCase(Locale.ROOT));
         flash.addFlashAttribute("storageSaved", result == AttachmentLocations.Change.SAVED
                 || result == AttachmentLocations.Change.UNCHANGED);
         return "redirect:/attachments";
