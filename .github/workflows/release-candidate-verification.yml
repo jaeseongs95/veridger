@@ -35,6 +35,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v5
+
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@v5
         with:
@@ -65,13 +68,14 @@ jobs:
         run: |
           ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
 
-      - name: Test the badge publisher and generate Python coverage
+      - name: Test the Python scripts (badge publisher, release note links) and generate Python coverage
         run: |
           python3 -m venv "$RUNNER_TEMP/badge-coverage"
           python="$RUNNER_TEMP/badge-coverage/bin/python"
           "$python" -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/coverage-requirements.txt
           "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
-            --include=.github/scripts/sonar_badges.py -m unittest discover -s .github/scripts
+            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py \
+            -m unittest discover -s .github/scripts
           "$python" -B -m coverage xml --data-file=build/.coverage-badges \
             --fail-under=90 -o build/reports/coverage/sonar-badges.xml
 

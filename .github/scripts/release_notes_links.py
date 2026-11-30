@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Turn the repository-relative links of a release note into links that are fixed to the tag of the release.
+
+A release note (``docs/release-notes/<version>.md``) links to the documents of the repository with relative paths
+(``../installation.md#verifying-a-release``): they work in the repository and break on the page of a GitHub Release, where a
+relative path is resolved against ``/releases/`` and does not name a version of the document. The text of the release page is
+the note with every such link replaced by ``https://github.com/<owner>/<repository>/blob/<tag>/<path>``.
+
+    python3 release_notes_links.py docs/release-notes/11.0.2.md v11.0.2 [--repo owner/name] [-o output.md]
+
+The script reads the note and writes the text for the release page (to standard output, or to the file of ``-o``). It uses the
+standard library only, so it runs on a developer PC as well as on the runner of the release workflow. A link that leaves the
+repository (more ``..`` than there are folders) is an error, so a broken link is never published.
+"""
+
+import argparse
+import posixpath
+import re
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from urllib.parse import quote
+
+DEFAULT_REPOSITORY = "jaeseongs95/veridger"
+TAG = re.compile(r"v\d+\.\d+\.\d+")
+REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+CODE_SPAN = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)")
+# [text](target "title") and ![alt](target): the target is <...> or runs to the first blank or the closing parenthesis. The run is
+# the whole run: a shorter one would be followed by a character of the run, which the look ahead refuses, so the tail, which may
+# hold the same characters, is never read again for a shorter target.
+INLINE_LINK = re.compile(r"(?P<head>\]\(\s*)(?P<target><[^>\n]*>|[^\s)<>]+(?![^\s)<>]))(?P<tail>[^)\n]*\))")
+# [id]: target "title". The same: the target is the whole run of characters that are no blank (and <...> when it is closed), and the
+# second branch is left to what the first one does not take
+REFERENCE_DEFINITION = re.compile(
+    r"^(?P<head> {0,3}\[[^\]\n]+\]:\s*)(?P<target><[^>\n]*>|(?!<[^>\n]*>)\S+(?!\S))(?P<tail>.*)$")
+# <a href="target"> and <img src="target"> inside a note
+HTML_ATTRIBUTE = re.compile(r"(?P<head>\b(?:href|src)\s*=\s*[\"'])(?P<target>[^\"']*)(?P<tail>[\"'])", re.IGNORECASE)
+
+
+class LinkError(ValueError):
+    """A link of the note cannot be fixed to the tag: it points out of the repository."""
+
+
+def absolute_link(target: str, folder: str, tag: str, repository: str) -> str:
+    """The link to the same file at the tag, or the target itself when it is not a path of the repository.
+
+    ``folder`` is the folder of the note inside the repository (``docs/release-notes``). A target with a scheme
+    (``https:``, ``mailto:``), one that starts with ``//``, and one that is only a fragment (``#heading``) or empty are left as
+    they are. A target that ends with ``/`` is a folder and goes to ``tree``; any other path goes to ``blob``.
+    """
+    if not target or target.startswith(("#", "//")) or SCHEME.match(target):
+        return target
+    path, hash_mark, fragment = target.partition("#")
+    path, question_mark, query = path.partition("?")
+    if not path:
+        return target
+    joined = path.lstrip("/") if path.startswith("/") else posixpath.join(folder, path)
+    normal = posixpath.normpath(joined)
+    if normal == ".." or normal.startswith("../"):
+        raise LinkError(f"the link {target!r} leaves the repository (from {folder})")
+    if normal == ".":
+        normal = ""
+    kind = "tree" if path.endswith("/") or not normal else "blob"
+    link = f"https://github.com/{repository}/{kind}/{tag}/{quote(normal, safe='/@+~._-')}"
+    if path.endswith("/") and normal:
+        link += "/"
+    return link + (question_mark + query) + (hash_mark + fragment)
+
+
+def _fix(match: re.Match[str], folder: str, tag: str, repository: str) -> str:
+    target = match.group("target")
+    wrapped = target.startswith("<") and target.endswith(">")
+    fixed = absolute_link(target[1:-1] if wrapped else target, folder, tag, repository)
+    return match.group("head") + (f"<{fixed}>" if wrapped else fixed) + match.group("tail")
+
+
+def _rewrite_line(line: str, folder: str, tag: str, repository: str) -> str:
+    """One line outside a fenced block: the links in it, except those inside code spans."""
+    definition = REFERENCE_DEFINITION.match(line)
+    if definition:
+        return _fix(definition, folder, tag, repository)
+    out: list[str] = []
+    last = 0
+    for span in CODE_SPAN.finditer(line):
+        out.append(_rewrite_text(line[last:span.start()], folder, tag, repository))
+        out.append(span.group())
+        last = span.end()
+    out.append(_rewrite_text(line[last:], folder, tag, repository))
+    return "".join(out)
+
+
+def _rewrite_text(text: str, folder: str, tag: str, repository: str) -> str:
+    text = INLINE_LINK.sub(lambda match: _fix(match, folder, tag, repository), text)
+    return HTML_ATTRIBUTE.sub(lambda match: _fix(match, folder, tag, repository), text)
+
+
+def rewrite(text: str, folder: str, tag: str, repository: str = DEFAULT_REPOSITORY) -> str:
+    """The text of the note with the relative links fixed to the tag; fenced code blocks and code spans stay as written."""
+    if not TAG.fullmatch(tag):
+        raise ValueError(f"the tag must look like v11.0.0, not {tag!r}")
+    if not REPOSITORY.fullmatch(repository):
+        raise ValueError(f"the repository must look like owner/name, not {repository!r}")
+    folder = posixpath.normpath(folder.strip("/"))
+    out: list[str] = []
+    fence: str | None = None
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        ending = line[len(body):]
+        marker = FENCE.match(body)
+        if fence is None and marker:
+            fence = marker.group(1)
+        elif fence is not None and marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence) \
+                and body.strip() == marker.group(1):
+            fence = None
+        elif fence is None:
+            body = _rewrite_line(body, folder, tag, repository)
+        out.append(body + ending)
+    return "".join(out)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Fix the relative links of a release note to the tag of the release.")
+    parser.add_argument("note", type=Path, help="the release note, for example docs/release-notes/11.0.2.md")
+    parser.add_argument("tag", help="the tag of the release, for example v11.0.2")
+    parser.add_argument("--repo", default=DEFAULT_REPOSITORY, help="owner/name of the GitHub repository")
+    parser.add_argument("--root", type=Path, default=Path.cwd(),
+                        help="the root of the repository, to find the folder of the note (default: the working directory)")
+    parser.add_argument("-o", "--output", type=Path, help="write the text here instead of to standard output")
+    args = parser.parse_args(argv)
+    try:
+        folder = args.note.resolve().parent.relative_to(args.root.resolve()).as_posix()
+        text = rewrite(args.note.read_text(encoding="utf-8"), folder, args.tag, args.repo)
+    except (OSError, ValueError) as failure:
+        print(f"release_notes_links: {failure}", file=sys.stderr)
+        return 1
+    data = text.encode("utf-8")
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_bytes(data)
+    else:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
