@@ -83,7 +83,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("R9-D0095 e: install.cmd checks --java before it looks for --download or --stdin and before anything is changed, never echoes the value, and runs the java of the option for every step (JAVA is the option first, the PATH only when there is none)")
+    @DisplayName("D0095E-01 install.cmd checks --java before it looks for --download or --stdin and before anything is changed, never echoes the value, and runs the java of the option for every step (JAVA is the option first, the PATH only when there is none)")
     void theOptionIsCheckedFirstAndItsJavaIsTheOneThatRuns() throws IOException {
         List<String> code = code();
         List<String> check = routine(code, ROUTINE);
@@ -155,7 +155,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("validPaths")
-    @DisplayName("R9-D0095 e: an existing java.exe is taken, written with / for the installer, and the options after it keep their place")
+    @DisplayName("D0095E-02 an existing java.exe is taken, written with / for the installer, and the options after it keep their place")
     void anExistingJavaIsTaken(String name, String[] directories, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = file(tmp, directories);
@@ -174,7 +174,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("R9-D0095 e: the name java.exe is taken in any case, and a path in forward slashes is as good as one in backslashes")
+    @DisplayName("D0095E-03 the name java.exe is taken in any case, and a path in forward slashes is as good as one in backslashes")
     void theCaseOfTheNameAndTheKindOfSlashDoNotMatter(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = file(tmp, "jdk", "bin", "java.exe");
@@ -188,7 +188,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("R9-D0095 e: without --java nothing changes: JAVA_ARG is empty and the first argument is still the first argument")
+    @DisplayName("D0095E-04 without --java nothing changes: JAVA_ARG is empty and the first argument is still the first argument")
     void withoutTheOptionTheArgumentsAreUntouched(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
 
@@ -200,7 +200,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("missingValues")
-    @DisplayName("R9-D0095 e: --java without a path (nothing after it, or an empty text) is refused with exit 1 and says so")
+    @DisplayName("D0095E-05 --java without a path (nothing after it, or an empty text) is refused with exit 1 and says so")
     void aMissingPathIsRefused(String name, String commandLine, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
 
@@ -217,7 +217,7 @@ class InstallCmdJavaOptionTest {
     /** A path that is no existing java.exe file: the answer is that it is not an existing file. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("missingFiles")
-    @DisplayName("R9-D0095 e: a java.exe that does not exist, and a directory with that name, are refused with exit 1 and the message about the file")
+    @DisplayName("D0095E-06 a java.exe that does not exist, and a directory with that name, are refused with exit 1 and the message about the file")
     void aPathThatIsNoFileIsRefused(String name, boolean directory, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = tmp.resolve("nojdk").resolve("bin").resolve("java.exe");
@@ -242,7 +242,7 @@ class InstallCmdJavaOptionTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("refusedForms")
-    @DisplayName("R9-D0095 e: a path with a parenthesis, a character outside ASCII, & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
+    @DisplayName("D0095E-07 a path with a parenthesis, a character outside ASCII, & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
     void aRefusedFormIsRefused(String name, String[] names, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         String given;
@@ -289,7 +289,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("R9-D0095 e: JAVA is the path of the option when there is one, even if another java.exe is on the PATH; without the option it is the first java.exe of the PATH (with /); with neither the script stops with exit 1, and a JAVA of the environment is never taken")
+    @DisplayName("D0095E-08 JAVA is the path of the option when there is one, even if another java.exe is on the PATH; without the option it is the first java.exe of the PATH (with /); with neither the script stops with exit 1, and a JAVA of the environment is never taken")
     void theJavaThatRunsIsTheOptionThenThePath(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path onPath = file(tmp, "path dir", "java.exe");
