@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,4 +36,7 @@ public interface IssueRepository extends Repository<Issue, IssueId>, CaseSequenc
     List<Issue> findByProjectIdAndStatus(ProjectId projectId, IssueStatus status);
 
     List<Issue> findByMergedInto(IssueId mergedInto);
+
+    /** Raw fetch of several issues; like {@link #findOneById} it may return a differently cased row, compare the id. */
+    List<Issue> findByIdIn(Collection<IssueId> ids);
 }

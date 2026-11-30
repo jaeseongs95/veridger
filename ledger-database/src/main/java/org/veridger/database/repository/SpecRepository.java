@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -37,4 +38,10 @@ public interface SpecRepository extends Repository<Spec, SpecId>, SpecPin {
     List<Spec> findByProjectIdAndStatus(ProjectId projectId, SpecStatus status);
 
     List<Spec> findByParentId(SpecId parentId);
+
+    /** Raw fetch of several specifications; like {@link #findOneById} it may return a differently cased row. */
+    List<Spec> findByIdIn(Collection<SpecId> ids);
+
+    /** The children of several specifications. */
+    List<Spec> findByParentIdIn(Collection<SpecId> parentIds);
 }

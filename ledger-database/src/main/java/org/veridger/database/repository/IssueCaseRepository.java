@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.veridger.domain.model.IssueCase;
@@ -14,4 +15,7 @@ public interface IssueCaseRepository extends Repository<IssueCase, Long>, Insert
     Optional<IssueCase> findById(Long id);
 
     List<IssueCase> findByIssueIdOrderById(IssueId issueId);
+
+    /** The cases of several issues in id order; every case holds its issue id (callers cut the list into chunks). */
+    List<IssueCase> findByIssueIdInOrderById(Collection<IssueId> issueIds);
 }

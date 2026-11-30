@@ -2,7 +2,15 @@
 
 package org.veridger.database.repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueSpecLink;
@@ -205,18 +213,138 @@ public class LinkRepository {
     public List<CriterionLink> linksOf(CriterionId criterion) {
         return jdbc.sql("SELECT criterion_id, task_id, issue_id, spec_id, created_by FROM criterion_link "
                 + "WHERE criterion_id = :c ORDER BY link_key").param("c", criterion.value())
-                .query((rs, n) -> {
-                    CriterionId crit = CriterionId.of(rs.getString("criterion_id"));
-                    ActorId by = ActorId.ofStored(rs.getString("created_by"));
-                    String task = rs.getString("task_id");
-                    if (task != null) {
-                        return CriterionLink.toTask(crit, TaskId.of(task), by);
-                    }
-                    String issue = rs.getString("issue_id");
-                    if (issue != null) {
-                        return CriterionLink.toIssue(crit, IssueId.of(issue), by);
-                    }
-                    return CriterionLink.toSpec(crit, SpecId.of(rs.getString("spec_id")), by);
-                }).list();
+                .query((rs, n) -> criterionLink(rs)).list();
+    }
+
+    private static CriterionLink criterionLink(ResultSet rs) throws SQLException {
+        CriterionId crit = CriterionId.of(rs.getString("criterion_id"));
+        ActorId by = ActorId.ofStored(rs.getString("created_by"));
+        String task = rs.getString("task_id");
+        if (task != null) {
+            return CriterionLink.toTask(crit, TaskId.of(task), by);
+        }
+        String issue = rs.getString("issue_id");
+        if (issue != null) {
+            return CriterionLink.toIssue(crit, IssueId.of(issue), by);
+        }
+        return CriterionLink.toSpec(crit, SpecId.of(rs.getString("spec_id")), by);
+    }
+
+    // The reads of several items of one kind at once: one select per chunk of the ids, whatever their number. A result
+    // is keyed by the id as the row holds it, so an id is answered by the rows of exactly that id, and each list is in
+    // the order of the select of one item (the key first, then the order of that select).
+
+    private static final String TASKS_OF_ISSUES = "SELECT issue_id, task_id FROM issue_task WHERE issue_id IN (:ids) "
+            + "ORDER BY issue_id, task_id";
+    private static final String SPECS_OF_ISSUES = "SELECT issue_id, spec_id FROM issue_spec WHERE issue_id IN (:ids) "
+            + "ORDER BY issue_id, spec_id";
+    private static final String CRITERIA_OF_ISSUES = "SELECT issue_id, criterion_id FROM criterion_link "
+            + "WHERE issue_id IN (:ids) ORDER BY issue_id, criterion_id";
+    private static final String TASKS_OF_SPECS = "SELECT spec_id, task_id FROM spec_task WHERE spec_id IN (:ids) "
+            + "ORDER BY spec_id, task_id";
+    private static final String ISSUES_OF_SPECS = "SELECT spec_id, issue_id FROM issue_spec WHERE spec_id IN (:ids) "
+            + "ORDER BY spec_id, issue_id";
+    private static final String CRITERIA_OF_SPECS = "SELECT spec_id, criterion_id FROM criterion_link "
+            + "WHERE spec_id IN (:ids) ORDER BY spec_id, criterion_id";
+    private static final String ISSUES_OF_TASKS = "SELECT task_id, issue_id FROM issue_task WHERE task_id IN (:ids) "
+            + "ORDER BY task_id, issue_id";
+    private static final String SPECS_OF_TASKS = "SELECT task_id, spec_id FROM spec_task WHERE task_id IN (:ids) "
+            + "ORDER BY task_id, spec_id";
+    private static final String CRITERIA_OF_TASKS = "SELECT task_id, criterion_id FROM criterion_link "
+            + "WHERE task_id IN (:ids) ORDER BY task_id, criterion_id";
+    // a relation whose two ends are both asked is read by its first end only; the caller hands it to both ends
+    private static final String RELATIONS_OF_ISSUES = "SELECT a, b, kind, created_by FROM ("
+            + "SELECT a, b, kind, created_by FROM issue_relation WHERE a IN (:ids) "
+            + "UNION ALL "
+            + "SELECT a, b, kind, created_by FROM issue_relation WHERE b IN (:ids) AND a NOT IN (:ids)"
+            + ") r ORDER BY a, b, kind";
+
+    private Map<String, List<String>> idsRelatedTo(String sql, Collection<String> ids) {
+        Map<String, List<String>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql(sql).param("ids", chunk).query((rs, n) -> Map.entry(rs.getString(1), rs.getString(2))).list()
+                    .forEach(row -> out.computeIfAbsent(row.getKey(), key -> new ArrayList<>()).add(row.getValue()));
+        }
+        return out;
+    }
+
+    /** Ids of the tasks that each issue works with, in id order. */
+    public Map<String, List<String>> tasksOfIssues(Collection<String> issues) {
+        return idsRelatedTo(TASKS_OF_ISSUES, issues);
+    }
+
+    /** Ids of the specs linked to each issue, in id order. */
+    public Map<String, List<String>> specsOfIssues(Collection<String> issues) {
+        return idsRelatedTo(SPECS_OF_ISSUES, issues);
+    }
+
+    /** Ids of the criteria linked to each issue, in id order. */
+    public Map<String, List<String>> criteriaOfIssues(Collection<String> issues) {
+        return idsRelatedTo(CRITERIA_OF_ISSUES, issues);
+    }
+
+    /** Ids of the tasks linked to each spec, in id order. */
+    public Map<String, List<String>> tasksOfSpecs(Collection<String> specs) {
+        return idsRelatedTo(TASKS_OF_SPECS, specs);
+    }
+
+    /** Ids of the issues linked to each spec, in id order. */
+    public Map<String, List<String>> issuesOfSpecs(Collection<String> specs) {
+        return idsRelatedTo(ISSUES_OF_SPECS, specs);
+    }
+
+    /** Ids of the criteria linked to each spec, in id order. */
+    public Map<String, List<String>> criteriaOfSpecs(Collection<String> specs) {
+        return idsRelatedTo(CRITERIA_OF_SPECS, specs);
+    }
+
+    /** Ids of the issues that each task works on, in id order. */
+    public Map<String, List<String>> issuesOfTasks(Collection<String> tasks) {
+        return idsRelatedTo(ISSUES_OF_TASKS, tasks);
+    }
+
+    /** Ids of the specs linked to each task, in id order. */
+    public Map<String, List<String>> specsOfTasks(Collection<String> tasks) {
+        return idsRelatedTo(SPECS_OF_TASKS, tasks);
+    }
+
+    /** Ids of the criteria linked to each task, in id order. */
+    public Map<String, List<String>> criteriaOfTasks(Collection<String> tasks) {
+        return idsRelatedTo(CRITERIA_OF_TASKS, tasks);
+    }
+
+    /**
+     * The relations of each issue, in the order of {@link #relationsOf}: a relation is listed with both of its issues
+     * when both are asked, and with the asked one when only one is.
+     */
+    public Map<String, List<IssueRelation>> relationsOfIssues(Collection<String> issues) {
+        Map<String, List<IssueRelation>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(issues)) {
+            Set<String> asked = new HashSet<>(chunk);
+            jdbc.sql(RELATIONS_OF_ISSUES).param("ids", chunk)
+                    .query((rs, n) -> new IssueRelation(IssueId.of(rs.getString("a")), IssueId.of(rs.getString("b")),
+                            CodeValue.of(rs.getString("kind")), ActorId.ofStored(rs.getString("created_by"))))
+                    .list().forEach(relation -> {
+                        if (asked.contains(relation.a().value())) {
+                            out.computeIfAbsent(relation.a().value(), key -> new ArrayList<>()).add(relation);
+                        }
+                        if (asked.contains(relation.b().value())) {
+                            out.computeIfAbsent(relation.b().value(), key -> new ArrayList<>()).add(relation);
+                        }
+                    });
+        }
+        return out;
+    }
+
+    /** The links of each criterion, in the order of {@link #linksOf}. */
+    public Map<String, List<CriterionLink>> linksOfCriteria(Collection<String> criteria) {
+        Map<String, List<CriterionLink>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(criteria)) {
+            jdbc.sql("SELECT criterion_id, task_id, issue_id, spec_id, created_by FROM criterion_link "
+                    + "WHERE criterion_id IN (:ids) ORDER BY criterion_id, link_key").param("ids", chunk)
+                    .query((rs, n) -> criterionLink(rs)).list().forEach(link -> out
+                            .computeIfAbsent(link.criterionId().value(), key -> new ArrayList<>()).add(link));
+        }
+        return out;
     }
 }
