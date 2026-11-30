@@ -394,7 +394,7 @@ class TestCaseRowsTest {
 
         TestCaseRows.Result result = check(directory, catalogue, source);
 
-        assertThat(result.rowsWithoutTest()).containsExactly("R5-F3 (line 15)");
+        assertThat(result.rowsWithoutTest()).containsExactly("R5-F3 (line 17)");
         assertThat(result.testIdsWithoutRow()).containsExactly("MCR-H07 (Sample0.java)");
         assertThat(result.duplicateRows()).isEmpty();
     }
