@@ -65,8 +65,9 @@ import org.springframework.transaction.annotation.Transactional;
  * (MIG-023, MIG-028). Nothing is written, no value is invented. The numbers the legacy ledger used are collected in the
  * same pass.</li>
  * <li>Copy pass: the tables are written in the order of {@link LegacyTable} (defects with the merge target first), the
- * rows through the repository of the new schema; the counters of the new schema continue after the highest legacy ids
- * (MIG-007); the code revision is bumped so a running server reloads the common codes; the grants are copied without a
+ * rows through the repository of the new schema; then the owner of each history row is stored where it is certain
+ * ({@link LegacyTargetRepository#fillHistoryOwners}, T0013B-09), so the imported database is in the state a migrated one is in;
+ * the counters of the new schema continue after the highest legacy ids (MIG-007); the code revision is bumped so a running server reloads the common codes; the grants are copied without a
  * session key (the owner registers the key of each session, then the grant works).</li>
  * <li>Comparison: per table the number of rows and the SHA-256 digest of the canonical rows of the legacy side (as mapped)
  * and of the new schema (read back) must be equal (MIG-002, MIG-019); otherwise {@link InfrastructureCode#INTEGRITY_VIOLATION}
@@ -143,6 +144,7 @@ public class LegacyImportService {
             ImportCounters counters = new ImportCounters();
             refuse(validate(source, rules, counters));
             Map<LegacyTable, TableDigest> legacySide = pass(source, rules, counters, true, TableDigest::new);
+            target.fillHistoryOwners();
             for (Counter counter : COPIED_COUNTERS) {
                 ids.raise(counter, counters.highest(counter));
             }

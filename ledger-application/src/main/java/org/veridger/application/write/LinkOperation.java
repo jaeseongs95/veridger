@@ -257,7 +257,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         };
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), link.historyId(),
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK,
-                remove ? ChangeSet.empty().with("kind", token, null) : ChangeSet.empty().with("kind", null, token));
+                remove ? ChangeSet.empty().with("kind", token, null) : ChangeSet.empty().with("kind", null, token))
+                .withOwner(link.historyOwner());
         try {
             if (remove) {
                 Snapshot stored = stored(ctx, link).orElseThrow(

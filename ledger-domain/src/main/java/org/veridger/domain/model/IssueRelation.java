@@ -66,6 +66,11 @@ public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue rela
         return a.value() + "|" + b.value() + "|" + relation.value();
     }
 
+    @Override
+    public String historyOwner() {
+        return a.value();
+    }
+
     /** The ordered ends of an issue relation under a {@link CodeDirection}. */
     public record Pair(IssueId first, IssueId second) {
         public Pair {
