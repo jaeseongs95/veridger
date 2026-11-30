@@ -5,11 +5,15 @@ rem verifies the SSH signature of SHA256SUMS with the pinned release key and the
 rem installed when either fails), stops any running resident hook before copying into a
 rem versioned directory under %LOCALAPPDATA%\Programs\veridger-hook (preserving prior versions as rollback backup),
 rem safely merges PreToolUse entries using PowerShell 5.1-compatible JSON (UTF-8 without BOM), starts the resident hook
-rem program (a server: it runs until it is stopped, so an installation or an update leaves it running), and runs a live
-rem smoke test on mcp__veridger__ledger_ledger_whoami.
+rem program (a server: it runs until it is stopped, so an installation or an update leaves it running), registers a Scheduled Task
+rem of the current user that starts it at every logon (the resident program is gone after a restart of the PC; --no-autostart does
+rem not register the task and removes the one of an earlier installation), and runs a live smoke test on
+rem mcp__veridger__ledger_ledger_whoami. The smoke test runs the command that is stored in the configuration of each host, in the
+rem shell in which that host runs it (Codex: cmd.exe and PowerShell, Claude Code: Git Bash, or PowerShell when Git Bash is not
+rem installed, Antigravity: cmd.exe), so a stored command that its host cannot run fails the installation here.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>]
+rem   deploy\install-hook.cmd [--version=latest|v11.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
 set "VH_VER=v11.0.2"
@@ -18,6 +22,7 @@ set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
 set "VH_HOSTS=codex,claude,antigravity"
 set "VH_JAVA="
+set "VH_AUTOSTART=1"
 set "VH_SELF=%~f0"
 
 :parse
@@ -28,6 +33,7 @@ if /i "%A%"=="--repo" goto :opt_repo
 if /i "%A%"=="--jars" goto :opt_jars
 if /i "%A%"=="--java" goto :opt_java
 if /i "%A%"=="--hosts" goto :opt_hosts
+if /i "%A%"=="--no-autostart" goto :opt_noautostart
 if /i "%A:~0,10%"=="--version=" goto :eq_version
 if /i "%A:~0,7%"=="--repo=" goto :eq_repo
 if /i "%A:~0,7%"=="--jars=" goto :eq_jars
@@ -62,6 +68,11 @@ goto :parse
 if "%~2"=="" goto :missing
 set "VH_JAVA=%~2"
 shift
+shift
+goto :parse
+
+:opt_noautostart
+set "VH_AUTOSTART=0"
 shift
 goto :parse
 
@@ -122,6 +133,7 @@ $repo = $env:VH_REPO
 $jars = $env:VH_JARS
 $hostsCsv = $env:VH_HOSTS
 $java = $env:VH_JAVA
+$autostart = ($env:VH_AUTOSTART -ne '0')
 
 if ($ver -ne 'latest' -and $ver -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid --version tag (expected latest or vX.Y.Z)' }
 if (-not $java) {
@@ -339,13 +351,68 @@ try {
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
-  if ($hosts -contains 'codex') {
-    # Codex uses the session shell on Windows. Encode an explicit invocation so both cmd and PowerShell preserve paths.
-    $codexScript = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' codex; exit `$LASTEXITCODE"
-    $codexCommand = 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codexScript))
-    Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' $codexCommand
+  # A command that works in any shell: an explicit PowerShell invocation of the Java call (no quoted path in front for PowerShell to
+  # read as a string). cmd.exe, PowerShell and Git Bash all run it. Codex uses the shell of the session, which is cmd.exe or
+  # PowerShell on Windows (codex-rs/hooks/src/engine/command_runner.rs, build_command); Claude Code runs a command in PowerShell
+  # when Git Bash is not installed (the hooks reference of Claude Code, field "shell").
+  function New-PowerShellHookCommand($client) {
+    $script = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' " + $client + "; exit `$LASTEXITCODE"
+    return 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
   }
-  if ($hosts -contains 'claude') { Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" claude') }
+  # A word for bash: in double quotes, the form that is read everywhere, unless the path has a character that bash reads inside
+  # double quotes ($ ` \ "), and then in single quotes.
+  function ConvertTo-BashWord($text) {
+    if ($text -match '[$`\\"]') { return "'" + $text.Replace("'", "'\''") + "'" }
+    return '"' + $text + '"'
+  }
+  # One argument of a command line of Windows (the rules of CommandLineToArgvW), for a program that is given a command to run.
+  function ConvertTo-ArgvWord($text) {
+    $word = New-Object System.Text.StringBuilder
+    [void]$word.Append('"')
+    $slashes = 0
+    foreach ($ch in $text.ToCharArray()) {
+      if ($ch -eq [char]92) { $slashes++; continue }
+      if ($ch -eq [char]34) { [void]$word.Append([char]92, $slashes * 2 + 1); [void]$word.Append('"'); $slashes = 0; continue }
+      if ($slashes -gt 0) { [void]$word.Append([char]92, $slashes); $slashes = 0 }
+      [void]$word.Append($ch)
+    }
+    if ($slashes -gt 0) { [void]$word.Append([char]92, $slashes * 2) }
+    [void]$word.Append('"')
+    return $word.ToString()
+  }
+  # The bash.exe of Git for Windows that Claude Code runs hook commands in: the one that CLAUDE_CODE_GIT_BASH_PATH names (when it
+  # is set and names no file, there is none: Claude Code does not look further), else the one of the Git on the PATH, else the
+  # usual folders of Git for Windows. $null when there is none.
+  function Find-GitBash {
+    $explicit = $env:CLAUDE_CODE_GIT_BASH_PATH
+    if ($explicit) {
+      if (Test-Path -LiteralPath $explicit -PathType Leaf) { return $explicit }
+      return $null
+    }
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    $candidates = @()
+    if ($git) {
+      $root = Split-Path -Parent (Split-Path -Parent $git.Source)
+      $candidates += (Join-Path $root 'bin\bash.exe')
+    }
+    foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, (Join-Path $env:LOCALAPPDATA 'Programs'))) {
+      if ($base) { $candidates += (Join-Path $base 'Git\bin\bash.exe') }
+    }
+    foreach ($candidate in $candidates) {
+      if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+  }
+
+  $gitBash = $null
+  if ($hosts -contains 'claude') { $gitBash = Find-GitBash }
+  if ($hosts -contains 'codex') {
+    Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' (New-PowerShellHookCommand 'codex')
+  }
+  if ($hosts -contains 'claude') {
+    $claudeCommand = if ($gitBash) { (ConvertTo-BashWord $javaFwd) + ' ' + $jvm + ' -jar ' + (ConvertTo-BashWord $jarFwd) + ' claude' } else { New-PowerShellHookCommand 'claude' }
+    Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' $claudeCommand
+  }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
     $dir = Split-Path $agyFile -Parent
@@ -372,22 +439,124 @@ try {
   & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath start
   if ($LASTEXITCODE -ne 0) { throw ('The resident hook program could not be started (exit code ' + $LASTEXITCODE + '; see the message above, and resident.log in the state folder under .veridger\resident of your user folder).') }
 
-  function Test-HookClient($client, $eventJson, $expected) {
-    # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the author is the second part in unpadded base64url
-    $expectedPart = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expected)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-    $smoke = $eventJson | & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath $client
-    if ($LASTEXITCODE -ne 0 -or $smoke -notlike ('*"_hostAttestation":"ala4.' + $expectedPart + '.*')) {
-      throw ($client + ' smoke test failed: ' + $smoke)
+  # The resident program does not survive a restart of the PC. A Scheduled Task of the current user starts it at every logon
+  # (I-0124): the least privilege of the user, no window, no time limit, one instance. The task runs 'start', which returns when
+  # the program is ready (and does nothing when it runs already). A task that cannot be registered is a warning, not a failure:
+  # without it the first call of a host after a restart starts the program, as before. It names the jar of this installation, so
+  # every installation or update registers it again; --no-autostart removes it.
+  $taskName = 'Veridger Hook Resident'
+  # schtasks.exe is run through the PATH (a PATH of the test puts its own in front); the exit code is the answer
+  function Invoke-Schtasks([string[]]$schtasksArguments) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $text = & schtasks @schtasksArguments 2>&1 | Out-String } finally { $ErrorActionPreference = $saved }
+    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text.Trim() }
+  }
+  function Register-HookAutostart {
+    $javaFull = (Resolve-Path -LiteralPath $java).ProviderPath
+    $javaw = Join-Path (Split-Path -Parent $javaFull) 'javaw.exe'
+    $launcher = if (Test-Path -LiteralPath $javaw -PathType Leaf) { $javaw } else { $javaFull }
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $arguments = $jvm + ' -jar "' + $jarPath + '" start'
+    $task = '<?xml version="1.0" encoding="UTF-16"?>' + [Environment]::NewLine +
+      '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">' + [Environment]::NewLine +
+      '  <RegistrationInfo><Description>Starts the resident program of the Veridger client hook at logon.</Description></RegistrationInfo>' + [Environment]::NewLine +
+      '  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>' + [System.Security.SecurityElement]::Escape($user) + '</UserId></LogonTrigger></Triggers>' + [Environment]::NewLine +
+      '  <Principals><Principal id="Author"><UserId>' + [System.Security.SecurityElement]::Escape($user) + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>' + [Environment]::NewLine +
+      '  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Hidden>true</Hidden><Enabled>true</Enabled></Settings>' + [Environment]::NewLine +
+      '  <Actions Context="Author"><Exec><Command>' + [System.Security.SecurityElement]::Escape($launcher) + '</Command><Arguments>' + [System.Security.SecurityElement]::Escape($arguments) + '</Arguments></Exec></Actions>' + [Environment]::NewLine +
+      '</Task>' + [Environment]::NewLine
+    $taskFile = [System.IO.Path]::GetTempFileName()
+    try {
+      [System.IO.File]::WriteAllText($taskFile, $task, [System.Text.Encoding]::Unicode)
+      $result = Invoke-Schtasks @('/Create', '/TN', $taskName, '/XML', $taskFile, '/F')
+    } finally {
+      Remove-Item -LiteralPath $taskFile -Force -ErrorAction SilentlyContinue
+    }
+    if ($result.ExitCode -eq 0) {
+      Write-Host ('Registered the Scheduled Task "' + $taskName + '": the resident hook program starts at every logon of ' + $user + '.')
+    } else {
+      Write-Warning ('The Scheduled Task "' + $taskName + '" could not be registered (schtasks said: ' + $result.Text + '). The resident program is started by the first call of a host after a restart of the PC.')
     }
   }
+  function Unregister-HookAutostart {
+    $result = Invoke-Schtasks @('/Query', '/TN', $taskName)
+    if ($result.ExitCode -ne 0) { return }
+    $result = Invoke-Schtasks @('/Delete', '/TN', $taskName, '/F')
+    if ($result.ExitCode -eq 0) { Write-Host ('Removed the Scheduled Task "' + $taskName + '".') }
+    else { Write-Warning ('The Scheduled Task "' + $taskName + '" could not be removed (schtasks said: ' + $result.Text + ').') }
+  }
+  if ($autostart) { Register-HookAutostart } else { Unregister-HookAutostart }
+
+  # I-0119: the smoke test runs the command that is STORED in the configuration of the host, in the shell in which that host runs
+  # it, not Java directly: a stored command that its host cannot run (a quoted path in front of PowerShell, for one) fails here
+  # and not at the first write of the user. cmd.exe runs it as 'cmd.exe /d /s /c "<command>"' (Codex runs the session shell as
+  # 'cmd /C "<command>"', command_runner.rs), PowerShell as -EncodedCommand of the command text (the text that Codex gives to
+  # -Command), Git Bash as 'bash -c <command>'.
+  function Get-StoredHookCommand($file, $client) {
+    $doc = Load-JsonObj $file
+    $entries = @()
+    if ($client -eq 'antigravity') {
+      if ($doc.PSObject.Properties['veridger-host-attestation'] -and $doc.'veridger-host-attestation'.PSObject.Properties['PreToolUse']) { $entries = @($doc.'veridger-host-attestation'.PreToolUse) }
+    } elseif ($doc.PSObject.Properties['hooks'] -and $doc.hooks.PSObject.Properties['PreToolUse']) {
+      $entries = @($doc.hooks.PreToolUse)
+    }
+    foreach ($entry in $entries) {
+      foreach ($h in @($entry.hooks)) {
+        if ($h -and $h.PSObject.Properties['command']) {
+          $text = [string]$h.command
+          $decoded = $text
+          if ($text -match '^powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') { $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) }
+          if ($decoded -like '*ledger-client-hook.jar*') { return $text }
+        }
+      }
+    }
+    throw ('The configuration of ' + $client + ' (' + $file + ') holds no command of the Veridger hook after the installation.')
+  }
+  function Invoke-HookInShell($shell, $command, $eventJson) {
+    $stdin = [System.IO.Path]::GetTempFileName()
+    $stdout = [System.IO.Path]::GetTempFileName()
+    $stderr = [System.IO.Path]::GetTempFileName()
+    try {
+      [System.IO.File]::WriteAllText($stdin, $eventJson, $utf8NoBom)
+      if ($shell.Kind -eq 'cmd') {
+        $program = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $arguments = '/d /s /c "' + $command + '"'
+      } elseif ($shell.Kind -eq 'powershell') {
+        $program = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+      } else {
+        $program = $shell.Path
+        $arguments = '-c ' + (ConvertTo-ArgvWord $command)
+      }
+      $run = Start-Process -FilePath $program -ArgumentList $arguments -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
+      return [pscustomobject]@{ ExitCode = $run.ExitCode; Output = [System.IO.File]::ReadAllText($stdout); Error = [System.IO.File]::ReadAllText($stderr) }
+    } finally {
+      Remove-Item -LiteralPath $stdin, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+    }
+  }
+  function Test-HookClient($client, $file, $shells, $eventJson, $expected) {
+    # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the author is the second part in unpadded base64url
+    $expectedPart = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expected)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $stored = Get-StoredHookCommand $file $client
+    foreach ($shell in $shells) {
+      $result = Invoke-HookInShell $shell $stored $eventJson
+      if ($result.ExitCode -ne 0 -or $result.Output -notlike ('*"_hostAttestation":"ala4.' + $expectedPart + '.*')) {
+        throw ($client + ' smoke test failed: the command stored in ' + $file + ' did not run in ' + $shell.Name + ' (exit code ' + $result.ExitCode + '): ' + $result.Output + $result.Error + ' The command: ' + $stored)
+      }
+    }
+  }
+  $cmdShell = [pscustomobject]@{ Name = 'cmd.exe'; Kind = 'cmd'; Path = $null }
+  $powerShell = [pscustomobject]@{ Name = 'PowerShell'; Kind = 'powershell'; Path = $null }
   if ($hosts -contains 'codex') {
-    Test-HookClient 'codex' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
+    Test-HookClient 'codex' (Join-Path $env:USERPROFILE '.codex\hooks.json') @($cmdShell, $powerShell) '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'codex:install-smoke'
   }
   if ($hosts -contains 'claude') {
-    Test-HookClient 'claude' '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke'
+    $claudeShell = if ($gitBash) { [pscustomobject]@{ Name = 'Git Bash'; Kind = 'bash'; Path = $gitBash } } else { $powerShell }
+    Test-HookClient 'claude' (Join-Path $env:USERPROFILE '.claude\settings.json') @($claudeShell) '{"hook_event_name":"PreToolUse","session_id":"install-smoke","tool_name":"mcp__veridger__ledger_ledger_whoami","tool_input":{}}' 'claude:install-smoke'
   }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
-    Test-HookClient 'antigravity' '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke'
+    Test-HookClient 'antigravity' (Join-Path $env:USERPROFILE '.gemini\config\hooks.json') @($cmdShell) '{"conversationId":"install-smoke","toolCall":{"name":"mcp:veridger:ledger_whoami","args":{}}}' 'gemini:install-smoke'
   }
   Write-Host ('install-hook.cmd: verified (' + $jarPath + ').')
   Write-Host 'install-hook.cmd: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,'

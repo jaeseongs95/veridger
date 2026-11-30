@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.docs;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.w3c.dom.Document;
+import org.w3c.dom.NodeList;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * I-0119, I-0102 and I-0124 on Linux and macOS: {@code deploy/install-hook.sh} run by {@code sh}, with a jar that plays the hook
+ * ({@link FakeHookJar}) and the real Java that runs the tests, in a home folder of the test. The registrations with the
+ * system must never be made for real: every run puts a {@code systemctl}, a {@code launchctl} and a {@code uname} of the test
+ * first on the PATH (the unit file and the agent file are written below the folders of the test), and the tests are skipped
+ * on a host that is no POSIX host.
+ */
+class InstallHookShTest {
+
+    private static final String WHOAMI = "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"install-smoke\","
+            + "\"tool_name\":\"mcp__veridger__ledger_ledger_whoami\",\"tool_input\":{}}";
+    private static final String AGY_WHOAMI = "{\"conversationId\":\"install-smoke\",\"toolCall\":"
+            + "{\"name\":\"mcp:veridger:ledger_whoami\",\"args\":{}}}";
+
+    private record Run(int exit, String output) {
+    }
+
+    private static boolean runs(List<String> command) {
+        try {
+            Process process = new ProcessBuilder(command).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            return process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0;
+        } catch (IOException | InterruptedException unavailable) {
+            if (unavailable instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        }
+    }
+
+    private static void requirePosix(Path tmp) {
+        Assumptions.assumeTrue(tmp.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs a POSIX host");
+        Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
+                "needs a POSIX sh with python3 and base64");
+    }
+
+    private static Path script() {
+        return Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"), "ledger.docs.root is set by the test task"))
+                .resolve("deploy/install-hook.sh");
+    }
+
+    private static Path write(Path file, String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        assertThat(file.toFile().setExecutable(true)).isTrue();
+        return file;
+    }
+
+    /** The folder with the systemctl, the launchctl and the uname of the test; each logs its arguments to a file of the test. */
+    private static Path fakeBin(Path tmp, String system) throws IOException {
+        Path bin = Files.createDirectories(tmp.resolve("fakebin"));
+        write(bin.resolve("systemctl"), "#!/bin/sh\necho \"$*\" >> \"$FAKE_SYSTEMCTL_LOG\"\nexit \"${FAKE_SYSTEMCTL_EXIT:-0}\"\n");
+        write(bin.resolve("launchctl"), "#!/bin/sh\necho \"$*\" >> \"$FAKE_LAUNCHCTL_LOG\"\nexit \"${FAKE_LAUNCHCTL_EXIT:-0}\"\n");
+        write(bin.resolve("uname"), "#!/bin/sh\nif [ \"$1\" = \"-s\" ]; then echo " + system + "; else exec /usr/bin/uname \"$@\"; fi\n");
+        return bin;
+    }
+
+    private static Map<String, String> environment(Path tmp, Path base, String system) throws IOException {
+        Map<String, String> env = new HashMap<>();
+        env.put("HOME", base.resolve("home").toString());
+        env.put("XDG_DATA_HOME", base.resolve("data").toString());
+        env.put("XDG_CONFIG_HOME", base.resolve("config").toString());
+        env.put("PATH", fakeBin(tmp, system) + ":" + System.getenv("PATH"));
+        env.put("FAKE_SYSTEMCTL_LOG", tmp.resolve("systemctl.log").toString());
+        env.put("FAKE_LAUNCHCTL_LOG", tmp.resolve("launchctl.log").toString());
+        env.put("FAKE_HOOK_LOG", tmp.resolve("hook-calls.log").toString());
+        return env;
+    }
+
+    private static Run install(Path tmp, Map<String, String> env, Path java, String... options) throws Exception {
+        Path jars = tmp.resolve("jars");
+        if (!Files.exists(jars)) {
+            FakeHookJar.build(jars);
+        }
+        List<String> command = new ArrayList<>(List.of("sh", script().toString(), "--version=v4.1.0", "--jars=" + jars,
+                "--java=" + java));
+        command.addAll(List.of(options));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile())
+                .redirectErrorStream(true);
+        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        builder.environment().putAll(env);
+        Process process = builder.start();
+        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
+        return new Run(process.exitValue(), output);
+    }
+
+    private static Path javaBin() {
+        return Path.of(System.getProperty("java.home"), "bin", "java");
+    }
+
+    /** A command text, run by {@code sh -c} the way the hosts run it; returns its output. */
+    private static Run inSh(String command, String event) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder("sh", "-c", command).redirectErrorStream(true);
+        Process process = builder.start();
+        process.getOutputStream().write(event.getBytes(StandardCharsets.UTF_8));
+        process.getOutputStream().close();
+        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        return new Run(process.exitValue(), output);
+    }
+
+    private static JsonNode json(Path file) throws IOException {
+        return new ObjectMapper().readTree(Files.readString(file, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("D0119-05 (I-0119) the commands stored for Codex, Claude Code and Antigravity run in sh -c from paths with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through them")
+    void d0119_05_storedCommandsRunInSh(@TempDir Path tmp) throws Exception {
+        requirePosix(tmp);
+        Path base = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
+        Map<String, String> env = environment(tmp, base, "Linux");
+
+        Run run = install(tmp, env, javaBin(), "--hosts=codex,claude,antigravity");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        Path home = base.resolve("home");
+        String[][] hosts = {
+                { ".codex/hooks.json", "/hooks/PreToolUse/0/hooks/0/command", WHOAMI, "Y29kZXg6aW5zdGFsbC1zbW9rZQ" },
+                { ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command", WHOAMI, "Y2xhdWRlOmluc3RhbGwtc21va2U" },
+                { ".gemini/config/hooks.json", "/veridger-host-attestation/PreToolUse/0/hooks/0/command", AGY_WHOAMI,
+                        "Z2VtaW5pOmluc3RhbGwtc21va2U" } };
+        for (String[] host : hosts) {
+            String command = json(home.resolve(host[0])).at(host[1]).stringValue();
+            Run shell = inSh(command, host[2]);
+            assertThat(shell.exit()).as(shell.output() + " the command: " + command).isZero();
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + host[3] + ".");
+        }
+        assertThat(Files.readAllLines(tmp.resolve("hook-calls.log"))).contains("stop", "start", "codex", "claude", "antigravity");
+    }
+
+    @Test
+    @DisplayName("D0124-03 (I-0124) on Linux the installer writes a systemd user service that starts the resident program at login (the paths quoted for systemd: % and $ doubled) and enables it with systemctl --user, and writes it again on an update")
+    void d0124_03_linuxUserService(@TempDir Path tmp) throws Exception {
+        requirePosix(tmp);
+        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
+        Path base = Files.createDirectories(tmp.resolve("base"));
+        Path odd = Files.createDirectories(tmp.resolve("j\"a%va $x"));
+        Path java = Files.createSymbolicLink(odd.resolve("java"), javaBin());
+        Map<String, String> env = environment(tmp, base, "Linux");
+
+        Run run = install(tmp, env, java, "--hosts=claude");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        Path unit = base.resolve("config/systemd/user/veridger-hook-resident.service");
+        List<String> lines = Files.readAllLines(unit);
+        String words = "\"" + java.toString().replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%").replace("$", "$$")
+                + "\" \"-XX:+UseSerialGC\" \"-XX:TieredStopAtLevel=1\" \"-XX:-UsePerfData\" \"-Xlog:disable\" \"-jar\" \""
+                + base.resolve("data/veridger-hook/4.1.0/ledger-client-hook.jar") + "\"";
+        assertThat(lines).contains("[Unit]", "[Service]", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=" + words + " start",
+                "ExecStop=" + words + " stop", "[Install]", "WantedBy=default.target");
+        assertThat(Files.readAllLines(tmp.resolve("systemctl.log"))).containsExactly("--user daemon-reload",
+                "--user enable veridger-hook-resident.service");
+        assertThat(run.output()).contains("registered the systemd user service veridger-hook-resident", "enable-linger");
+
+        Run update = install(tmp, env, java, "--hosts=claude");
+        assertThat(update.exit()).as(update.output()).isZero();
+        assertThat(Files.readAllLines(tmp.resolve("systemctl.log"))).hasSize(4);
+    }
+
+    @Test
+    @DisplayName("D0124-04 (I-0124) a registration that fails is a warning and the installation goes on; --no-autostart registers nothing and removes the unit of an earlier installation")
+    void d0124_04_failureAndRemoval(@TempDir Path tmp) throws Exception {
+        requirePosix(tmp);
+        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
+        Path base = Files.createDirectories(tmp.resolve("base"));
+        Map<String, String> env = environment(tmp, base, "Linux");
+        env.put("FAKE_SYSTEMCTL_EXIT", "1");
+
+        Run failed = install(tmp, env, javaBin(), "--hosts=claude");
+        assertThat(failed.exit()).as(failed.output()).isZero();
+        assertThat(failed.output()).contains("warning: systemctl --user failed");
+        Path unit = base.resolve("config/systemd/user/veridger-hook-resident.service");
+        assertThat(unit).exists();
+
+        Files.delete(tmp.resolve("systemctl.log"));
+        env.put("FAKE_SYSTEMCTL_EXIT", "0");
+        Run removed = install(tmp, env, javaBin(), "--hosts=claude", "--no-autostart");
+        assertThat(removed.exit()).as(removed.output()).isZero();
+        assertThat(unit).doesNotExist();
+        assertThat(Files.readAllLines(tmp.resolve("systemctl.log"))).containsExactly(
+                "--user disable veridger-hook-resident.service", "--user daemon-reload");
+
+        Files.delete(tmp.resolve("systemctl.log"));
+        Run none = install(tmp, env, javaBin(), "--hosts=claude", "--no-autostart");
+        assertThat(none.exit()).as(none.output()).isZero();
+        assertThat(tmp.resolve("systemctl.log")).as("nothing to remove, nothing asked").doesNotExist();
+    }
+
+    @Test
+    @DisplayName("D0124-05 (I-0124) on macOS the installer writes a launchd agent (RunAtLoad, AbandonProcessGroup, the arguments of the start) and bootstraps it into the gui domain of the user after removing an older one")
+    void d0124_05_macAgent(@TempDir Path tmp) throws Exception {
+        requirePosix(tmp);
+        Path base = Files.createDirectories(tmp.resolve("base"));
+        Map<String, String> env = environment(tmp, base, "Darwin");
+
+        Run run = install(tmp, env, javaBin(), "--hosts=claude");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        Path plist = base.resolve("home/Library/LaunchAgents/org.veridger.hook-resident.plist");
+        var factory = DocumentBuilderFactory.newDefaultInstance();
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(Files.readAllBytes(plist)));
+        NodeList strings = document.getElementsByTagName("string");
+        List<String> values = new ArrayList<>();
+        for (int i = 0; i < strings.getLength(); i++) {
+            values.add(strings.item(i).getTextContent());
+        }
+        assertThat(values).containsExactly("org.veridger.hook-resident", javaBin().toString(), "-XX:+UseSerialGC",
+                "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xlog:disable", "-jar",
+                base.resolve("data/veridger-hook/4.1.0/ledger-client-hook.jar").toString(), "start");
+        String text = Files.readString(plist);
+        assertThat(text).contains("<key>RunAtLoad</key><true/>", "<key>AbandonProcessGroup</key><true/>");
+        String uid = new ProcessBuilder("id", "-u").start().inputReader(StandardCharsets.UTF_8).readLine().strip();
+        assertThat(Files.readAllLines(tmp.resolve("launchctl.log"))).containsExactly(
+                "bootout gui/" + uid + "/org.veridger.hook-resident", "bootstrap gui/" + uid + " " + plist);
+        assertThat(tmp.resolve("systemctl.log")).as("macOS has no systemd").doesNotExist();
+
+        Files.delete(tmp.resolve("launchctl.log"));
+        Run removed = install(tmp, env, javaBin(), "--hosts=claude", "--no-autostart");
+        assertThat(removed.exit()).as(removed.output()).isZero();
+        assertThat(plist).doesNotExist();
+        assertThat(Files.readAllLines(tmp.resolve("launchctl.log"))).containsExactly(
+                "bootout gui/" + uid + "/org.veridger.hook-resident");
+    }
+}

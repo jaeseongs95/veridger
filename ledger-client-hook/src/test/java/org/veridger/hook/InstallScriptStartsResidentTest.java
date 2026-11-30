@@ -23,7 +23,10 @@ import org.veridger.hookclient.ResidentAddress;
  * Java processes is a wrapper of the test that puts {@code -Duser.home} in front, {@code HOME}/{@code USERPROFILE}, the data
  * folder and the key folder are the test's own): the real home folder, the real settings of the hosts and the real program
  * of the user are never touched. The wrapper writes the last argument of every call of the installer to a log, so that the order
- * of the steps is seen: the old program is stopped, the new one is started, then the smoke test of each host runs.
+ * of the steps is seen: the old program is stopped, the new one is started, then the smoke test of each host runs. With
+ * {@code --no-autostart}: the registration of the program with the system (a Scheduled Task, a systemd user service) is tested
+ * with fakes of the system commands ({@code InstallHookCmdTest} and {@code InstallHookShTest} of the CLI module); this test
+ * never makes one.
  */
 @ExtendWith(HookExtension.class)
 class InstallScriptStartsResidentTest {
@@ -42,7 +45,7 @@ class InstallScriptStartsResidentTest {
         List<String> command = windows
                 ? List.of("cmd.exe", "/d", "/c", windowsRunner(workspace, jars, wrapper).toString())
                 : List.of("sh", DEPLOY.resolve("install-hook.sh").toString(), "--hosts=codex", "--jars=" + jars,
-                        "--java=" + wrapper);
+                        "--java=" + wrapper, "--no-autostart");
         if (!windows) {
             Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                     "needs a POSIX sh with python3 and base64");
@@ -123,7 +126,7 @@ class InstallScriptStartsResidentTest {
     private static Path windowsRunner(TestWorkspace workspace, Path jars, Path wrapper) throws IOException {
         Path runner = workspace.root().resolve("run-install.cmd");
         Files.writeString(runner, "@echo off\r\nchcp 65001>nul\r\ncall \"" + DEPLOY.resolve("install-hook.cmd")
-                + "\" --hosts=codex --jars=\"" + jars + "\" --java=\"" + wrapper + "\"\r\n", StandardCharsets.UTF_8);
+                + "\" --hosts=codex --jars=\"" + jars + "\" --java=\"" + wrapper + "\" --no-autostart\r\n", StandardCharsets.UTF_8);
         return runner;
     }
 }
