@@ -67,7 +67,7 @@ class ReadListTest {
     }
 
     private static Scenario fixture(LedgerAppContext ctx) {
-        return ctx.once("read-list", () -> {
+        return ctx.once("read-list", Scenario.class, () -> {
             Scenario s = new Scenario(ctx);
             List<BatchOpInput> ops = new ArrayList<>();
             IntStream.rangeClosed(1, ROWS).forEach(i -> {
@@ -212,7 +212,7 @@ class ReadListTest {
     @EnumSource(value = Tool.class, names = {"ISSUES", "SPECS", "TASKS", "HISTORY", "SEARCH"})
     @DisplayName("MCR-008: new rows and edits between two pages cause no duplicate and no repeated row")
     void mcr008_cursorStability(Tool tool, LedgerAppContext ctx) {
-        Scenario s = ctx.once("read-list-stability", () -> {
+        Scenario s = ctx.once("read-list-stability", Scenario.class, () -> {
             Scenario own = new Scenario(ctx);
             List<BatchOpInput> ops = new ArrayList<>();
             IntStream.rangeClosed(1, 40).forEach(i -> {

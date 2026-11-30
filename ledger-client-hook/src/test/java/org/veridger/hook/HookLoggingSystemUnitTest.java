@@ -41,7 +41,6 @@ class HookLoggingSystemUnitTest {
             assertThat(root.getLevel()).isEqualTo(Level.WARN);
             assertThat(root.getAppender("CONSOLE")).isInstanceOf(ConsoleAppender.class);
 
-            @SuppressWarnings("unchecked")
             ConsoleAppender<ILoggingEvent> appender = (ConsoleAppender<ILoggingEvent>) root.getAppender("CONSOLE");
             assertThat(appender.getEncoder().headerBytes()).isNull();
             assertThat(appender.getEncoder().footerBytes()).isNull();

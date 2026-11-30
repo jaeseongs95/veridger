@@ -37,14 +37,10 @@ public class AttachmentTransferSecurityConfiguration {
     static final String DOWNLOAD_PATH = "/attachments/download";
     static final String UPLOAD_PATH = "/attachments/upload-chunk";
 
-    // CSRF protection is switched off for the upload path on purpose (java:S4502), and it is safe to do so:
-    // - the chain is STATELESS and has no cookie, session or other credential that a browser attaches by itself; the only
-    //   credential is the signed ticket in the X-Veridger-Upload header, which a cross-origin page cannot add to a request
-    //   (a custom header makes the request subject to a CORS preflight), so a forged request carries no credential;
-    // - the Origin rule (TransportOriginAuthorization) is still in force;
-    // - the CSRF filter would read the multipart "_csrf" parameter and so parse the body before the ticket is checked,
-    //   which this chain exists to avoid: the ticket is checked first, then the controller reads the body.
-    @SuppressWarnings("java:S4502")
+    // CSRF protection stays on for the upload path, with the signed ticket as the CSRF token (TransferTicketCsrf): the chain is
+    // STATELESS and has no cookie, session or other credential that a browser attaches by itself, the ticket is the only
+    // credential and a cross-origin page cannot add the X-Veridger-Upload header (a custom header makes the request subject to
+    // a CORS preflight). The filter checks the ticket before the body is read, as the token is read from the header only.
     @Bean
     @Order(1)
     SecurityFilterChain attachmentTransferSecurity(HttpSecurity http, TransportOriginAuthorization origin,
@@ -52,7 +48,10 @@ public class AttachmentTransferSecurityConfiguration {
         return http
                 .securityMatcher(DOWNLOAD_PATH, UPLOAD_PATH)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .csrf(csrf -> csrf.ignoringRequestMatchers(UPLOAD_PATH))
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(TransferTicketCsrf.repository(TransferHeaders.UPLOAD,
+                                value -> uploads.verify(value).isPresent()))
+                        .csrfTokenRequestHandler(TransferTicketCsrf.handler()))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, DOWNLOAD_PATH).access(AuthorizationManagers.allOf(origin,
                                 ticket(TransferHeaders.DOWNLOAD, value -> downloads.verify(value).isPresent())))
