@@ -3,17 +3,25 @@
 package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -122,5 +130,169 @@ class AddressFileTest {
         try (Stream<Path> names = Files.list(folder)) {
             assertThat(names).containsExactly(folder.resolve("address"));
         }
+    }
+
+    @Test
+    @DisplayName("I-0116 a reader that holds the address file open for 300 ms does not make the replacement fail: the write waits for it to let go, then the new address is in place and no temporary file is left")
+    void replacementWaitsForAReaderThatHoldsTheFileOpen() throws Exception {
+        Path target = folder.resolve("address");
+        AddressFile file = new AddressFile(target);
+        OwnerOnlyFiles ownerFiles = files();
+        file.write(new ResidentAddress(5000, 1000, 1L, "1-1-1", ResidentAddress.newSecret()), ownerFiles);
+        CountDownLatch opened = new CountDownLatch(1);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> holder = pool.submit(() -> {
+                try (InputStream open = Files.newInputStream(target)) {
+                    opened.countDown();
+                    open.read();
+                    Thread.sleep(300);
+                }
+                return null;
+            });
+            assertThat(opened.await(10, TimeUnit.SECONDS)).isTrue();
+            file.write(new ResidentAddress(6000, 2000, 2L, "1-1-2", ResidentAddress.newSecret()), ownerFiles);
+            holder.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(file.read().orElseThrow().port()).as("the new address replaced the old one").isEqualTo(6000);
+        try (Stream<Path> names = Files.list(folder)) {
+            assertThat(names).as("no temporary file is left").containsExactly(target);
+        }
+    }
+
+    private static ResidentAddress anAddress(int port) {
+        return new ResidentAddress(port, 1000L + port, 1L, "1-1-1", ResidentAddress.newSecret());
+    }
+
+    /** Whether this file system refuses to replace a file that a reader holds open (Windows does, POSIX does not). */
+    private boolean anOpenReaderBlocksReplacement() throws IOException {
+        Path probe = Files.createFile(folder.resolve("probe"));
+        Path other = Files.createFile(folder.resolve("probe.other"));
+        try (InputStream open = Files.newInputStream(probe)) {
+            Files.move(other, probe, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            open.read();
+            return false;
+        } catch (AccessDeniedException blocked) {
+            return true;
+        } finally {
+            Files.deleteIfExists(other);
+            Files.deleteIfExists(probe);
+        }
+    }
+
+    private void assertOnlyTheAddressFileIsLeft(Path target) throws IOException {
+        try (Stream<Path> names = Files.list(folder)) {
+            assertThat(names).as("no temporary file is left").containsExactly(target);
+        }
+    }
+
+    @Test
+    @DisplayName("I-0116 a refusal of the replacement that goes away within the wait limit is waited out with growing pauses; the write then succeeds")
+    void aRefusalThatGoesAwayIsWaitedOut() throws IOException {
+        Path target = folder.resolve("address");
+        AtomicInteger refusals = new AtomicInteger(4);
+        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
+            if (refusals.getAndDecrement() > 0) {
+                throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
+            }
+            AddressFile.replace(temporary, to);
+        });
+        Files.writeString(target, "old");
+
+        file.write(anAddress(5001), files());
+
+        assertThat(refusals).as("the move was refused four times and then done").hasValue(-1);
+        assertThat(new AddressFile(target).read().orElseThrow().port()).isEqualTo(5001);
+        assertOnlyTheAddressFileIsLeft(target);
+    }
+
+    @Test
+    @DisplayName("I-0116 a refusal that lasts beyond the wait limit is the error of the write after about the limit, with the temporary file removed and the old file untouched")
+    void aRefusalThatLastsFailsAfterTheLimit() throws IOException {
+        Path target = folder.resolve("address");
+        AtomicInteger attempts = new AtomicInteger();
+        AddressFile file = new AddressFile(target, 100, (temporary, to) -> {
+            attempts.incrementAndGet();
+            throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
+        });
+        Files.writeString(target, "old");
+        long start = System.nanoTime();
+
+        assertThatThrownBy(() -> file.write(anAddress(5002), files())).isInstanceOf(AccessDeniedException.class);
+
+        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+        assertThat(elapsedMillis).as("it waited the limit, and not much more").isBetween(90L, 2_000L);
+        assertThat(attempts.get()).as("pauses of 5, 10, 20, 40 and 25 ms (the rest of the limit): six tries").isEqualTo(6);
+        assertThat(target).hasContent("old");
+        assertOnlyTheAddressFileIsLeft(target);
+    }
+
+    @Test
+    @DisplayName("I-0116 a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
+    void aRefusalWithoutATargetIsNotWaitedOut() throws IOException {
+        Path target = folder.resolve("address");
+        AtomicInteger attempts = new AtomicInteger();
+        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
+            attempts.incrementAndGet();
+            throw new AccessDeniedException(temporary.toString(), to.toString(), "no right on the folder");
+        });
+
+        assertThatThrownBy(() -> file.write(anAddress(5003), files())).isInstanceOf(AccessDeniedException.class);
+
+        assertThat(attempts).hasValue(1);
+        try (Stream<Path> names = Files.list(folder)) {
+            assertThat(names).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I-0116 an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
+    void anInterruptedWaitEndsTheWrite() throws IOException {
+        Path target = folder.resolve("address");
+        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
+            Thread.currentThread().interrupt();
+            throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
+        });
+        Files.writeString(target, "old");
+        try {
+            assertThatThrownBy(() -> file.write(anAddress(5004), files())).isInstanceOf(AccessDeniedException.class)
+                    .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertOnlyTheAddressFileIsLeft(target);
+    }
+
+    @Test
+    @DisplayName("I-0116 where an open reader blocks the replacement (Windows; the test is skipped elsewhere), a reader that holds the file open longer than the wait limit makes the write fail with AccessDeniedException; the temporary file is removed and the old address stays")
+    void aReaderThatHoldsTheFileBeyondTheLimitFailsTheWrite() throws Exception {
+        assumeTrue(anOpenReaderBlocksReplacement(), "the file system lets a file be replaced while it is open");
+        Path target = folder.resolve("address");
+        AddressFile file = new AddressFile(target, 150, AddressFile::replace);
+        OwnerOnlyFiles ownerFiles = files();
+        file.write(anAddress(5005), ownerFiles);
+        CountDownLatch opened = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> holder = pool.submit(() -> {
+                try (InputStream open = Files.newInputStream(target)) {
+                    opened.countDown();
+                    open.read();
+                    release.await(10, TimeUnit.SECONDS);
+                }
+                return null;
+            });
+            assertThat(opened.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                assertThatThrownBy(() -> file.write(anAddress(5006), ownerFiles)).isInstanceOf(AccessDeniedException.class);
+            } finally {
+                release.countDown();
+            }
+            holder.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(file.read().orElseThrow().port()).as("the old address stays").isEqualTo(5005);
+        assertOnlyTheAddressFileIsLeft(target);
     }
 }
