@@ -22,8 +22,8 @@ class LockWaitSourceTest {
 
     private static final Path TESTS = Path.of("src", "test", "java", "org", "veridger", "database");
     private static final Pattern FIXED_WAIT = Pattern.compile(
-            "Thread\s*\.\s*sleep|\.sleep\(|TimeoutException|\.get\(\s*\d+\s*,\s*TimeUnit\.(MILLI|MICRO|NANO)SECONDS");
-    private static final Pattern AWAIT_WAITING = Pattern.compile("LockWaits\.awaitWaitingFor\(");
+            "Thread\\s*\\.\\s*sleep|\\.sleep\\(|TimeoutException|\\.get\\(\\s*\\d+\\s*,\\s*TimeUnit\\.(MILLI|MICRO|NANO)SECONDS");
+    private static final Pattern AWAIT_WAITING = Pattern.compile("LockWaits\\.awaitWaitingFor\\(");
 
     private static void requireWaitsForTheLock(String file) throws IOException {
         String source = Files.readString(TESTS.resolve(file));
