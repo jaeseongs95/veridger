@@ -481,7 +481,7 @@ class DriverBoundaryTest {
         }
     }
 
-    @DisplayName("DRV-025: the classes come from a private copy of the bytes that were hashed")
+    @DisplayName("ADM-062 / DRV-025: the classes come from a private copy of the bytes that were hashed")
     @Test
     void drv025_theClassesComeFromAPrivateCopyOfTheBytesThatWereHashed() throws Exception {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("swapped-after-load.jar"));
@@ -499,7 +499,7 @@ class DriverBoundaryTest {
         }
     }
 
-    @DisplayName("DRV-026: the registered file can be deleted while the driver is open")
+    @DisplayName("ADM-062 / DRV-026: the registered file can be deleted while the driver is open")
     @Test
     void drv026_theRegisteredFileCanBeDeletedWhileTheDriverIsOpen() throws Exception {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("deleted-while-open.jar"));
@@ -514,7 +514,7 @@ class DriverBoundaryTest {
         }
     }
 
-    @DisplayName("DRV-027: the private copy exists while the driver is open and is gone afterwards")
+    @DisplayName("ADM-062 / DRV-027: the private copy exists while the driver is open and is gone afterwards")
     @Test
     void drv027_thePrivateCopyExistsWhileTheDriverIsOpenAndIsGoneAfterwards() throws Exception {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("lifecycle.jar"));
