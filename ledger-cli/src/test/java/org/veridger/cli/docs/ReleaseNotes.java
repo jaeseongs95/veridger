@@ -77,8 +77,18 @@ final class ReleaseNotes {
         return note.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse("");
     }
 
+    /** The name of the product in the title of a note: the name that it had when the version was published. */
+    static String product(String version) {
+        int major = Integer.parseInt(version.substring(0, version.indexOf('.')));
+        if (major < 3) {
+            return "pg-ledger-mcp";
+        }
+        return major == 3 ? "agent-ledger-mcp" : "veridger";
+    }
+
     static void assertTitle(Markdown note, String version) {
-        assertThat(title(note)).matches("# veridger " + Pattern.quote(version) + " \\(\\d{4}-\\d{2}-\\d{2}\\)");
+        assertThat(title(note)).matches("# " + Pattern.quote(product(version)) + " " + Pattern.quote(version)
+                + " \\(\\d{4}-\\d{2}-\\d{2}\\)");
     }
 
     /** The date of the title, which {@link #assertTitle} has checked. */

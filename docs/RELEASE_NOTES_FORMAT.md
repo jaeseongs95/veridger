@@ -7,7 +7,7 @@ Every release of veridger has one release note. This file defines its format; th
 ### Rules
 
 - One file per version, `docs/release-notes/<version>.md`, named with the version in Semantic Versioning form (`2.0.0`). Tags are written with a leading `v` (`v2.0.0`); the file name has none.
-- The file starts with the title `# veridger <version> (<YYYY-MM-DD>)`: the version of the file name and the date of the release in ISO 8601 form (the UTC date on which the release is published). The dates of the notes never go back from one version to the next.
+- The file starts with the title `# <product> <version> (<YYYY-MM-DD>)`: the name of the product as it was when the version was published (`pg-ledger-mcp` up to 2.1.1, `agent-ledger-mcp` for 3.0.0, `veridger` from 4.0.0), the version of the file name and the date of the release in ISO 8601 form (the UTC date on which the release is published). The dates of the notes never go back from one version to the next.
 - A line `Schema-Version: V<n>` may follow the title, after one blank line, when the release needs the database schema `V<n>`. The update page of the admin web reads the first schema version that it finds in the text of the GitHub Release and refuses a one-click update that needs a newer schema, so the line is the second line of the note and nothing names a schema version before it. A note without the line says that the schema of the release is the one that the update page already has.
 - The English part follows under the heading `## English`. The Korean part follows under a heading of the same level that is the name of the Korean language written in Korean. The two parts are in the same file; they are not linked to each other and neither is a translation file.
 - Each part starts with a summary paragraph of one to three sentences: what the release is and whether to upgrade. The sections follow as headings of level three, in the order of the table below. A section that has nothing to report is left out: there is no sentence that says that there is nothing, and no empty section. The first section (`Highlights`) and the last one (`Compatibility & Full Changelog`) are always there. Both parts have the same sections in the same order.
@@ -50,7 +50,7 @@ veridger의 모든 릴리스에는 릴리스 노트가 하나 있습니다. 이 
 ### 규칙
 
 - 버전마다 파일 하나, `docs/release-notes/<version>.md`이며 파일 이름은 유의적 버전(Semantic Versioning) 형태의 버전입니다(`2.0.0`). 태그는 앞에 `v`를 붙이지만(`v2.0.0`) 파일 이름에는 붙이지 않습니다.
-- 파일은 제목 `# veridger <version> (<YYYY-MM-DD>)`으로 시작합니다. 파일 이름의 버전과 릴리스 날짜(ISO 8601 형식, 릴리스를 발행한 날의 UTC 날짜)를 적습니다. 노트의 날짜는 버전이 올라갈 때 거꾸로 가지 않습니다.
+- 파일은 제목 `# <product> <version> (<YYYY-MM-DD>)`으로 시작합니다. 발행 당시의 제품 이름(2.1.1까지 `pg-ledger-mcp`, 3.0.0은 `agent-ledger-mcp`, 4.0.0부터 `veridger`), 파일 이름의 버전과 릴리스 날짜(ISO 8601 형식, 릴리스를 발행한 날의 UTC 날짜)를 적습니다. 노트의 날짜는 버전이 올라갈 때 거꾸로 가지 않습니다.
 - 릴리스에 데이터베이스 스키마 `V<n>`이 필요하면 제목 다음에 빈 줄 하나를 두고 `Schema-Version: V<n>` 줄을 적을 수 있습니다. 관리 웹의 업데이트 화면은 GitHub Release 본문에서 처음 찾은 스키마 버전을 읽고 더 새로운 스키마가 필요한 한 번 클릭 업데이트를 거절하므로, 이 줄은 노트의 둘째 줄이며 그 앞에는 스키마 버전을 말하는 곳이 없어야 합니다. 이 줄이 없는 노트는 릴리스의 스키마가 업데이트 화면이 이미 가진 스키마와 같다는 뜻입니다.
 - 영어 부분은 제목 `## English` 아래에 오고, 한국어 부분은 `## 한국어` 아래에 옵니다. 두 부분은 같은 파일에 있으며 서로 링크하지 않고, 어느 쪽도 별도의 번역 파일이 아닙니다.
 - 각 부분은 한 문장에서 세 문장의 요약 문단으로 시작합니다. 릴리스가 무엇인지, 업그레이드할지를 적습니다. 이어서 아래 표의 순서대로 섹션을 3단계 제목으로 둡니다. 보고할 내용이 없는 섹션은 뺍니다. 없다고 적는 문장도, 빈 섹션도 두지 않습니다. 첫 섹션(`핵심 변경사항`)과 마지막 섹션(`호환성 및 전체 변경 이력`)은 항상 있습니다. 두 부분은 같은 섹션을 같은 순서로 가집니다.
