@@ -409,12 +409,18 @@ public class GrantService {
     public int activeScopeCount() {
         Instant now = clock.instant();
         long total = 0;
+        boolean hasBundles = false;
         for (GrantStateRepository.ScopeCount row : state.countLiveByScope(now)) {
             total += row.total() * row.scope().effectiveScopes().size();
+            if (row.total() > 0 && row.scope().effectiveScopes().size() > 1) {
+                hasBundles = true;
+            }
         }
-        for (GrantStateRepository.ScopeOverlap overlap : state.countLiveOverlaps(now)) {
-            if (overlap.bundle().effectiveScopes().contains(overlap.scope())) {
-                total -= overlap.total();
+        if (hasBundles) {
+            for (GrantStateRepository.ScopeOverlap overlap : state.countLiveOverlaps(now)) {
+                if (overlap.bundle().effectiveScopes().contains(overlap.scope())) {
+                    total -= overlap.total();
+                }
             }
         }
         return Math.toIntExact(total);

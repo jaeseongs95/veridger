@@ -27,36 +27,36 @@ public class HistoryWriter {
     /** What one history row says; the author, login, time, reason and operation key come from the write context. */
     public record Entry(HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
             ChangeSet changes, Snapshot before, Evidence evidence, Long correctsId, String attachmentId,
-            String ownerKey) {
+            String ownerKey, String projectId) {
 
         public static Entry of(HistoryEntity entity, String entityId, HistoryOp op, ChangeSet changes) {
-            return new Entry(entity, entityId, op, null, null, changes, null, Evidence.NONE, null, null, null);
+            return new Entry(entity, entityId, op, null, null, changes, null, Evidence.NONE, null, null, null, null);
         }
 
         public Entry withBefore(Snapshot snapshot) {
             return new Entry(entity, entityId, op, fromState, toState, changes, snapshot, evidence, correctsId,
-                    attachmentId, ownerKey);
+                    attachmentId, ownerKey, projectId);
         }
 
         public Entry withEvidence(Evidence value) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, value, correctsId,
-                    attachmentId, ownerKey);
+                    attachmentId, ownerKey, projectId);
         }
 
         public Entry withStates(String from, String to) {
             return new Entry(entity, entityId, op, from, to, changes, before, evidence, correctsId, attachmentId,
-                    ownerKey);
+                    ownerKey, projectId);
         }
 
         public Entry correcting(long historyId) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, historyId,
-                    attachmentId, ownerKey);
+                    attachmentId, ownerKey, projectId);
         }
 
         /** The row points to this attachment (a plain id, no foreign key); the write has checked it, null means none. */
         public Entry withAttachment(String id) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId, id,
-                    ownerKey);
+                    ownerKey, projectId);
         }
 
         /**
@@ -66,7 +66,16 @@ public class HistoryWriter {
          */
         public Entry withOwner(String id) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId,
-                    attachmentId, id);
+                    attachmentId, id, projectId);
+        }
+
+        /**
+         * The owning project id of the entity this row records, populated directly when already loaded in the write;
+         * null when unknown.
+         */
+        public Entry withProject(String projectId) {
+            return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId,
+                    attachmentId, ownerKey, projectId);
         }
     }
 
@@ -115,7 +124,7 @@ public class HistoryWriter {
                 entry.toState(), json.write(entry.changes()),
                 entry.before() == null ? null : json.write(entry.before()), context.reason().text(),
                 entry.evidence().uri(), entry.evidence().sha256(), entry.correctsId(), context.operationKey(), null,
-                entry.attachmentId(), entry.ownerKey());
+                entry.attachmentId(), entry.ownerKey(), entry.projectId());
         return history.insert(row).id();
     }
 }

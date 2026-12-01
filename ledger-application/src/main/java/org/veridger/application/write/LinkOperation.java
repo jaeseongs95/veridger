@@ -176,11 +176,14 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         return new Prepared<>(payload, ctx -> execute(ctx, kind, c.kind(), c.a(), c.b(), direction, remove));
     }
 
+    private record PreparedLink(Link link, ProjectId ownerProject) {
+    }
+
     private LinkResult execute(WriteContext ctx, LinkKind kind, String token, String a, String b,
             CodeDirection direction, boolean remove) {
         AuthorId author = ctx.author();
         // Canonical entity pin order: spec -> task -> criterion (issues cannot move projects), then session_grant asc.
-        Link link = switch (kind) {
+        PreparedLink prepared = switch (kind) {
             case ISSUE_TASK -> {
                 IssueId issue = IssueId.of(a);
                 TaskId task = TaskId.of(b);
@@ -189,7 +192,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId taskProject = ctx.pinTask(rows, task);
                 ctx.authorize(gate, List.of(new Target(issueProject, Scope.ISSUE_UPDATE),
                         new Target(taskProject, Scope.ISSUE_UPDATE)));
-                yield new IssueTaskLink(issue, task, author);
+                yield new PreparedLink(new IssueTaskLink(issue, task, author), issueProject);
             }
             case ISSUE_SPEC -> {
                 IssueId issue = IssueId.of(a);
@@ -199,7 +202,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId specProject = ctx.pinSpec(rows, spec);
                 ctx.authorize(gate, List.of(new Target(issueProject, Scope.SPEC_UPDATE),
                         new Target(specProject, Scope.SPEC_UPDATE)));
-                yield new IssueSpecLink(issue, spec, author);
+                yield new PreparedLink(new IssueSpecLink(issue, spec, author), issueProject);
             }
             case SPEC_TASK -> {
                 SpecId spec = SpecId.of(a);
@@ -208,7 +211,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId taskProject = ctx.pinTask(rows, task);
                 ctx.authorize(gate, List.of(new Target(specProject, Scope.SPEC_UPDATE),
                         new Target(taskProject, Scope.SPEC_UPDATE)));
-                yield new SpecTaskLink(spec, task, author);
+                yield new PreparedLink(new SpecTaskLink(spec, task, author), specProject);
             }
             case CRITERION_TASK -> {
                 CriterionId criterion = CriterionId.of(a);
@@ -217,7 +220,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
                 ctx.authorize(gate, List.of(new Target(taskProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
-                yield CriterionLink.toTask(criterion, task, author);
+                yield new PreparedLink(CriterionLink.toTask(criterion, task, author), criterionProject);
             }
             case CRITERION_ISSUE -> {
                 CriterionId criterion = CriterionId.of(a);
@@ -227,7 +230,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
                 ctx.authorize(gate, List.of(new Target(issueProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
-                yield CriterionLink.toIssue(criterion, issue, author);
+                yield new PreparedLink(CriterionLink.toIssue(criterion, issue, author), criterionProject);
             }
             case CRITERION_SPEC -> {
                 CriterionId criterion = CriterionId.of(a);
@@ -236,15 +239,17 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
                 ctx.authorize(gate, List.of(new Target(specProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
-                yield CriterionLink.toSpec(criterion, spec, author);
+                yield new PreparedLink(CriterionLink.toSpec(criterion, spec, author), criterionProject);
             }
             case RELATION -> {
                 IssueId first = IssueId.of(a);
                 IssueId second = IssueId.of(b);
                 ctx.requirePinnedIssue(first);
                 ctx.requirePinnedIssue(second);
-                ctx.authorize(gate, List.of(new Target(rows.issue(first).projectId(), Scope.ISSUE_UPDATE),
-                        new Target(rows.issue(second).projectId(), Scope.ISSUE_UPDATE)));
+                ProjectId firstProject = rows.issue(first).projectId();
+                ProjectId secondProject = rows.issue(second).projectId();
+                ctx.authorize(gate, List.of(new Target(firstProject, Scope.ISSUE_UPDATE),
+                        new Target(secondProject, Scope.ISSUE_UPDATE)));
                 // the direction that decided the order of the two ends must still be the one of the code until this
                 // transaction ends (the owner cannot change it while a relation is being stored)
                 ctx.holdRelationDirection(codes, token, direction);
@@ -252,13 +257,16 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 if (!remove) {
                     codes.catalog(CodeGroup.RELATION_KIND).check("issue_relation.kind", relation.relation(), null);
                 }
-                yield relation;
+                ProjectId ownerProject = Objects.equals(relation.a(), first) ? firstProject : secondProject;
+                yield new PreparedLink(relation, ownerProject);
             }
         };
+        Link link = prepared.link();
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), link.historyId(),
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK,
                 remove ? ChangeSet.empty().with("kind", token, null) : ChangeSet.empty().with("kind", null, token))
-                .withOwner(link.historyOwner());
+                .withOwner(link.historyOwner())
+                .withProject(prepared.ownerProject().value());
         try {
             if (remove) {
                 Snapshot stored = stored(ctx, link).orElseThrow(

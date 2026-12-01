@@ -231,7 +231,12 @@ public class ListService {
                 r -> toIssueItem(r, related.getOrDefault(r.id().value(), List.of())),
                 r -> dates.sortKey(r.createdAt(), r.updatedAt()).toString(),
                 r -> r.id().value());
-        return countMatches ? result.withMatchingCount(issues.count(project, filter, dates, versionId)) : result;
+        if (!countMatches) {
+            return result;
+        }
+        long total = after.isEmpty() && !page.truncated() ? page.rows().size()
+                : issues.count(project, filter, dates, versionId);
+        return result.withMatchingCount(total);
     }
 
     public Page<SpecItem> specs(SpecsQuery q) {
@@ -264,7 +269,12 @@ public class ListService {
                 ListService::toSpecItem,
                 r -> dates.sortKey(r.createdAt(), r.updatedAt()).toString(),
                 r -> r.id().value());
-        return countMatches ? result.withMatchingCount(specs.count(project, filter, dates, versionId)) : result;
+        if (!countMatches) {
+            return result;
+        }
+        long total = after.isEmpty() && !page.truncated() ? page.rows().size()
+                : specs.count(project, filter, dates, versionId);
+        return result.withMatchingCount(total);
     }
 
     public Page<TaskItem> tasks(TasksQuery q) {
@@ -295,7 +305,12 @@ public class ListService {
                         r.createdAt(), r.updatedAt()),
                 r -> dates.sortKey(r.createdAt(), r.updatedAt()).toString(),
                 r -> r.id().value());
-        return countMatches ? result.withMatchingCount(tasks.count(project, filter, dates, versionId)) : result;
+        if (!countMatches) {
+            return result;
+        }
+        long total = after.isEmpty() && !page.truncated() ? page.rows().size()
+                : tasks.count(project, filter, dates, versionId);
+        return result.withMatchingCount(total);
     }
 
     public Page<CriterionItem> criteria(CriteriaQuery q) {
@@ -326,7 +341,12 @@ public class ListService {
                         Texts.orEmpty(r.criterionText()), r.state().name(), r.version(), r.createdAt(), r.updatedAt()),
                 r -> criterionSortKey(r, dates),
                 r -> r.id().value());
-        return countMatches ? result.withMatchingCount(criteria.count(project, filter, dates, versionId)) : result;
+        if (!countMatches) {
+            return result;
+        }
+        long total = after.isEmpty() && !page.truncated() ? page.rows().size()
+                : criteria.count(project, filter, dates, versionId);
+        return result.withMatchingCount(total);
     }
 
     /** Per-milestone readiness rollups for a project, ordered by milestone name. */

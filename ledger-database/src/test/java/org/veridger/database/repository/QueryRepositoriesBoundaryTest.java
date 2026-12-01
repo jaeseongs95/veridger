@@ -556,6 +556,18 @@ class QueryRepositoriesBoundaryTest {
 
         Map<AttentionKind, BoundedCount> globalCounts = attention.counts(null, 50);
         assertThat(globalCounts.get(AttentionKind.OPEN_NO_OWNER).count()).isGreaterThanOrEqualTo(2);
+
+        // Filtered kinds overload: null/empty returns empty map, subset returns only requested kinds
+        assertThat(attention.counts(project.id(), 10, null)).isEmpty();
+        assertThat(attention.counts(project.id(), 10, Set.of())).isEmpty();
+        assertThatThrownBy(() -> attention.counts(project.id(), 0, Set.of(AttentionKind.OPEN_NO_OWNER)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("at least 1");
+        Map<AttentionKind, BoundedCount> subsetCounts = attention.counts(project.id(), 10,
+                Set.of(AttentionKind.OPEN_NO_OWNER, AttentionKind.TASK_UNKNOWN));
+        assertThat(subsetCounts).containsOnlyKeys(AttentionKind.OPEN_NO_OWNER, AttentionKind.TASK_UNKNOWN);
+        assertThat(subsetCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
+        assertThat(subsetCounts.get(AttentionKind.TASK_UNKNOWN)).isEqualTo(new BoundedCount(1, false));
     }
 
     @Test

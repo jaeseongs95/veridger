@@ -318,4 +318,70 @@ class HistoryOwnerKeyTest {
         HistoryQueryRepository.PageMeta legacyMeta = historyService.pageMeta(page);
         assertThat(legacyMeta).isEqualTo(fastMeta);
     }
+
+    @Test
+    @DisplayName("H-2: every write operation populates history.project_id directly, including project moves, cross-project links, batches, and corrections")
+    void everyWritePopulatesProjectId(Scenario s) {
+        String other = otherProject(s);
+        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update",
+                "criterion_create", "verify");
+        s.grant(actor, other, "version_create", "issue_update", "spec_update", "task_update", "criterion_update",
+                "criterion_create", "verify");
+
+        String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
+        String spec = save(s, "spec", s.code() + "-h2-sp", s.specFields("s"), s.projectId());
+        String task = save(s, "task", null, s.taskFields("t"), s.projectId());
+        String criterion = save(s, "criterion", s.code() + "-h2-cr", s.criterionFields("m", "h2"), s.projectId());
+
+        // Move a free-text spec to other project via SaveService.EDIT
+        var editedSpec = s.bean(SaveService.class).save(actor,
+                s.edit("spec", spec, 1L, Map.of("project_id", other)));
+        assertThat(s.historyRow(editedSpec.historyId()).projectId()).isEqualTo(other);
+
+        // Transition spec in other project and issue in s.projectId()
+        var specDone = s.bean(org.veridger.application.write.TransitionService.class).transition(actor,
+                s.withEvidence(actor, s.move("spec", spec, editedSpec.version(), "COMPLETED", Scenario.EVIDENCE)));
+        assertThat(s.historyRow(specDone.historyId()).projectId()).isEqualTo(other);
+
+        long delivId = deliver(s, "issue", issue, Scenario.ref('p'));
+        assertThat(s.historyRow(delivId).projectId()).isEqualTo(s.projectId());
+        long amendId = amend(s, "issue", issue, Scenario.ref('p'));
+        assertThat(s.historyRow(amendId).projectId()).isEqualTo(s.projectId());
+        long caseId = recordCase(s, issue);
+        assertThat(s.historyRow(caseId).projectId()).isEqualTo(s.projectId());
+
+        // Cross-project link: spec_task -> spec's project (other); criterion_task -> criterion's project (s.projectId())
+        long specTaskLink = link(s, "spec_task", spec, task);
+        assertThat(s.historyRow(specTaskLink).projectId()).isEqualTo(other);
+        long critTaskLink = s.bean(LinkService.class).link(actor,
+                new LinkCommand(Scenario.uuid(), "criterion_task", criterion, task, Scenario.REASON, null)).historyId();
+        assertThat(s.historyRow(critTaskLink).projectId()).isEqualTo(s.projectId());
+
+        // Canonical issue relation across projects: when second issue id < first issue id, owner is second (other)
+        String otherIssue = save(s, "issue", null, s.issueFields("oi"), other);
+        String firstArg = issue.compareTo(otherIssue) > 0 ? issue : otherIssue;
+        String secondArg = issue.compareTo(otherIssue) > 0 ? otherIssue : issue;
+        String expectedOwnerProject = issue.compareTo(otherIssue) > 0 ? other : s.projectId();
+        long relLink = link(s, "relates_to", firstArg, secondArg);
+        assertThat(s.historyRow(relLink).projectId()).isEqualTo(expectedOwnerProject);
+
+        // Batch: deferred RecordCase + ProjectVersion link/unlink
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
+                new BatchOpInput.RecordCase(issue, "batched case", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.ProjectVersion(s.projectId(), "10.0.0", Scenario.REASON, true, null, null, null, null,
+                        items(List.of(issue), null, null, null), null)));
+        assertThat(s.ctx().jdbc().sql("SELECT project_id FROM history WHERE entity = 'ISSUE_CASE' AND entity_id LIKE :key")
+                .param("key", issue + "|%").query(String.class).list()).containsOnly(s.projectId());
+        assertThat(s.history(HistoryEntity.ISSUE, issue)).extracting(HistoryEntry::projectId).containsOnly(s.projectId());
+
+        // CorrectOperation on keyed row preserves projectId, and on legacy null projectId row resolves primary project
+        long keyedCorrect = s.bean(CorrectService.class).correct(Scenario.AUTHOR,
+                new CorrectCommand(Scenario.uuid(), delivId, Scenario.REASON)).historyId();
+        assertThat(s.historyRow(keyedCorrect).projectId()).isEqualTo(s.projectId());
+
+        s.ctx().jdbc().sql("UPDATE history SET project_id = NULL WHERE id = ?").param(specTaskLink).update();
+        long legacyCorrect = s.bean(CorrectService.class).correct(actor,
+                new CorrectCommand(Scenario.uuid(), specTaskLink, Scenario.REASON)).historyId();
+        assertThat(s.historyRow(legacyCorrect).projectId()).isEqualTo(other);
+    }
 }

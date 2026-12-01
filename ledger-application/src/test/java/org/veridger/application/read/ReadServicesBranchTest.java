@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -67,6 +68,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CodeDirection;
@@ -198,6 +200,26 @@ class ReadServicesBranchTest {
         assertThat(taskPage.matchingCount()).isEqualTo(1L);
         assertThat(service.tasks(new TasksQuery("p1", "ACTIVE", "claude:a", null, 10, null, "1.0.0"),
                 DateQuery.NONE).matchingCount()).isNull();
+        // Non-truncated page 1 short-circuits count() on issues, specs, and tasks
+        verify(issueRepo, never()).count(any(), any(), any(), any());
+        verify(specRepo, never()).count(any(), any(), any(), any());
+        verify(taskRepo, never()).count(any(), any(), any(), any());
+
+        // Truncated page 1 and page 2 still invoke count()
+        when(issueRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(IssueQueryRepository.Order.OLDEST_FIRST),
+                eq(DateQuery.NONE), any(), eq("ver-1")))
+                .thenReturn(new KeysetPage<>(List.of(mergedIssue), true))
+                .thenReturn(new KeysetPage<>(List.of(mergedIssue), false));
+        Page<IssueItem> truncatedIssues = service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
+                "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
+                10, null, "1.0.0"), DateQuery.NONE, true);
+        assertThat(truncatedIssues.matchingCount()).isEqualTo(1L);
+        Page<IssueItem> page2Issues = service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
+                "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
+                10, truncatedIssues.nextCursor(), "1.0.0"), DateQuery.NONE, true);
+        assertThat(page2Issues.matchingCount()).isEqualTo(1L);
+        verify(issueRepo, org.mockito.Mockito.times(2)).count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE),
+                eq("ver-1"));
 
         // Criteria with DateQuery sort (both non-null createdAt and null createdAt) and cursor positioning
         DateQuery sortedByCreated = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);
@@ -447,6 +469,14 @@ class ReadServicesBranchTest {
         assertThat(service.counts("p1", 5)).containsEntry(AttentionKind.OPEN_NO_OWNER, new BoundedCount(5, true));
         verify(attentionRepo).counts(null, 5);
         verify(attentionRepo).counts(ProjectId.of("p1"), 5);
+
+        // filtered counts overload
+        assertThat(service.counts("p1", 5, null)).isEmpty();
+        assertThat(service.counts("p1", 5, Set.of())).isEmpty();
+        Set<AttentionKind> subset = Set.of(AttentionKind.OPEN_NO_OWNER, AttentionKind.OPEN_WITH_DELIVERABLE);
+        when(attentionRepo.counts(ProjectId.of("p1"), 5, subset)).thenReturn(rawCounts);
+        assertThat(service.counts("p1", 5, subset)).containsEntry(AttentionKind.OPEN_NO_OWNER, new BoundedCount(5, true));
+        verify(attentionRepo).counts(ProjectId.of("p1"), 5, subset);
     }
 
     @Test
@@ -541,5 +571,30 @@ class ReadServicesBranchTest {
         // pageMeta delegates empty list
         when(historyQueryRepo.pageMeta(List.of())).thenReturn(HistoryQueryRepository.PageMeta.EMPTY);
         assertThat(history.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
+
+        // HistoryService short-circuits COUNT(*) on non-truncated page 1 (empty and non-empty), counts on truncated/page 2
+        when(historyQueryRepo.positions(eq(emptyFilter), any(), eq(DateQuery.NONE), isNull(), isNull()))
+                .thenReturn(new KeysetPage<>(List.of(), false))
+                .thenReturn(new KeysetPage<>(List.of(new HistoryQueryRepository.Position(1L, T1)), false))
+                .thenReturn(new KeysetPage<>(List.of(new HistoryQueryRepository.Position(1L, T1)), true));
+        HistoryEntry histRow = new HistoryEntry(1L, T1, AuthorId.OWNER, "ledger_owner",
+                org.veridger.domain.rule.ActorAssurance.DECLARED, HistoryEntity.ISSUE, "PRJ-I-0001",
+                org.veridger.domain.rule.HistoryOp.CREATE, null, null, null, null, "valid reason for test", null,
+                null, null, org.veridger.domain.value.OperationKey.parse("k1"), null, null, null, "p1");
+        when(historyRepo.findByIdIn(List.of(1L))).thenReturn(List.of(histRow));
+
+        Page<HistoryView> histEmpty = history.history(noProject, DateQuery.NONE, true, null);
+        assertThat(histEmpty.matchingCount()).isZero();
+        Page<HistoryView> histSingle = history.history(noProject, DateQuery.NONE, true, null);
+        assertThat(histSingle.matchingCount()).isEqualTo(1L);
+        verify(historyQueryRepo, never()).count(any(), any(), any());
+
+        when(historyQueryRepo.count(emptyFilter, DateQuery.NONE, null)).thenReturn(5L);
+        Page<HistoryView> histTruncated = history.history(noProject, DateQuery.NONE, true, null);
+        assertThat(histTruncated.matchingCount()).isEqualTo(5L);
+        Page<HistoryView> histPage2 = history.history(new HistoryQuery(null, null, null, null, null, null, null, null,
+                null, null, null, 10, histTruncated.nextCursor()), DateQuery.NONE, true, null);
+        assertThat(histPage2.matchingCount()).isEqualTo(5L);
+        verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(emptyFilter, DateQuery.NONE, null);
     }
 }

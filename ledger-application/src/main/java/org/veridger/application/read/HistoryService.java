@@ -123,7 +123,11 @@ public class HistoryService {
         String selectedVersionId = versionId;
         var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, selectedVersionId))
                 .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedVersionId));
-        Long matchingCount = countMatches ? queries.count(filter, dates, versionId) : null;
+        Long matchingCount = null;
+        if (countMatches) {
+            matchingCount = after.isEmpty() && !positions.truncated() ? Long.valueOf(positions.rows().size())
+                    : queries.count(filter, dates, versionId);
+        }
         if (positions.rows().isEmpty()) {
             return new Page<>(List.of(), false, null, matchingCount);
         }

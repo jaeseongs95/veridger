@@ -274,11 +274,13 @@ class ConsoleScreensTest {
         assertThat(issues.page().items()).extracting(IssueItem::id).contains(issue.id());
         assertThat(issues.data()).containsKeys("severities", "categories", "versionOptions", "versionListed")
                 .containsEntry("versionOptions", List.of("1.0.0")).doesNotContainKey("itemVersions");
-        assertThat(issues.sessions()).isNull();
+        assertThat(issues.sessions()).isNotNull();
         assertThat(specs.page().items()).extracting(SpecItem::id).contains(spec.id());
         assertThat(specs.data()).containsKeys("versionOptions", "versionListed", "itemVersions");
+        assertThat(specs.sessions()).isNotNull();
         assertThat(tasks.page().items()).extracting(TaskItem::id).contains(task.id());
         assertThat(tasks.data()).containsKeys("versionOptions", "versionListed", "itemVersions");
+        assertThat(tasks.sessions()).isNotNull();
         assertThat(known.page().items()).extracting(item -> item.id()).contains(criterion.id());
         assertThat(known.data()).containsKeys("rollups", "linkCounts", "itemVersions").containsEntry("customMilestone", false);
         Map<?, ?> linkCounts = (Map<?, ?>) known.data().get("linkCounts");

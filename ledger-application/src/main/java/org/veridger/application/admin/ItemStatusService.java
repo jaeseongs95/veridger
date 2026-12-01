@@ -34,6 +34,14 @@ public class ItemStatusService {
                 found.reopen());
     }
 
+    /** As {@link #choices(String, String)}, reusing already-loaded entity state, version, and deliverable flag. */
+    @Transactional(readOnly = true)
+    public Choices choices(String entity, String id, String state, long version, boolean delivered) {
+        var found = transitions.choicesForLoaded(entity, id, state, version, delivered);
+        return new Choices(found.entity(), found.id(), found.state(), found.version(), found.targets(),
+                found.reopen());
+    }
+
     /**
      * Moves the record as the signed-in owner, for the reason given.
      *

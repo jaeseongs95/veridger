@@ -4,8 +4,10 @@ package org.veridger.database.repository;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
@@ -103,12 +105,23 @@ public class AttentionQueryRepository {
      * bounded single-table count limited to {@code cap + 1} rows so large tables remain O(cap).
      */
     public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap) {
+        return counts(project, cap, EnumSet.allOf(AttentionKind.class));
+    }
+
+    /** Counts only the requested {@code kinds} up to {@code cap} without hydrating rows or building cursors. */
+    public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap, Set<AttentionKind> kinds) {
         if (cap < 1) {
             throw new IllegalArgumentException("cap must be at least 1");
+        }
+        if (kinds == null || kinds.isEmpty()) {
+            return Map.of();
         }
         boolean hasProject = project != null;
         Map<AttentionKind, BoundedCount> result = new EnumMap<>(AttentionKind.class);
         for (AttentionKind kind : AttentionKind.values()) {
+            if (!kinds.contains(kind)) {
+                continue;
+            }
             JdbcClient.StatementSpec spec = jdbc.sql(AttentionSql.countLimited(sqlBuilder, kind, hasProject))
                     .param("row_count", cap + 1);
             if (hasProject) {

@@ -23,7 +23,9 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -39,6 +41,9 @@ import org.veridger.application.attachment.AttachmentPanels.Download;
 import org.veridger.application.attachment.AttachmentPanels.FilePanel;
 import org.veridger.application.attachment.AttachmentPanels.Panel;
 import org.veridger.application.attachment.AttachmentPanels.State;
+import org.veridger.application.attachment.AttachmentMaintenanceService.KeyState;
+import org.veridger.application.attachment.AttachmentMaintenanceService.KeyUse;
+import org.veridger.application.attachment.AttachmentStore.StoredFile;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -460,6 +465,100 @@ class AttachmentSupportBranchTest {
                 .contains("attachmentId=att-1")
                 .contains("mediaType=text/plain")
                 .contains("fileName=a.txt");
+    }
+
+    @Test
+    @DisplayName("AttachmentMaintenanceService.keyUses and AttachmentCheck.run batch disk key resolution")
+    void attachmentMaintenanceAndCheckBatchKeyUses(@TempDir Path temp) {
+        var uploads = mock(org.veridger.database.repository.UploadStagingRepository.class);
+        var attachments = mock(org.veridger.database.repository.AttachmentRepository.class);
+        var files = mock(org.veridger.database.repository.AttachmentFileRepository.class);
+        var storages = mock(org.veridger.database.repository.AttachmentStorageRepository.class);
+        var audit = mock(org.veridger.database.repository.OwnerAuditRepository.class);
+        var ids = mock(org.veridger.database.repository.IdAllocator.class);
+        var clock = java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
+
+        AttachmentMaintenanceService maintenance = new AttachmentMaintenanceService(uploads, attachments, files,
+                storages, audit, ids, clock);
+
+        assertThat(maintenance.keyUses(null)).isEmpty();
+        assertThat(maintenance.keyUses(List.of())).isEmpty();
+
+        StorageKey kCurrent = STORAGE_KEYS.next();
+        StorageKey kReplaced = STORAGE_KEYS.next();
+        StorageKey kStaged = STORAGE_KEYS.next();
+        StorageKey kOrphan = STORAGE_KEYS.next();
+        Instant replacedAt = NOW.minusSeconds(120);
+
+        when(storages.keyStatuses(List.of(kCurrent, kReplaced, kStaged, kOrphan))).thenReturn(Map.of(
+                kCurrent, new org.veridger.database.repository.AttachmentStorageRepository.StoredKeyStatus(true, null),
+                kReplaced, new org.veridger.database.repository.AttachmentStorageRepository.StoredKeyStatus(false,
+                        replacedAt)));
+        when(uploads.heldStorageKeys(List.of(kStaged, kOrphan))).thenReturn(Set.of(kStaged));
+
+        Map<StorageKey, KeyUse> uses = maintenance.keyUses(
+                List.of(kCurrent, kCurrent, kReplaced, kStaged, kOrphan));
+        assertThat(uses).containsEntry(kCurrent, new KeyUse(KeyState.IN_USE, null))
+                .containsEntry(kReplaced, new KeyUse(KeyState.REPLACED, replacedAt))
+                .containsEntry(kStaged, new KeyUse(KeyState.IN_USE, null))
+                .containsEntry(kOrphan, new KeyUse(KeyState.UNREFERENCED, null));
+
+        // When every key is present in attachment_storage, upload_staging is not queried at all
+        when(storages.keyStatuses(List.of(kCurrent))).thenReturn(Map.of(
+                kCurrent, new org.veridger.database.repository.AttachmentStorageRepository.StoredKeyStatus(true, null)));
+        assertThat(maintenance.keyUses(List.of(kCurrent))).containsEntry(kCurrent, new KeyUse(KeyState.IN_USE, null));
+        verify(uploads, never()).heldStorageKeys(List.of(kCurrent));
+
+        // AttachmentCheck.run batches quarantined and active files via maintenance.keyUses
+        AttachmentMaintenanceService mockMaint = mock(AttachmentMaintenanceService.class);
+        AttachmentStore store = mock(AttachmentStore.class);
+        AttachmentLocations locations = mock(AttachmentLocations.class);
+        AttachmentProperties props = props(temp, "k1");
+        AttachmentCheck check = new AttachmentCheck(mockMaint, store, props, clock, locations);
+
+        StorageKey kQuarRestore = STORAGE_KEYS.next();
+        StorageKey kQuarKeep = STORAGE_KEYS.next();
+        StorageKey kActReplacedOld = STORAGE_KEYS.next();
+        StorageKey kActReplacedYoung = STORAGE_KEYS.next();
+        StorageKey kActOrphanOld = STORAGE_KEYS.next();
+        StorageKey kActOrphanYoung = STORAGE_KEYS.next();
+        StorageKey kActInUse = STORAGE_KEYS.next();
+        Instant oldTime = NOW.minus(Duration.ofHours(2));
+        Instant youngTime = NOW.minus(Duration.ofMinutes(1));
+
+        when(locations.stores(store)).thenReturn(List.of(store));
+        when(store.listQuarantined()).thenReturn(List.of(
+                new StoredFile(kQuarRestore, oldTime),
+                new StoredFile(kQuarKeep, oldTime)));
+        when(store.list()).thenReturn(List.of(
+                new StoredFile(kActReplacedOld, oldTime),
+                new StoredFile(kActReplacedYoung, youngTime),
+                new StoredFile(kActOrphanOld, oldTime),
+                new StoredFile(kActOrphanYoung, youngTime),
+                new StoredFile(kActInUse, oldTime)));
+        when(mockMaint.keyUses(List.of(kQuarRestore, kQuarKeep))).thenReturn(Map.of(
+                kQuarRestore, new KeyUse(KeyState.IN_USE, null)));
+        when(mockMaint.keyUses(List.of(kActReplacedOld, kActReplacedYoung, kActOrphanOld, kActOrphanYoung, kActInUse)))
+                .thenReturn(Map.of(
+                        kActReplacedOld, new KeyUse(KeyState.REPLACED, oldTime),
+                        kActReplacedYoung, new KeyUse(KeyState.REPLACED, youngTime),
+                        kActOrphanOld, new KeyUse(KeyState.UNREFERENCED, null),
+                        kActOrphanYoung, new KeyUse(KeyState.UNREFERENCED, null),
+                        kActInUse, new KeyUse(KeyState.IN_USE, null)));
+        when(mockMaint.storedEntriesAfter("", 1000))
+                .thenReturn(new AttachmentMaintenanceService.StoredPage(List.of(), 0, ""));
+        when(mockMaint.unreferencedAttachmentIds()).thenReturn(List.of());
+        when(mockMaint.reconcileQuota(true)).thenReturn(new AttachmentMaintenanceService.QuotaDrift(0L, 0L));
+
+        AttachmentCheck.Report report = check.run(true);
+        assertThat(report.restored()).isEqualTo(1);
+        assertThat(report.replacedQuarantined()).isEqualTo(1);
+        assertThat(report.orphansQuarantined()).isEqualTo(1);
+        assertThat(report.orphansWaiting()).isEqualTo(1);
+        verify(store).restore(kQuarRestore);
+        verify(store).quarantine(kActReplacedOld);
+        verify(store).quarantine(kActOrphanOld);
+        verify(mockMaint, never()).keyUse(any());
     }
 
     private static ObjectProvider<AttachmentStore> providerOf(AtomicReference<AttachmentStore> holder) {

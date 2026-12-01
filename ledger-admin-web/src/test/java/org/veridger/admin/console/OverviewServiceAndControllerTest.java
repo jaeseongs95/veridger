@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.console;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.ui.ExtendedModelMap;
+import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.ChoiceLists.ProjectChoice;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.PageSessions;
+import org.veridger.application.admin.ProjectVersionService;
+import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.read.AttentionService;
+import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.AttentionService.BoundedCount;
+import org.veridger.application.read.AttentionService.HydratedItem;
+import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.read.Page;
+import org.veridger.application.read.StatsService;
+import org.veridger.application.read.StatsService.Stats;
+import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.domain.model.LedgerSession;
+import org.veridger.domain.model.LedgerSession.Flag;
+import org.veridger.domain.rule.AttentionKind;
+
+/**
+ * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
+ * and {@link OverviewController} (backward-compatible 1-arg constructor and scoped 2-arg constructor).
+ */
+class OverviewServiceAndControllerTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-10T00:00:00Z");
+    private static final Set<AttentionKind> ISSUE_KINDS = Set.of(
+            AttentionKind.OPEN_WITH_DELIVERABLE,
+            AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
+            AttentionKind.OPEN_NO_OWNER);
+
+    @Test
+    @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all 6 counts are 0, and caps at 1000")
+    void overviewDerivesStatsAndSkipsEmptyAttention() {
+        McpHealthClient mcp = mock(McpHealthClient.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        ProjectVersionService versions = mock(ProjectVersionService.class);
+        StatsService stats = mock(StatsService.class);
+        AttentionService attention = mock(AttentionService.class);
+        OverviewService service = new OverviewService(mcp, choices, versions, stats, attention);
+
+        when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
+        when(choices.project(null)).thenReturn(new ProjectChoice(
+                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)), "p1"));
+
+        // Case 1: all 6 attention counts are 0 -> attention.attention(...) is NOT called
+        Stats zeroStats = new Stats(1, 1, 1, 0, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
+                Map.of("ACTIVE", 1L), Map.of(), List.of());
+        when(stats.stats(new StatsQuery("p1", null))).thenReturn(zeroStats);
+        Map<AttentionKind, BoundedCount> zeroIssues = new EnumMap<>(AttentionKind.class);
+        zeroIssues.put(AttentionKind.OPEN_WITH_DELIVERABLE, new BoundedCount(0, false));
+        zeroIssues.put(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, new BoundedCount(0, false));
+        zeroIssues.put(AttentionKind.OPEN_NO_OWNER, new BoundedCount(0, false));
+        when(attention.counts("p1", 1000, ISSUE_KINDS)).thenReturn(zeroIssues);
+
+        OverviewService.Overview empty = service.overview("p1");
+        assertThat(empty.attention()).isEmpty();
+        assertThat(empty.moreAttention()).isFalse();
+        assertThat(empty.attentionCounts()).allSatisfy(c -> {
+            assertThat(c.count()).isZero();
+            assertThat(c.atLeast()).isFalse();
+        });
+        verify(attention, never()).attention(any());
+        verify(attention, never()).counts("p1", 1000);
+
+        // Case 2: stats > 1000 caps at 1000 with atLeast=true and triggers attention.attention(...)
+        Stats largeStats = new Stats(2, 1500, 1200, 0, Map.of("OPEN", 2L), Map.of(),
+                Map.of("COMPLETED", 1500L), Map.of("UNKNOWN", 3L, "COMPLETED", 1197L), Map.of(), List.of());
+        when(stats.stats(new StatsQuery(null, null))).thenReturn(largeStats);
+        Map<AttentionKind, BoundedCount> someIssues = new EnumMap<>(AttentionKind.class);
+        someIssues.put(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false));
+        when(attention.counts(null, 1000, ISSUE_KINDS)).thenReturn(someIssues);
+        AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
+        when(attention.attention(new AttentionQuery(null, null, 25, null)))
+                .thenReturn(new Page<>(List.of(item), true, "cur"));
+
+        OverviewService.Overview populated = service.overview("  ");
+        assertThat(populated.project()).isNull();
+        assertThat(populated.attention()).containsExactly(item);
+        assertThat(populated.moreAttention()).isTrue();
+        assertThat(populated.attentionCounts()).containsExactly(
+                new OverviewService.AttentionCount(AttentionKind.OPEN_WITH_DELIVERABLE, 0, false),
+                new OverviewService.AttentionCount(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, 0, false),
+                new OverviewService.AttentionCount(AttentionKind.OPEN_NO_OWNER, 1, false),
+                new OverviewService.AttentionCount(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, 1000, true),
+                new OverviewService.AttentionCount(AttentionKind.TASK_UNKNOWN, 3, false),
+                new OverviewService.AttentionCount(AttentionKind.DONE_NOT_VERIFIED, 1000, true));
+    }
+
+    @Test
+    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames never calls all()")
+    void overviewControllerUsesScopedPageSessionsAndKeepsCompatibility() {
+        McpHealthClient mcp = mock(McpHealthClient.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        ProjectVersionService versions = mock(ProjectVersionService.class);
+        StatsService stats = mock(StatsService.class);
+        AttentionService attention = mock(AttentionService.class);
+        PageSessions pageSessions = mock(PageSessions.class);
+        SessionAliasService aliasService = mock(SessionAliasService.class);
+
+        when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
+        when(choices.project(null)).thenReturn(new ProjectChoice(
+                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)), "p1"));
+        when(versions.readiness("p1")).thenReturn(List.of());
+        when(stats.stats(new StatsQuery("p1", null))).thenReturn(
+                new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+        when(attention.counts("p1", 1000, ISSUE_KINDS))
+                .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
+        AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
+        when(attention.attention(new AttentionQuery("p1", null, 25, null)))
+                .thenReturn(new Page<>(List.of(item), false, null));
+        HydratedItem hydrated = new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", "T", "claude:s1", NOW);
+        when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
+        LedgerSession session = new LedgerSession("claude:s1", 1L, "Worker One", Flag.YES, Flag.NO, 0L, NOW);
+        when(pageSessions.of(any())).thenReturn(List.of(session));
+
+        // 5-arg constructor preserves pageModel() and returns null sessions on page()
+        OverviewService legacyService = new OverviewService(mcp, choices, versions, stats, attention);
+        assertThat(legacyService.pageModel("p1")).containsKeys("console", "overview", "projectNames", "versionReadiness");
+        assertThat(legacyService.page("p1").sessions()).isNull();
+
+        // 6-arg constructor + OverviewController + Pages populates SessionNames without calling aliasService.sessions()
+        OverviewService scopedService = new OverviewService(mcp, choices, versions, stats, attention, pageSessions);
+        PageModel pageModel = scopedService.page("p1");
+        assertThat(pageModel.sessions()).containsExactly(session);
+
+        SessionNames sessionNames = new SessionNames(aliasService);
+        OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames));
+        ExtendedModelMap model = new ExtendedModelMap();
+        assertThat(controller.page("p1", model)).isEqualTo("overview");
+        assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "versionReadiness");
+        assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
+        verify(aliasService, never()).sessions();
+
+        // 1-arg backward-compatible OverviewController constructor still works
+        OverviewController legacyController = new OverviewController(scopedService);
+        ExtendedModelMap legacyModel = new ExtendedModelMap();
+        assertThat(legacyController.page(null, legacyModel)).isEqualTo("overview");
+        assertThat(legacyModel.asMap()).containsEntry("versionReadiness", List.of());
+    }
+}

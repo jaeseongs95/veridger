@@ -365,7 +365,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 ? ChangeSet.empty().with("merged_into", null, mergedInto.value()) : ChangeSet.empty();
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ISSUE, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.status().name(), to.name()).withEvidence(evidence)
-                .withBefore(Snapshot.IssueRow.of(row)).withAttachment(attachment));
+                .withBefore(Snapshot.IssueRow.of(row)).withAttachment(attachment)
+                .withProject(row.projectId().value()));
         return result(ctx, HistoryEntity.ISSUE, id.value(), row.status().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
@@ -473,7 +474,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         Spec saved = rows.saveSpec(row.transitioned(to, now));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.SPEC, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.status().name(), to.name())
-                .withEvidence(evidence).withBefore(Snapshot.SpecRow.of(row)).withAttachment(attachment));
+                .withEvidence(evidence).withBefore(Snapshot.SpecRow.of(row)).withAttachment(attachment)
+                .withProject(row.projectId().value()));
         return result(ctx, HistoryEntity.SPEC, id.value(), row.status().name(), to.name(), saved.version(), historyId,
                 reviewReturn, reversal);
     }
@@ -510,7 +512,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         Task saved = rows.saveTask(row.transitioned(to, now));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
-                .withEvidence(evidence).withBefore(Snapshot.TaskRow.of(row)).withAttachment(attachment));
+                .withEvidence(evidence).withBefore(Snapshot.TaskRow.of(row)).withAttachment(attachment)
+                .withProject(row.projectId().value()));
         return result(ctx, HistoryEntity.TASK, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
@@ -544,7 +547,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         Criterion saved = rows.saveCriterion(row.transitioned(to));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.CRITERION, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
-                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row)).withAttachment(attachment));
+                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row)).withAttachment(attachment)
+                .withProject(row.projectId().value()));
         return result(ctx, HistoryEntity.CRITERION, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
