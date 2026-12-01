@@ -23,6 +23,10 @@ public interface ProjectRepository extends Repository<Project, ProjectId>, Inser
     List<Project> findAllByOrderByCode();
 
     @Modifying
-    @Query("UPDATE project SET display_name = :name, title = :title, version = version + 1 WHERE id = :id AND version = :version")
-    boolean edit(ProjectId id, String name, String title, long version);
+    @Query("UPDATE project SET display_name = :name, title = :title, active = :active, version = version + 1 WHERE id = :id AND version = :version")
+    boolean edit(ProjectId id, String name, String title, int active, long version);
+
+    @Modifying
+    @Query("UPDATE project SET active = :active, version = version + 1 WHERE id = :id AND version = :version")
+    boolean setActive(ProjectId id, int active, long version);
 }

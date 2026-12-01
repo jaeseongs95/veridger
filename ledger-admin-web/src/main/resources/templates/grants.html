@@ -360,7 +360,8 @@
           <div class="form-field">
             <label for="enrolled-project" th:text="#{common.project}">Project</label>
             <select id="enrolled-project" name="project" required>
-              <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+              <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
+                      th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
                       th:selected="${authorGrantForm != null and p.id() == authorGrantForm.project()}">p1</option>
             </select>
           </div>
@@ -474,7 +475,8 @@
             <label for="revoke-project" th:text="#{grants.revoke.project}">Project (empty: all projects)</label>
             <select id="revoke-project" name="project">
               <option value="" th:text="#{common.allProjects}">All projects</option>
-              <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+              <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
+                      th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
                       th:selected="${revokeGrantForm != null and p.id() == revokeGrantForm.project()}">p1</option>
             </select>
           </div>

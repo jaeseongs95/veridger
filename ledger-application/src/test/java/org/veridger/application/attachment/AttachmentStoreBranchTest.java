@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.attachment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalLookupService;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.nio.file.spi.FileSystemProvider;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.attachment.AttachmentStore.Content;
+import org.veridger.application.attachment.AttachmentStore.Page;
+import org.veridger.application.support.StoreFixture;
+import org.veridger.application.support.StoreFixture.Written;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.StorageKey;
+import org.veridger.files.FileKind;
+
+/**
+ * Branch and I/O failure tests for {@link AttachmentStore} and {@link PrivateFiles}.
+ */
+class AttachmentStoreBranchTest {
+
+    private StoreFixture fixture;
+    private AttachmentStore store;
+
+    @BeforeEach
+    void setUp() {
+        fixture = StoreFixture.create();
+        store = fixture.store();
+    }
+
+    @AfterEach
+    void tearDown() {
+        fixture.close();
+    }
+
+    @Test
+    @DisplayName("AttachmentStore handles null and managed locations, pending folders, unmanaged roots, and full disk")
+    void locationSelectionPendingAndDiskSpaceBranches() throws IOException {
+        assertThat(store.at(null)).isSameAs(store);
+
+        // Pending managed location does not exist yet: prepare, list, and listQuarantined are safe no-ops
+        Path managedDir = fixture.properties().locationsDirectory().resolve("pending-a");
+        AttachmentStore managed = store.at(managedDir.toString());
+        managed.prepare();
+        assertThat(managedDir).doesNotExist();
+        assertThat(managed.list()).isEmpty();
+        assertThat(managed.listQuarantined()).isEmpty();
+
+        // requireDiskSpace on managed location creates locations/, the managed dir, and orphans/
+        managed.requireDiskSpace(0L);
+        assertThat(managedDir).isDirectory();
+        assertThat(managedDir.resolve("orphans")).isDirectory();
+
+        // Excessive requested bytes trigger ARTIFACT_STORAGE_FULL with byte details
+        assertThatThrownBy(() -> managed.requireDiskSpace(Long.MAX_VALUE))
+                .isInstanceOfSatisfying(ConflictException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_STORAGE_FULL);
+                    assertThat(e.details()).containsKeys("requestedBytes", "usableBytes", "marginBytes");
+                });
+
+        // Unmanaged location outside locationsDirectory requires existing directory
+        Path missingUnmanaged = fixture.root().resolve("unmanaged-missing");
+        AttachmentStore unmanaged = store.at(missingUnmanaged.toString());
+        assertThatThrownBy(() -> unmanaged.prepare())
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThatThrownBy(unmanaged::list)
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        assertThatThrownBy(unmanaged::listQuarantined)
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+    }
+
+    @Test
+    @DisplayName("AttachmentStore handles lock contention, concurrent finish inside lock, and channel io failures")
+    void lockContentionConcurrentFinishAndIoFailureBranches() throws IOException {
+        PrivateFiles mockFiles = mock(PrivateFiles.class);
+        AttachmentStore mockedStore = new AttachmentStore(fixture.properties(), mockFiles, fixture.keys(),
+                fixture.cipher());
+        StorageKey key = fixture.storageKeys().next();
+        byte[] chunk = "abc".getBytes(StandardCharsets.UTF_8);
+        Sha256 chunkSha = Sha256.ofBytes(chunk);
+
+        // tryLock returning null on append -> ARTIFACT_BUSY
+        FileChannel nullLockChannel = mock(FileChannel.class);
+        when(nullLockChannel.tryLock(anyLong(), anyLong(), anyBoolean())).thenReturn(null);
+        when(mockFiles.openReadWrite(any())).thenReturn(nullLockChannel);
+        assertThatThrownBy(() -> mockedStore.append(key, fixture.keyId(), 0L, 0L, chunk, chunkSha))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_BUSY));
+
+        // tryLock returning null on finish -> ARTIFACT_BUSY
+        assertThatThrownBy(() -> mockedStore.finish(key, fixture.keyId(), 0L, 0L, 0L, Sha256.ofBytes(new byte[0])))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_BUSY));
+
+        // IOException from openReadWrite on append -> ARTIFACT_STORAGE_IO_ERROR
+        when(mockFiles.openReadWrite(any())).thenThrow(new IOException("disk write error"));
+        assertThatThrownBy(() -> mockedStore.append(key, fixture.keyId(), 0L, 0L, chunk, chunkSha))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // IOException from openReadWrite on finish -> ARTIFACT_STORAGE_IO_ERROR
+        assertThatThrownBy(() -> mockedStore.finish(key, fixture.keyId(), 0L, 0L, 0L, Sha256.ofBytes(new byte[0])))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // Concurrent finish between probe and lock: probe sees unsealed length, lock channel sees sealed end mark
+        Written written = fixture.write(fixture.keyId(), chunk);
+        Path realFile = fixture.fileOf(written.key());
+        long fullSize = Files.size(realFile);
+        long bodySize = fullSize - SegmentCipher.OVERHEAD;
+
+        FileChannel shortProbe = mock(FileChannel.class);
+        when(shortProbe.size()).thenReturn(bodySize);
+        when(mockFiles.openRead(realFile)).thenReturn(shortProbe);
+        when(mockFiles.openExistingReadWrite(realFile)).thenAnswer(inv -> {
+            org.veridger.files.FileModes.makeWritable(realFile);
+            return FileChannel.open(realFile, StandardOpenOption.READ, StandardOpenOption.WRITE);
+        });
+        long finishedSize = mockedStore.finish(written.key(), fixture.keyId(), bodySize, 1L, chunk.length, chunkSha);
+        assertThat(finishedSize).isEqualTo(fullSize);
+
+        // Concurrent unrecorded tail inside lock (not end mark) -> ARTIFACT_INCOMPLETE
+        StorageKey tailKey = fixture.storageKeys().next();
+        long s1 = store.append(tailKey, fixture.keyId(), 0L, 0L, chunk, chunkSha);
+        Path tailFile = fixture.fileOf(tailKey);
+        try (FileChannel ch = FileChannel.open(tailFile, StandardOpenOption.WRITE)) {
+            ch.write(ByteBuffer.allocate(10), s1);
+        }
+        FileChannel exactProbe = mock(FileChannel.class);
+        when(exactProbe.size()).thenReturn(s1);
+        when(mockFiles.openRead(tailFile)).thenReturn(exactProbe);
+        when(mockFiles.openExistingReadWrite(tailFile))
+                .thenAnswer(inv -> FileChannel.open(tailFile, StandardOpenOption.READ, StandardOpenOption.WRITE));
+        assertThatThrownBy(() -> mockedStore.finish(tailKey, fixture.keyId(), s1, 1L, chunk.length, chunkSha))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));
+
+        // Truncation detected inside lock (size < storedBytes) -> ARTIFACT_CORRUPTED
+        FileChannel truncatedInsideLock = mock(FileChannel.class);
+        FileLock mockLock = mock(FileLock.class);
+        when(truncatedInsideLock.tryLock(anyLong(), anyLong(), anyBoolean())).thenReturn(mockLock);
+        when(truncatedInsideLock.size()).thenReturn(0L);
+        when(mockFiles.openRead(tailFile)).thenReturn(exactProbe);
+        when(mockFiles.openExistingReadWrite(tailFile)).thenReturn(truncatedInsideLock);
+        assertThatThrownBy(() -> mockedStore.finish(tailKey, fixture.keyId(), s1, 1L, chunk.length, chunkSha))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+    }
+
+    @Test
+    @DisplayName("AttachmentStore stream, read, verify, and rekey handle io errors, segment bounds, and partial reads")
+    void streamReadVerifyRekeyAndFolderEdgeBranches() throws IOException {
+        Written multi = fixture.write(fixture.keyId(),
+                "0123456789".getBytes(StandardCharsets.UTF_8),
+                "abcdefghij".getBytes(StandardCharsets.UTF_8),
+                "klmnopqrst".getBytes(StandardCharsets.UTF_8));
+        // Read window that skips segment 0, spans segment 1..2, and skips trailing bytes
+        Page middle = store.read(multi.key(), fixture.keyId(), 12L, 12);
+        assertThat(middle.data()).isEqualTo("cdefghijklmn".getBytes(StandardCharsets.UTF_8));
+        assertThat(middle.totalSize()).isEqualTo(30L);
+
+        Content verified = store.verify(multi.key(), fixture.keyId());
+        assertThat(verified.sizeBytes()).isEqualTo(30L);
+        assertThat(verified.sha256()).isEqualTo(Sha256.ofBytes(multi.plain()));
+
+        // Corrupted segment length headers: too small, too large, and extending past file size
+        StorageKey smallLenKey = fixture.storageKeys().next();
+        Path smallLenFile = fixture.fileOf(smallLenKey);
+        Files.createDirectories(smallLenFile.getParent());
+        Files.write(smallLenFile, ByteBuffer.allocate(8).putInt(4).putInt(0).array());
+        assertThatThrownBy(() -> store.stream(smallLenKey, fixture.keyId(), new ByteArrayOutputStream()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+
+        StorageKey hugeLenKey = fixture.storageKeys().next();
+        Path hugeLenFile = fixture.fileOf(hugeLenKey);
+        Files.createDirectories(hugeLenFile.getParent());
+        Files.write(hugeLenFile, ByteBuffer.allocate(8).putInt(AttachmentProperties.CHUNK_BYTES + 1024).putInt(0).array());
+        assertThatThrownBy(() -> store.read(hugeLenKey, fixture.keyId(), 0L, 10))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+
+        StorageKey overflowLenKey = fixture.storageKeys().next();
+        Path overflowLenFile = fixture.fileOf(overflowLenKey);
+        Files.createDirectories(overflowLenFile.getParent());
+        Files.write(overflowLenFile, ByteBuffer.allocate(SegmentCipher.OVERHEAD)
+                .putInt(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES + 10).array());
+        assertThatThrownBy(() -> store.verify(overflowLenKey, fixture.keyId()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+
+        // Mocked PrivateFiles IOException on openRead, channel.size, and channel.read
+        PrivateFiles failingFiles = mock(PrivateFiles.class);
+        AttachmentStore failingStore = new AttachmentStore(fixture.properties(), failingFiles, fixture.keys(),
+                fixture.cipher());
+        Path realPath = fixture.fileOf(multi.key());
+
+        doThrow(new IOException("open failed")).when(failingFiles).openRead(realPath);
+        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        assertThatThrownBy(() -> failingStore.read(multi.key(), fixture.keyId(), 0L, 10))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        assertThatThrownBy(() -> failingStore.verify(multi.key(), fixture.keyId()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // stream channel.size() IOException and readBody IOException and EOF (-1) during readFully
+        FileChannel badSizeCh = mock(FileChannel.class);
+        when(badSizeCh.size()).thenThrow(new IOException("size failed"));
+        doReturn(badSizeCh).when(failingFiles).openRead(realPath);
+        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        FileChannel badReadCh = mock(FileChannel.class);
+        when(badReadCh.size()).thenReturn(100L);
+        when(badReadCh.read(any(ByteBuffer.class), anyLong())).thenThrow(new IOException("read failed"));
+        doReturn(badReadCh).when(failingFiles).openRead(realPath);
+        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        FileChannel eofCh = mock(FileChannel.class);
+        when(eofCh.size()).thenReturn(100L);
+        when(eofCh.read(any(ByteBuffer.class), anyLong())).thenReturn(-1);
+        doReturn(eofCh).when(failingFiles).openRead(realPath);
+        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+
+        // rekey IOException during openRead cleans up target and throws ARTIFACT_STORAGE_IO_ERROR
+        String newKeyId = fixture.newKey();
+        StorageKey rekeyTarget = fixture.storageKeys().next();
+        doNothing().when(failingFiles).createFile(any());
+        doThrow(new IOException("source read fail")).when(failingFiles).openRead(realPath);
+        assertThatThrownBy(() -> failingStore.rekey(multi.key(), fixture.keyId(), rekeyTarget, newKeyId))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // rekey when cleanup remove() also fails (target path replaced with non-empty directory) records suppressed error
+        StorageKey dirTarget = fixture.storageKeys().next();
+        Path dirTargetPath = fixture.fileOf(dirTarget);
+        Files.createDirectories(dirTargetPath);
+        Files.writeString(dirTargetPath.resolve("blocker"), "keep");
+        assertThatThrownBy(() -> failingStore.rekey(multi.key(), fixture.keyId(), dirTarget, newKeyId))
+                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
+                    assertThat(e.getCause()).isNotNull();
+                    assertThat(e.getCause().getSuppressed()).isNotEmpty();
+                });
+
+        // remove on non-empty directory -> ARTIFACT_STORAGE_IO_ERROR
+        assertThatThrownBy(() -> store.remove(dirTarget))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        org.veridger.files.FileModes.apply(dirTargetPath, org.veridger.files.FileModes.PRIVATE_DIRECTORY);
+        Files.deleteIfExists(dirTargetPath.resolve("blocker"));
+        Files.deleteIfExists(dirTargetPath);
+
+        // restore no-op when quarantined file does not exist
+        StorageKey missingRestore = fixture.storageKeys().next();
+        store.restore(missingRestore);
+        assertThat(store.exists(missingRestore)).isFalse();
+    }
+
+    @Test
+    @DisplayName("PrivateFiles enforces file kind checks, directory creation errors, and file system protection lookups")
+    void privateFilesBranches(@TempDir Path temp) throws IOException {
+        PrivateFiles pf = new PrivateFiles();
+
+        // ensureDirectory creates missing nested directory and succeeds on existing directory
+        Path nested = temp.resolve("parent").resolve("child");
+        pf.ensureDirectory(nested);
+        assertThat(nested).isDirectory();
+        pf.ensureDirectory(nested);
+
+        // createFile, openReadWrite on existing file, openExistingReadWrite, openRead
+        Path regular = nested.resolve("data.bin");
+        pf.createFile(regular);
+        try (FileChannel ch = pf.openReadWrite(regular)) {
+            assertThat(ch.isOpen()).isTrue();
+        }
+        try (FileChannel ch = pf.openExistingReadWrite(regular)) {
+            assertThat(ch.isOpen()).isTrue();
+        }
+        try (FileChannel ch = pf.openRead(regular)) {
+            assertThat(ch.isOpen()).isTrue();
+        }
+
+        // openExistingReadWrite on missing path throws NoSuchFileException
+        Path missing = nested.resolve("absent.bin");
+        assertThatThrownBy(() -> pf.openExistingReadWrite(missing))
+                .isInstanceOf(NoSuchFileException.class);
+
+        // openRead on missing path and on directory -> ARTIFACT_STORAGE_UNSAFE
+        assertThatThrownBy(() -> pf.openRead(missing))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThatThrownBy(() -> pf.openRead(nested))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+
+        // requireDirectory on missing path and path under a regular file -> ARTIFACT_STORAGE_UNSAFE
+        assertThatThrownBy(() -> pf.requireDirectory(temp.resolve("no-such-dir")))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThatThrownBy(() -> pf.requireDirectory(regular.resolve("under-file")))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+
+        // ensureDirectory when parent is a regular file -> IOException wrapped as ARTIFACT_STORAGE_IO_ERROR
+        assertThatThrownBy(() -> pf.ensureDirectory(regular.resolve("impossible-child")))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // Mocked Path whose provider throws IOException on readAttributes -> ARTIFACT_STORAGE_IO_ERROR
+        Path badIoPath = mock(Path.class);
+        FileSystem badIoFs = mock(FileSystem.class);
+        FileSystemProvider badIoProvider = mock(FileSystemProvider.class);
+        when(badIoPath.getFileSystem()).thenReturn(badIoFs);
+        when(badIoFs.provider()).thenReturn(badIoProvider);
+        doThrow(new IOException("stat failure")).when(badIoProvider)
+                .readAttributes(badIoPath, BasicFileAttributes.class);
+        assertThatThrownBy(() -> pf.requireFile(badIoPath))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // attributesFor on unsupported file system -> ARTIFACT_STORAGE_UNSAFE
+        Path otherPath = mock(Path.class);
+        FileSystem otherFs = mock(FileSystem.class);
+        when(otherPath.getFileSystem()).thenReturn(otherFs);
+        when(otherFs.supportedFileAttributeViews()).thenReturn(Set.of("basic"));
+        assertThatThrownBy(() -> pf.attributesFor(otherPath, true))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+
+        // attributesFor on POSIX file system returns attributes for both directory and file
+        Path posixPath = mock(Path.class);
+        FileSystem posixFs = mock(FileSystem.class);
+        when(posixPath.getFileSystem()).thenReturn(posixFs);
+        when(posixFs.supportedFileAttributeViews()).thenReturn(Set.of("posix"));
+        assertThat(pf.attributesFor(posixPath, true)).isNotEmpty();
+        assertThat(pf.attributesFor(posixPath, false)).isNotEmpty();
+
+        // attributesFor on ACL file system: processUser principal not found and IO failure
+        Path aclPath = mock(Path.class);
+        FileSystem aclFs = mock(FileSystem.class);
+        UserPrincipalLookupService lookup = mock(UserPrincipalLookupService.class);
+        when(aclPath.getFileSystem()).thenReturn(aclFs);
+        when(aclFs.supportedFileAttributeViews()).thenReturn(Set.of("acl"));
+        when(aclFs.getUserPrincipalLookupService()).thenReturn(lookup);
+
+        doThrow(new UserPrincipalNotFoundException("nobody")).when(lookup).lookupPrincipalByName(anyString());
+        assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+
+        doThrow(new IOException("lookup io error")).when(lookup).lookupPrincipalByName(anyString());
+        assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+
+        // On ACL-capable host file systems, exercise serviceAccount principal lookup failures too
+        if (FileKind.of(temp.getFileSystem()) == FileKind.ACL) {
+            UserPrincipal processPrincipal = mock(UserPrincipal.class);
+            doReturn(processPrincipal)
+                    .doThrow(new UserPrincipalNotFoundException("service"))
+                    .when(lookup).lookupPrincipalByName(anyString());
+            assertThatThrownBy(() -> pf.attributesFor(aclPath, true))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+
+            doReturn(processPrincipal)
+                    .doThrow(new IOException("service lookup error"))
+                    .when(lookup).lookupPrincipalByName(anyString());
+            assertThatThrownBy(() -> pf.attributesFor(aclPath, true))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        }
+
+        // Verify mockFiles interaction from mock usage
+        verify(badIoProvider).readAttributes(badIoPath, BasicFileAttributes.class);
+    }
+}

@@ -27,6 +27,7 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DateQuery;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 
@@ -254,5 +255,67 @@ class HistoryOwnerKeyTest {
         assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isZero();
         assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0")).as("no row stores the owner (the rule of the key)")
                 .isEqualTo(stored);
+    }
+
+    @Test
+    @DisplayName("T0060-01: pageMeta resolves owning projects and versions across all 11 entity types, long deliverable keys, and legacy null owner_key rows")
+    void pageMetaResolvesProjectsAndVersionsAcrossAllEntitiesAndLegacyFallback(Scenario s) {
+        String other = otherProject(s);
+        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        s.grant(actor, other, "version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+
+        String issue1 = save(s, "issue", null, s.issueFields("i1"), s.projectId());
+        String issue2 = save(s, "issue", null, s.issueFields("i2"), s.projectId());
+        String spec = save(s, "spec", s.code() + "-pm-sp", s.specFields("sp"), s.projectId());
+        String task = save(s, "task", null, s.taskFields("tk"), s.projectId());
+        String criterion = save(s, "criterion", s.code() + "-pm-cr", s.criterionFields("m", "cr"), s.projectId());
+
+        String specOther = save(s, "spec", spec + "@code_change:prefix", s.specFields("sp2"), other);
+        String longRef = "x".repeat(140);
+
+        List<Long> projectARows = new ArrayList<>();
+        projectARows.add(s.history(HistoryEntity.ISSUE, issue1).getFirst().id());
+        projectARows.add(s.history(HistoryEntity.SPEC, spec).getFirst().id());
+        projectARows.add(s.history(HistoryEntity.TASK, task).getFirst().id());
+        projectARows.add(s.history(HistoryEntity.CRITERION, criterion).getFirst().id());
+        projectARows.add(recordCase(s, issue1));
+        projectARows.add(link(s, "issue_task", issue1, task));
+        projectARows.add(link(s, "issue_spec", issue1, spec));
+        projectARows.add(link(s, "caused_by", issue1, issue2));
+        projectARows.add(link(s, "spec_task", spec, task));
+        projectARows.add(link(s, "criterion_task", criterion, task));
+        projectARows.add(deliver(s, "issue", issue1, "ref-issue"));
+        projectARows.add(deliver(s, "spec", spec, longRef));
+        projectARows.add(deliver(s, "task", task, longRef));
+
+        long otherLongDeliverable = deliver(s, "spec", specOther, "zzz");
+
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
+                new BatchOpInput.ProjectVersion(s.projectId(), "8.0.0", Scenario.REASON, true, null, null, null, null,
+                        items(List.of(issue1), List.of(spec), List.of(task), List.of(criterion)), null),
+                new BatchOpInput.ProjectVersion(other, "9.0.0", Scenario.REASON, true, null, null, null, null,
+                        items(null, List.of(specOther), null, null), null)));
+
+        HistoryService historyService = s.bean(HistoryService.class);
+        assertThat(historyService.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
+
+        List<Long> allTargetIds = new ArrayList<>(projectARows);
+        allTargetIds.add(otherLongDeliverable);
+        List<HistoryView> page = historyService.history(new HistoryQuery(allTargetIds, null, null, null, null,
+                null, null, null, null, null, null, 200, null)).items();
+        HistoryQueryRepository.PageMeta fastMeta = historyService.pageMeta(page);
+
+        for (long id : projectARows) {
+            assertThat(fastMeta.projects()).containsEntry(id, s.projectId());
+            assertThat(fastMeta.versions().get(id)).containsExactly("8.0.0");
+        }
+        assertThat(fastMeta.projects()).containsEntry(otherLongDeliverable, other);
+        assertThat(fastMeta.versions().get(otherLongDeliverable)).containsExactly("9.0.0");
+
+        // Compare against unkeyed null owner_key path for this test's rows only
+        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE id IN (:ids)")
+                .param("ids", allTargetIds).update();
+        HistoryQueryRepository.PageMeta legacyMeta = historyService.pageMeta(page);
+        assertThat(legacyMeta).isEqualTo(fastMeta);
     }
 }

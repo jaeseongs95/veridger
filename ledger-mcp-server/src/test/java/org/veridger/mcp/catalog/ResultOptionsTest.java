@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.catalog;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Unit tests covering argument parsing, boundary validation, subtree subsumption, automatic metadata preservation, and
+ * edge-case projection branches of {@link ResultOptions}.
+ */
+class ResultOptionsTest {
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    private static SchemaDocument sampleOutputSchema() {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("id", Map.of("type", "string"));
+        properties.put("optionalField", Map.of("type", "string"));
+        properties.put("text", Map.of("type", "string"));
+        properties.put("data", Map.of("type", "string"));
+        properties.put("offsetBytes", Map.of("type", "integer"));
+        properties.put("size", Map.of("type", "integer"));
+        properties.put("totalBytes", Map.of("type", "integer"));
+        properties.put("truncated", Map.of("type", "boolean"));
+        properties.put("next_cursor", Map.of("type", "string"));
+        properties.put("not_found", Map.of("type", "array", "items", Map.of("type", "string")));
+        properties.put("nested", Map.of("type", "object", "properties", Map.of(
+                "child", Map.of("type", "string"),
+                "other", Map.of("type", "integer"))));
+        properties.put("meta", Map.of("type", "object"));
+        properties.put("items", Map.of("type", "array", "items", Map.of("type", "object", "properties", Map.of(
+                "id", Map.of("type", "string"),
+                "title", Map.of("type", "string")))));
+        for (int i = 1; i <= 17; i++) {
+            properties.put("f" + i, Map.of("type", "string"));
+        }
+        return SchemaDocument.copyOf(Map.of("type", "object", "properties", properties));
+    }
+
+    @Test
+    @DisplayName("null arguments and absent options return default options that leave output untouched")
+    void nullArgumentsAndDefaults() {
+        SchemaDocument schema = sampleOutputSchema();
+        Object original = Map.of("id", "I-1", "text", "hello");
+
+        ResultOptions fromNull = ResultOptions.parse(null, schema);
+        assertThat(fromNull.structuredOnly()).isFalse();
+        assertThat(fromNull.fields().project(original, mapper)).isSameAs(original);
+
+        ResultOptions fromEmpty = ResultOptions.parse(Map.of(), schema);
+        assertThat(fromEmpty.structuredOnly()).isFalse();
+        assertThat(fromEmpty.fields().project(original, mapper)).isSameAs(original);
+
+        ResultOptions structuredTrue = ResultOptions.parse(Map.of("structured_only", Boolean.TRUE), schema);
+        assertThat(structuredTrue.structuredOnly()).isTrue();
+        assertThat(structuredTrue.fields().project(original, mapper)).isSameAs(original);
+
+        ResultOptions structuredFalse = ResultOptions.parse(Map.of("structured_only", Boolean.FALSE), schema);
+        assertThat(structuredFalse.structuredOnly()).isFalse();
+    }
+
+    @Test
+    @DisplayName("parse rejects invalid structured_only types, invalid fields container, count bounds, element types, syntax, length, and unknown paths")
+    void parseValidationBoundaries() {
+        SchemaDocument schema = sampleOutputSchema();
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("structured_only", "true"), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
+                    assertThat(ex.issues()).singleElement().satisfies(issue -> {
+                        assertThat(issue.path()).isEqualTo("structured_only");
+                        assertThat(issue.reason()).isEqualTo(ValidationReason.WRONG_TYPE);
+                        assertThat(issue.reasonArgs()).containsExactly("boolean");
+                    });
+                });
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", "id"), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> {
+                            assertThat(issue.path()).isEqualTo("fields");
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.WRONG_TYPE);
+                            assertThat(issue.reasonArgs()).containsExactly("array");
+                        }));
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of()), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> {
+                            assertThat(issue.path()).isEqualTo("fields");
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+                            assertThat(issue.reasonArgs()).containsExactly("1", "16");
+                        }));
+
+        List<String> sixteen = new ArrayList<>();
+        for (int i = 1; i <= 16; i++) {
+            sixteen.add("f" + i);
+        }
+        assertThat(ResultOptions.parse(Map.of("fields", sixteen), schema).structuredOnly()).isFalse();
+
+        List<String> seventeen = new ArrayList<>(sixteen);
+        seventeen.add("f17");
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", seventeen), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> {
+                            assertThat(issue.path()).isEqualTo("fields");
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+                            assertThat(issue.reasonArgs()).containsExactly("1", "16");
+                        }));
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", Arrays.asList((Object) null)), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> {
+                            assertThat(issue.path()).isEqualTo("fields");
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.WRONG_TYPE);
+                            assertThat(issue.reasonArgs()).containsExactly("string");
+                        }));
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of(42)), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> assertThat(issue.reason()).isEqualTo(ValidationReason.WRONG_TYPE)));
+
+        String overLimit = "a".repeat(121);
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of(overLimit)), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> {
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
+                            assertThat(issue.reasonArgs()).containsExactly("a".repeat(120));
+                        }));
+
+        for (String badSyntax : List.of("", "1startsWithDigit", "a..b", "a.b.c.d.e")) {
+            assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of(badSyntax)), schema))
+                    .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                            .satisfies(issue -> assertThat(issue.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE)));
+        }
+
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of("nested.unknownKey")), schema))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
+                        .satisfies(issue -> {
+                            assertThat(issue.path()).isEqualTo("fields");
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
+                            assertThat(issue.reasonArgs()).containsExactly("nested.unknownKey");
+                        }));
+    }
+
+    @Test
+    @DisplayName("selecting both a parent and its child path in either order projects the entire parent object")
+    void parentSubsumesChildInEitherOrder() {
+        SchemaDocument schema = sampleOutputSchema();
+        Map<String, Object> payload = Map.of(
+                "id", "I-1",
+                "nested", Map.of("child", "c", "other", 99));
+
+        ResultOptions childThenParent = ResultOptions.parse(
+                Map.of("fields", List.of("nested.child", "nested")), schema);
+        assertThat(childThenParent.fields().project(payload, mapper))
+                .isEqualTo(Map.of("nested", Map.of("child", "c", "other", 99)));
+
+        ResultOptions parentThenChild = ResultOptions.parse(
+                Map.of("fields", List.of("nested", "nested.child")), schema);
+        assertThat(parentThenChild.fields().project(payload, mapper))
+                .isEqualTo(Map.of("nested", Map.of("child", "c", "other", 99)));
+    }
+
+    @Test
+    @DisplayName("project preserves pagination, not_found, and artifact byte-window metadata according to selected fields")
+    void projectMetadataPreservationRules() {
+        SchemaDocument schema = sampleOutputSchema();
+
+        Map<String, Object> pagedPayload = Map.of(
+                "items", List.of(Map.of("id", "I-1", "title", "First"), Map.of("id", "I-2", "title", "Second")),
+                "truncated", Boolean.TRUE,
+                "next_cursor", "cur-2",
+                "not_found", List.of("I-99"));
+        ResultOptions itemsOnly = ResultOptions.parse(Map.of("fields", List.of("items.id")), schema);
+        assertThat(itemsOnly.fields().project(pagedPayload, mapper)).isEqualTo(Map.of(
+                "items", List.of(Map.of("id", "I-1"), Map.of("id", "I-2")),
+                "truncated", Boolean.TRUE,
+                "next_cursor", "cur-2",
+                "not_found", List.of("I-99")));
+
+        // Selecting items when truncated / next_cursor / not_found are absent omits them
+        Map<String, Object> unpagedPayload = Map.of("items", List.of(Map.of("id", "I-1", "title", "Only")));
+        assertThat(itemsOnly.fields().project(unpagedPayload, mapper))
+                .isEqualTo(Map.of("items", List.of(Map.of("id", "I-1"))));
+
+        // Artifact payload with totalBytes: selecting text OR data preserves offsetBytes, size, totalBytes
+        Map<String, Object> artifactPayload = Map.of(
+                "id", "A-1",
+                "text", "hello",
+                "data", "aGVsbG8=",
+                "offsetBytes", 0,
+                "size", 5,
+                "totalBytes", 10);
+        ResultOptions textOption = ResultOptions.parse(Map.of("fields", List.of("text")), schema);
+        assertThat(textOption.fields().project(artifactPayload, mapper)).isEqualTo(Map.of(
+                "text", "hello",
+                "offsetBytes", 0,
+                "size", 5,
+                "totalBytes", 10));
+
+        ResultOptions dataOption = ResultOptions.parse(Map.of("fields", List.of("data")), schema);
+        assertThat(dataOption.fields().project(artifactPayload, mapper)).isEqualTo(Map.of(
+                "data", "aGVsbG8=",
+                "offsetBytes", 0,
+                "size", 5,
+                "totalBytes", 10));
+
+        // Selecting id on artifact payload does NOT include byte-window fields
+        ResultOptions idOption = ResultOptions.parse(Map.of("fields", List.of("id")), schema);
+        assertThat(idOption.fields().project(artifactPayload, mapper)).isEqualTo(Map.of("id", "A-1"));
+
+        // Selecting text when totalBytes is absent does NOT add byte-window fields
+        Map<String, Object> plainTextPayload = Map.of("id", "N-1", "text", "plain");
+        assertThat(textOption.fields().project(plainTextPayload, mapper)).isEqualTo(Map.of("text", "plain"));
+    }
+
+    @Test
+    @DisplayName("project handles null nested values, non-map scalar nested values, and absent optional properties")
+    void projectEdgeValues() {
+        SchemaDocument schema = sampleOutputSchema();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", "I-1");
+        payload.put("nested", null);
+        payload.put("meta", "scalar-instead-of-object");
+
+        ResultOptions options = ResultOptions.parse(
+                Map.of("fields", List.of("id", "optionalField", "nested.child", "meta.sub")), schema);
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("id", "I-1");
+        expected.put("nested", null);
+        expected.put("meta", Map.of());
+
+        assertThat(options.fields().project(payload, mapper)).isEqualTo(expected);
+    }
+}

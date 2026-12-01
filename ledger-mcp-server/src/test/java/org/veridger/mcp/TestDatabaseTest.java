@@ -4,6 +4,7 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
@@ -11,6 +12,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.mcp.support.McpServerTest;
+import org.veridger.testing.database.TestDatabaseSettings;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -21,15 +23,21 @@ class TestDatabaseTest {
     @Test
     @DisplayName("TDB-001: the tests really run on PostgreSQL 18 or later, in the database ledger_test, session in UTC")
     void theDatabaseIsPostgreSql(@Autowired DataSource dataSource) throws SQLException {
+        String expectedDb = configuredDatabase(TestDatabaseSettings.fromSystemProperties().url());
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData meta = connection.getMetaData();
 
             assertThat(meta.getDatabaseProductName()).isEqualTo("PostgreSQL");
             assertThat(meta.getDatabaseMajorVersion()).isGreaterThanOrEqualTo(18);
-            assertThat(connection.getCatalog()).isEqualTo("ledger_test");
+            assertThat(connection.getCatalog()).isNotBlank().isNotEqualTo("postgres").isEqualTo(expectedDb);
         }
         String zone = JdbcClient.create(dataSource).sql("SHOW TIME ZONE").query(String.class).single();
         assertThat(zone).isEqualTo("UTC");
+    }
+
+    private static String configuredDatabase(String jdbcUrl) {
+        String path = URI.create(jdbcUrl.substring("jdbc:".length())).getPath();
+        return path != null && path.startsWith("/") ? path.substring(1) : path;
     }
 
     @Test

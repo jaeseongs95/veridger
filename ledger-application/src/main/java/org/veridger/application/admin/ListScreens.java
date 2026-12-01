@@ -166,8 +166,14 @@ public class ListScreens {
                 request.limit(), request.cursor()), dates, true, request.projectVersion());
         Map<String, Object> data = new LinkedHashMap<>();
         putVersionFilter(data, choices.versionFilter(request.project(), request.projectVersion()));
-        data.put("itemVersions", history.projectVersions(page.items()));
-        return new ListScreen<>(choices.project(null), data, page,
+        var meta = history.pageMeta(page.items());
+        var projectChoice = choices.project(null);
+        Map<String, String> projectNames = new LinkedHashMap<>();
+        projectChoice.projects().forEach(p -> projectNames.put(p.id(), p.displayName()));
+        data.put("itemVersions", meta.versions());
+        data.put("itemProjects", meta.projects());
+        data.put("projectNames", projectNames);
+        return new ListScreen<>(projectChoice, data, page,
                 pageSessions.of(page.items().stream().map(HistoryView::authorId)));
     }
 

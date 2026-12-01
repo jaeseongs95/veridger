@@ -58,11 +58,13 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-B the foreign function API is used by the boundary class WindowsAccountNames alone, and that class is reached by WellKnownAccounts alone (so a host without ACLs never loads it)")
+    @DisplayName("R9-D0095-B JNA is used by the boundary class WindowsAccountNames alone (no java.lang.foreign), and that class is reached by WellKnownAccounts alone (so a host without ACLs never loads it)")
     void theNativeBoundaryIsOneClass() {
         String boundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
+        noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..")
+                .check(classes);
         noClasses().that().haveNameNotMatching(boundary)
-                .should().dependOnClassesThat().resideInAPackage("java.lang.foreign..").check(classes);
+                .should().dependOnClassesThat().resideInAPackage("com.sun.jna..").check(classes);
         noClasses().that().haveNameNotMatching(boundary).and().doNotHaveFullyQualifiedName("org.veridger.files.WellKnownAccounts")
                 .should().dependOnClassesThat().haveNameMatching(boundary).check(classes);
         classes().that().haveFullyQualifiedName("org.veridger.files.WindowsAccountNames").should().notBePublic().check(classes);
@@ -92,7 +94,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
     void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of("WindowsAccountNames.java"), null, Path.of("src", "main", "java"),
+        assertThat(CodingScan.catchProblems(Set.of(), null, Path.of("src", "main", "java"),
                 Path.of("src", "test", "java"))).isEmpty();
     }
 

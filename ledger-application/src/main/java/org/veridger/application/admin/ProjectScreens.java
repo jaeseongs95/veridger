@@ -5,16 +5,18 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
+import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The projects screen of the console: the list, and adding, renaming and editing a project; a refusal shows the list again with
- * the form as it was typed.
+ * The projects screen of the console: the list, and adding, renaming, editing, and toggling active state of a project;
+ * a refusal shows the list again with the form as it was typed.
  */
 @Service
 @Transactional
@@ -47,10 +49,16 @@ public class ProjectScreens {
         projects.rename(command, actor);
     }
 
-    /** Changes the name and the title of a project as the owner; {@code failure} gets the list with the edit form. */
+    /** Changes the name, description, and active state of a project as the owner; {@code failure} gets the list with the edit form. */
     public void edit(EditCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model("editForm", command)));
         projects.edit(command, actor);
+    }
+
+    /** Toggles whether a project is active as the owner. */
+    public void setActive(ActiveCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(model(null, null)));
+        projects.setActive(command, actor);
     }
 
     private String titleOf(String id) {
@@ -59,8 +67,12 @@ public class ProjectScreens {
     }
 
     private Map<String, Object> model(String formKey, Object form) {
+        var all = choices.projects();
+        long activeCount = all.stream().filter(ProjectView::active).count();
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("projects", choices.projects());
+        model.put("projects", all);
+        model.put("activeProjectCount", activeCount);
+        model.put("inactiveProjectCount", all.size() - activeCount);
         if (formKey != null) {
             model.put(formKey, form);
         }

@@ -177,7 +177,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -213,7 +213,9 @@ class SchemaMigratorTest {
                 succeeded(25, 1, "V25__attachment_manifest_limit.sql", resource("db/V25__attachment_manifest_limit.sql"), T0),
                 succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0),
                 succeeded(27, 1, "V27__upload_quota_counters.sql", resource("db/V27__upload_quota_counters.sql"), T0),
-                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0)));
+                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0),
+                succeeded(29, 1, "V29__project_active_and_history_index.sql",
+                        resource("db/V29__project_active_and_history_index.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("project_version")).isTrue();
@@ -263,7 +265,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")

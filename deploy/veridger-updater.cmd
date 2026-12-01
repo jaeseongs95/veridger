@@ -22,7 +22,7 @@ if "%VU_MCP_PORT%"=="" set "VU_MCP_PORT=8765"
 if "%VU_ADMIN_PORT%"=="" set "VU_ADMIN_PORT=8865"
 if "%VU_REPO%"=="" set "VU_REPO=jaeseongs95/veridger"
 set "VU_SELF=%~f0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VU_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_UPDATER_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VU_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_UPDATER_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_UPDATER_PS__
 $ErrorActionPreference = 'Stop'
@@ -699,9 +699,11 @@ try {
 
   $javaFile = Join-Path $lib '.updater-java'
   if (Test-IsReparse $javaFile) { throw 'Refused reparse point at Java configuration' }
-  $java = if (Test-Path -LiteralPath $javaFile -PathType Leaf) {
-    [System.IO.File]::ReadAllText($javaFile).Trim()
-  } else { 'java.exe' }
+  if (-not (Test-Path -LiteralPath $javaFile -PathType Leaf)) { throw 'Missing pinned Java configuration (.updater-java)' }
+  $java = [System.IO.File]::ReadAllText($javaFile).Trim()
+  if ([string]::IsNullOrWhiteSpace($java) -or -not [System.IO.Path]::IsPathRooted($java)) { throw 'Invalid pinned Java path in .updater-java' }
+  if (Test-IsReparse $java) { throw 'Refused reparse point at pinned Java executable' }
+  if (-not (Test-Path -LiteralPath $java -PathType Leaf)) { throw ('Missing pinned Java executable: ' + $java) }
   $cli = Join-Path $lib 'ledger-cli.jar'
   $plan = & $java -jar $cli host-update plan $lib $work $etcDir
   if ($LASTEXITCODE -ne 0 -or $plan -notin @('JARS_ONLY', 'MIGRATE')) {

@@ -1,0 +1,662 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.modelcontextprotocol.json.TypeRef;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.spec.HttpHeaders;
+import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpSchema;
+import io.modelcontextprotocol.spec.McpStreamableServerSession;
+import io.modelcontextprotocol.spec.McpStreamableServerTransport;
+import io.modelcontextprotocol.spec.ProtocolVersions;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.mock.web.MockAsyncContext;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.util.unit.DataSize;
+import org.springframework.web.servlet.function.HandlerFunction;
+import org.springframework.web.servlet.function.ServerRequest;
+import org.springframework.web.servlet.function.ServerResponse;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Unit tests covering boundary, error, SSE stream, keep-alive, eviction, capacity reclamation, and shutdown race
+ * branches of {@link BoundedStreamableServerTransportProvider} and {@link McpTransportConfiguration}.
+ */
+class BoundedTransportEdgeTest {
+
+    private final JsonMapper rawMapper = JsonMapper.builder().build();
+    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
+
+    private BoundedStreamableServerTransportProvider transport;
+
+    @AfterEach
+    void tearDown() {
+        if (transport != null) {
+            transport.closeGracefully().block();
+            transport = null;
+        }
+    }
+
+    @Test
+    @DisplayName("public Spring constructor wires properties and router function, and package constructor rejects null arguments")
+    void constructorValidationAndSpringWiring() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
+        streamable.setMcpEndpoint("/mcp");
+        streamable.setDisallowDelete(true);
+        LedgerMcpProperties mcpProps = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
+                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(10), 25L,
+                Duration.ZERO);
+
+        transport = new BoundedStreamableServerTransportProvider(rawMapper, streamable, mcpProps, clock);
+        McpTransportConfiguration config = new McpTransportConfiguration();
+        assertThat(config.webMvcStreamableServerRouterFunction(transport)).isSameAs(transport.getRouterFunction());
+        assertThat(transport.activeSessionCount()).isZero();
+
+        LedgerMcpProperties equalTimeoutAndKeepAlive = new LedgerMcpProperties("test-token-0123456789",
+                List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5),
+                Duration.ofSeconds(30), 10L, Duration.ofSeconds(30));
+        assertThatThrownBy(() -> McpTransportConfiguration.resolveKeepAlive(null, equalTimeoutAndKeepAlive))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("session-idle-timeout");
+
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                null, "/mcp", false, null, Duration.ofSeconds(30), 1L, clock))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("jsonMapper");
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                mcpMapper, null, false, null, Duration.ofSeconds(30), 1L, clock))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("mcpEndpoint");
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, null, 1L, clock))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("sessionIdleTimeout");
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), -1L, clock))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("positive");
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 1L, null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("clock");
+    }
+
+    @Test
+    @DisplayName("GET, POST, and DELETE reject blank session IDs and POST rejects Accept missing application/json")
+    void rejectsBlankSessionIdsAndIncompletePostAccept() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+
+        MockHttpServletRequest getBlankSession = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+        getBlankSession.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+        getBlankSession.addHeader(HttpHeaders.MCP_SESSION_ID, "   ");
+        assertThat(dispatch(transport, getBlankSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        MockHttpServletRequest postSseOnlyAccept = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
+        postSseOnlyAccept.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+        assertThat(dispatch(transport, postSseOnlyAccept).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        MockHttpServletRequest postBlankSession = postRequest(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", "   ");
+        assertThat(dispatch(transport, postBlankSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        MockHttpServletRequest deleteBlankSession = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+        deleteBlankSession.addHeader(HttpHeaders.MCP_SESSION_ID, "   ");
+        assertThat(dispatch(transport, deleteBlankSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("notifyClients delivers to listening sessions and isolates IllegalStateException and McpError failures")
+    void notifyClientsDeliversAndIsolatesFailures() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 4L, clock);
+
+        McpStreamableServerSession postOnly = stubMockSession("s-post-only");
+        when(postOnly.hasListeningStream()).thenReturn(false);
+
+        McpStreamableServerSession failingIllegalState = stubMockSession("s-fail-ise");
+        when(failingIllegalState.hasListeningStream()).thenReturn(true);
+        when(failingIllegalState.sendNotification(eq("notifications/tools/list_changed"), any()))
+                .thenReturn(Mono.error(new IllegalStateException("stream closed")));
+
+        McpStreamableServerSession failingMcpError = stubMockSession("s-fail-mcp");
+        when(failingMcpError.hasListeningStream()).thenReturn(true);
+        when(failingMcpError.sendNotification(eq("notifications/tools/list_changed"), any()))
+                .thenReturn(Mono.error(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR).message("broken").build()));
+
+        McpStreamableServerSession healthy = stubMockSession("s-healthy");
+        when(healthy.hasListeningStream()).thenReturn(true);
+        when(healthy.sendNotification(eq("notifications/tools/list_changed"), any())).thenReturn(Mono.empty());
+
+        installSequenceFactory(transport, postOnly, failingIllegalState, failingMcpError, healthy);
+        for (int i = 1; i <= 4; i++) {
+            assertThat(dispatch(transport, initRequest(i)).statusCode()).isEqualTo(HttpStatus.OK);
+        }
+
+        transport.notifyClients("notifications/tools/list_changed", Map.of("revision", 7)).block();
+
+        verify(postOnly, never()).sendNotification(anyString(), any());
+        verify(failingIllegalState).sendNotification("notifications/tools/list_changed", Map.of("revision", 7));
+        verify(failingMcpError).sendNotification("notifications/tools/list_changed", Map.of("revision", 7));
+        verify(healthy).sendNotification("notifications/tools/list_changed", Map.of("revision", 7));
+    }
+
+    @Test
+    @DisplayName("closeGracefully isolates session close failures and closes remaining active sessions")
+    void closeGracefullyIsolatesSessionCloseFailures() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 3L, clock);
+
+        McpStreamableServerSession failIse = stubMockSession("c-ise");
+        when(failIse.closeGracefully()).thenReturn(Mono.error(new IllegalStateException("already closed")));
+
+        McpStreamableServerSession failMcp = stubMockSession("c-mcp");
+        when(failMcp.closeGracefully())
+                .thenReturn(Mono.error(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR).message("close err").build()));
+
+        McpStreamableServerSession ok = stubMockSession("c-ok");
+        when(ok.closeGracefully()).thenReturn(Mono.empty());
+
+        installSequenceFactory(transport, failIse, failMcp, ok);
+        for (int i = 1; i <= 3; i++) {
+            assertThat(dispatch(transport, initRequest(i)).statusCode()).isEqualTo(HttpStatus.OK);
+        }
+        assertThat(transport.activeSessionCount()).isEqualTo(3);
+
+        transport.closeGracefully().block();
+
+        assertThat(transport.activeSessionCount()).isZero();
+        verify(failIse).closeGracefully();
+        verify(failMcp).closeGracefully();
+        verify(ok).closeGracefully();
+    }
+
+    @Test
+    @DisplayName("evictIdleSessions keeps fresh and in-flight sessions and handles close errors on evicted sessions")
+    void evictIdleSessionsPreservesInFlightAndHandlesCloseErrors() throws Exception {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 3L, mutableClock(now));
+
+        McpStreamableServerSession expiredFailingClose = stubMockSession("s-expired");
+        when(expiredFailingClose.closeGracefully()).thenReturn(Mono.error(new IllegalStateException("evict close error")));
+
+        McpStreamableServerSession inFlightSession = stubMockSession("s-inflight");
+        when(inFlightSession.closeGracefully()).thenReturn(Mono.empty());
+
+        McpStreamableServerSession freshSession = stubMockSession("s-fresh");
+        when(freshSession.closeGracefully()).thenReturn(Mono.empty());
+
+        installSequenceFactory(transport, expiredFailingClose, inFlightSession, freshSession);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Start a POST request on s-inflight without executing writeTo yet so inFlight stays 1.
+        MockHttpServletRequest pendingPing = postRequest("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}", "s-inflight");
+        pendingPing.setAsyncSupported(true);
+        ServerResponse pendingResponse = dispatch(transport, pendingPing);
+        assertThat(pendingResponse.statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Advance 25s and initialize s-fresh so it stays within the 30s timeout when we advance another 10s.
+        now.set(now.get().plusSeconds(25));
+        assertThat(dispatch(transport, initRequest(3)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Advance +10s (total 35s since s-expired and s-inflight, 10s since s-fresh).
+        now.set(now.get().plusSeconds(10));
+        transport.evictIdleSessions();
+
+        // Only s-expired should have been evicted; s-inflight (inFlight=1) and s-fresh (10s old) remain.
+        assertThat(transport.activeSessionCount()).isEqualTo(2);
+        verify(expiredFailingClose).closeGracefully();
+        verify(inFlightSession, never()).closeGracefully();
+        verify(freshSession, never()).closeGracefully();
+    }
+
+    @Test
+    @DisplayName("reclaimCapacity evicts oldest disconnected candidate and also reclaims idle-expired open streams")
+    void reclaimCapacitySelectsOldestAndReclaimsIdleExpiredOpenStreams() throws Exception {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 2L, mutableClock(now));
+
+        McpStreamableServerSession newerDisconnected = stubMockSession("s-newer");
+        when(newerDisconnected.hasOpenStream()).thenReturn(false);
+
+        McpStreamableServerSession olderDisconnected = stubMockSession("s-older");
+        when(olderDisconnected.hasOpenStream()).thenReturn(false);
+
+        McpStreamableServerSession openStreamSession = stubMockSession("s-open");
+        when(openStreamSession.hasOpenStream()).thenReturn(true);
+
+        McpStreamableServerSession replacement1 = stubMockSession("s-rep-1");
+        McpStreamableServerSession replacement2 = stubMockSession("s-rep-2");
+
+        installSequenceFactory(transport, olderDisconnected, newerDisconnected, replacement1, openStreamSession, replacement2);
+
+        // Initialize s-older at t=0s and s-newer at t=10s.
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        now.set(now.get().plusSeconds(10));
+        assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Advance past 1-minute pressure grace (t=90s): both are past pressureCutoff, s-older must be reclaimed first.
+        now.set(now.get().plusSeconds(80));
+        assertThat(dispatch(transport, initRequest(3)).statusCode()).isEqualTo(HttpStatus.OK);
+        verify(olderDisconnected).closeGracefully();
+        verify(newerDisconnected, never()).closeGracefully();
+
+        // Delete s-rep-1 and admit s-open (with open stream) at t=90s, while s-newer is touched so it stays active.
+        MockHttpServletRequest delRep1 = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+        delRep1.addHeader(HttpHeaders.MCP_SESSION_ID, "s-rep-1");
+        assertThat(dispatch(transport, delRep1).statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(dispatch(transport, initRequest(4)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Advance 4 minutes and refresh s-newer so only s-open exceeds the 5-minute sessionIdleTimeout at t=90s+6m.
+        now.set(now.get().plus(Duration.ofMinutes(4)));
+        MockHttpServletRequest touchNewer = postRequest(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "s-newer");
+        assertThat(dispatch(transport, touchNewer).statusCode()).isEqualTo(HttpStatus.ACCEPTED);
+
+        now.set(now.get().plus(Duration.ofMinutes(2)));
+        // Now s-open is 6m idle (> 5m timeout) even though hasOpenStream() is true; s-newer is only 2m idle.
+        // Reclaim must evict s-open because lastActivity.isBefore(cutoff) overrides hasOpenStream().
+        assertThat(dispatch(transport, initRequest(5)).statusCode()).isEqualTo(HttpStatus.OK);
+        verify(openStreamSession).closeGracefully();
+        assertThat(transport.activeSessionCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("initialize racing with closeGracefully closes newly created session and returns 503")
+    void initializeRacingWithShutdownClosesSessionAndReturns503() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+
+        McpStreamableServerSession racingSession = stubMockSession("s-racing");
+        transport.setSessionFactory(initReq -> {
+            transport.closeGracefully().block();
+            return new McpStreamableServerSession.McpStreamableServerSessionInit(
+                    racingSession, Mono.just(initializeResult()));
+        });
+
+        ServerResponse response = dispatch(transport, initRequest(1));
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(transport.activeSessionCount()).isZero();
+        verify(racingSession).closeGracefully();
+    }
+
+    @Test
+    @DisplayName("GET SSE replays events for Last-Event-ID, skips blank Last-Event-ID, and closes stream on complete, timeout, and error")
+    void getSseReplayAndAsyncLifecycleCallbacks() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+
+        AtomicInteger replayCalls = new AtomicInteger();
+        AtomicReference<McpStreamableServerTransport> capturedTransport = new AtomicReference<>();
+        McpSchema.JSONRPCNotification replayedMessage = new McpSchema.JSONRPCNotification(
+                McpSchema.JSONRPC_VERSION, "notifications/replayed", Map.of("seq", 1));
+
+        McpStreamableServerSession session = new McpStreamableServerSession(
+                "s-sse", null, null, Duration.ofSeconds(5), Map.of(), Map.of()) {
+            @Override
+            public McpStreamableServerSessionStream listeningStream(McpStreamableServerTransport sseTransport) {
+                capturedTransport.set(sseTransport);
+                return super.listeningStream(sseTransport);
+            }
+
+            @Override
+            public Flux<McpSchema.JSONRPCMessage> replay(Object lastEventId) {
+                replayCalls.incrementAndGet();
+                return Flux.just(replayedMessage);
+            }
+        };
+        installSequenceFactory(transport, session);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Blank Last-Event-ID should NOT invoke replay.
+        MockHttpServletRequest blankLastEvent = getSseRequest("s-sse", "   ");
+        MockHttpServletResponse blankResp = new MockHttpServletResponse();
+        dispatch(transport, blankLastEvent).writeTo(blankLastEvent, blankResp, sseContext);
+        assertThat(replayCalls.get()).isZero();
+        assertThat(session.hasListeningStream()).isTrue();
+        invokeAsyncComplete(blankLastEvent);
+        assertThat(session.hasListeningStream()).isFalse();
+
+        // Non-blank Last-Event-ID replays message onto SSE output stream.
+        MockHttpServletRequest replayReq = getSseRequest("s-sse", "evt-41");
+        MockHttpServletResponse replayResp = new MockHttpServletResponse();
+        dispatch(transport, replayReq).writeTo(replayReq, replayResp, sseContext);
+        assertThat(replayCalls.get()).isEqualTo(1);
+        assertThat(replayResp.getContentAsString()).contains("event:message", "notifications/replayed");
+        invokeAsyncTimeout(replayReq);
+        assertThat(session.hasListeningStream()).isFalse();
+
+        // Async error callback marks transport closed and closes stream.
+        MockHttpServletRequest errorReq = getSseRequest("s-sse", null);
+        dispatch(transport, errorReq).writeTo(errorReq, new MockHttpServletResponse(), sseContext);
+        assertThat(session.hasListeningStream()).isTrue();
+        McpStreamableServerTransport closedTransport = capturedTransport.get();
+        invokeAsyncError(errorReq, new IOException("peer reset"));
+        assertThat(session.hasListeningStream()).isFalse();
+        assertThatThrownBy(() -> closedTransport.sendMessage(replayedMessage).block())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already closed");
+    }
+
+    @Test
+    @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, closeGracefully, IOException, and async error")
+    void postResponseAndSseTransportErrorAndHelperPaths() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+
+        McpStreamableServerSession session = stubMockSession("s-post");
+        installSequenceFactory(transport, session);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        // 1. JSONRPCResponse accepted -> 202 Accepted.
+        MockHttpServletRequest rpcResp = postRequest("{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":{\"ok\":true}}", "s-post");
+        assertThat(dispatch(transport, rpcResp).statusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        verify(session).accept(any(McpSchema.JSONRPCResponse.class));
+
+        // 2. JSONRPCRequest throwing McpError with structured JSONRPCError -> writes SSE error frame.
+        doAnswer(inv -> {
+            throw McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS).message("bad param value").build();
+        }).when(session).responseStream(any());
+        MockHttpServletRequest errReq1 = postRequest("{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\"}", "s-post");
+        errReq1.setAsyncSupported(true);
+        MockHttpServletResponse errResp1 = new MockHttpServletResponse();
+        dispatch(transport, errReq1).writeTo(errReq1, errResp1, sseContext);
+        assertThat(errResp1.getContentAsString()).contains("event:message", "\"id\":21", "bad param value");
+
+        // 3. JSONRPCRequest throwing McpError with null jsonRpcError -> writes fallback INTERNAL_ERROR frame.
+        doAnswer(inv -> {
+            throw new NullJsonRpcMcpError();
+        }).when(session).responseStream(any());
+        MockHttpServletRequest errReq2 = postRequest("{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"tools/call\"}", "s-post");
+        errReq2.setAsyncSupported(true);
+        MockHttpServletResponse errResp2 = new MockHttpServletResponse();
+        dispatch(transport, errReq2).writeTo(errReq2, errResp2, sseContext);
+        assertThat(errResp2.getContentAsString()).contains("event:message", "\"id\":22", "Internal error");
+
+        // 4. Exercise messageId, unmarshalFrom, closeGracefully, closed-stream sendError catch, and double close.
+        AtomicReference<Map<String, String>> unmarshalled = new AtomicReference<>();
+        doAnswer(inv -> {
+            McpStreamableServerTransport sseTransport = inv.getArgument(0);
+            unmarshalled.set(sseTransport.unmarshalFrom(Map.of("key", "val"), new TypeRef<Map<String, String>>() {
+            }));
+            McpSchema.JSONRPCNotification withId = new McpSchema.JSONRPCNotification(
+                    McpSchema.JSONRPC_VERSION, "notifications/progress", Map.of("step", 1));
+            sseTransport.sendMessage(withId, "evt-99").block();
+            sseTransport.closeGracefully().block();
+            throw McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR).message("after close").build();
+        }).when(session).responseStream(any());
+        MockHttpServletRequest helperReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\"}", "s-post");
+        helperReq.setAsyncSupported(true);
+        MockHttpServletResponse helperResp = new MockHttpServletResponse();
+        dispatch(transport, helperReq).writeTo(helperReq, helperResp, sseContext);
+        assertThat(unmarshalled.get()).containsEntry("key", "val");
+        assertThat(helperResp.getContentAsString()).contains("id:evt-99", "event:message", "notifications/progress");
+        assertThat(helperResp.getContentAsString()).doesNotContain("after close");
+
+        // 5. IOException during SSE write sets closed=true and throws IllegalStateException.
+        AtomicInteger ioFailureChecked = new AtomicInteger();
+        doAnswer(inv -> {
+            McpStreamableServerTransport sseTransport = inv.getArgument(0);
+            McpSchema.JSONRPCNotification msg = new McpSchema.JSONRPCNotification(
+                    McpSchema.JSONRPC_VERSION, "notifications/fail", Map.of());
+            assertThatThrownBy(() -> sseTransport.sendMessage(msg).block())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Failed to write SSE event")
+                    .hasCauseInstanceOf(IOException.class);
+            // Subsequent sendMessage hits the fast closed check before locking.
+            assertThatThrownBy(() -> sseTransport.sendMessage(msg).block())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("already closed");
+            ioFailureChecked.incrementAndGet();
+            throw McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR).message("write failed").build();
+        }).when(session).responseStream(any());
+        MockHttpServletRequest ioReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\"}", "s-post");
+        ioReq.setAsyncSupported(true);
+        MockHttpServletResponse failingResp = new FailingOutputStreamResponse();
+        dispatch(transport, ioReq).writeTo(ioReq, failingResp, sseContext);
+        assertThat(ioFailureChecked.get()).isEqualTo(1);
+
+        // 6. POST SSE async onError callback marks transport closed before completion.
+        MockHttpServletRequest asyncErrReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":25,\"method\":\"tools/call\"}", "s-post");
+        asyncErrReq.setAsyncSupported(true);
+        doAnswer(inv -> {
+            invokeAsyncError(asyncErrReq, new IOException("socket closed"));
+            throw McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("suppressed after error").build();
+        }).when(session).responseStream(any());
+        MockHttpServletResponse asyncErrResp = new MockHttpServletResponse();
+        dispatch(transport, asyncErrReq).writeTo(asyncErrReq, asyncErrResp, sseContext);
+        assertThat(asyncErrResp.getContentAsString()).doesNotContain("suppressed after error");
+    }
+
+    @Test
+    @DisplayName("keepAlive scheduler pings only listening SSE sessions and releases the stream when ping fails")
+    void keepAliveSchedulerPingsListeningSessionAndReleasesOnFailure() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, Duration.ofMillis(25), Duration.ofSeconds(30), 2L, clock);
+
+        CountDownLatch released = new CountDownLatch(1);
+        McpStreamableServerSession listening = stubMockSession("s-listening");
+        when(listening.hasListeningStream()).thenReturn(true);
+        when(listening.sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any()))
+                .thenReturn(Mono.error(new IllegalStateException("dead SSE pipe")));
+        doAnswer(inv -> {
+            released.countDown();
+            return null;
+        }).when(listening).releaseListeningStream();
+
+        McpStreamableServerSession postOnly = stubMockSession("s-post-only");
+        when(postOnly.hasListeningStream()).thenReturn(false);
+
+        installSequenceFactory(transport, listening, postOnly);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(released.await(3, TimeUnit.SECONDS))
+                .as("keep-alive scheduler must invoke releaseListeningStream on failed ping")
+                .isTrue();
+        verify(postOnly, never()).sendRequest(anyString(), any(), ArgumentMatchers.<TypeRef<Object>>any());
+    }
+
+    private static ServerResponse dispatch(BoundedStreamableServerTransportProvider provider,
+            MockHttpServletRequest servletRequest) throws Exception {
+        ServerRequest request = ServerRequest.create(servletRequest, List.of(new StringHttpMessageConverter()));
+        HandlerFunction<ServerResponse> handler = provider.getRouterFunction().route(request).orElseThrow();
+        return handler.handle(request);
+    }
+
+    private static McpStreamableServerSession stubMockSession(String id) {
+        McpStreamableServerSession session = mock(McpStreamableServerSession.class);
+        when(session.getId()).thenReturn(id);
+        when(session.closeGracefully()).thenReturn(Mono.empty());
+        when(session.delete()).thenReturn(Mono.empty());
+        when(session.accept(any(McpSchema.JSONRPCNotification.class))).thenReturn(Mono.empty());
+        when(session.accept(any(McpSchema.JSONRPCResponse.class))).thenReturn(Mono.empty());
+        return session;
+    }
+
+    private static void installSequenceFactory(BoundedStreamableServerTransportProvider provider,
+            McpStreamableServerSession... sessions) {
+        Queue<McpStreamableServerSession> queue = new ArrayDeque<>(List.of(sessions));
+        provider.setSessionFactory(initReq -> {
+            McpStreamableServerSession next = queue.remove();
+            return new McpStreamableServerSession.McpStreamableServerSessionInit(
+                    next, Mono.just(initializeResult()));
+        });
+    }
+
+    private static McpSchema.InitializeResult initializeResult() {
+        return McpSchema.InitializeResult.builder(ProtocolVersions.MCP_2025_03_26,
+                McpSchema.ServerCapabilities.builder().tools(true).build(),
+                McpSchema.Implementation.builder("veridger-test", "1.0.0").build()).build();
+    }
+
+    private static MockHttpServletRequest initRequest(int id) {
+        String body = "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"" + McpSchema.METHOD_INITIALIZE
+                + "\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},"
+                + "\"clientInfo\":{\"name\":\"edge-client\",\"version\":\"1.0\"}}}";
+        return postRequest(body, null);
+    }
+
+    private static MockHttpServletRequest postRequest(String body, String sessionId) {
+        MockHttpServletRequest req = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
+        req.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
+        req.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        if (sessionId != null) {
+            req.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
+        }
+        req.setContent(body.getBytes(StandardCharsets.UTF_8));
+        return req;
+    }
+
+    private static MockHttpServletRequest getSseRequest(String sessionId, String lastEventId) {
+        MockHttpServletRequest req = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+        req.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+        req.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
+        if (lastEventId != null) {
+            req.addHeader(HttpHeaders.LAST_EVENT_ID, lastEventId);
+        }
+        req.setAsyncSupported(true);
+        return req;
+    }
+
+    private static void invokeAsyncComplete(MockHttpServletRequest request) throws IOException {
+        MockAsyncContext async = (MockAsyncContext) request.getAsyncContext();
+        assertThat(async).isNotNull();
+        for (AsyncListener listener : List.copyOf(async.getListeners())) {
+            listener.onComplete(new AsyncEvent(async));
+        }
+    }
+
+    private static void invokeAsyncTimeout(MockHttpServletRequest request) throws IOException {
+        MockAsyncContext async = (MockAsyncContext) request.getAsyncContext();
+        assertThat(async).isNotNull();
+        for (AsyncListener listener : List.copyOf(async.getListeners())) {
+            listener.onTimeout(new AsyncEvent(async));
+        }
+    }
+
+    private static void invokeAsyncError(MockHttpServletRequest request, Throwable error) throws IOException {
+        MockAsyncContext async = (MockAsyncContext) request.getAsyncContext();
+        assertThat(async).isNotNull();
+        for (AsyncListener listener : List.copyOf(async.getListeners())) {
+            listener.onError(new AsyncEvent(async, error));
+        }
+    }
+
+    private static Clock mutableClock(AtomicReference<Instant> now) {
+        return new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+    }
+
+    private static final class NullJsonRpcMcpError extends McpError {
+
+        private static final long serialVersionUID = 1L;
+
+        NullJsonRpcMcpError() {
+            super(new McpSchema.JSONRPCResponse.JSONRPCError(McpSchema.ErrorCodes.INTERNAL_ERROR, "placeholder", null));
+        }
+
+        @Override
+        public McpSchema.JSONRPCResponse.JSONRPCError getJsonRpcError() {
+            return null;
+        }
+    }
+
+    private static final class FailingOutputStreamResponse extends MockHttpServletResponse {
+
+        @Override
+        public ServletOutputStream getOutputStream() {
+            return new ServletOutputStream() {
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setWriteListener(WriteListener writeListener) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
+                public void write(int b) throws IOException {
+                    throw new IOException("simulated broken SSE stream");
+                }
+
+                @Override
+                public void write(byte[] b, int off, int len) throws IOException {
+                    throw new IOException("simulated broken SSE stream");
+                }
+            };
+        }
+    }
+}

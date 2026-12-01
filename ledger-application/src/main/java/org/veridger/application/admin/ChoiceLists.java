@@ -57,9 +57,12 @@ public class ChoiceLists {
 
     public ProjectChoice project(String requested) {
         List<ProjectView> projects = projects();
+        List<ProjectView> ordered = new ArrayList<>(projects.size());
+        projects.stream().filter(ProjectView::active).forEach(ordered::add);
+        projects.stream().filter(project -> !project.active()).forEach(ordered::add);
         String selected = requested != null && !requested.isBlank() ? requested
-                : projects.isEmpty() ? null : projects.getFirst().id();
-        return new ProjectChoice(projects, selected);
+                : ordered.isEmpty() ? null : ordered.getFirst().id();
+        return new ProjectChoice(ordered, selected);
     }
 
     /** Every project. */

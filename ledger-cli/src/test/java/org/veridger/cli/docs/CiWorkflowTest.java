@@ -47,4 +47,18 @@ class CiWorkflowTest {
         assertThat(cancel).contains("${{").contains("github.ref != 'refs/heads/main'")
                 .contains("!startsWith(github.ref, 'refs/heads/release/')");
     }
+
+    @Test
+    @DisplayName("I0139/I0141: non-push checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
+    void checkoutsDisableCredentialsAndPostgresIsDigestPinned() {
+        for (String name : List.of("repository-checks.yml", "release-candidate-verification.yml",
+                "release-publish.yml")) {
+            String workflow = Repository.read(".github/workflows/" + name);
+            long checkouts = workflow.lines().filter(line -> line.contains("uses: actions/checkout@")).count();
+            long disabled = workflow.lines().filter(line -> "persist-credentials: false".equals(line.strip())).count();
+            assertThat(disabled).as("persist-credentials: false in %s", name).isEqualTo(checkouts);
+        }
+        assertThat(Repository.read(REPOSITORY_CHECKS))
+                .containsPattern("image: postgres:18@sha256:[0-9a-f]{64}");
+    }
 }

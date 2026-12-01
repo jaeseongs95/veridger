@@ -11,6 +11,7 @@ plugins {
 dependencies {
     // Owner-only POSIX/ACL protection of the state folder and its files (pure JDK), shared with the server, the CLI and the key store.
     implementation(project(":ledger-files"))
+    implementation(libs.jna)
 
     testImplementation(libs.archunit)
     // The shared architecture and source rules (no operating system detection, the principle rules).

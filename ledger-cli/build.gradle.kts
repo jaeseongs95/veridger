@@ -30,6 +30,7 @@ dependencies {
     implementation(project(":ledger-seed"))
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation(libs.jna)
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
     // The shared architecture and source rules (ARC-033: no operating system detection) live in the attestation test fixtures.

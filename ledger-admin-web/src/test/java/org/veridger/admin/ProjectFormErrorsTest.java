@@ -185,4 +185,44 @@ class ProjectFormErrorsTest {
 
         assertThat(body).contains("\"code\":\"VALIDATION_FAILED\"").contains("project_code");
     }
+
+    @Test
+    @DisplayName("Projects page renders top active slide toggle and toggles project active state via /projects/active and /projects/edit")
+    void projectsPageTogglesActiveStateAndRendersSlideFilter() throws Exception {
+        Seeded project = seeds.project();
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/projects");
+
+        String initial = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(initial)
+                .contains("id=\"project-active-only\"")
+                .contains("role=\"switch\"")
+                .contains("data-project-active-filter=\"project-rows\"")
+                .contains("사용 중만 보기")
+                .contains("data-project-active=\"true\"");
+
+        // CSRF required
+        browser.perform(browser.form("/projects/active", Form.of("id", project.project(), "active", "false",
+                "version", "0"), null)).andExpect(status().isForbidden());
+
+        Long v0 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
+                .query(Long.class).single();
+        browser.perform(browser.form("/projects/active", Form.of("id", project.project(), "active", "false",
+                "version", Long.toString(v0)), csrf)).andExpect(redirectedUrl("/projects"));
+        assertThat(jdbc.sql("SELECT active FROM project WHERE id = :id").param("id", project.project())
+                .query(Integer.class).single()).isZero();
+
+        String afterDeactivate = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(afterDeactivate).contains("data-project-active=\"false\"").contains("미사용");
+
+        Long v1 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
+                .query(Long.class).single();
+        browser.perform(browser.form("/projects/edit", Form.of("id", project.project(), "displayName", "Reactivated",
+                "title", "Updated title", "active", "true", "version", Long.toString(v1)), csrf))
+                .andExpect(redirectedUrl("/projects"));
+        assertThat(jdbc.sql("SELECT active FROM project WHERE id = :id").param("id", project.project())
+                .query(Integer.class).single()).isEqualTo(1);
+    }
 }

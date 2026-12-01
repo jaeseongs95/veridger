@@ -39,6 +39,7 @@ class LegacyTableTest {
      * statements of the schema file, {@code LegacyTargetRepository.fillHistoryOwners}, so it is no part of a digest either).
      */
     private static final Map<LegacyTable, List<String>> SCHEMA_ONLY = Map.of(
+            LegacyTable.PROJECT, List.of("active"),
             LegacyTable.HISTORY, List.of("attachment_id", "owner_key"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
             LegacyTable.SESSION_GRANT, List.of("session_no"),

@@ -47,19 +47,28 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D the client depends only on java.base (no java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun) and on ledger-files; no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
+    @DisplayName("R9-D0096-D the client depends only on java.base (no java.lang.foreign, java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun; JNA only in WindowsIsolatedProcess) and on ledger-files; no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
     void onlyJavaBase() {
+        String jnaBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
         noClasses().should().dependOnClassesThat().resideInAnyPackage(
-                        "java.net.http..", "java.util.logging..", "java.sql..", "java.xml..", "java.desktop..",
-                        "java.management..", "java.naming..", "javax..", "jdk..", "sun..", "com.sun..",
+                        "java.lang.foreign..", "java.net.http..", "java.util.logging..", "java.sql..", "java.xml..",
+                        "java.desktop..", "java.management..", "java.naming..", "javax..", "jdk..", "sun..",
                         "org.springframework..", "tools.jackson..", "com.fasterxml..", "org.slf4j..", "ch.qos..",
                         "org.apache..", "lombok..", "org.veridger.domain..", "org.veridger.database..",
                         "org.veridger.application..", "org.veridger.attestation..", "org.veridger.hook..",
                         "org.veridger.cli..", "org.veridger.mcp..")
                 .check(classes);
-        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().should().onlyDependOnClassesThat()
+        noClasses().that().haveNameNotMatching(jnaBoundary)
+                .should().dependOnClassesThat().resideInAnyPackage("com.sun..").check(classes);
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().that().haveNameNotMatching(jnaBoundary)
+                .should().onlyDependOnClassesThat()
                 .resideInAnyPackage("java.lang..", "java.io..", "java.nio..", "java.net..", "java.util..", "java.time..",
                         "java.security..", "org.veridger.hookclient..", "org.veridger.files..")
+                .check(classes);
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().that().haveNameMatching(jnaBoundary)
+                .should().onlyDependOnClassesThat()
+                .resideInAnyPackage("java.lang..", "java.io..", "java.nio..", "java.net..", "java.util..", "java.time..",
+                        "java.security..", "com.sun.jna..", "org.veridger.hookclient..", "org.veridger.files..")
                 .check(classes);
     }
 
@@ -81,13 +90,13 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D the client uses no reflection or Runtime; the foreign function API is confined to package-private WindowsIsolatedProcess reached only by ResidentLauncher; ProcessBuilder stays in ResidentLauncher only")
+    @DisplayName("R9-D0096-D the client uses no reflection, Runtime or java.lang.foreign; JNA is confined to package-private WindowsIsolatedProcess reached only by ResidentLauncher; ProcessBuilder stays in ResidentLauncher only")
     void processOnlyInTheLauncher() {
-        noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.reflect..")
+        noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.reflect..", "java.lang.foreign..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime").check(classes);
         String boundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
         noClasses().that().haveNameNotMatching(boundary)
-                .should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..").check(classes);
+                .should().dependOnClassesThat().resideInAnyPackage("com.sun.jna..").check(classes);
         noClasses().that().haveNameNotMatching(boundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentLauncher")
                 .should().dependOnClassesThat().haveNameMatching(boundary).check(classes);
