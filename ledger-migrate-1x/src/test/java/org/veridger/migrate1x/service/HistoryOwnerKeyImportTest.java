@@ -85,6 +85,23 @@ class HistoryOwnerKeyImportTest {
                     expected.put(id, null);
                 }
                 assertThat(owners).containsExactlyInAnyOrderEntriesOf(expected);
+
+                Map<Long, String> projects = new HashMap<>();
+                for (Map<String, Object> row : ctx.jdbc().sql("SELECT id, project_id FROM history").query().listOfRows()) {
+                    projects.put(((Number) row.get("id")).longValue(), (String) row.get("project_id"));
+                }
+                Map<Long, String> expectedProjects = new HashMap<>();
+                for (long id : new long[] {1, 2, 3, 8, 13, 21, 34, 101, 102, 103, 105, 106, 110}) {
+                    expectedProjects.put(id, "old");
+                }
+                for (long id : new long[] {5, 104}) {
+                    expectedProjects.put(id, "e2e");
+                }
+                for (long id : new long[] {55, 57, 107, 108, 109}) {
+                    expectedProjects.put(id, null);
+                }
+                assertThat(projects).containsExactlyInAnyOrderEntriesOf(expectedProjects);
+
                 // the import compares the new schema with the legacy side in the same run; a later check does too
                 service.verify();
                 service.verifyMoved();

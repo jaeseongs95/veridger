@@ -70,6 +70,27 @@ public class SearchQueryRepository {
     }
 
     public KeysetPage<Hit> page(Filter filter, MaxRows maxRows, Position after, String projectVersionId) {
+        boolean timed = filter.createdFrom() != null || filter.createdTo() != null;
+        boolean wantsTimed = filter.kinds().contains(Kind.ISSUE) || filter.kinds().contains(Kind.SPEC)
+                || filter.kinds().contains(Kind.TASK);
+        boolean wantsCriterion = filter.kinds().contains(Kind.CRITERION) && !timed;
+        if (!wantsTimed && !wantsCriterion) {
+            return new KeysetPage<>(List.of(), false);
+        }
+        int limit = maxRows.value() + 1;
+        List<Hit> fetched = new ArrayList<>();
+        boolean beforeOrAtEpoch = after != null && !after.createdAt().isAfter(Instant.EPOCH);
+        if (wantsTimed && !beforeOrAtEpoch) {
+            fetched.addAll(fetchTimed(filter, limit, after, projectVersionId));
+        }
+        int remaining = limit - fetched.size();
+        if (wantsCriterion && remaining > 0) {
+            fetched.addAll(fetchCriteria(filter, remaining, beforeOrAtEpoch ? after : null, projectVersionId));
+        }
+        return KeysetPage.of(fetched, maxRows.value());
+    }
+
+    private List<Hit> fetchTimed(Filter filter, int limit, Position after, String projectVersionId) {
         List<String> selects = new ArrayList<>();
         boolean hasAfter = after != null;
         if (filter.kinds().contains(Kind.ISSUE)) {
@@ -84,19 +105,39 @@ public class SearchQueryRepository {
             selects.add(select(HistoryEntity.TASK, "title", "state", "created_at", "task",
                     List.of("title", "purpose", "success_condition"), filter, hasAfter, projectVersionId));
         }
-        boolean timed = filter.createdFrom() != null || filter.createdTo() != null;
-        if (filter.kinds().contains(Kind.CRITERION) && !timed) {
-            selects.add(select(HistoryEntity.CRITERION, "criterion_text", "state", EPOCH,
-                    "milestone_criterion", List.of("criterion_text"), filter, hasAfter, projectVersionId));
-        }
-        if (selects.isEmpty()) {
-            return new KeysetPage<>(List.of(), false);
-        }
         StringBuilder sql = new StringBuilder("SELECT kind, id, project_id, title, state, created_at FROM (")
-                .append(String.join(" UNION ALL ", selects)).append(") hits");
-        sql.append(" ORDER BY created_at DESC, id DESC, kind DESC");
-        JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1);
+                .append(String.join(" UNION ALL ", selects)).append(") hits ORDER BY created_at DESC, id DESC, kind DESC");
+        JdbcClient.StatementSpec spec = bindCommon(
+                jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("row_count", limit),
+                filter, projectVersionId);
+        if (filter.createdFrom() != null) {
+            spec = spec.param("from", UtcTime.toDb(filter.createdFrom()));
+        }
+        if (filter.createdTo() != null) {
+            spec = spec.param("to", UtcTime.toDb(filter.createdTo()));
+        }
+        if (after != null) {
+            spec = spec.param("after", UtcTime.toDb(after.createdAt())).param("afterId", after.id())
+                    .param("afterKind", after.kind().name());
+        }
+        return spec.query((rs, n) -> mapHit(rs)).list();
+    }
+
+    private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String projectVersionId) {
+        StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", EPOCH,
+                "milestone_criterion", List.of("criterion_text"), filter, criterionAfter != null, projectVersionId));
+        sql.append(" ORDER BY id DESC");
+        JdbcClient.StatementSpec spec = bindCommon(
+                jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("row_count", limit),
+                filter, projectVersionId);
+        if (criterionAfter != null) {
+            spec = spec.param("afterId", criterionAfter.id()).param("afterKind", criterionAfter.kind().name());
+        }
+        return spec.query((rs, n) -> mapHit(rs)).list();
+    }
+
+    private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
+            String projectVersionId) {
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
         }
@@ -109,23 +150,14 @@ public class SearchQueryRepository {
         for (String status : filter.excludeStatuses()) {
             spec = spec.param("x" + excluded++, status);
         }
-        if (filter.createdFrom() != null) {
-            spec = spec.param("from", UtcTime.toDb(filter.createdFrom()));
-        }
-        if (filter.createdTo() != null) {
-            spec = spec.param("to", UtcTime.toDb(filter.createdTo()));
-        }
-        if (after != null) {
-            spec = spec.param("after", UtcTime.toDb(after.createdAt())).param("afterId", after.id())
-                    .param("afterKind", after.kind().name());
-        }
-        List<Hit> fetched = spec.query((rs, n) -> {
-            Kind kind = Kind.valueOf(rs.getString("kind"));
-            Instant createdAt = UtcTime.read(rs, "created_at");
-            return new Hit(kind, rs.getString("id"), rs.getString("project_id"), rs.getString("title"),
-                    rs.getString("state"), kind == Kind.CRITERION ? null : createdAt);
-        }).list();
-        return KeysetPage.of(fetched, maxRows.value());
+        return spec;
+    }
+
+    private static Hit mapHit(java.sql.ResultSet rs) throws java.sql.SQLException {
+        Kind kind = Kind.valueOf(rs.getString("kind"));
+        Instant createdAt = UtcTime.read(rs, "created_at");
+        return new Hit(kind, rs.getString("id"), rs.getString("project_id"), rs.getString("title"),
+                rs.getString("state"), kind == Kind.CRITERION ? null : createdAt);
     }
 
     private static String select(HistoryEntity entity, String title, String state, String created, String table,
@@ -165,16 +197,23 @@ public class SearchQueryRepository {
         for (int i = 0; i < filter.excludeStatuses().size(); i++) {
             sql.append(" AND ").append(state).append(" <> :x").append(i);
         }
-        if (filter.createdFrom() != null) {
-            sql.append(" AND created_at >= :from");
-        }
-        if (filter.createdTo() != null) {
-            sql.append(" AND created_at <= :to");
+        if (entity != HistoryEntity.CRITERION) {
+            if (filter.createdFrom() != null) {
+                sql.append(" AND created_at >= :from");
+            }
+            if (filter.createdTo() != null) {
+                sql.append(" AND created_at <= :to");
+            }
         }
         if (withAfter) {
-            sql.append(" AND (").append(created).append(" < :after OR (").append(created).append(" = :after AND (")
-                    .append("id < :afterId OR (id = :afterId AND ").append(kind)
-                    .append(" < :afterKind))))");
+            if (entity == HistoryEntity.CRITERION) {
+                sql.append(" AND (id < :afterId OR (id = :afterId AND ").append(kind).append(" < :afterKind))");
+            } else {
+                sql.append(" AND ").append(created).append(" <= :after AND (").append(created)
+                        .append(" < :after OR (").append(created).append(" = :after AND (")
+                        .append("id < :afterId OR (id = :afterId AND ").append(kind)
+                        .append(" < :afterKind))))");
+            }
         }
         return sql.toString();
     }

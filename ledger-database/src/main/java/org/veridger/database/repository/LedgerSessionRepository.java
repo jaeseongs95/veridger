@@ -28,7 +28,8 @@ public class LedgerSessionRepository {
 
     /** The sessions of the admin list: the latest generation of each author, unless that generation is deleted. */
     private static final String LISTED = "FROM ledger_session s WHERE s.del_yn = 'N' "
-            + "AND s.session_no = (SELECT MAX(m.session_no) FROM ledger_session m WHERE m.author_id = s.author_id)";
+            + "AND NOT EXISTS (SELECT 1 FROM ledger_session m WHERE m.author_id = s.author_id "
+            + "AND m.session_no > s.session_no)";
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;

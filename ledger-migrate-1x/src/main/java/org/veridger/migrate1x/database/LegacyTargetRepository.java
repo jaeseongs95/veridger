@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.HistoryOwnerKeyFill;
+import org.veridger.database.schema.HistoryProjectIdFill;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.OwnerAction;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -147,12 +148,23 @@ public class LegacyTargetRepository {
 
     /**
      * Sets {@code history.owner_key} of the copied history rows with the statements that the schema file {@code V28} runs on the
-     * rows that exist when it adds the column ({@link HistoryOwnerKeyFill}): the owner of a row is stored where it is certain,
-     * from the issues, tasks, criteria and deliverables that the import has copied before the history, and stays NULL where it
-     * is not. The column is derived (1.x has no such data), so it is no column of the catalogue and no part of the digest.
+     * rows that exist when it adds the column ({@link HistoryOwnerKeyFill}), and then fills {@code history.project_id} via
+     * {@link #fillHistoryProjects()}. The owner and project columns are derived (1.x has no such data), so they are no columns
+     * of the catalogue and no part of the digest.
      */
     public void fillHistoryOwners() {
         for (String statement : HistoryOwnerKeyFill.statements()) {
+            jdbc.sql(statement).update();
+        }
+        fillHistoryProjects();
+    }
+
+    /**
+     * Sets {@code history.project_id} of the copied history rows with the statements that the schema file {@code V30} runs on
+     * the rows that exist when it adds the column ({@link HistoryProjectIdFill}).
+     */
+    public void fillHistoryProjects() {
+        for (String statement : HistoryProjectIdFill.statements()) {
             jdbc.sql(statement).update();
         }
     }

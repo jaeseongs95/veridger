@@ -57,6 +57,9 @@ class CriterionStatementShapeTest {
         assertThat(lastStatement()).doesNotContain("GROUP BY").contains("h.entity_id = c.id");
         criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE, null);
         assertThat(lastStatement()).doesNotContain("history");
+        DateQuery sortOnly = new DateQuery(null, null, null, DateQuery.Column.UPDATED, false);
+        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, sortOnly, null);
+        assertThat(lastStatement()).doesNotContain("history");
         DateQuery ranged = new DateQuery(DateQuery.Column.CREATED, AT, null, null, false);
         criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, ranged, null);
         assertThat(lastStatement()).contains("GROUP BY h.entity_id");
@@ -65,5 +68,11 @@ class CriterionStatementShapeTest {
                 new CriterionQueryRepository.Position(AT, CriterionId.of(project.code().value() + "-C-1")), null);
         assertThat(lastStatement()).contains("GROUP BY h.entity_id").contains(" OR updated_at IS NULL")
                 .doesNotContain("updated_at <= ?");
+        criteria.page(project.id(), new CriterionQueryRepository.Filter(
+                org.veridger.domain.rule.CriterionState.ACTIVE, "v1", false),
+                new MaxRows(2), ranged, null, "ver-1");
+        assertThat(lastStatement())
+                .contains("c.state = :state AND c.milestone_name = :milestone")
+                .contains("project_version_item");
     }
 }

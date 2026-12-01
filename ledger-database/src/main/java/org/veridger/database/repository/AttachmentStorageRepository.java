@@ -4,8 +4,11 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -20,8 +23,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AttachmentStorageRepository {
 
-    private static final String CURRENT_FILTER = "s.rev = (SELECT MAX(m.rev) FROM attachment_storage m "
-            + "WHERE m.attachment_id = s.attachment_id AND m.seq = s.seq)";
+    private static final String CURRENT_FILTER = "NOT EXISTS (SELECT 1 FROM attachment_storage m "
+            + "WHERE m.attachment_id = s.attachment_id AND m.seq = s.seq AND m.rev > s.rev)";
 
     private static final RowMapper<AttachmentStorage> MAPPER = (rs, rowNum) -> new AttachmentStorage(
             rs.getString("attachment_id"),
@@ -132,5 +135,80 @@ public class AttachmentStorageRepository {
                 .param(storageKey.hex())
                 .query((rs, rowNum) -> UtcTime.read(rs, "created_at"))
                 .optional();
+    }
+
+    /** Whether a storage key is the current revision or replaced (with its replacement time). */
+    public record StoredKeyStatus(boolean current, Instant replacedAt) {
+    }
+
+    /** Subset of {@code storageKeys} referenced by any {@code attachment_storage} row. */
+    public Set<StorageKey> heldStorageKeys(Collection<StorageKey> storageKeys) {
+        if (storageKeys == null || storageKeys.isEmpty()) {
+            return Set.of();
+        }
+        Set<StorageKey> found = new LinkedHashSet<>();
+        for (List<String> chunk : hexChunks(storageKeys)) {
+            jdbc.sql("SELECT storage_key FROM attachment_storage WHERE storage_key IN (:keys)")
+                    .param("keys", chunk)
+                    .query((rs, rowNum) -> StorageKey.of(rs.getString("storage_key")))
+                    .list().forEach(found::add);
+        }
+        return Set.copyOf(found);
+    }
+
+    /** Batch lookup of {@link AttachmentStorage} rows keyed by {@code storage_key}. */
+    public Map<StorageKey, AttachmentStorage> byStorageKeys(Collection<StorageKey> storageKeys) {
+        if (storageKeys == null || storageKeys.isEmpty()) {
+            return Map.of();
+        }
+        Map<StorageKey, AttachmentStorage> out = new HashMap<>();
+        for (List<String> chunk : hexChunks(storageKeys)) {
+            jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory "
+                    + "FROM attachment_storage WHERE storage_key IN (:keys)")
+                    .param("keys", chunk)
+                    .query(MAPPER)
+                    .list().forEach(row -> out.put(row.storageKey(), row));
+        }
+        return Map.copyOf(out);
+    }
+
+    /**
+     * Batch resolution of whether each {@code storageKey} present in {@code attachment_storage} is the highest
+     * revision or has been replaced (including the next revision's timestamp, or the row's own timestamp as fallback).
+     */
+    public Map<StorageKey, StoredKeyStatus> keyStatuses(Collection<StorageKey> storageKeys) {
+        if (storageKeys == null || storageKeys.isEmpty()) {
+            return Map.of();
+        }
+        Map<StorageKey, StoredKeyStatus> out = new HashMap<>();
+        for (List<String> chunk : hexChunks(storageKeys)) {
+            jdbc.sql("SELECT s.storage_key, "
+                    + "CASE WHEN " + CURRENT_FILTER + " THEN 1 ELSE 0 END AS is_current, "
+                    + "next_copy.created_at AS replaced_at, "
+                    + "s.created_at AS copy_created_at "
+                    + "FROM attachment_storage s "
+                    + "LEFT JOIN attachment_storage next_copy "
+                    + "  ON next_copy.attachment_id = s.attachment_id "
+                    + " AND next_copy.seq = s.seq "
+                    + " AND next_copy.rev = s.rev + 1 "
+                    + "WHERE s.storage_key IN (:keys)")
+                    .param("keys", chunk)
+                    .query((rs, rowNum) -> {
+                        StorageKey key = StorageKey.of(rs.getString("storage_key"));
+                        boolean current = rs.getInt("is_current") == 1;
+                        Instant replacedAt = null;
+                        if (!current) {
+                            Instant nextCreatedAt = UtcTime.read(rs, "replaced_at");
+                            replacedAt = nextCreatedAt != null ? nextCreatedAt : UtcTime.read(rs, "copy_created_at");
+                        }
+                        return Map.entry(key, new StoredKeyStatus(current, replacedAt));
+                    })
+                    .list().forEach(entry -> out.put(entry.getKey(), entry.getValue()));
+        }
+        return Map.copyOf(out);
+    }
+
+    private static List<List<String>> hexChunks(Collection<StorageKey> storageKeys) {
+        return InLists.chunks(storageKeys.stream().map(StorageKey::hex).toList());
     }
 }

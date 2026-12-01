@@ -83,7 +83,7 @@ public class CriterionQueryRepository {
             Position after, String projectVersionId) {
         StringBuilder sql = new StringBuilder("SELECT c.id, c.milestone_name, c.goal_label, c.code, c.criterion_text, "
                 + "c.state, c.version, " + (isDated(dates) ? "dates.created_at, dates.updated_at " : CRITERION_DATES));
-        appendMatching(sql, filter, dates, projectVersionId);
+        appendMatching(sql, filter, dates, projectVersionId, isDated(dates));
         if (dates.sort() != null) {
             if (after != null) {
                 dates.appendSeek(sql, "c.id", after.at(), true);
@@ -110,29 +110,39 @@ public class CriterionQueryRepository {
 
     public long count(ProjectId project, Filter filter, DateQuery dates, String projectVersionId) {
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, projectVersionId);
+        appendMatching(sql, filter, dates, projectVersionId, dates.from() != null || dates.until() != null);
         return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, projectVersionId)
                 .query(Long.class).single();
     }
 
     /**
      * A criterion has no date columns; they come from its history. A list that filters or orders by a date needs the
-     * dates of every criterion of the project (a join with the grouped history). Without a date condition the dates
-     * are only shown, so they are read for the rows of the page alone (one index lookup each).
+     * dates of every matching criterion of the project (a join with the grouped history). Without a date condition the
+     * dates are only shown, so they are read for the rows of the page alone (one index lookup each). Sort-only counts
+     * do not join history because row ordering does not change the count.
      */
     private static boolean isDated(DateQuery dates) {
         return dates.sort() != null || dates.from() != null || dates.until() != null;
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId) {
-        if (isDated(dates)) {
+    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId,
+            boolean joinDates) {
+        if (joinDates) {
             sql.append("FROM milestone_criterion c "
                     + "LEFT JOIN (SELECT h.entity_id, "
                     + "MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') THEN h.occurred_at END) AS created_at, "
                     + "MAX(h.occurred_at) AS updated_at "
                     + "FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id IN "
-                    + "(SELECT id FROM milestone_criterion WHERE project_id = :project) GROUP BY h.entity_id) dates "
-                    + "ON dates.entity_id = c.id ");
+                    + "(SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project AND ")
+                    .append(filter.archived() ? MilestoneArchiveRepository.ARCHIVED : MilestoneArchiveRepository.ACTIVE);
+            if (filter.state() != null) {
+                sql.append(" AND c.state = :state");
+            }
+            if (filter.milestone() != null) {
+                sql.append(" AND c.milestone_name = :milestone");
+            }
+            ProjectVersionRepository.appendItemFilter(sql, projectVersionId, "c.id", HistoryEntity.CRITERION);
+            sql.append(") GROUP BY h.entity_id) dates ON dates.entity_id = c.id ");
         } else {
             sql.append("FROM milestone_criterion c ");
         }

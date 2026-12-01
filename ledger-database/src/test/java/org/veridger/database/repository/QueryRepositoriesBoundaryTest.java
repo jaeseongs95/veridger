@@ -41,6 +41,7 @@ import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryQueryRepository.PageMeta;
 import org.veridger.database.repository.HistoryQueryRepository.Position;
 import org.veridger.database.repository.HistoryQueryRepository.SummaryRow;
+import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -95,12 +96,19 @@ class QueryRepositoriesBoundaryTest {
     private HistoryEntry insertHistory(HistoryEntity entity, String entityId, HistoryOp op, String fromState,
             String toState, JsonDocument changes, JsonDocument beforeData, Long correctsId, String sourceRef,
             String attachmentId, String ownerKey, Instant at) {
+        return insertHistory(entity, entityId, op, fromState, toState, changes, beforeData, correctsId, sourceRef,
+                attachmentId, ownerKey, null, at);
+    }
+
+    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, HistoryOp op, String fromState,
+            String toState, JsonDocument changes, JsonDocument beforeData, Long correctsId, String sourceRef,
+            String attachmentId, String ownerKey, String projectId, Instant at) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
                 ids.next(Counter.HISTORY), at, Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED,
                 entity, entityId, op, fromState, toState, changes, beforeData, "recorded boundary test reason",
                 null, null, correctsId, new OperationKey(UUID.randomUUID().toString()), sourceRef, attachmentId,
-                ownerKey)));
+                ownerKey, projectId)));
     }
 
     @Test
@@ -728,5 +736,117 @@ class QueryRepositoriesBoundaryTest {
             assertThat(links.remove(clTask)).isFalse();
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("history transition reversal helpers, project_id attachment checks, and chunked case/version lookups")
+    void historyReversalHelpersProjectAttachmentChecksAndChunkedLookups() {
+        Project project = seed.project();
+        Project other = seed.project();
+        Issue issue = seed.issue(project, 1, "rev issue", T0);
+        Spec spec = seed.spec(project, 1, "rev spec", T0);
+        Task task = seed.task(project, 1, "rev task");
+        Criterion crit = seed.criterion(project, project.code().value() + "-RV-1", "m1", "G1");
+
+        HistoryQueryRepository hq = ctx.bean(HistoryQueryRepository.class);
+        assertThat(hq.latestTransition(HistoryEntity.ISSUE, issue.id().value())).isEmpty();
+
+        IdAllocator ids = ctx.bean(IdAllocator.class);
+        HistoryEntry returned = ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
+                ids.next(Counter.HISTORY), T0, Seed.BOB, Channel.REVIEWER.login(), ActorAssurance.DECLARED,
+                HistoryEntity.ISSUE, issue.id().value(), HistoryOp.TRANSITION, "RESOLVED", "OPEN",
+                JsonDocument.EMPTY_OBJECT, JsonDocument.EMPTY_OBJECT, "review return reason",
+                null, null, null, new OperationKey(UUID.randomUUID().toString()), null, null, null,
+                project.id().value())));
+
+        assertThat(hq.latestTransition(HistoryEntity.ISSUE, issue.id().value()))
+                .contains(new TransitionMeta(returned.id(), "RESOLVED", "OPEN", Channel.REVIEWER.login(), null));
+        assertThat(hq.hasNonReviewerChangeAfter(HistoryEntity.ISSUE, issue.id().value(), returned.id())).isFalse();
+
+        // A reviewer-channel entry after returned.id() does NOT trigger hasNonReviewerChangeAfter
+        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
+                ids.next(Counter.HISTORY), T0.plusSeconds(1), Seed.BOB, Channel.REVIEWER.login(),
+                ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.CORRECT, null, null,
+                JsonDocument.EMPTY_OBJECT, null, "reviewer note reason", null, null, returned.id(),
+                new OperationKey(UUID.randomUUID().toString()), null, null, null, project.id().value())));
+        assertThat(hq.hasNonReviewerChangeAfter(HistoryEntity.ISSUE, issue.id().value(), returned.id())).isFalse();
+
+        // No child changes yet
+        String caseKey = issue.id().value() + "|1";
+        assertThat(hq.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issue.id().value(),
+                List.of(), returned.id(), Channel.REVIEWER.login())).isFalse();
+        assertThat(hq.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issue.id().value(),
+                List.of(caseKey), returned.id(), Channel.REVIEWER.login())).isFalse();
+
+        // Unkeyed (owner_key IS NULL) child row triggers entityIds fallback
+        String delivKey = "issue:" + issue.id().value() + "@CODE_PATCH:rev1";
+        insertHistory(HistoryEntity.DELIVERABLE, delivKey, HistoryOp.CREATE, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, project.id().value(), T0.plusSeconds(2));
+        assertThat(hq.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, issue.id().value(),
+                List.of(delivKey), returned.id(), Channel.REVIEWER.login())).isTrue();
+
+        // Keyed (owner_key non-null) child row hits owner_key branch directly
+        insertHistory(HistoryEntity.ISSUE_CASE, caseKey, HistoryOp.CREATE, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, issue.id().value(), project.id().value(),
+                T0.plusSeconds(3));
+        assertThat(hq.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issue.id().value(),
+                null, returned.id(), Channel.REVIEWER.login())).isTrue();
+
+        // Direct non-reviewer edit triggers hasNonReviewerChangeAfter
+        insertHistory(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,
+                JsonDocument.EMPTY_OBJECT, JsonDocument.EMPTY_OBJECT, null, null, null, null, project.id().value(),
+                T0.plusSeconds(4));
+        assertThat(hq.hasNonReviewerChangeAfter(HistoryEntity.ISSUE, issue.id().value(), returned.id())).isTrue();
+
+        // attachmentInProjects: project_id fast-path and null project_id + owner_key paths
+        String attProj = "attp-" + UUID.randomUUID().toString().substring(0, 8);
+        String attSpecOwned = "atts-" + UUID.randomUUID().toString().substring(0, 8);
+        String attCritOwned = "attc-" + UUID.randomUUID().toString().substring(0, 8);
+        insertHistory(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,
+                JsonDocument.EMPTY_OBJECT, JsonDocument.EMPTY_OBJECT, null, null, attProj, null,
+                project.id().value(), T0.plusSeconds(5));
+        insertHistory(HistoryEntity.SPEC_TASK, spec.id().value() + "|" + task.id().value(), HistoryOp.LINK,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, attSpecOwned, spec.id().value(),
+                null, T0.plusSeconds(6));
+        insertHistory(HistoryEntity.CRITERION_LINK, crit.id().value() + "|" + task.id().value(), HistoryOp.LINK,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, attCritOwned, crit.id().value(),
+                null, T0.plusSeconds(7));
+
+        assertThat(hq.attachmentInProjects(attProj, null)).isFalse();
+        assertThat(hq.attachmentInProjects(attProj, List.of(project.id().value()))).isTrue();
+        assertThat(hq.attachmentInProjects(attProj, List.of(other.id().value()))).isFalse();
+        assertThat(hq.attachmentInProjects(attSpecOwned, List.of(project.id().value()))).isTrue();
+        assertThat(hq.attachmentInProjects(attCritOwned, List.of(project.id().value()))).isTrue();
+
+        // Chunked caseAttachments (> 500 keys) and ProjectVersionRepository.namesForItems (> 500 ids)
+        List<String> manyCaseKeys = new ArrayList<>();
+        manyCaseKeys.add(caseKey);
+        for (int i = 0; i < 505; i++) {
+            manyCaseKeys.add(issue.id().value() + "|missing-" + i);
+        }
+        String attCase = "attk-" + UUID.randomUUID().toString().substring(0, 8);
+        String caseKey2 = issue.id().value() + "|99";
+        insertHistory(HistoryEntity.ISSUE_CASE, caseKey2, HistoryOp.CREATE, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, attCase, issue.id().value(), project.id().value(),
+                T0.plusSeconds(8));
+        manyCaseKeys.add(caseKey2);
+        assertThat(hq.caseAttachments(null)).isEmpty();
+        assertThat(hq.caseAttachments(manyCaseKeys)).containsExactly(Map.entry(caseKey2, attCase));
+
+        ProjectVersionRepository versions = ctx.bean(ProjectVersionRepository.class);
+        String verId = "vc-" + UUID.randomUUID().toString().substring(0, 8);
+        ctx.tx(() -> {
+            versions.insert(project.id().value(), verId, "9.0.0", "Chunk test");
+            versions.linkItem(project.id().value(), HistoryEntity.ISSUE, issue.id().value(), verId);
+            return null;
+        });
+        List<String> manyIssueIds = new ArrayList<>();
+        for (int i = 0; i < 505; i++) {
+            manyIssueIds.add("NO-ISSUE-" + i);
+        }
+        manyIssueIds.add(issue.id().value());
+        assertThat(versions.namesForItems(project.id().value(), HistoryEntity.ISSUE, null)).isEmpty();
+        assertThat(versions.namesForItems(project.id().value(), HistoryEntity.ISSUE, manyIssueIds))
+                .containsEntry(issue.id().value(), List.of("9.0.0"));
     }
 }
