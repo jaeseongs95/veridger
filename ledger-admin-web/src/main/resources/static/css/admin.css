@@ -1156,13 +1156,12 @@ form.list-filters {
 
 .results-table th.version-col { width: 11%; min-width: 6rem; }
 .criteria-table th:nth-child(1) { width: 9%; }
-.criteria-table th:nth-child(2) { width: 19%; }
+.criteria-table th:nth-child(2) { width: 24%; }
 .criteria-table th:nth-child(4) { width: 6rem; }
 .criteria-table th:nth-child(5) { width: 9%; }
 .criteria-table th:nth-child(6) { width: 9%; }
-.criteria-table th:nth-child(7) { width: 5%; }
-.criteria-table th:nth-child(8) { width: 8%; }
-.criteria-table th:nth-child(n+9) { width: 11%; }
+.criteria-table th:nth-child(7) { width: 8%; }
+.criteria-table th:nth-child(n+8) { width: 11%; }
 
 .history-table th:nth-child(1) { width: 4rem; }
 .history-table th:nth-child(2) { width: 15%; }

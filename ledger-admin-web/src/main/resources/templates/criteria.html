@@ -115,7 +115,6 @@
             <th scope="col" th:text="#{common.state}">State</th>
             <th scope="col" th:text="#{criteria.milestone}">Milestone</th>
             <th scope="col" th:text="#{criteria.goal}">Goal</th>
-            <th scope="col" th:text="#{criteria.code}">Code</th>
             <th scope="col" th:text="#{criteria.linkedWork}">Linked work</th>
             <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
             <th th:replace="~{fragments :: dateHeader(#{col.updated}, ${updatedSort})}">Last modified</th>
@@ -130,7 +129,6 @@
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
             <td><th:block th:replace="~{fragments :: textPreview(${c.milestoneName()}, 48)}"></th:block></td>
             <td><th:block th:replace="~{fragments :: textPreview(${c.goalLabel()}, 48)}"></th:block></td>
-            <td class="cell-id" th:text="${c.code()}">C1</td>
             <td>
               <span th:if="${lc.total() > 0}" class="link-counts">
                 <span th:if="${lc.issues() > 0}" class="link-count-pill" th:text="#{entity.issue} + ' ' + ${lc.issues()}">Issue 1</span>

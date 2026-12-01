@@ -432,12 +432,14 @@ class AdminUiRedesignTest {
                 .contains("Issue 1")
                 .contains("Task 1")
                 .contains("/criteria/detail?id=")
+                .doesNotContain(">Code<")
                 .doesNotContain("No rows.");
 
         String detailHtml = browser.perform(browser.get("/criteria/detail").param("id", oddCriterionId))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(detailHtml)
                 .contains("All admin pages pass Browser CLI inspection")
+                .contains("G1")
                 .contains(issueId)
                 .contains(taskId)
                 .contains("Met");
