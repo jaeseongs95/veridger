@@ -20,7 +20,7 @@ import org.veridger.domain.rule.ToolContract;
  */
 class ErrorTextsTest {
 
-    private static final Pattern TOOL = Pattern.compile("\b(?:ledger|artifact)_[a-z][a-z0-9_]*");
+    private static final Pattern TOOL = Pattern.compile("\\b(?:ledger|artifact)_[a-z][a-z0-9_]*");
 
     private static ResourceBundle errors(Locale locale) {
         return ResourceBundle.getBundle("messages/ledger-errors", locale);
@@ -54,7 +54,8 @@ class ErrorTextsTest {
             assertThat(reason).as(locale.toString()).contains("ledger_review", "ledger_review_correct");
             assertThat(error + reason).as(locale.toString()).doesNotContain("channel").doesNotContain("채널");
             assertThat(TOOL.matcher(error + " " + reason).results().map(match -> match.group()).distinct().toList())
-                    .as(locale.toString()).isSubsetOf(ToolContract.WRITE);
+                    .as(locale.toString()).isNotEmpty().contains("ledger_review", "ledger_review_correct")
+                    .isSubsetOf(ToolContract.WRITE);
         }
     }
 }
