@@ -876,7 +876,7 @@ public class HistoryQueryRepository {
                 .query(Long.class).single();
     }
 
-    /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolvable legacy rows). */
+    /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */
     public boolean hasUnkeyedProjectRows() {
         return !jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM history WHERE project_id IS NULL", "1"))
                 .query(Integer.class).list().isEmpty();

@@ -4,7 +4,7 @@
 -- direct indexes on (project_id, id) and (project_id, occurred_at, id) without per-row subquery lookups. NULL means the
 -- project was not stored (a row written before this schema, an imported row whose owner could not be resolved, or a row
 -- referencing a missing entity); the query layer falls back to the key/owner rules only when NULL rows exist.
--- HistoryProjectIdFill reads every guarded fill statement (project_id IS NULL) from this file for 1.x ledger imports, so
+-- HistoryProjectIdFill reads every guarded fill statement (project_id IS NULL) from this file for external imports, so
 -- keep comments outside statements and keep project_id IS NULL only on the backfill UPDATE statements.
 ALTER TABLE history ADD COLUMN project_id VARCHAR(64);
 
