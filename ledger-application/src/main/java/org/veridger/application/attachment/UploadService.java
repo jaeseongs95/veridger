@@ -259,8 +259,8 @@ public class UploadService {
 
     private void checkManifestLimit(List<BeginFile> declared) {
         int limit = uploads.manifestLimitKiB();
-        int bytes = json.write(declared).text().getBytes(StandardCharsets.UTF_8).length;
-        if (bytes > limit * 1024) {
+        long bytes = json.write(declared).text().getBytes(StandardCharsets.UTF_8).length;
+        if (bytes > (long) limit * 1024L) {
             throw limitConflict("manifest-size",
                     "Normalized file list exceeds the configured " + limit + " KiB limit (" + bytes + " bytes)");
         }

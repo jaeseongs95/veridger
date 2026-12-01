@@ -17,7 +17,11 @@ import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
+import java.util.Arrays;
+import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
@@ -45,13 +49,25 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 @Component
 public final class RequestSizeFilter extends OncePerRequestFilter {
 
+    private static final long DEFAULT_MAX_BYTES = 1024L * 1024L;
+    private static final long MANIFEST_ENVELOPE_HEADROOM = 64L * 1024L;
+
     private final long maxBytes;
     private final HandlerExceptionResolver errors;
+    private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
 
     public RequestSizeFilter(LedgerMcpProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
+        this(properties, errors, null);
+    }
+
+    @Autowired
+    public RequestSizeFilter(LedgerMcpProperties properties,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors,
+            ObjectProvider<AttachmentUploadPolicy> uploadPolicy) {
         this.maxBytes = properties.maxRequestSize().toBytes();
         this.errors = errors;
+        this.uploadPolicy = uploadPolicy;
     }
 
     @Override
@@ -66,13 +82,13 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
             return;
         }
         long declared = request.getContentLengthLong();
-        if (declared > maxBytes) {
+        if (declared > maxBytes && declared > effectiveMaxBytes()) {
             refuse(request, response);
             return;
         }
         if (declared < 0) {
-            byte[] body = request.getInputStream().readNBytes(Math.toIntExact(maxBytes + 1));
-            if (body.length > maxBytes) {
+            byte[] body = readUnknownLengthBody(request);
+            if (body == null) {
                 refuse(request, response);
                 return;
             }
@@ -82,6 +98,41 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private byte[] readUnknownLengthBody(HttpServletRequest request) throws IOException {
+        byte[] head = request.getInputStream().readNBytes(Math.toIntExact(maxBytes + 1));
+        if (head.length <= maxBytes) {
+            return head;
+        }
+        long effectiveLimit = effectiveMaxBytes();
+        if (effectiveLimit <= maxBytes) {
+            return null;
+        }
+        int remaining = Math.toIntExact(effectiveLimit - maxBytes);
+        byte[] tail = request.getInputStream().readNBytes(remaining);
+        if (tail.length == remaining) {
+            return null;
+        }
+        byte[] combined = Arrays.copyOf(head, head.length + tail.length);
+        System.arraycopy(tail, 0, combined, head.length, tail.length);
+        return combined;
+    }
+
+    private long effectiveMaxBytes() {
+        if (maxBytes < DEFAULT_MAX_BYTES || uploadPolicy == null) {
+            return maxBytes;
+        }
+        AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
+        if (policy == null) {
+            return maxBytes;
+        }
+        int manifestKiB = policy.manifestLimitKiB();
+        if (manifestKiB <= 1024) {
+            return maxBytes;
+        }
+        return Math.min(Integer.MAX_VALUE - 1L,
+                Math.max(maxBytes, (long) manifestKiB * 1024L + MANIFEST_ENVELOPE_HEADROOM));
     }
 
     private static Charset resolveCharset(HttpServletRequest request) {
