@@ -132,26 +132,40 @@ final class WindowsIsolatedProcess {
         Objects.requireNonNull(workingDirectory, "workingDirectory");
         Objects.requireNonNull(logFile, "logFile");
         String commandLine = formatCommandLine(command);
+        return spawnFormatted(Functions.KERNEL32, commandLine, workingDirectory, logFile);
+    }
+
+    /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
+    static StartedProcess spawn(Kernel32 kernel, List<String> command, Path workingDirectory, Path logFile)
+            throws IOException {
+        Objects.requireNonNull(kernel, "kernel");
+        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(workingDirectory, "workingDirectory");
+        Objects.requireNonNull(logFile, "logFile");
+        return spawnFormatted(kernel, formatCommandLine(command), workingDirectory, logFile);
+    }
+
+    private static StartedProcess spawnFormatted(Kernel32 kernel, String commandLine, Path workingDirectory,
+            Path logFile) throws IOException {
         String workDirText = workingDirectory.toAbsolutePath().normalize().toString();
         String logFileText = logFile.toAbsolutePath().normalize().toString();
 
         Pointer hProcess = Pointer.NULL;
         try {
-            try (SpawnResources resources = new SpawnResources()) {
+            try (SpawnResources resources = new SpawnResources(kernel)) {
                 SecurityAttributes sa = new SecurityAttributes();
                 sa.nLength = sa.size();
                 sa.bInheritHandle = 1;
 
-                Pointer hNul = openFile("NUL", GENERIC_READ, OPEN_EXISTING, sa);
+                Pointer hNul = openFile(kernel, "NUL", GENERIC_READ, OPEN_EXISTING, sa);
                 resources.setNul(hNul);
 
-                Pointer hLog = openFile(logFileText, FILE_APPEND_DATA | SYNCHRONIZE, OPEN_ALWAYS, sa);
+                Pointer hLog = openFile(kernel, logFileText, FILE_APPEND_DATA | SYNCHRONIZE, OPEN_ALWAYS, sa);
                 resources.setLog(hLog);
 
                 Memory attrListSize = new Memory(Native.POINTER_SIZE);
                 attrListSize.clear();
-                int sizeQueryOk = Functions.KERNEL32.InitializeProcThreadAttributeList(
-                        Pointer.NULL, 1, 0, attrListSize);
+                int sizeQueryOk = kernel.InitializeProcThreadAttributeList(Pointer.NULL, 1, 0, attrListSize);
                 int sizeQueryError = Native.getLastError();
                 long requiredBytes = readSizeT(attrListSize);
                 if (sizeQueryOk == 0 && sizeQueryError != ERROR_INSUFFICIENT_BUFFER) {
@@ -162,7 +176,7 @@ final class WindowsIsolatedProcess {
                 }
                 Memory attrList = new Memory(requiredBytes);
                 attrList.clear();
-                if (Functions.KERNEL32.InitializeProcThreadAttributeList(attrList, 1, 0, attrListSize) == 0) {
+                if (kernel.InitializeProcThreadAttributeList(attrList, 1, 0, attrListSize) == 0) {
                     throw failure("InitializeProcThreadAttributeList", Native.getLastError());
                 }
                 resources.setAttrList(attrList);
@@ -173,7 +187,7 @@ final class WindowsIsolatedProcess {
                 handles.setPointer(0, hNul);
                 handles.setPointer(Native.POINTER_SIZE, hLog);
                 resources.setHandles(handles);
-                if (Functions.KERNEL32.UpdateProcThreadAttribute(
+                if (kernel.UpdateProcThreadAttribute(
                         attrList, 0, new SizeT(PROC_THREAD_ATTRIBUTE_HANDLE_LIST), handles,
                         new SizeT(handles.size()), Pointer.NULL, Pointer.NULL) == 0) {
                     throw failure("UpdateProcThreadAttribute", Native.getLastError());
@@ -190,7 +204,7 @@ final class WindowsIsolatedProcess {
                 Memory commandBuffer = toWideStringMemory(commandLine);
                 Memory workDirBuffer = toWideStringMemory(workDirText);
                 ProcessInformation processInfo = new ProcessInformation();
-                if (Functions.KERNEL32.CreateProcessW(
+                if (kernel.CreateProcessW(
                         Pointer.NULL, commandBuffer, Pointer.NULL, Pointer.NULL, 1,
                         EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, Pointer.NULL,
                         workDirBuffer, startupInfoEx, processInfo) == 0) {
@@ -198,14 +212,14 @@ final class WindowsIsolatedProcess {
                 }
 
                 hProcess = processInfo.hProcess;
-                closeHandleChecked(processInfo.hThread);
+                closeHandleChecked(kernel, processInfo.hThread);
             }
-            return new StartedProcess(hProcess);
+            return new StartedProcess(kernel, hProcess);
         } catch (IOException failure) {
-            closeHandleBestEffort(hProcess, failure);
+            closeHandleBestEffort(kernel, hProcess, failure);
             throw failure;
         } catch (RuntimeException failure) {
-            closeHandleBestEffort(hProcess, failure);
+            closeHandleBestEffort(kernel, hProcess, failure);
             throw failure;
         }
     }
@@ -282,10 +296,10 @@ final class WindowsIsolatedProcess {
         return memory;
     }
 
-    private static Pointer openFile(String path, int desiredAccess, int creationDisposition,
+    private static Pointer openFile(Kernel32 kernel, String path, int desiredAccess, int creationDisposition,
             SecurityAttributes securityAttributes) throws IOException {
         Memory widePath = toWideStringMemory(path);
-        Pointer handle = Functions.KERNEL32.CreateFileW(
+        Pointer handle = kernel.CreateFileW(
                 widePath, desiredAccess, FILE_SHARE_ALL, securityAttributes,
                 creationDisposition, FILE_ATTRIBUTE_NORMAL, Pointer.NULL);
         if (isInvalidHandle(handle)) {
@@ -306,21 +320,21 @@ final class WindowsIsolatedProcess {
                 || (Native.POINTER_SIZE == Integer.BYTES && (int) address == -1);
     }
 
-    private static void closeHandleChecked(Pointer handle) throws IOException {
+    private static void closeHandleChecked(Kernel32 kernel, Pointer handle) throws IOException {
         if (Pointer.nativeValue(handle) == 0L) {
             return;
         }
-        if (Functions.KERNEL32.CloseHandle(handle) == 0) {
+        if (kernel.CloseHandle(handle) == 0) {
             throw failure("CloseHandle", Native.getLastError());
         }
     }
 
-    private static void closeHandleBestEffort(Pointer handle, Throwable primary) {
+    private static void closeHandleBestEffort(Kernel32 kernel, Pointer handle, Throwable primary) {
         if (Pointer.nativeValue(handle) == 0L) {
             return;
         }
         try {
-            closeHandleChecked(handle);
+            closeHandleChecked(kernel, handle);
         } catch (IOException | RuntimeException suppressed) {
             primary.addSuppressed(suppressed);
         }
@@ -332,10 +346,15 @@ final class WindowsIsolatedProcess {
 
     private static final class SpawnResources implements AutoCloseable {
 
+        private final Kernel32 kernel;
         private Pointer hNul = Pointer.NULL;
         private Pointer hLog = Pointer.NULL;
         private Memory attrList;
         private Memory handles;
+
+        SpawnResources(Kernel32 kernel) {
+            this.kernel = kernel;
+        }
 
         void setNul(Pointer handle) {
             this.hNul = handle;
@@ -358,15 +377,15 @@ final class WindowsIsolatedProcess {
             Throwable failure = null;
             if (attrList != null) {
                 try {
-                    Functions.KERNEL32.DeleteProcThreadAttributeList(attrList);
+                    kernel.DeleteProcThreadAttributeList(attrList);
                 } catch (RuntimeException ex) {
                     failure = record(failure, ex);
                 }
             }
             handles = null;
             attrList = null;
-            failure = closeOne(hLog, failure);
-            failure = closeOne(hNul, failure);
+            failure = closeOne(kernel, hLog, failure);
+            failure = closeOne(kernel, hNul, failure);
             if (failure != null) {
                 if (failure instanceof IOException io) {
                     throw io;
@@ -378,9 +397,9 @@ final class WindowsIsolatedProcess {
             }
         }
 
-        private static Throwable closeOne(Pointer handle, Throwable failure) {
+        private static Throwable closeOne(Kernel32 kernel, Pointer handle, Throwable failure) {
             try {
-                closeHandleChecked(handle);
+                closeHandleChecked(kernel, handle);
             } catch (IOException | RuntimeException ex) {
                 return record(failure, ex);
             }
@@ -396,12 +415,14 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    private static final class StartedProcess implements ResidentLauncher.StartedResident {
+    static final class StartedProcess implements ResidentLauncher.StartedResident {
 
+        private final Kernel32 kernel;
         private final Pointer processHandle;
         private final AtomicBoolean closed = new AtomicBoolean();
 
-        StartedProcess(Pointer processHandle) {
+        StartedProcess(Kernel32 kernel, Pointer processHandle) {
+            this.kernel = kernel;
             this.processHandle = processHandle;
         }
 
@@ -410,7 +431,7 @@ final class WindowsIsolatedProcess {
             if (closed.get()) {
                 return false;
             }
-            int status = Functions.KERNEL32.WaitForSingleObject(processHandle, 0);
+            int status = kernel.WaitForSingleObject(processHandle, 0);
             if (status == WAIT_TIMEOUT) {
                 return true;
             }
@@ -426,7 +447,7 @@ final class WindowsIsolatedProcess {
             if (closed.get()) {
                 throw new IllegalStateException("process handle already closed");
             }
-            int status = Functions.KERNEL32.WaitForSingleObject(processHandle, 0);
+            int status = kernel.WaitForSingleObject(processHandle, 0);
             if (status == WAIT_TIMEOUT) {
                 throw new IllegalThreadStateException("process has not exited");
             }
@@ -435,7 +456,7 @@ final class WindowsIsolatedProcess {
                         + ", error " + Native.getLastError());
             }
             IntByReference code = new IntByReference();
-            if (Functions.KERNEL32.GetExitCodeProcess(processHandle, code) == 0) {
+            if (kernel.GetExitCodeProcess(processHandle, code) == 0) {
                 throw new IllegalStateException("GetExitCodeProcess failed with error " + Native.getLastError());
             }
             return code.getValue();
@@ -447,7 +468,7 @@ final class WindowsIsolatedProcess {
                 return;
             }
             try {
-                closeHandleChecked(processHandle);
+                closeHandleChecked(kernel, processHandle);
             } catch (IOException failure) {
                 throw new IllegalStateException("failed closing Windows process handle", failure);
             }

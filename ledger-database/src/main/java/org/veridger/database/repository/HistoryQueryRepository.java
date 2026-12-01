@@ -503,22 +503,50 @@ public class HistoryQueryRepository {
 
     private record OwnerTarget(HistoryEntity kind, String itemId) {}
 
+    private static final String CHILD_OF_P = "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id "
+            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|'))";
+    private static final String CHILD_OF_Q = "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
+            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))";
+    private static final String KEY_OF_P_SPEC_DELIVERABLE =
+            "('spec:' || p.id || '@' || dvp.kind || ':' || dvp.deliverable_ref)";
+    private static final String KEY_OF_P_TASK_DELIVERABLE =
+            "('task:' || p.id || '@' || dvp.kind || ':' || dvp.deliverable_ref)";
+    private static final String ROW_IS_DELIVERABLE_OF_P_SPEC =
+            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id "
+            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@' "
+            + "AND EXISTS (SELECT 1 FROM deliverable dvp WHERE dvp.target_entity = 'SPEC' "
+            + "AND dvp.target_id = p.id AND (h.entity_id = " + KEY_OF_P_SPEC_DELIVERABLE
+            + " OR (CHAR_LENGTH(" + KEY_OF_P_SPEC_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
+            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
+            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
+            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
+            + KEY_OF_P_SPEC_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
+    private static final String ROW_IS_DELIVERABLE_OF_P_TASK =
+            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id "
+            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@' "
+            + "AND EXISTS (SELECT 1 FROM deliverable dvp WHERE dvp.target_entity = 'TASK' "
+            + "AND dvp.target_id = p.id AND (h.entity_id = " + KEY_OF_P_TASK_DELIVERABLE
+            + " OR (CHAR_LENGTH(" + KEY_OF_P_TASK_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
+            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
+            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
+            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
+            + KEY_OF_P_TASK_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
     private static final String UNKEYED_SPEC_TASK_PROJECT = "SELECT p.project_id FROM spec p WHERE "
-            + childOf("p") + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + childOf("q") + ")";
+            + CHILD_OF_P + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
+            + CHILD_OF_Q + ")";
     private static final String UNKEYED_CRITERION_LINK_PROJECT = "SELECT p.project_id FROM milestone_criterion p WHERE "
-            + childOf("p")
+            + CHILD_OF_P
             + " AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + childOf("q") + ")";
+            + CHILD_OF_Q + ")";
     private static final String UNKEYED_DELIVERABLE_SPEC_PROJECT = "SELECT p.project_id FROM spec p WHERE "
-            + deliverableKeyOf("p.id", "dvp", "'SPEC'", "'spec:'")
+            + ROW_IS_DELIVERABLE_OF_P_SPEC
             + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + deliverableKeyOf("q.id", "dvq", "'SPEC'", "'spec:'") + ")";
+            + ROW_IS_DELIVERABLE_OF_LONGER_SPEC + ")";
     private static final String UNKEYED_DELIVERABLE_TASK_PROJECT = "SELECT p.project_id FROM task p WHERE "
-            + deliverableKeyOf("p.id", "dvp", "'TASK'", "'task:'")
+            + ROW_IS_DELIVERABLE_OF_P_TASK
             + " AND NOT EXISTS (SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + deliverableKeyOf("q.id", "dvq", "'TASK'", "'task:'") + ")";
-    private static final String UNKEYED_PROJECTS = "SELECT h.id, CASE "
+            + ROW_IS_DELIVERABLE_OF_LONGER_TASK + ")";
+    static final String UNKEYED_PROJECTS = "SELECT h.id, CASE "
             + "WHEN h.entity = 'SPEC_TASK' THEN (" + UNKEYED_SPEC_TASK_PROJECT + ") "
             + "WHEN h.entity = 'CRITERION_LINK' THEN (" + UNKEYED_CRITERION_LINK_PROJECT + ") "
             + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' THEN ("

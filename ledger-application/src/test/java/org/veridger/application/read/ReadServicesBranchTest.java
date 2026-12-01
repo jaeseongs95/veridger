@@ -23,6 +23,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.AttentionService.BoundedCount;
 import org.veridger.application.read.AttentionService.HydratedItem;
+import org.veridger.application.read.CatalogService.CodesQuery;
+import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.read.CatalogService.ProjectsQuery;
+import org.veridger.application.read.HistoryService.HistoryQuery;
+import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.CriterionLinkCounts;
@@ -44,10 +49,13 @@ import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.EntityLookupRepository.AttentionDetailRow;
+import org.veridger.database.repository.HistoryQueryRepository;
+import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.KeywordMatch;
+import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.ProjectVersionRepository;
 import org.veridger.database.repository.SearchQueryRepository;
 import org.veridger.database.repository.SpecQueryRepository;
@@ -59,6 +67,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -73,6 +82,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.PageCursor;
+import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -437,5 +447,99 @@ class ReadServicesBranchTest {
         assertThat(service.counts("p1", 5)).containsEntry(AttentionKind.OPEN_NO_OWNER, new BoundedCount(5, true));
         verify(attentionRepo).counts(null, 5);
         verify(attentionRepo).counts(ProjectId.of("p1"), 5);
+    }
+
+    @Test
+    @DisplayName("CatalogService and HistoryService cover ProjectView default active, blank code group, missing version, and sort cursor checks")
+    void catalogAndHistoryServiceBranches() {
+        ProjectRepository projectRepo = mock(ProjectRepository.class);
+        CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
+        ProjectVersionRepository versionRepo = mock(ProjectVersionRepository.class);
+        Cursors cursors = new Cursors();
+        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, versionRepo);
+
+        // ProjectView 5-arg convenience constructor sets active=true
+        ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);
+        assertThat(defaultActiveView.active()).isTrue();
+        assertThat(defaultActiveView.version()).isEqualTo(3L);
+
+        // projectName fallback and display-name filter on projects()
+        Project inactive = new Project(ProjectId.of("p1"), ProjectCode.of("PRJ"), "Title", "Alpha",
+                0L, 0L, 0L, 0, 1L, AuthorId.OWNER);
+        when(projectRepo.findById(ProjectId.of("p1"))).thenReturn(Optional.of(inactive));
+        when(projectRepo.findById(ProjectId.of("p2"))).thenReturn(Optional.empty());
+        assertThat(catalog.projectName(ProjectId.of("p1"))).isEqualTo("Alpha");
+        assertThat(catalog.projectName(ProjectId.of("p2"))).isEqualTo("p2");
+
+        when(projectRepo.findAllByOrderByCode()).thenReturn(List.of(inactive));
+        Page<ProjectView> filtered = catalog.projects(new ProjectsQuery(10, null, "p1", "alp"));
+        assertThat(filtered.items()).singleElement().satisfies(v -> assertThat(v.active()).isFalse());
+
+        // CatalogService.codes with blank group treats group as null (all groups)
+        for (CodeGroup g : CodeGroup.values()) {
+            when(codeRepo.catalog(g)).thenReturn(new CodeCatalog(g, List.of()));
+        }
+        assertThat(catalog.codes(new CodesQuery("   ", null, 10, null)).items()).isEmpty();
+
+        // HistoryService: projectVersion without project -> REQUIRED; unknown version -> empty page with count 0 / null
+        HistoryQueryRepository historyQueryRepo = mock(HistoryQueryRepository.class);
+        HistoryRepository historyRepo = mock(HistoryRepository.class);
+        HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, versionRepo);
+
+        HistoryQuery noProject = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
+                null, 10, null);
+        assertThatThrownBy(() -> history.history(noProject, DateQuery.NONE, false, "1.0.0"))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
+                    assertThat(e.issues().getFirst().path()).isEqualTo("project");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+
+        HistoryQuery withProject = new HistoryQuery(null, null, null, null, null, "p1", null, null, null, null,
+                null, 10, null);
+        when(versionRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
+        Page<HistoryView> emptyCounted = history.history(withProject, DateQuery.NONE, true, "9.9.9");
+        assertThat(emptyCounted.items()).isEmpty();
+        assertThat(emptyCounted.matchingCount()).isZero();
+        Page<HistoryView> emptyUncounted = history.history(withProject, DateQuery.NONE, false, "9.9.9");
+        assertThat(emptyUncounted.items()).isEmpty();
+        assertThat(emptyUncounted.matchingCount()).isNull();
+
+        // HistoryService historyPosition damaged cursor checks: sortKey mismatch against DateQuery.sort and invalid timestamp
+        HistoryQueryRepository.Filter emptyFilter = HistoryQueryRepository.Filter.NONE;
+        String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, emptyFilter, T1.toString(), "10");
+        HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
+                null, 10, unexpectedSortKeyCursor);
+        assertThatThrownBy(() -> history.history(badNoneCursor, DateQuery.NONE))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        DateQuery sortedByOccurred = new DateQuery(null, null, null, DateQuery.Column.OCCURRED, false);
+        Object sortedCriteria = sortedByOccurred.cursorCriteria(emptyFilter);
+        String missingSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, null, "10");
+        HistoryQuery badSortedMissing = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
+                null, 10, missingSortKeyCursor);
+        assertThatThrownBy(() -> history.history(badSortedMissing, sortedByOccurred))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        String invalidTimeCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, "bad-instant", "10");
+        HistoryQuery badSortedTime = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
+                null, 10, invalidTimeCursor);
+        assertThatThrownBy(() -> history.history(badSortedTime, sortedByOccurred))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        String validSortedCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, T1.toString(), "10");
+        HistoryQuery validSortedQuery = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
+                null, 10, validSortedCursor);
+        when(historyQueryRepo.positions(eq(emptyFilter), any(), eq(sortedByOccurred),
+                eq(new HistoryQueryRepository.Position(10L, T1)), isNull()))
+                .thenReturn(new KeysetPage<>(List.of(), false));
+        assertThat(history.history(validSortedQuery, sortedByOccurred).items()).isEmpty();
+
+        // pageMeta delegates empty list
+        when(historyQueryRepo.pageMeta(List.of())).thenReturn(HistoryQueryRepository.PageMeta.EMPTY);
+        assertThat(history.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
     }
 }

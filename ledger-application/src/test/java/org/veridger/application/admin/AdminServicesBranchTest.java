@@ -28,6 +28,10 @@ import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SessionPage;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.ProjectService.ActiveCommand;
+import org.veridger.application.admin.ProjectService.EditCommand;
+import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.admin.ProjectVersionService.Change;
 import org.veridger.application.admin.ProjectVersionService.ItemForm;
 import org.veridger.application.admin.ProjectVersionService.ItemRef;
@@ -51,12 +55,14 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -369,5 +375,87 @@ class AdminServicesBranchTest {
         assertThatThrownBy(() -> service.applyAuthorizedChange(
                 new Change("p1", "1.0.0", false, null, null, Set.of(new ItemRef(HistoryEntity.ISSUE, "PRJ-I-9999")), Set.of())))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and listing")
+    void projectServiceAndProjectModelBranches() {
+        // Project 9-arg constructor defaults active=1; out-of-range active values are rejected
+        Project defaultActive = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
+                0L, 0L, 0L, 1L, AuthorId.OWNER);
+        assertThat(defaultActive.active()).isEqualTo(1);
+        assertThat(defaultActive.isActive()).isTrue();
+
+        Project inactiveProject = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
+                0L, 0L, 0L, 0, 2L, AuthorId.OWNER);
+        assertThat(inactiveProject.isActive()).isFalse();
+
+        for (int badActive : new int[] {-1, 2}) {
+            assertThatThrownBy(() -> new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
+                    0L, 0L, 0L, badActive, 1L, AuthorId.OWNER))
+                    .isInstanceOfSatisfying(ValidationException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
+                        assertThat(e.issues().getFirst().path()).isEqualTo("active");
+                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+                    });
+        }
+
+        ProjectRepository projects = mock(ProjectRepository.class);
+        OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
+        ProjectService service = new ProjectService(projects, audit);
+
+        // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
+        when(projects.existsById(PROJECT)).thenReturn(false);
+        when(projects.findByCode(ProjectCode.of("PRJ"))).thenReturn(Optional.empty());
+        doThrow(new DuplicateKeyException("race")).when(projects).insert(any(Project.class));
+        assertThatThrownBy(() -> service.add(new ProjectCommand("p1", "PRJ", "Title", "Display"), OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
+
+        // setActive: missing project -> NOT_FOUND; unchanged state -> no-op; failed update -> CONCURRENT_MODIFICATION; success -> audited
+        when(projects.findById(PROJECT)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.setActive(new ActiveCommand("p1", false, 1L), OWNER))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+
+        when(projects.findById(PROJECT)).thenReturn(Optional.of(defaultActive));
+        service.setActive(new ActiveCommand("p1", true, 1L), OWNER);
+        verify(projects, never()).setActive(eq(PROJECT), eq(1), eq(1L));
+
+        when(projects.setActive(PROJECT, 0, 1L)).thenReturn(false);
+        assertThatThrownBy(() -> service.setActive(new ActiveCommand("p1", false, 1L), OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+
+        when(projects.setActive(PROJECT, 0, 1L)).thenReturn(true);
+        service.setActive(new ActiveCommand("p1", false, 1L), OWNER);
+        verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "active=false");
+
+        when(projects.findById(PROJECT)).thenReturn(Optional.of(inactiveProject));
+        service.setActive(new ActiveCommand("p1", false, 2L), OWNER);
+        when(projects.setActive(PROJECT, 1, 2L)).thenReturn(true);
+        service.setActive(new ActiveCommand("p1", true, 2L), OWNER);
+        verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "active=true");
+
+        // edit & rename: identical fields -> no-op; null active keeps current; active-only change updates; failed edit -> CONCURRENT_MODIFICATION
+        when(projects.findById(PROJECT)).thenReturn(Optional.of(defaultActive));
+        service.edit(new EditCommand("p1", "Display", "Title", 1L), OWNER);
+        verify(projects, never()).edit(eq(PROJECT), eq("Display"), eq("Title"), eq(1), eq(1L));
+
+        when(projects.edit(PROJECT, "Display", "Title", 0, 1L)).thenReturn(false);
+        assertThatThrownBy(() -> service.edit(new EditCommand("p1", "Display", "Title", false, 1L), OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+
+        when(projects.edit(PROJECT, "Display", "Title", 0, 1L)).thenReturn(true);
+        service.edit(new EditCommand("p1", "Display", "Title", false, 1L), OWNER);
+        verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "name=Display, description=Title, active=false");
+
+        when(projects.edit(PROJECT, "Renamed", "Title", 1, 1L)).thenReturn(true);
+        service.rename(new RenameCommand("p1", "Renamed", 1L), OWNER);
+        verify(audit).record(OWNER, OwnerAction.PROJECT_RENAMED, "p1", "Renamed");
+
+        // list returns repository projects ordered by code
+        when(projects.findAllByOrderByCode()).thenReturn(List.of(defaultActive));
+        assertThat(service.list()).containsExactly(defaultActive);
     }
 }

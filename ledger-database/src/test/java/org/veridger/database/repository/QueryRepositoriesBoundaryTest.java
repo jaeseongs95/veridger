@@ -11,6 +11,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
@@ -414,6 +418,86 @@ class QueryRepositoriesBoundaryTest {
                 .containsEntry(issue.id().value(), List.of(new TransitionRow("OPEN", "RESOLVED", Seed.ALICE)));
         assertThat(historyQueries.firstCreationsAt(HistoryEntity.ISSUE, List.of(issue.id().value(), "NO-SUCH")))
                 .containsExactly(Map.entry(issue.id().value(), T0));
+    }
+
+    @Test
+    @DisplayName("history pageMeta covers compile-time unkeyed SQL constant, empty direct targets, missing owner kind, and owner key guards")
+    void historyPageMetaCoversUnkeyedConstantAndRemainingBranches() throws IOException {
+        // Verify UNKEYED_PROJECTS is folded as a compile-time ConstantValue in the bytecode (no runtime SQL assembly)
+        assertThat(HistoryQueryRepository.UNKEYED_PROJECTS)
+                .startsWith("SELECT h.id, CASE ")
+                .contains("'SPEC_TASK'", "'CRITERION_LINK'", "'spec:'", "'task:'", "'#'");
+        String classFile = HistoryQueryRepository.class.getSimpleName() + ".class";
+        try (InputStream in = HistoryQueryRepository.class.getResourceAsStream(classFile)) {
+            assertThat(in).as(classFile).isNotNull();
+            boolean hasConstantValue = ClassFile.of().parse(in.readAllBytes()).fields().stream()
+                    .filter(f -> f.fieldName().equalsString("UNKEYED_PROJECTS"))
+                    .map(f -> f.findAttribute(Attributes.constantValue()).isPresent())
+                    .findFirst().orElseThrow();
+            assertThat(hasConstantValue).isTrue();
+        }
+
+        Project project = seed.project();
+        Issue issue = seed.issue(project, 1, "edge issue", T0);
+        Spec spec = seed.spec(project, 1, "edge spec", T0);
+        Task task = seed.task(project, 1, "edge task");
+
+        HistoryEntry unkeyedSpecTask = insertHistory(HistoryEntity.SPEC_TASK,
+                spec.id().value() + "|" + task.id().value(), HistoryOp.LINK, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0);
+        HistoryEntry ghostUnkeyedSpecTask = insertHistory(HistoryEntity.SPEC_TASK,
+                "ghost-spec|ghost-task", HistoryOp.LINK, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(1));
+        HistoryEntry ghostOnlyIssue = insertHistory(HistoryEntity.ISSUE, "GHOST-ONLY-I-9999", HistoryOp.CREATE,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(2));
+        HistoryEntry noSepIssueCase = insertHistory(HistoryEntity.ISSUE_CASE, "plain-no-sep", HistoryOp.CREATE,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(3));
+        HistoryEntry emptyOwnerKeyCase = insertHistory(HistoryEntity.ISSUE_CASE, "empty-owner-case", HistoryOp.CREATE,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(4));
+        ctx.tx(() -> ctx.bean(JdbcClient.class)
+                .sql("UPDATE history SET owner_key = '' WHERE id = :id")
+                .param("id", emptyOwnerKeyCase.id())
+                .update());
+        HistoryEntry barOnlyCase = insertHistory(HistoryEntity.ISSUE_CASE, issue.id().value() + "|2",
+                HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null,
+                T0.plusSeconds(5));
+        HistoryEntry unkeyedIssueDeliv = insertHistory(HistoryEntity.DELIVERABLE,
+                "issue:" + issue.id().value() + "@CODE_PATCH:unkeyed-ref", HistoryOp.CREATE, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(6));
+        HistoryEntry bareOwnedDeliv = insertHistory(HistoryEntity.DELIVERABLE,
+                issue.id().value() + "@CODE_PATCH:bare-owned", HistoryOp.CREATE, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, issue.id().value(), T0.plusSeconds(7));
+        HistoryEntry bareNoSepDeliv = insertHistory(HistoryEntity.DELIVERABLE,
+                "bare-without-separator", HistoryOp.CREATE, null, null,
+                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(8));
+
+        HistoryQueryRepository historyQueries = ctx.bean(HistoryQueryRepository.class);
+
+        // Only unkeyed rows -> idsByKind.isEmpty() true in resolveDirectMeta; resolves valid unkeyed row and ignores ghost
+        PageMeta unkeyedOnly = historyQueries.pageMeta(List.of(unkeyedSpecTask.id(), ghostUnkeyedSpecTask.id()));
+        assertThat(unkeyedOnly.projects())
+                .containsEntry(unkeyedSpecTask.id(), project.id().value())
+                .doesNotContainKey(ghostUnkeyedSpecTask.id());
+
+        // Only a missing direct entity -> resolveItemProjects returns empty -> kindProjects.get(kind) is null
+        PageMeta missingKindOnly = historyQueries.pageMeta(List.of(ghostOnlyIssue.id()));
+        assertThat(missingKindOnly.projects()).isEmpty();
+        assertThat(missingKindOnly.versions()).isEmpty();
+
+        // Rows whose resolveOwnerTarget returns null without unkeyed fallback:
+        // empty non-null owner_key (ownerKey != null guard), ISSUE_CASE without separator (default), bare deliverable without separator
+        PageMeta nonFallbackNullTargets = historyQueries.pageMeta(
+                List.of(emptyOwnerKeyCase.id(), noSepIssueCase.id(), bareNoSepDeliv.id()));
+        assertThat(nonFallbackNullTargets.projects()).isEmpty();
+        assertThat(nonFallbackNullTargets.versions()).isEmpty();
+
+        // Unkeyed issue: deliverable, bare deliverable with ownerKey, and bar-only ISSUE_CASE
+        PageMeta issueTargets = historyQueries.pageMeta(
+                List.of(barOnlyCase.id(), unkeyedIssueDeliv.id(), bareOwnedDeliv.id()));
+        assertThat(issueTargets.projects())
+                .containsEntry(barOnlyCase.id(), project.id().value())
+                .containsEntry(unkeyedIssueDeliv.id(), project.id().value())
+                .containsEntry(bareOwnedDeliv.id(), project.id().value());
     }
 
     @Test
