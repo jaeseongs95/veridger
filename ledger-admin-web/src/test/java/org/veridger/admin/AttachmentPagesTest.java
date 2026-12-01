@@ -143,14 +143,18 @@ class AttachmentPagesTest {
         browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), null))
                 .andExpect(status().isForbidden());
         try {
-            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), csrf))
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10240"), csrf))
                     .andExpect(status().is3xxRedirection());
-            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(64);
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
             assertThat(browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn()
-                    .getResponse().getContentAsString()).contains("attachment-manifest-limit", "value=\"64\"");
+                    .getResponse().getContentAsString()).contains("attachment-manifest-limit", "value=\"10240\"",
+                    "max=\"10240\"");
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "0"), csrf))
                     .andExpect(status().is3xxRedirection());
-            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(64);
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(10_240);
         } finally {
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "256"), csrf))
                     .andExpect(status().is3xxRedirection());

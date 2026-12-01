@@ -5,8 +5,8 @@ package org.veridger.hookclient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sun.jna.Native;
 import java.io.IOException;
-import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,11 +52,11 @@ class WindowsIsolatedProcessTest {
     @Test
     @DisplayName("Win32 struct layouts match ABI sizes without loading kernel32")
     void win32StructLayoutsHaveExactAbiSizes() {
-        boolean is64Bit = ValueLayout.ADDRESS.byteSize() == Long.BYTES;
-        assertThat(WindowsIsolatedProcess.SECURITY_ATTRIBUTES_LAYOUT.byteSize()).isEqualTo(is64Bit ? 24L : 12L);
-        assertThat(WindowsIsolatedProcess.STARTUPINFOW_LAYOUT.byteSize()).isEqualTo(is64Bit ? 104L : 68L);
-        assertThat(WindowsIsolatedProcess.STARTUPINFOEXW_LAYOUT.byteSize()).isEqualTo(is64Bit ? 112L : 72L);
-        assertThat(WindowsIsolatedProcess.PROCESS_INFORMATION_LAYOUT.byteSize()).isEqualTo(is64Bit ? 24L : 16L);
+        boolean is64Bit = Native.POINTER_SIZE == Long.BYTES;
+        assertThat(new WindowsIsolatedProcess.SecurityAttributes().size()).isEqualTo(is64Bit ? 24 : 12);
+        assertThat(new WindowsIsolatedProcess.StartupInfoW().size()).isEqualTo(is64Bit ? 104 : 68);
+        assertThat(new WindowsIsolatedProcess.StartupInfoExW().size()).isEqualTo(is64Bit ? 112 : 72);
+        assertThat(new WindowsIsolatedProcess.ProcessInformation().size()).isEqualTo(is64Bit ? 24 : 16);
     }
 
     @Test

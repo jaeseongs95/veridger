@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.secret;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
+import org.veridger.files.FileKind;
+import org.veridger.testing.BroadAccess;
+
+/** Cross-platform boundary, multi-segment hierarchy, encoding, and I/O failure tests for {@link SecretStore}. */
+class SecretStoreBoundaryTest {
+
+    private static final SecretName NAME = new SecretName("ledger.jdbc.password");
+
+    @TempDir
+    Path tmp;
+
+    private static List<String> names(Path directory) throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            return entries.map(path -> path.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    @Test
+    @DisplayName("store and check succeed when floor is null and wrap missing parent as IO_FAILED")
+    void storeAndCheckWithNullFloor() throws IOException {
+        assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
+        Path standalone = tmp.resolve("standalone-secrets");
+        SecretStore withoutFloor = new SecretStore(standalone, null, new SystemProcessUser());
+
+        assertThatCode(() -> withoutFloor.check(NAME)).doesNotThrowAnyException();
+        assertThat(withoutFloor.exists(NAME)).isFalse();
+        Path stored = withoutFloor.store(NAME, "standalone-secret".toCharArray());
+
+        assertThat(stored).isEqualTo(standalone.resolve(NAME.value()));
+        assertThat(withoutFloor.exists(NAME)).isTrue();
+        assertThat(String.valueOf(withoutFloor.load(NAME))).isEqualTo("standalone-secret");
+        assertThat(names(standalone)).containsExactly(NAME.value());
+
+        Path missingParentDir = tmp.resolve("does-not-exist").resolve("secrets");
+        SecretStore orphaned = new SecretStore(missingParentDir, null, new SystemProcessUser());
+        assertThatThrownBy(() -> orphaned.store(NAME, "value".toCharArray()))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
+                    assertThat(failure.arguments()).containsExactly(missingParentDir.toString(),
+                            "NoSuchFileException");
+                });
+    }
+
+    @Test
+    @DisplayName("multi-segment store creates intermediate folders and rejects non-directory floor or intermediate files")
+    void multiSegmentDirectoryBelowFloorValidation() throws IOException {
+        assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
+        Path floor = Files.createDirectory(tmp.resolve("etc"));
+        Path mcpDir = floor.resolve("secrets").resolve("mcp");
+        SecretStore mcpStore = new SecretStore(mcpDir, floor, new SystemProcessUser());
+
+        assertThatCode(() -> mcpStore.check(NAME)).doesNotThrowAnyException();
+        Path mcpFile = mcpStore.store(NAME, "mcp-secret".toCharArray());
+        assertThat(Files.readString(mcpFile)).isEqualTo("mcp-secret");
+
+        // Intermediate "secrets" folder already exists; creating sibling "admin" skips existing segment
+        Path adminDir = floor.resolve("secrets").resolve("admin");
+        SecretStore adminStore = new SecretStore(adminDir, floor, new SystemProcessUser());
+        assertThatCode(() -> adminStore.check(NAME)).doesNotThrowAnyException();
+        Path adminFile = adminStore.store(NAME, "admin-secret".toCharArray());
+        assertThat(Files.readString(adminFile)).isEqualTo("admin-secret");
+        assertThat(names(floor.resolve("secrets"))).containsExactly("admin", "mcp");
+
+        // A regular file in place of an intermediate segment is rejected with UNEXPECTED_FILE_TYPE
+        Path fileSegment = Files.writeString(floor.resolve("blocked"), "not a directory");
+        SecretStore blockedStore = new SecretStore(fileSegment.resolve("child"), floor, new SystemProcessUser());
+        assertThatThrownBy(() -> blockedStore.check(NAME))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
+                    assertThat(failure.arguments()).containsExactly(fileSegment.toString());
+                });
+        assertThatThrownBy(() -> blockedStore.store(NAME, "v".toCharArray()))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
+                    assertThat(failure.arguments()).containsExactly(fileSegment.toString());
+                });
+
+        // A regular file in place of the floor itself is rejected with PARENT_MISSING
+        Path floorFile = Files.writeString(tmp.resolve("floor-file"), "not a directory");
+        SecretStore fileFloorStore = new SecretStore(floorFile.resolve("secrets"), floorFile, new SystemProcessUser());
+        assertThatThrownBy(() -> fileFloorStore.check(NAME))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.PARENT_MISSING);
+                    assertThat(failure.arguments()).containsExactly(floorFile.toString());
+                });
+    }
+
+    @Test
+    @DisplayName("store rejects unpaired surrogates and load rejects invalid utf8 and missing directories or files")
+    void encodingAndMissingFileFailures() throws IOException {
+        assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
+        Path directory = tmp.resolve("secrets");
+        SecretStore store = new SecretStore(directory, tmp, new SystemProcessUser());
+
+        // load when directory itself does not exist
+        assertThatThrownBy(() -> store.load(NAME))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
+                    assertThat(failure.arguments()).containsExactly(directory.toString(), "NoSuchFileException");
+                });
+
+        Path file = store.store(NAME, "original-value".toCharArray());
+
+        // store rejects unpaired surrogate without modifying existing file or leaving temp files
+        assertThatThrownBy(() -> store.store(NAME, new char[] {'a', '\ud800', 'b'}))
+                .isInstanceOfSatisfying(FailureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(ErrorCode.INVALID_ENCODING));
+        assertThat(Files.readString(file)).isEqualTo("original-value");
+        assertThat(names(directory)).containsExactly(NAME.value());
+
+        // load rejects missing secret file inside an existing directory
+        SecretName absent = new SecretName("ledger.mcp.token");
+        assertThatThrownBy(() -> store.load(absent))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
+                    assertThat(failure.arguments()).containsExactly(directory.toString(), "NoSuchFileException");
+                });
+
+        // load rejects malformed UTF-8 bytes
+        Files.write(file, new byte[] {(byte) 0xFF, (byte) 0xFE, (byte) 0x80});
+        assertThatThrownBy(() -> store.load(NAME))
+                .isInstanceOfSatisfying(FailureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(ErrorCode.INVALID_ENCODING));
+    }
+
+    @Test
+    @DisplayName("process user lookup io failure during protection selection wraps as IO_FAILED")
+    void protectionSelectionIoFailureWrapsAsIoFailed() {
+        assumeTrue(FileKind.of(tmp.getFileSystem()) == FileKind.ACL,
+                "ACL file system invokes ProcessUser during protection selection");
+        Path directory = tmp.resolve("secrets");
+        ProcessUser failingUser = fileSystem -> {
+            throw new IOException("user lookup failed");
+        };
+        SecretStore store = new SecretStore(directory, tmp, failingUser);
+
+        assertThatThrownBy(() -> store.check(NAME))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
+                    assertThat(failure.arguments()).containsExactly(directory.toString(), "IOException");
+                });
+        assertThatThrownBy(() -> store.store(NAME, "value".toCharArray()))
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ErrorCode.IO_FAILED);
+                    assertThat(failure.arguments()).containsExactly(directory.toString(), "IOException");
+                });
+    }
+}

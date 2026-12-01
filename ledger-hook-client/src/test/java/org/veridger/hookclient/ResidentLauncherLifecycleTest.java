@@ -1,0 +1,477 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hookclient;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.ProcessAccount;
+
+/** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
+class ResidentLauncherLifecycleTest {
+
+    private static final String SECRET = ResidentAddress.newSecret();
+
+    private static Path currentJavaExecutable() {
+        return Path.of(ProcessHandle.current().info().command().orElseThrow());
+    }
+
+    private static ClientEnvironment env(Path home, Path tmp, Path clientJar, Path keyDir) {
+        return new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
+                keyDir.toString(), currentJavaExecutable(), tmp, clientJar);
+    }
+
+    private static Path createInvalidJars(Path dir, String residentBody) throws IOException {
+        Path clientJar = dir.resolve("ledger-hook-client.jar");
+        Path residentJar = dir.resolve(ResidentJar.FILE_NAME);
+        Files.writeString(clientJar, "client-jar-placeholder", StandardCharsets.UTF_8);
+        Files.writeString(residentJar, residentBody, StandardCharsets.UTF_8);
+        return clientJar;
+    }
+
+    private static Path createStubJar(Path dir, Class<?> mainClass) throws IOException {
+        Path clientJar = dir.resolve("ledger-hook-client.jar");
+        Path residentJar = dir.resolve(ResidentJar.FILE_NAME);
+        Files.writeString(clientJar, "client-jar-placeholder", StandardCharsets.UTF_8);
+
+        String entryName = mainClass.getName().replace('.', '/') + ".class";
+        byte[] bytecode;
+        try (InputStream in = mainClass.getClassLoader().getResourceAsStream(entryName)) {
+            assertThat(in).as("compiled class bytes for " + entryName).isNotNull();
+            bytecode = in.readAllBytes();
+        }
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, mainClass.getName());
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(residentJar), manifest)) {
+            jar.putNextEntry(new JarEntry(entryName));
+            jar.write(bytecode);
+            jar.closeEntry();
+        }
+        return clientJar;
+    }
+
+    private static Process startSleeper(long millis) throws IOException {
+        return new ProcessBuilder(
+                currentJavaExecutable().toString(),
+                "-XX:+UseSerialGC",
+                "-Xmx64m",
+                "-cp", System.getProperty("java.class.path"),
+                SleepingTarget.class.getName(),
+                Long.toString(millis))
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .start();
+    }
+
+    private static long startMillisOf(Process process) {
+        return process.info().startInstant().map(Instant::toEpochMilli).orElse(0L);
+    }
+
+    private static int unusedLoopbackPort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
+    }
+
+    private static void terminatePid(long pid) {
+        ProcessHandle.of(pid).ifPresent(handle -> {
+            handle.destroyForcibly();
+            handle.onExit().join();
+        });
+    }
+
+    @Test
+    @DisplayName("detached wraps the resident command with sh -c and the POSIX detach script")
+    void detachedBuildsExpectedShellInvocation() {
+        List<String> command = List.of("/usr/bin/java", "-jar", "/opt/ledger-hook-resident.jar", "start");
+        assertThat(ResidentLauncher.detached(command)).containsExactly(
+                "/bin/sh", "-c", ResidentLauncher.DETACH_SCRIPT, "sh",
+                "/usr/bin/java", "-jar", "/opt/ledger-hook-resident.jar", "start");
+    }
+
+    @Test
+    @DisplayName("ensureRunning wraps state directory IOException in ResidentException")
+    void ensureRunningWrapsIoExceptionInResidentException(@TempDir Path dir) throws IOException {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createInvalidJars(dir, "placeholder");
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+
+        Path blockingFile = Files.writeString(dir.resolve("not-a-directory"), "x", StandardCharsets.UTF_8);
+        StateFolder state = new StateFolder(blockingFile);
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 1000), processes, addressFile);
+
+        assertThatThrownBy(() -> launcher.ensureRunning(1000))
+                .isInstanceOf(ResidentException.class)
+                .hasMessageContaining("cannot be started")
+                .hasCauseInstanceOf(FileAlreadyExistsException.class);
+    }
+
+    @Test
+    @DisplayName("ensureRunning spawns a runnable resident jar and returns its address once published")
+    void ensureRunningSpawnsAndReturnsPublishedAddress(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createStubJar(dir, ReadyResidentStub.class);
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
+
+        ResidentAddress started = launcher.ensureRunning(10_000);
+        try {
+            assertThat(started.port()).isEqualTo(54321);
+            assertThat(started.build()).isEqualTo(jar.build());
+            assertThat(started.pid()).isNotEqualTo(ProcessHandle.current().pid());
+            assertThat(processes.isLive(started)).isTrue();
+        } finally {
+            terminatePid(started.pid());
+        }
+    }
+
+    @Test
+    @DisplayName("ensureRunning times out with a clear error when a live spawned resident never publishes its address")
+    void ensureRunningTimesOutWhenSpawnedResidentNeverBecomesReady(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createStubJar(dir, SlowResidentStub.class);
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
+
+        try {
+            assertThatThrownBy(() -> launcher.ensureRunning(150))
+                    .isInstanceOf(ResidentException.class)
+                    .hasMessageContaining("did not get ready in time");
+        } finally {
+            Path pidMarker = state.directory().resolve("slow.pid");
+            long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!Files.isRegularFile(pidMarker) && System.nanoTime() < waitDeadline) {
+                Thread.sleep(25L);
+            }
+            if (Files.isRegularFile(pidMarker)) {
+                String text = Files.readString(pidMarker, StandardCharsets.UTF_8).strip();
+                if (!text.isEmpty()) {
+                    terminatePid(Long.parseLong(text));
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ensureRunning retires an older build via /stop and starts the new build")
+    void ensureRunningRetiresOlderBuildGracefullyAndStartsReplacement(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createStubJar(dir, ReadyResidentStub.class);
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        files.createDirectories(state.directory());
+
+        Process oldChild = startSleeper(30_000L);
+        AtomicBoolean stopCalled = new AtomicBoolean();
+        HttpServer stopServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        stopServer.createContext("/stop", exchange -> {
+            try (exchange) {
+                stopCalled.set(true);
+                exchange.sendResponseHeaders(200, -1);
+            }
+            oldChild.destroyForcibly();
+        });
+        stopServer.start();
+        ResidentAddress replacement = null;
+        try {
+            ResidentAddress oldAddress = new ResidentAddress(stopServer.getAddress().getPort(),
+                    oldChild.pid(), startMillisOf(oldChild), "old-build-v0", SECRET);
+            addressFile.write(oldAddress, files);
+
+            ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                    new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
+            replacement = launcher.ensureRunning(10_000);
+
+            assertThat(stopCalled).isTrue();
+            assertThat(oldChild.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(oldChild.isAlive()).isFalse();
+            assertThat(replacement.build()).isEqualTo(jar.build());
+            assertThat(replacement.pid()).isNotEqualTo(oldChild.pid());
+        } finally {
+            stopServer.stop(0);
+            oldChild.destroyForcibly();
+            oldChild.waitFor(5, TimeUnit.SECONDS);
+            if (replacement != null) {
+                terminatePid(replacement.pid());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ensureRunning forcibly destroys an older build that acknowledges /stop without exiting")
+    void ensureRunningForceDestroysStubbornOlderBuild(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createInvalidJars(dir, "not-a-jar");
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        files.createDirectories(state.directory());
+
+        Process stubborn = startSleeper(30_000L);
+        AtomicBoolean stopCalled = new AtomicBoolean();
+        HttpServer stopServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        stopServer.createContext("/stop", exchange -> {
+            try (exchange) {
+                stopCalled.set(true);
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        stopServer.start();
+        try {
+            ResidentAddress oldAddress = new ResidentAddress(stopServer.getAddress().getPort(),
+                    stubborn.pid(), startMillisOf(stubborn), "stubborn-old-build", SECRET);
+            addressFile.write(oldAddress, files);
+
+            ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                    new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
+
+            assertThatThrownBy(() -> launcher.ensureRunning(15_000))
+                    .isInstanceOf(ResidentException.class)
+                    .hasMessageContaining("ended while starting");
+            assertThat(stopCalled).isTrue();
+            assertThat(stubborn.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(stubborn.isAlive()).isFalse();
+            assertThat(state.addressFile()).doesNotExist();
+        } finally {
+            stopServer.stop(0);
+            stubborn.destroyForcibly();
+            stubborn.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("ensureRunning forcibly destroys an older build when /stop fails with ResidentException")
+    void ensureRunningForceDestroysUnreachableOlderBuild(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createInvalidJars(dir, "not-a-jar");
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        files.createDirectories(state.directory());
+
+        Process unreachable = startSleeper(30_000L);
+        try {
+            ResidentAddress oldAddress = new ResidentAddress(unusedLoopbackPort(),
+                    unreachable.pid(), startMillisOf(unreachable), "unreachable-old-build", SECRET);
+            addressFile.write(oldAddress, files);
+
+            ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                    new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
+
+            assertThatThrownBy(() -> launcher.ensureRunning(5_000))
+                    .isInstanceOf(ResidentException.class)
+                    .hasMessageContaining("ended while starting");
+            assertThat(unreachable.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(unreachable.isAlive()).isFalse();
+            assertThat(state.addressFile()).doesNotExist();
+        } finally {
+            unreachable.destroyForcibly();
+            unreachable.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("awaitGone waits until a short-lived process exits and propagates thread interruption as ResidentException")
+    void awaitGoneWaitsForExitAndHandlesInterruption(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createInvalidJars(dir, "placeholder");
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 1000), processes, addressFile);
+
+        Process shortLived = startSleeper(120L);
+        try {
+            ResidentAddress childAddress = new ResidentAddress(12345, shortLived.pid(),
+                    startMillisOf(shortLived), jar.build(), SECRET);
+            launcher.awaitGone(childAddress);
+            assertThat(shortLived.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(shortLived.isAlive()).isFalse();
+        } finally {
+            shortLived.destroyForcibly();
+            shortLived.waitFor(5, TimeUnit.SECONDS);
+        }
+
+        ResidentAddress self = new ResidentAddress(12345, ProcessHandle.current().pid(),
+                processes.startOfCurrent(), jar.build(), SECRET);
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> launcher.awaitGone(self))
+                    .isInstanceOf(ResidentException.class)
+                    .hasMessageContaining("interrupted")
+                    .hasCauseInstanceOf(InterruptedException.class);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    @DisplayName("ensureRunning waits while another starter holds the startup lock and returns the address it publishes")
+    void ensureRunningReturnsAddressPublishedByLockHolder(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createInvalidJars(dir, "placeholder");
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        files.createDirectories(state.directory());
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
+                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 1000), processes, addressFile);
+
+        ResidentAddress published = new ResidentAddress(54322, ProcessHandle.current().pid(),
+                processes.startOfCurrent(), jar.build(), SECRET);
+        CountDownLatch lockHeld = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> starter = pool.submit(() -> {
+                try (FileChannel channel = FileChannel.open(state.startupLock(),
+                        StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                        FileLock lock = channel.lock()) {
+                    assertThat(lock.isValid()).isTrue();
+                    lockHeld.countDown();
+                    Thread.sleep(100L);
+                    addressFile.write(published, files);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                } catch (IOException failure) {
+                    throw new IllegalStateException(failure);
+                }
+            });
+            assertThat(lockHeld.await(5, TimeUnit.SECONDS)).isTrue();
+
+            ResidentAddress found = launcher.ensureRunning(3_000);
+            assertThat(found).isEqualTo(published);
+            starter.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    /** Minimal sleeping target process for retirement and liveness tests. */
+    public static final class SleepingTarget {
+
+        public static void main(String[] args) throws InterruptedException {
+            long millis = args.length > 0 ? Long.parseLong(args[0]) : 30_000L;
+            Thread.sleep(millis);
+        }
+    }
+
+    /** Minimal executable JAR main class that writes a valid resident address file and stays alive. */
+    public static final class ReadyResidentStub {
+
+        public static void main(String[] args) throws IOException, InterruptedException {
+            Path stateDir = Path.of(args[1]);
+            String build = args[2];
+            long pid = ProcessHandle.current().pid();
+            long start = ProcessHandle.current().info().startInstant().map(Instant::toEpochMilli).orElse(0L);
+            byte[] secretBytes = new byte[32];
+            new SecureRandom().nextBytes(secretBytes);
+            String secret = Base64.getUrlEncoder().withoutPadding().encodeToString(secretBytes);
+            String body = "port=54321\npid=" + pid + "\nprocessStart=" + start
+                    + "\nbuild=" + build + "\nsecret=" + secret + "\n";
+            Path tmp = stateDir.resolve("address.tmp-" + pid);
+            Files.writeString(tmp, body, StandardCharsets.UTF_8);
+            Files.move(tmp, stateDir.resolve("address"),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            Thread.sleep(15_000L);
+        }
+    }
+
+    /** Minimal executable JAR main class that stays alive without writing an address file. */
+    public static final class SlowResidentStub {
+
+        public static void main(String[] args) throws IOException, InterruptedException {
+            Path stateDir = Path.of(args[1]);
+            long pid = ProcessHandle.current().pid();
+            Path tmp = stateDir.resolve("slow.pid.tmp-" + pid);
+            Files.writeString(tmp, Long.toString(pid), StandardCharsets.UTF_8);
+            Files.move(tmp, stateDir.resolve("slow.pid"),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            Thread.sleep(10_000L);
+        }
+    }
+}

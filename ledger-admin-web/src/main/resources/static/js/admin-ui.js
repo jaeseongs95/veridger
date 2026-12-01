@@ -418,6 +418,7 @@ function initializeAdminPage() {
       setField("edit-project-version", trigger.dataset.version);
       setField("edit-project-name", trigger.dataset.name);
       setField("edit-project-description", trigger.dataset.description);
+      setField("edit-project-active", trigger.dataset.active || "true");
       const error = dialog.querySelector("[data-project-edit-error]");
       if (error) { error.hidden = true; }
     }
@@ -614,7 +615,7 @@ function initializeAdminPage() {
     openModal(dialog, null);
   });
 
-  // 10. Generic Table Search (Projects) — Korean IME-safe
+  // 10. Generic Table Search (Projects) & Active Filter Switch — Korean IME-safe
   document.querySelectorAll("[data-table-search]").forEach((input) => {
     const targetId = input.dataset.tableSearch;
     const tbody = targetId ? document.getElementById(targetId) : null;
@@ -624,15 +625,21 @@ function initializeAdminPage() {
     const countEl = document.querySelector('[data-search-count="' + targetId + '"]');
     const emptyEl = document.getElementById(targetId + "-empty");
     const resetBtn = document.querySelector('[data-search-reset="' + targetId + '"]');
+    const activeFilter = document.querySelector('[data-project-active-filter="' + targetId + '"]');
     let composing = false;
 
     function applyTableSearch() {
       listFilterValues.set(input.id, input.value);
+      if (activeFilter && activeFilter.id) {
+        listFilterValues.set(activeFilter.id, String(activeFilter.checked));
+      }
       const q = input.value.trim().toLowerCase();
+      const activeOnly = activeFilter ? activeFilter.checked : false;
       let visible = 0;
       rows.forEach((row) => {
         const text = (row.dataset.searchText || row.textContent || "").toLowerCase();
-        const show = !q || text.includes(q);
+        const isActive = row.dataset.projectActive !== "false";
+        const show = (!activeOnly || isActive) && (!q || text.includes(q));
         row.hidden = !show;
         if (show) { visible += 1; }
       });
@@ -642,13 +649,20 @@ function initializeAdminPage() {
     }
 
     input.value = listFilterValues.get(input.id) ?? input.value;
+    if (activeFilter && activeFilter.id && listFilterValues.has(activeFilter.id)) {
+      activeFilter.checked = listFilterValues.get(activeFilter.id) === "true";
+    }
     applyTableSearch();
     input.addEventListener("compositionstart", () => { composing = true; });
     input.addEventListener("compositionend", () => { composing = false; applyTableSearch(); });
     input.addEventListener("input", () => { if (!composing) { applyTableSearch(); } });
+    if (activeFilter) {
+      activeFilter.addEventListener("change", applyTableSearch);
+    }
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
         input.value = "";
+        if (activeFilter) { activeFilter.checked = false; }
         applyTableSearch();
         input.focus();
       });

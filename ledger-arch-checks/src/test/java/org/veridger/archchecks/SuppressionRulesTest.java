@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -25,26 +24,10 @@ import org.junit.jupiter.api.Test;
  * ignore setting, no compiler switch that turns a lint category off.
  *
  * <p>{@code @SuppressWarnings} is kept in the source only (retention SOURCE), so the byte code cannot show it: the rules read
- * the text of the files. The one exception is the restricted-method category of javac ({@code [restricted]}: a wrong function
- * signature, structure layout or memory lifetime can crash the JVM), which the JDK gives no way to acknowledge except the
- * annotation (javac 25 has no {@code --enable-native-access} option, and no {@code -Xlint} switch is allowed, not even
- * {@code -Xlint:-restricted}, because it switches the check off for a whole compilation). The acknowledgement is allowed only where
- * a native function is linked: the three classes below are listed by path (so a fourth one fails), the annotation of each is on its
- * nested class {@code Functions} and on nothing else, and the restricted methods are called nowhere but in the body of that class.
+ * the text of the files. Zero suppressing annotations are allowed anywhere in the repository, including
+ * {@code @SuppressWarnings("restricted")} on any outer class, nested class, method, or field.
  */
 class SuppressionRulesTest {
-
-    /** The annotation that acknowledges the restricted methods; it is allowed in the three sources that link a native function. */
-    private static final String RESTRICTED_ANNOTATION = "@SuppressWarnings(\"restricted\")";
-
-    /** The sources that link a native function with the foreign function API: the annotation of each (on its {@code Functions}). */
-    private static final Map<String, String> RESTRICTED_ANNOTATIONS = Map.of(
-            "ledger-files/src/main/java/org/veridger/files/WindowsAccountNames.java", RESTRICTED_ANNOTATION,
-            "ledger-hook-client/src/main/java/org/veridger/hookclient/WindowsIsolatedProcess.java", RESTRICTED_ANNOTATION,
-            "ledger-cli/src/test/java/org/veridger/cli/support/WindowsEffectiveRights.java", RESTRICTED_ANNOTATION);
-
-    /** What the annotation of each of those sources is put on. */
-    private static final String RESTRICTED_TARGET = "nested class Functions";
 
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv", "build",
             "node_modules", "out");
@@ -66,9 +49,6 @@ class SuppressionRulesTest {
     private static final Pattern NOT_CODE = Pattern.compile(
             "\"\"\"[\\s\\S]*?\"\"\"|/\\*[\\s\\S]*?\\*/|//[^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])+'");
     private static final Pattern SUPPRESSING_ANNOTATION = Pattern.compile("@Suppress\\w*");
-    private static final Pattern TYPE_DECLARATION = Pattern.compile(
-            "\\s*((?:(?:private|protected|public|static|final|abstract|sealed)\\s+)*)(class|interface|enum|record)\\s+(\\w+)");
-    private static final Pattern FUNCTIONS_CLASS = Pattern.compile("\\bclass\\s+Functions\\b[^{;]*\\{");
 
     /** The restricted methods of the foreign function API and the library loading of the JDK (JEP 454, "Restricted methods"). */
     private static final Pattern RESTRICTED_CALL = Pattern.compile("\\blibraryLookup\\s*\\(|\\.\\s*downcallHandle\\s*\\("
@@ -88,7 +68,7 @@ class SuppressionRulesTest {
                         return false;
                     }
                 }
-                return Files.isRegularFile(path) && !path.getFileName().toString().equals("SuppressionRulesTest.java");
+                return Files.isRegularFile(path) && !"SuppressionRulesTest.java".equals(path.getFileName().toString());
             }).filter(path -> {
                 String name = path.getFileName().toString();
                 int dot = name.lastIndexOf('.');
@@ -123,69 +103,20 @@ class SuppressionRulesTest {
     }
 
     /**
-     * What the single {@code @SuppressWarnings("restricted")} of the source is put on: {@code "nested class Functions"}, the name of
-     * another type ({@code "class Name"}), {@code "member"} for a field, a method or a statement, or {@code ""} when the source has
-     * none, another suppressing annotation, or more than one.
-     */
-    static String restrictedTarget(String source) {
-        Matcher annotation = SUPPRESSING_ANNOTATION.matcher(code(source));
-        int count = 0;
-        int at = -1;
-        while (annotation.find()) {
-            count++;
-            at = annotation.start();
-        }
-        if (count != 1 || !source.startsWith(RESTRICTED_ANNOTATION, at)) {
-            return "";
-        }
-        Matcher declaration = TYPE_DECLARATION.matcher(code(source));
-        declaration.region(at + RESTRICTED_ANNOTATION.length(), source.length());
-        if (!declaration.lookingAt()) {
-            return "member";
-        }
-        String nested = declaration.group(1).contains("static") ? "nested " : "";
-        return nested + declaration.group(2) + " " + declaration.group(3);
-    }
-
-    /**
      * The restricted methods that the code calls ({@code libraryLookup}, {@code downcallHandle}, {@code upcallStub},
-     * {@code reinterpret}, {@code System.load}, {@code System.loadLibrary}, {@code Runtime.getRuntime().load}), outside the body of
-     * the nested class {@code Functions} when {@code allowedInFunctions} is set, anywhere when it is not.
+     * {@code reinterpret}, {@code System.load}, {@code System.loadLibrary}, {@code Runtime.getRuntime().load}).
      */
-    static List<String> restrictedCalls(String source, boolean allowedInFunctions) {
-        String code = code(source);
-        int from = -1;
-        int to = -1;
-        Matcher functions = FUNCTIONS_CLASS.matcher(code);
-        if (allowedInFunctions && functions.find()) {
-            from = functions.end() - 1;
-            to = closingBrace(code, from);
-        }
+    static List<String> restrictedCalls(String source) {
         List<String> found = new ArrayList<>();
-        Matcher call = RESTRICTED_CALL.matcher(code);
+        Matcher call = RESTRICTED_CALL.matcher(code(source));
         while (call.find()) {
-            if (call.start() < from || call.start() > to) {
-                found.add(call.group().strip());
-            }
+            found.add(call.group().strip());
         }
         return found;
     }
 
-    /** The index of the brace that closes the one at {@code open} (the code has no brace in a comment or a literal). */
-    private static int closingBrace(String code, int open) {
-        int depth = 0;
-        for (int i = open; i < code.length(); i++) {
-            if (code.charAt(i) == '{') {
-                depth++;
-            } else if (code.charAt(i) == '}' && --depth == 0) {
-                return i;
-            }
-        }
-        return code.length() - 1;
-    }
-
     @Test
-    @DisplayName("I0129-01: no source has @SuppressWarnings or another suppressing annotation; only the three restricted-method annotations that javac 25 gives no other way to acknowledge are left")
+    @DisplayName("I0129-01: no source in the repository has @SuppressWarnings or another suppressing annotation")
     void noSuppressingAnnotation() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
@@ -194,18 +125,10 @@ class SuppressionRulesTest {
             if (!name.endsWith(".java") && !name.endsWith(".kt") && !name.endsWith(".kts")) {
                 continue;
             }
-            String text = read(file);
-            List<String> annotations = suppressingAnnotations(text);
             String path = relative(root, file);
-            String allowed = RESTRICTED_ANNOTATIONS.get(path);
-            if (allowed != null && annotations.size() == 1 && text.contains(allowed)) {
-                continue;
-            }
-            annotations.forEach(annotation -> problems.add(path + ": " + annotation));
+            suppressingAnnotations(read(file)).forEach(annotation -> problems.add(path + ": " + annotation));
         }
         assertThat(problems).as("a suppressing annotation hides a finding; repair the cause").isEmpty();
-        assertThat(RESTRICTED_ANNOTATIONS.keySet()).as("the listed sources still exist")
-                .allSatisfy(path -> assertThat(root.resolve(path)).isRegularFile());
     }
 
     @Test
@@ -262,60 +185,49 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-05: the scan reads code and not comments or literals, so it finds an annotation and misses a word in a comment or a string")
+    @DisplayName("I0129-05: the scan reads code and not comments or literals, so it finds any suppressing annotation (including restricted on class, method, or nested class) and misses a word in a comment or a string")
     void scanTellsCodeFromText() {
         String source = """
                 // @SuppressWarnings("a") in a comment
                 /* @SuppressFBWarnings in a block */
+                @SuppressWarnings("restricted")
                 class A {
                     String s = "@SuppressWarnings(\\"b\\")";
                     char c = '@';
                     String t = \"\"\"
-                            @SuppressWarnings
+                            @SuppressWarnings("restricted")
                             \"\"\";
                     @SuppressWarnings("unchecked")
                     void m() {
                     }
+                    @SuppressWarnings("restricted")
+                    void r() {
+                    }
                     @SuppressFBWarnings(value = "X")
                     void n() {
+                    }
+                    @SuppressWarnings("restricted")
+                    private static final class Functions {
                     }
                 }
                 """;
 
-        assertThat(suppressingAnnotations(source)).containsExactly("@SuppressWarnings", "@SuppressFBWarnings");
+        assertThat(suppressingAnnotations(source)).containsExactly("@SuppressWarnings", "@SuppressWarnings",
+                "@SuppressWarnings", "@SuppressFBWarnings", "@SuppressWarnings");
+        assertThat(suppressingAnnotations("@SuppressWarnings(\"restricted\")\nfinal class WindowsAccountNames {}"))
+                .containsExactly("@SuppressWarnings");
+        assertThat(suppressingAnnotations("class A {\n@SuppressWarnings(\"restricted\")\nvoid m() {}\n}"))
+                .containsExactly("@SuppressWarnings");
+        assertThat(suppressingAnnotations(
+                "class A {\n@SuppressWarnings(\"restricted\")\nprivate static final class Functions {}\n}"))
+                .containsExactly("@SuppressWarnings");
         assertThat(code("String url = \"http://x\"; // @Suppress")).doesNotContain("Suppress");
         assertThat(suppressingAnnotations("class B { @Override void m() {} }")).isEmpty();
     }
 
     @Test
-    @DisplayName("I0129-14: the restricted-method annotation of each of the three classes is on its nested class Functions, not on the outer class, a method or a field, so a restricted call added elsewhere in the class still warns")
-    void restrictedAnnotationIsOnFunctionsOnly() {
-        Path root = BuildScriptRulesTest.repoRoot();
-
-        assertThat(RESTRICTED_ANNOTATIONS).hasSize(3);
-        for (String path : RESTRICTED_ANNOTATIONS.keySet()) {
-            assertThat(restrictedTarget(read(root.resolve(path)))).as(path).isEqualTo(RESTRICTED_TARGET);
-        }
-    }
-
-    @Test
-    @DisplayName("I0129-15: the scan of the annotation target tells the nested class Functions from the outer class, a method, a field, a second annotation and a comment")
-    void restrictedTargetScanTellsTheTargets() {
-        assertThat(restrictedTarget("class A {\n" + RESTRICTED_ANNOTATION + "\nprivate static final class Functions {}\n}"))
-                .isEqualTo("nested class Functions");
-        assertThat(restrictedTarget(RESTRICTED_ANNOTATION + "\nfinal class WindowsAccountNames {}"))
-                .isEqualTo("class WindowsAccountNames");
-        assertThat(restrictedTarget("class A {\n" + RESTRICTED_ANNOTATION + "\nvoid m() {}\n}")).isEqualTo("member");
-        assertThat(restrictedTarget("class A {\n" + RESTRICTED_ANNOTATION + "\nstatic int f = 1;\n}")).isEqualTo("member");
-        assertThat(restrictedTarget("class A {\n" + RESTRICTED_ANNOTATION + "\nstatic class Functions {}\n"
-                + "@SuppressWarnings(\"unchecked\") void m() {}\n}")).isEmpty();
-        assertThat(restrictedTarget("class A {\n@SuppressWarnings(\"unchecked\")\nstatic class Functions {}\n}")).isEmpty();
-        assertThat(restrictedTarget("class A {\n// " + RESTRICTED_ANNOTATION + " static class Functions {}\n}")).isEmpty();
-    }
-
-    @Test
-    @DisplayName("I0129-16: no source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load) outside the body of the nested class Functions of the three listed classes")
-    void restrictedMethodsAreCalledInFunctionsOnly() {
+    @DisplayName("I0129-16: no source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load)")
+    void noRestrictedMethodCalls() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
         for (Path file : textFiles()) {
@@ -324,15 +236,14 @@ class SuppressionRulesTest {
                 continue;
             }
             String path = relative(root, file);
-            restrictedCalls(read(file), RESTRICTED_ANNOTATIONS.containsKey(path)).forEach(call -> problems.add(path + ": " + call));
+            restrictedCalls(read(file)).forEach(call -> problems.add(path + ": " + call));
         }
-        assertThat(problems).as("a restricted method outside Functions is a native call that nothing has acknowledged").isEmpty();
-        assertThat(RESTRICTED_ANNOTATIONS.keySet()).as("each of the three links its functions inside Functions")
-                .allSatisfy(path -> assertThat(restrictedCalls(read(root.resolve(path)), false)).as(path).isNotEmpty());
+        assertThat(problems).as("restricted native calls require @SuppressWarnings(\"restricted\") or -Xlint:-restricted and are banned")
+                .isEmpty();
     }
 
     @Test
-    @DisplayName("I0129-17: the scan of the restricted calls finds each method outside Functions, and misses a word in a comment or a string and a call inside Functions")
+    @DisplayName("I0129-17: the scan of the restricted calls finds each restricted method anywhere in code and misses comments or strings")
     void restrictedCallScanFindsTheCalls() {
         String source = """
                 // SymbolLookup.libraryLookup("x", arena) in a comment
@@ -354,16 +265,12 @@ class SuppressionRulesTest {
                             linker.downcallHandle(address, descriptor);
                         }
                     }
-                    void after() {
-                        segment.reinterpret(16);
-                    }
                 }
                 """;
 
-        assertThat(restrictedCalls(source, true)).containsExactly("libraryLookup(", ".downcallHandle(", ".upcallStub(",
+        assertThat(restrictedCalls(source)).containsExactly("libraryLookup(", ".downcallHandle(", ".upcallStub(",
                 ".reinterpret(", "System.load(", "System.loadLibrary(", "Runtime.getRuntime().load(",
-                "Runtime.getRuntime().loadLibrary(", ".reinterpret(");
-        assertThat(restrictedCalls(source, false)).hasSize(11);
-        assertThat(restrictedCalls("class B { void m() { Path.of(\"a\").toString(); } }", true)).isEmpty();
+                "Runtime.getRuntime().loadLibrary(", "libraryLookup(", ".downcallHandle(");
+        assertThat(restrictedCalls("class B { void m() { Path.of(\"a\").toString(); } }")).isEmpty();
     }
 }

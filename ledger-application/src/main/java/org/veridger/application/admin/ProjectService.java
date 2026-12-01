@@ -44,7 +44,15 @@ public class ProjectService {
     public record RenameCommand(String id, String displayName, @NotNull(message = "{reason.REQUIRED}") Long version) {
     }
 
-    public record EditCommand(String id, String displayName, String title,
+    public record EditCommand(String id, String displayName, String title, Boolean active,
+            @NotNull(message = "{reason.REQUIRED}") Long version) {
+
+        public EditCommand(String id, String displayName, String title, Long version) {
+            this(id, displayName, title, null, version);
+        }
+    }
+
+    public record ActiveCommand(String id, @NotNull(message = "{reason.REQUIRED}") Boolean active,
             @NotNull(message = "{reason.REQUIRED}") Long version) {
     }
 
@@ -80,7 +88,7 @@ public class ProjectService {
         Project current = projects.findById(id)
                 .filter(project -> Objects.equals(project.id(), id))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        update(current, name, current.title(), command.version(), actor, OwnerAction.PROJECT_RENAMED);
+        update(current, name, current.title(), current.isActive(), command.version(), actor, OwnerAction.PROJECT_RENAMED);
     }
 
     public void edit(@Valid EditCommand command, OwnerIdentity actor) {
@@ -89,20 +97,37 @@ public class ProjectService {
         String title = TextRule.PROJECT_TITLE.required(command.title());
         Project current = projects.findById(id)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        update(current, name, title, command.version(), actor, OwnerAction.PROJECT_EDITED);
+        boolean nextActive = command.active() == null ? current.isActive() : command.active();
+        update(current, name, title, nextActive, command.version(), actor, OwnerAction.PROJECT_EDITED);
     }
 
-    private void update(Project current, String name, String title, long version, OwnerIdentity actor,
-            OwnerAction action) {
-        ProjectId id = current.id();
-        if (Objects.equals(name, current.displayName()) && Objects.equals(title, current.title())) {
+    public void setActive(@Valid ActiveCommand command, OwnerIdentity actor) {
+        ProjectId id = ProjectId.of(command.id());
+        Project current = projects.findById(id)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
+        boolean nextActive = command.active();
+        if (nextActive == current.isActive()) {
             return;
         }
-        if (!projects.edit(id, name, title, version)) {
+        if (!projects.setActive(id, nextActive ? 1 : 0, command.version())) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
-        audit.record(actor, action, id.value(), action == OwnerAction.PROJECT_RENAMED ? name
-                : "name=" + name + ", description=" + title);
+        audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "active=" + nextActive);
+    }
+
+    private void update(Project current, String name, String title, boolean active, long version, OwnerIdentity actor,
+            OwnerAction action) {
+        ProjectId id = current.id();
+        if (Objects.equals(name, current.displayName()) && Objects.equals(title, current.title())
+                && active == current.isActive()) {
+            return;
+        }
+        if (!projects.edit(id, name, title, active ? 1 : 0, version)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+        }
+        String detail = action == OwnerAction.PROJECT_RENAMED ? name
+                : "name=" + name + ", description=" + title + ", active=" + active;
+        audit.record(actor, action, id.value(), detail);
     }
 
     @Transactional(readOnly = true)

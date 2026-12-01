@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.beans.PropertyEditor;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+
+/**
+ * Verifies {@link HttpErrorCode} status mapping and every representation, recovery, binding, and internal-error
+ * branch of {@link AdminHttpExceptionAdvice}.
+ */
+class HttpErrorAndExceptionAdviceTest {
+
+    private static final UUID FIXED_TRACE = UUID.fromString("00000000-0000-4000-8000-000000000042");
+
+    private static AdminHttpExceptionAdvice advice() {
+        StaticMessageSource messages = new StaticMessageSource();
+        messages.addMessage("form.error.summary", Locale.ENGLISH, "Check the highlighted fields.");
+        messages.addMessage("form.error.code.REQUIRED", Locale.ENGLISH, "Enter a code.");
+        AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
+        AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
+        locales.setDefaultLocale(Locale.ENGLISH);
+        return new AdminHttpExceptionAdvice(problems, locales);
+    }
+
+    private static MockHttpServletRequest dispatcherRequest(String accept) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, Boolean.TRUE);
+        if (accept != null) {
+            request.addHeader(HttpHeaders.ACCEPT, accept);
+        }
+        return request;
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "400, VALIDATION_FAILED",
+            "403, HTTP_403",
+            "404, NOT_FOUND",
+            "405, HTTP_405",
+            "406, HTTP_406",
+            "413, HTTP_413",
+            "415, HTTP_415",
+            "500, HTTP_500",
+            "503, HTTP_503",
+            "418, HTTP_OTHER",
+            "429, HTTP_OTHER",
+            "502, HTTP_OTHER"
+    })
+    @DisplayName("HTTP error code maps standard Spring MVC status numbers and falls back to HTTP_OTHER")
+    void httpErrorCodeMapsEveryStatusAndDefault(int statusCode, HttpErrorCode expected) {
+        assertThat(HttpErrorCode.of(HttpStatusCode.valueOf(statusCode))).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("Exception advice binder trims text inputs and converts blank strings to null")
+    void adviceBinderTrimsTextAndConvertsBlankToNull() {
+        AdminHttpExceptionAdvice advice = advice();
+        WebDataBinder binder = new WebDataBinder(new Object());
+        advice.trimText(binder);
+
+        PropertyEditor editor = binder.findCustomEditor(String.class, null);
+        assertThat(editor).isNotNull();
+        editor.setAsText("  trimmed value  ");
+        assertThat(editor.getValue()).isEqualTo("trimmed value");
+        editor.setAsText("   ");
+        assertThat(editor.getValue()).isNull();
+    }
+
+    @Test
+    @DisplayName("Exception advice adds trace ids only for server infrastructure failures and handles integrity and unexpected errors")
+    void adviceTraceIdIntegrityAndUnexpectedHandlers() {
+        AdminHttpExceptionAdvice advice = advice();
+        MockHttpServletRequest jsonRequest = dispatcherRequest(MediaType.APPLICATION_JSON_VALUE);
+
+        ResponseEntity<?> driverInvalid = (ResponseEntity<?>) advice.ledger(
+                new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("bad")), jsonRequest);
+        assertThat(driverInvalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(((ProblemDetail) driverInvalid.getBody()).getProperties())
+                .containsEntry("code", "DRIVER_INVALID")
+                .doesNotContainKey("traceId");
+
+        ResponseEntity<?> driverMissing = (ResponseEntity<?>) advice.ledger(
+                new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()), jsonRequest);
+        assertThat(driverMissing.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(((ProblemDetail) driverMissing.getBody()).getProperties())
+                .containsEntry("code", "DRIVER_NOT_CONFIGURED")
+                .doesNotContainKey("traceId");
+
+        ResponseEntity<?> integrity = (ResponseEntity<?>) advice.integrity(
+                new DataIntegrityViolationException("duplicate key"), jsonRequest);
+        assertThat(integrity.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(integrity.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(((ProblemDetail) integrity.getBody()).getProperties())
+                .containsEntry("code", "INTEGRITY_VIOLATION")
+                .containsEntry("traceId", FIXED_TRACE.toString());
+
+        ResponseEntity<?> unexpected = (ResponseEntity<?>) advice.unexpected(
+                new IllegalStateException("internal boom"), jsonRequest);
+        assertThat(unexpected.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(((ProblemDetail) unexpected.getBody()).getProperties())
+                .containsEntry("code", "INTERNAL_ERROR")
+                .containsEntry("traceId", FIXED_TRACE.toString());
+    }
+
+    @Test
+    @DisplayName("Exception advice handleExceptionInternal adds missing codes, preserves existing properties, and passes non-problem bodies")
+    void adviceHandleExceptionInternalCoversProblemAndNonProblemBodies() {
+        AdminHttpExceptionAdvice advice = advice();
+        ServletWebRequest webRequest = new ServletWebRequest(dispatcherRequest(MediaType.APPLICATION_JSON_VALUE));
+
+        // Fresh ProblemDetail created by base class (properties == null) receives HttpErrorCode and problem+json
+        ResponseEntity<Object> created = advice.handleExceptionInternal(
+                new ErrorResponseException(HttpStatus.METHOD_NOT_ALLOWED), null, new HttpHeaders(),
+                HttpStatus.METHOD_NOT_ALLOWED, webRequest);
+        assertThat(created).isNotNull();
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(created.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(((ProblemDetail) created.getBody()).getProperties()).containsEntry("code", "HTTP_405");
+
+        // ProblemDetail that already carries properties is not overwritten
+        ProblemDetail existing = ProblemDetail.forStatus(HttpStatus.CONTENT_TOO_LARGE);
+        existing.setProperty("code", "PAYLOAD_TOO_LARGE");
+        ResponseEntity<Object> preserved = advice.handleExceptionInternal(
+                new IllegalArgumentException("too big"), existing, new HttpHeaders(),
+                HttpStatus.CONTENT_TOO_LARGE, webRequest);
+        assertThat(preserved).isNotNull();
+        assertThat(preserved.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(((ProblemDetail) preserved.getBody()).getProperties()).containsEntry("code", "PAYLOAD_TOO_LARGE");
+
+        // Non-ProblemDetail body is returned as-is
+        ResponseEntity<Object> plain = advice.handleExceptionInternal(
+                new IllegalArgumentException("plain"), "plain-body", new HttpHeaders(),
+                HttpStatus.BAD_REQUEST, webRequest);
+        assertThat(plain).isNotNull();
+        assertThat(plain.getBody()).isEqualTo("plain-body");
+    }
+
+    @Test
+    @DisplayName("Exception advice chooses JSON or HTML error views and applies form recovery field marking rules")
+    void adviceRenderNegotiationAndHtmlRecoveryBranches() {
+        AdminHttpExceptionAdvice advice = advice();
+
+        // Filter-level request without dispatcher attribute always returns problem+json even when Accept is text/html
+        MockHttpServletRequest beforeDispatcher = new MockHttpServletRequest();
+        beforeDispatcher.addHeader(HttpHeaders.ACCEPT, MediaType.TEXT_HTML_VALUE);
+        Object filterResult = advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
+                beforeDispatcher);
+        assertThat(filterResult).isInstanceOf(ResponseEntity.class);
+
+        // Malformed Accept header falls back cleanly to problem+json
+        MockHttpServletRequest malformedAccept = dispatcherRequest("not/a/valid/media;type");
+        Object malformedResult = advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
+                malformedAccept);
+        assertThat(malformedResult).isInstanceOf(ResponseEntity.class);
+
+        // Browser HTML navigation without recovery renders generic error view
+        MockHttpServletRequest htmlError = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        ModelAndView errorView = (ModelAndView) advice.unexpected(new IllegalStateException("boom"), htmlError);
+        assertThat(errorView.getViewName()).isEqualTo("error");
+        assertThat(errorView.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(errorView.getModel()).containsEntry("status", 500)
+                .containsEntry("code", "INTERNAL_ERROR")
+                .containsEntry("traceId", FIXED_TRACE.toString());
+
+        // 3-arg recoverHtml re-renders form for 4xx LookupException and ValidationException without fieldErrors
+        MockHttpServletRequest lookupRecoveryReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(lookupRecoveryReq, "projects", () -> Map.of("draft", "demo"));
+        ModelAndView lookupRecovery = (ModelAndView) advice.ledger(
+                new LookupException(LookupCode.NOT_FOUND, List.of("project", "demo")), lookupRecoveryReq);
+        assertThat(lookupRecovery.getViewName()).isEqualTo("projects");
+        assertThat(lookupRecovery.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(lookupRecovery.getModel()).containsEntry("draft", "demo")
+                .containsEntry("formErrorCode", "NOT_FOUND")
+                .doesNotContainKey("fieldErrors");
+
+        MockHttpServletRequest validationNoInputsReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(validationNoInputsReq, "projects", () -> Map.of("draft", "demo"));
+        ModelAndView validationNoInputs = (ModelAndView) advice.ledger(
+                ValidationException.invalid("code", ValidationReason.REQUIRED), validationNoInputsReq);
+        assertThat(validationNoInputs.getViewName()).isEqualTo("projects");
+        assertThat(validationNoInputs.getModel()).doesNotContainKey("fieldErrors");
+
+        // 4-arg recoverHtml marks inputs when every failed path is in inputs
+        MockHttpServletRequest markedReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(markedReq, "projects", () -> Map.of("draft", "demo"),
+                Map.of("code", "projectCode"));
+        ModelAndView markedView = (ModelAndView) advice.ledger(
+                ValidationException.invalid("code", ValidationReason.REQUIRED), markedReq);
+        assertThat(markedView.getViewName()).isEqualTo("projects");
+        assertThat(markedView.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(markedView.getModel()).containsEntry("firstErrorField", "projectCode")
+                .containsEntry("formErrorDetail", "Check the highlighted fields.");
+        assertThat(markedView.getModel().get("fieldErrors")).isEqualTo(Map.of("projectCode", "Enter a code."));
+
+        // 4-arg recoverHtml leaves fieldErrors absent when ValidationException has empty issues or unmapped path
+        MockHttpServletRequest emptyIssuesReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(emptyIssuesReq, "projects", () -> Map.of(), Map.of("code", "projectCode"));
+        ModelAndView emptyIssuesView = (ModelAndView) advice.ledger(
+                new ValidationException(ValidationCode.REASON_INVALID, List.of(), List.of(), Map.of()), emptyIssuesReq);
+        assertThat(emptyIssuesView.getViewName()).isEqualTo("projects");
+        assertThat(emptyIssuesView.getModel()).doesNotContainKey("fieldErrors");
+
+        MockHttpServletRequest unmappedPathReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(unmappedPathReq, "projects", () -> Map.of(), Map.of("code", "projectCode"));
+        ModelAndView unmappedPathView = (ModelAndView) advice.ledger(
+                ValidationException.invalid("otherField", ValidationReason.REQUIRED), unmappedPathReq);
+        assertThat(unmappedPathView.getViewName()).isEqualTo("projects");
+        assertThat(unmappedPathView.getModel()).doesNotContainKey("fieldErrors");
+
+        // 5xx failure ignores registered 4xx HTML recovery and renders error view
+        MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(serverErrorWithRecovery, "projects", () -> Map.of(),
+                Map.of("code", "projectCode"));
+        ModelAndView serverErrorView = (ModelAndView) advice.ledger(
+                new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()), serverErrorWithRecovery);
+        assertThat(serverErrorView.getViewName()).isEqualTo("error");
+        assertThat(serverErrorView.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+}

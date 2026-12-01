@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AttachmentUploadPolicy {
 
     public static final int MIN_MANIFEST_KIB = 16;
-    public static final int MAX_MANIFEST_KIB = 1024;
+    public static final int MAX_MANIFEST_KIB = 10_240;
 
     private final UploadStagingRepository uploads;
     private final OwnerAuditWriter audit;

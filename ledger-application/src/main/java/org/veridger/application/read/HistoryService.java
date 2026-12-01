@@ -145,6 +145,11 @@ public class HistoryService {
         return queries.projectVersions(page.stream().map(HistoryView::id).toList());
     }
 
+    /** Resolved owning project IDs and version names for a page of history rows. */
+    public HistoryQueryRepository.PageMeta pageMeta(List<HistoryView> page) {
+        return queries.pageMeta(page.stream().map(HistoryView::id).toList());
+    }
+
     private static HistoryQueryRepository.Position historyPosition(Cursors.Position pos, DateQuery dates) {
         if ((dates.sort() == null) != (pos.sortKey() == null)) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);

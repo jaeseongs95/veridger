@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.write;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.ProjectVersionService;
+import org.veridger.application.gate.Target;
+import org.veridger.application.gate.WriteGate;
+import org.veridger.application.support.Fields;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.write.WriteResult.ProjectVersionResult;
+import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.ProjectRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.model.Criterion;
+import org.veridger.domain.model.Issue;
+import org.veridger.domain.model.Spec;
+import org.veridger.domain.model.Task;
+import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.Scope;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CriterionId;
+import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.SpecId;
+import org.veridger.domain.value.TaskId;
+
+/**
+ * Edge, boundary, and concurrent-move tests for {@link BatchLockPlanner} across all batch operation kinds.
+ */
+@LedgerServiceTest
+class BatchLockPlannerEdgeTest {
+
+    private static class DelegatingRows extends Rows {
+
+        private final Rows delegate;
+
+        DelegatingRows(Rows delegate) {
+            super(null, null, null, null, null, null);
+            this.delegate = delegate;
+        }
+
+        @Override
+        public Optional<Issue> findIssue(IssueId id) {
+            return delegate.findIssue(id);
+        }
+
+        @Override
+        public Optional<Spec> findSpec(SpecId id) {
+            return delegate.findSpec(id);
+        }
+
+        @Override
+        public Optional<Task> findTask(TaskId id) {
+            return delegate.findTask(id);
+        }
+
+        @Override
+        public Optional<Criterion> findCriterion(CriterionId id) {
+            return delegate.findCriterion(id);
+        }
+
+        @Override
+        public Spec spec(SpecId id) {
+            return delegate.spec(id);
+        }
+
+        @Override
+        public void pinProject(ProjectId id) {
+            delegate.pinProject(id);
+        }
+
+        @Override
+        public boolean pinIssue(IssueId id) {
+            return delegate.pinIssue(id);
+        }
+
+        @Override
+        public ProjectId pinSpec(SpecId id) {
+            return delegate.pinSpec(id);
+        }
+
+        @Override
+        public boolean pinSpecInProject(SpecId id, ProjectId project) {
+            return delegate.pinSpecInProject(id, project);
+        }
+
+        @Override
+        public ProjectId pinTask(TaskId id) {
+            return delegate.pinTask(id);
+        }
+
+        @Override
+        public ProjectId pinCriterion(CriterionId id) {
+            return delegate.pinCriterion(id);
+        }
+    }
+
+    private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
+        return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
+                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class));
+    }
+
+    @Test
+    @DisplayName("Planner handles blank, null, unknown, and prefix-fallback inputs across all batch operation types")
+    void plannerHandlesDefensiveAndPrefixFallbackInputs(Scenario s) {
+        SaveResult issue = s.newIssue("planner-edge-issue");
+        SaveResult spec = s.newSpec("planner-edge-spec");
+        SaveResult task = s.newTask("planner-edge-task");
+        SaveResult crit = s.newCriterion("pe-1", "M1", "C1");
+        BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
+        AuthorId author = AuthorId.of(Scenario.AUTHOR);
+        ProjectId project = ProjectId.of(s.projectId());
+
+        List<BatchOpInput> ops = List.of(
+                // Save creates with null/blank fields, unknown/invalid project, explicit issue ID, blank ID
+                new BatchOpInput.Save("unknown", null, Scenario.REASON, null, 0L),
+                new BatchOpInput.Save("issue", null, Scenario.REASON, null, null),
+                new BatchOpInput.Save("issue", Fields.of("project_id", ""), Scenario.REASON, "", 0L),
+                new BatchOpInput.Save("issue", Fields.of("project_id", "bad project!"), Scenario.REASON, null, 0L),
+                new BatchOpInput.Save("issue", Fields.of("project_id", "nonexistent"), Scenario.REASON, null, 0L),
+                new BatchOpInput.Save("issue", Fields.of(s.issueFields("explicit-issue")), Scenario.REASON,
+                        s.issueId(77), 0L),
+                new BatchOpInput.Save("spec", Fields.of(s.specFields("no-id-spec")), Scenario.REASON, "  ", 0L),
+                // Save edits with null/blank id, null fields, plain spec edit (not hierarchy), issue project mention
+                new BatchOpInput.Save("issue", Fields.of("title", "x"), Scenario.REASON, null, 1L),
+                new BatchOpInput.Save("issue", Fields.of("title", "x"), Scenario.REASON, "  ", 1L),
+                new BatchOpInput.Save("spec", null, Scenario.REASON, spec.id(), 1L),
+                new BatchOpInput.Save("spec", Fields.of("title", "plain"), Scenario.REASON, spec.id(), 1L),
+                new BatchOpInput.Save("issue", Fields.of("project_id", s.projectId()), Scenario.REASON, issue.id(), 1L),
+                // Transition defensive cases: unknown entity, blank/null ids, non-MERGED, invalid to, blank mergedInto
+                new BatchOpInput.Transition("unknown", "x", 1L, "OPEN", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.Transition("issue", null, 1L, "OPEN", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.Transition("issue", "  ", 1L, "MERGED", Scenario.REASON, null, null, "  ", null),
+                new BatchOpInput.Transition("issue", s.issueId(88), 1L, "MERGED", Scenario.REASON, null, null,
+                        s.issueId(89), null),
+                new BatchOpInput.Transition("issue", issue.id(), 1L, "NOT_A_STATE", Scenario.REASON, null, null,
+                        null, null),
+                new BatchOpInput.Transition("spec", s.specId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.Transition("task", s.taskId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.Transition("criterion", "MISSING-C", 1L, "ACTIVE", Scenario.REASON, null, null, null,
+                        null),
+                // Deliverable defensive cases
+                new BatchOpInput.RecordDeliverable("unknown", "x", "code_change", Scenario.ref('a'), Scenario.REASON,
+                        null, "s", null, null, null, null, null),
+                new BatchOpInput.RecordDeliverable("issue", " ", "code_change", Scenario.ref('a'), Scenario.REASON,
+                        null, "s", null, null, null, null, null),
+                new BatchOpInput.RecordDeliverable("spec", s.specId(91), "code_change", Scenario.ref('a'),
+                        Scenario.REASON, null, "s", null, null, null, null, null),
+                new BatchOpInput.RecordDeliverable("task", s.taskId(91), "code_change", Scenario.ref('a'),
+                        Scenario.REASON, null, "s", null, null, null, null, null),
+                // RecordCase with null/blank/unknown issue
+                new BatchOpInput.RecordCase(null, "obs", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.RecordCase("   ", "obs", Scenario.REASON, null, null, null, null),
+                // Links with null/blank/invalid/nonexistent relation kinds, multiple valid relation kinds, prefix fallbacks
+                new BatchOpInput.Link(null, issue.id(), task.id(), Scenario.REASON, false),
+                new BatchOpInput.Link("  ", issue.id(), task.id(), Scenario.REASON, false),
+                new BatchOpInput.Link("bad kind!", issue.id(), issue.id(), Scenario.REASON, false),
+                new BatchOpInput.Link("not_in_catalog", issue.id(), issue.id(), Scenario.REASON, false),
+                new BatchOpInput.Link("same_family", issue.id(), s.issueId(92), Scenario.REASON, false),
+                new BatchOpInput.Link("caused_by", issue.id(), "not-an-issue", Scenario.REASON, false),
+                new BatchOpInput.Link("blocks", issue.id(), "ZZZ-I-0001", Scenario.REASON, false),
+                new BatchOpInput.Link("spec_task", "-S-0001", "-T-0001", Scenario.REASON, false),
+                new BatchOpInput.Link("spec_task", "no-sep", "no-sep", Scenario.REASON, false),
+                new BatchOpInput.Link("spec_task", "bad!code-S-0001", "bad!code-T-0001", Scenario.REASON, false),
+                new BatchOpInput.Link("spec_task", "NOPE-S-0001", "NOPE-T-0001", Scenario.REASON, false),
+                new BatchOpInput.Link("spec_task", s.specId(95), s.taskId(95), Scenario.REASON, false),
+                new BatchOpInput.Link("criterion_task", " ", null, Scenario.REASON, false),
+                new BatchOpInput.Link("criterion_issue", "MISSING-C-99", null, Scenario.REASON, false),
+                new BatchOpInput.Link("criterion_spec", crit.id(), null, Scenario.REASON, false),
+                // Correct with null & unknown history id
+                new BatchOpInput.Correct(null, Scenario.REASON, null),
+                new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
+                // ProjectVersion with null/invalid projectId
+                new BatchOpInput.ProjectVersion(null, "1.0", Scenario.REASON, true, null, null, null, null, null, null),
+                new BatchOpInput.ProjectVersion("bad project!", "1.0", Scenario.REASON, true, null, null, null, null,
+                        null, null));
+
+        BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, ops));
+
+        assertThat(buffer.hasPinnedProject(project)).isTrue();
+        assertThat(buffer.hasPinnedIssue(IssueId.of(issue.id()))).isTrue();
+        assertThat(buffer.hasPinnedSpec(SpecId.of(spec.id()))).isTrue();
+        assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id()))).isTrue();
+        assertThat(buffer.hasHeldRelationKind("blocks", CodeDirection.GIVEN)).isTrue();
+        assertThat(buffer.hasHeldRelationKind("caused_by", CodeDirection.GIVEN)).isTrue();
+        assertThat(buffer.hasHeldRelationKind("same_family", CodeDirection.CANONICAL)).isTrue();
+        assertThat(buffer.hasHeldRelationKind("not_in_catalog", CodeDirection.CANONICAL)).isFalse();
+        assertThat(buffer.isAuthorized(new Target(project, Scope.ISSUE_CREATE))).isTrue();
+        assertThat(buffer.isAuthorized(new Target(project, Scope.SPEC_UPDATE))).isTrue();
+        assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_ADD))).isTrue();
+        assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_EDIT))).isTrue();
+    }
+
+    @Test
+    @DisplayName("Planner pins project version items of all four types while skipping other projects and mismatched entity types")
+    void plannerDiscoversProjectVersionItemsAndFiltersProjectAndEntity(Scenario s) {
+        String p2 = s.otherProject();
+        s.grant(Scenario.AUTHOR, p2, "issue", "spec", "task", "version_create", "version_update");
+        s.grant(Scenario.AUTHOR, s.projectId(), "version_create", "version_update");
+
+        SaveResult issue = s.newIssue("ver-issue");
+        SaveResult spec = s.newSpec("ver-spec");
+        SaveResult task = s.newTask("ver-task");
+        SaveResult crit = s.newCriterion("pv-1", "M1", "C1");
+
+        // Create a task with the exact same ID as an issue in the same project to test entity-type filtering
+        SaveResult sharedIdIssue = s.newIssue("shared-id-issue");
+        SaveResult sharedIdTask = s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("task", sharedIdIssue.id(), s.taskFields("shared-id-task")));
+
+        // Create an issue in another project p2
+        Map<String, String> p2Fields = s.issueFields("other-project-issue");
+        p2Fields.put("project_id", p2);
+        SaveResult p2Issue = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, p2Fields));
+
+        BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
+        AuthorId author = AuthorId.of(Scenario.AUTHOR);
+        BatchOpInput.ProjectVersion versionOp = new BatchOpInput.ProjectVersion(s.projectId(), "2.0.0",
+                Scenario.REASON, true, null, "Release 2.0",
+                List.of(issue.id(), p2Issue.id()),
+                null,
+                new BatchOpInput.VersionItems(null, List.of(spec.id()), List.of(task.id(), sharedIdTask.id()),
+                        List.of(crit.id())),
+                null);
+
+        BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, List.of(versionOp)));
+        assertThat(buffer.hasPinnedProject(ProjectId.of(s.projectId()))).isTrue();
+        assertThat(buffer.hasPinnedIssue(IssueId.of(issue.id()))).isTrue();
+        assertThat(buffer.hasPinnedSpec(SpecId.of(spec.id()))).isTrue();
+        assertThat(buffer.hasPinnedTask(TaskId.of(task.id()))).isTrue();
+        assertThat(buffer.hasPinnedTask(TaskId.of(sharedIdTask.id()))).isTrue();
+        assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id()))).isTrue();
+        // Other-project issue and unselected entity sharing the task's ID must not be pinned
+        assertThat(buffer.hasPinnedIssue(IssueId.of(p2Issue.id()))).isFalse();
+        assertThat(buffer.hasPinnedIssue(IssueId.of(sharedIdIssue.id()))).isFalse();
+
+        // Execute end-to-end batch with ProjectVersion linking all 4 entity kinds
+        BatchResult batchResult = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.ProjectVersion(s.projectId(), "2.0.0", Scenario.REASON, true, null, "Release 2.0",
+                        List.of(issue.id()), null,
+                        new BatchOpInput.VersionItems(null, List.of(spec.id()), List.of(task.id()),
+                                List.of(crit.id())),
+                        null)));
+        assertThat(batchResult.results().getFirst()).isInstanceOfSatisfying(ProjectVersionResult.class, r -> {
+            assertThat(r.created()).isTrue();
+            assertThat(r.linked()).isEqualTo(4);
+        });
+        assertThat(s.bean(ProjectVersionService.class).list(s.projectId())).extracting(ProjectVersionService.Version::name)
+                .contains("2.0.0");
+    }
+
+    @Test
+    @DisplayName("Batch moving free-text spec, task, and criterion to another project updates destination grant targets")
+    void batchMoveSpecTaskCriterionUpdatesProjectTargets(Scenario s) {
+        String p2 = s.otherProject();
+        s.grant(Scenario.AUTHOR, p2, "spec", "task", "issue");
+
+        SaveResult freeSpec = s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("spec", s.code() + ":FREE-BM-SPEC", s.specFields("movable-spec")));
+        SaveResult freeTask = s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("task", s.code() + ":FREE-BM-TASK", s.taskFields("movable-task")));
+        SaveResult crit = s.newCriterion("bm-1", "M1", "C1");
+
+        BatchResult moved = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, freeSpec.id(), 1L),
+                new BatchOpInput.Save("task", Fields.of("project_id", p2), Scenario.REASON, freeTask.id(), 1L),
+                new BatchOpInput.Save("criterion", Fields.of("project_id", p2), Scenario.REASON, crit.id(), 1L),
+                new BatchOpInput.Link("spec_task", freeSpec.id(), freeTask.id(), Scenario.REASON, false),
+                new BatchOpInput.Link("criterion_spec", crit.id(), freeSpec.id(), Scenario.REASON, false)));
+
+        assertThat(moved.count()).isEqualTo(5);
+        assertThat(s.spec(freeSpec.id()).projectId().value()).isEqualTo(p2);
+        assertThat(s.task(freeTask.id()).projectId().value()).isEqualTo(p2);
+        assertThat(s.criterion(crit.id()).projectId().value()).isEqualTo(p2);
+    }
+
+    @Test
+    @DisplayName("Planner handles pinIssue miss and hierarchy spec concurrent move retry or conflict")
+    void plannerHandlesConcurrentSpecMoveAndPinIssueMiss(Scenario s) {
+        String p2 = s.otherProject();
+        String p3 = s.otherProject();
+        s.grant(Scenario.AUTHOR, p2, "spec");
+        s.grant(Scenario.AUTHOR, p3, "spec");
+
+        SaveResult issue = s.newIssue("pin-miss-issue");
+        SaveResult specP1 = s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("spec", s.code() + ":HIER-P1", s.specFields("in-p1")));
+        Map<String, String> p2Fields = s.specFields("in-p2");
+        p2Fields.put("project_id", p2);
+        SaveResult specP2 = s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("spec", s.code() + ":HIER-P2", p2Fields));
+        Map<String, String> p3Fields = s.specFields("in-p3");
+        p3Fields.put("project_id", p3);
+        SaveResult specP3 = s.bean(SaveService.class).save(Scenario.AUTHOR,
+                s.create("spec", s.code() + ":HIER-P3", p3Fields));
+
+        Rows realRows = s.bean(Rows.class);
+        AuthorId author = AuthorId.of(Scenario.AUTHOR);
+        SpecId specP1Id = SpecId.of(specP1.id());
+        SpecId specP2Id = SpecId.of(specP2.id());
+        SpecId specP3Id = SpecId.of(specP3.id());
+
+        // 1. pinIssue returns false -> issue is skipped from issueProjects without crashing
+        Rows missingPinIssueRows = new DelegatingRows(realRows) {
+            @Override
+            public boolean pinIssue(IssueId id) {
+                return false;
+            }
+        };
+        BatchBuffer missBuf = s.ctx().tx(() -> plannerWith(s, missingPinIssueRows).acquireLocks(author, List.of(
+                new BatchOpInput.RecordCase(issue.id(), "obs", Scenario.REASON, null, null, null, null))));
+        assertThat(missBuf.hasPinnedIssue(IssueId.of(issue.id()))).isTrue();
+
+        // 2. Hierarchy spec moved to p2 which IS in projectIds, and second pinSpecInProject(s, p2) succeeds
+        AtomicInteger calls = new AtomicInteger();
+        Rows movedToLockedProjectRows = new DelegatingRows(realRows) {
+            @Override
+            public boolean pinSpecInProject(SpecId id, ProjectId project) {
+                return calls.incrementAndGet() > 1;
+            }
+
+            @Override
+            public Spec spec(SpecId id) {
+                return Objects.equals(specP1Id, id) ? super.spec(specP2Id) : super.spec(id);
+            }
+        };
+        BatchBuffer retryOk = s.ctx().tx(() -> plannerWith(s, movedToLockedProjectRows).acquireLocks(author, List.of(
+                new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L))));
+        assertThat(retryOk.hasPinnedSpec(specP1Id)).isTrue();
+        assertThat(retryOk.isAuthorized(new Target(ProjectId.of(p2), Scope.SPEC_UPDATE))).isTrue();
+
+        // 3. Hierarchy spec moved to p3 which is NOT in projectIds -> CONCURRENT_MODIFICATION
+        Rows movedToUnpinnedProjectRows = new DelegatingRows(realRows) {
+            @Override
+            public boolean pinSpecInProject(SpecId id, ProjectId project) {
+                return false;
+            }
+
+            @Override
+            public Spec spec(SpecId id) {
+                return Objects.equals(specP1Id, id) ? super.spec(specP3Id) : super.spec(id);
+            }
+        };
+        assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, movedToUnpinnedProjectRows).acquireLocks(author,
+                List.of(new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L)))))
+                .isInstanceOfSatisfying(ConflictException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
+                    assertThat(e.args()).containsExactly("spec", specP1.id());
+                });
+
+        // 4. Hierarchy spec moved to p2 (which IS in projectIds) but second pinSpecInProject also fails -> CONCURRENT_MODIFICATION
+        Rows doubleFailRows = new DelegatingRows(realRows) {
+            @Override
+            public boolean pinSpecInProject(SpecId id, ProjectId project) {
+                return false;
+            }
+
+            @Override
+            public Spec spec(SpecId id) {
+                return Objects.equals(specP1Id, id) ? super.spec(specP2Id) : super.spec(id);
+            }
+        };
+        assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, doubleFailRows).acquireLocks(author, List.of(
+                new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L)))))
+                .isInstanceOfSatisfying(ConflictException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
+                    assertThat(e.args()).containsExactly("spec", specP1.id());
+                });
+    }
+}

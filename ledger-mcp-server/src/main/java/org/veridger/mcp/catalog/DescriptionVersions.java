@@ -7,7 +7,7 @@ import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.stereotype.Component;
 
 /**
- * The version of the description of each tool, as the model reads it in front of the description: {@code [Veridger 12.0.0]}.
+ * The version of the description of each tool, as the model reads it in front of the description: {@code [Veridger 12.1.0]}.
  *
  * <p>Each tool declares the version of its own description in the English message bundle ({@code <tool>.descriptionVersion},
  * one place; the Korean bundle has no such key). A release moves every declaration by hand after the description of the tool

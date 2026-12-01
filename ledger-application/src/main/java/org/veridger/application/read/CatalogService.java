@@ -46,7 +46,11 @@ public class CatalogService {
     }
 
     public record ProjectView(String id, String code, String title, @JsonIgnore String displayName,
-            @JsonIgnore long version) {
+            @JsonIgnore boolean active, @JsonIgnore long version) {
+
+        public ProjectView(String id, String code, String title, String displayName, long version) {
+            this(id, code, title, displayName, true, version);
+        }
     }
 
     public record VersionView(String name, String description) {}
@@ -111,7 +115,8 @@ public class CatalogService {
         int start = cursors.decode(q.cursor(), PageCursor.Kind.PROJECTS, criteria)
                 .map(after -> startAfter(all, shown, key, after)).orElse(0);
         return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key,
-                p -> new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.version()));
+                p -> new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.isActive(),
+                        p.version()));
     }
 
     public Page<CodeView> codes(CodesQuery q) {
