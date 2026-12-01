@@ -27,14 +27,8 @@ REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 CODE_SPAN = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)")
-# [text](target "title") and ![alt](target): the target is <...> or runs to the first blank or the closing parenthesis. The run is
-# the whole run: a shorter one would be followed by a character of the run, which the look ahead refuses, so the tail, which may
-# hold the same characters, is never read again for a shorter target.
-INLINE_LINK = re.compile(r"(?P<head>\]\(\s*)(?P<target><[^>\n]*>|[^\s)<>]+(?![^\s)<>]))(?P<tail>[^)\n]*\))")
-# [id]: target "title". The same: the target is the whole run of characters that are no blank (and <...> when it is closed), and the
-# second branch is left to what the first one does not take
-REFERENCE_DEFINITION = re.compile(
-    r"^(?P<head> {0,3}\[[^\]\n]+\]:\s*)(?P<target><[^>\n]*>|(?!<[^>\n]*>)\S+(?!\S))(?P<tail>.*)$")
+# [id]: target "title": matched by the opening definition marker, followed by non-regex target scanning.
+REFERENCE_HEAD = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*")
 # <a href="target"> and <img src="target"> inside a note
 HTML_ATTRIBUTE = re.compile(r"(?P<head>\b(?:href|src)\s*=\s*[\"'])(?P<target>[^\"']*)(?P<tail>[\"'])", re.IGNORECASE)
 
@@ -69,18 +63,81 @@ def absolute_link(target: str, folder: str, tag: str, repository: str) -> str:
     return link + (question_mark + query) + (hash_mark + fragment)
 
 
-def _fix(match: re.Match[str], folder: str, tag: str, repository: str) -> str:
-    target = match.group("target")
+def _fix_target(target: str, folder: str, tag: str, repository: str) -> str:
     wrapped = target.startswith("<") and target.endswith(">")
     fixed = absolute_link(target[1:-1] if wrapped else target, folder, tag, repository)
-    return match.group("head") + (f"<{fixed}>" if wrapped else fixed) + match.group("tail")
+    return f"<{fixed}>" if wrapped else fixed
+
+
+def _fix(match: re.Match[str], folder: str, tag: str, repository: str) -> str:
+    return match.group("head") + _fix_target(match.group("target"), folder, tag, repository) + match.group("tail")
+
+
+def _rewrite_reference_definition(line: str, folder: str, tag: str, repository: str) -> str | None:
+    definition = REFERENCE_HEAD.match(line)
+    if not definition:
+        return None
+    head = definition.group()
+    rest = line[definition.end():]
+    if not rest:
+        return None
+    if rest.startswith("<"):
+        gt = rest.find(">")
+        if gt != -1:
+            return head + _fix_target(rest[:gt + 1], folder, tag, repository) + rest[gt + 1:]
+    end = 0
+    while end < len(rest) and not rest[end].isspace():
+        end += 1
+    return head + _fix_target(rest[:end], folder, tag, repository) + rest[end:]
+
+
+def _rewrite_inline_links(text: str, folder: str, tag: str, repository: str) -> str:
+    out: list[str] = []
+    pos = 0
+    length = len(text)
+    while pos < length:
+        idx = text.find("](", pos)
+        if idx == -1:
+            out.append(text[pos:])
+            break
+        t_start = idx + 2
+        while t_start < length and text[t_start].isspace():
+            t_start += 1
+        if t_start >= length:
+            out.append(text[pos:])
+            break
+        if text[t_start] == "<":
+            gt = text.find(">", t_start + 1)
+            if gt == -1:
+                out.append(text[pos:idx + 2])
+                pos = idx + 2
+                continue
+            t_end = gt + 1
+        else:
+            t_end = t_start
+            while t_end < length and not text[t_end].isspace() and text[t_end] not in ")<>":
+                t_end += 1
+            if t_end == t_start:
+                out.append(text[pos:idx + 2])
+                pos = idx + 2
+                continue
+        close = text.find(")", t_end)
+        if close == -1:
+            out.append(text[pos:idx + 2])
+            pos = idx + 2
+            continue
+        out.append(text[pos:t_start])
+        out.append(_fix_target(text[t_start:t_end], folder, tag, repository))
+        out.append(text[t_end:close + 1])
+        pos = close + 1
+    return "".join(out)
 
 
 def _rewrite_line(line: str, folder: str, tag: str, repository: str) -> str:
     """One line outside a fenced block: the links in it, except those inside code spans."""
-    definition = REFERENCE_DEFINITION.match(line)
-    if definition:
-        return _fix(definition, folder, tag, repository)
+    definition = _rewrite_reference_definition(line, folder, tag, repository)
+    if definition is not None:
+        return definition
     out: list[str] = []
     last = 0
     for span in CODE_SPAN.finditer(line):
@@ -92,7 +149,7 @@ def _rewrite_line(line: str, folder: str, tag: str, repository: str) -> str:
 
 
 def _rewrite_text(text: str, folder: str, tag: str, repository: str) -> str:
-    text = INLINE_LINK.sub(lambda match: _fix(match, folder, tag, repository), text)
+    text = _rewrite_inline_links(text, folder, tag, repository)
     return HTML_ATTRIBUTE.sub(lambda match: _fix(match, folder, tag, repository), text)
 
 

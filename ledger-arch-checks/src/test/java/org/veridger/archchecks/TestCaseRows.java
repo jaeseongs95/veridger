@@ -42,17 +42,12 @@ final class TestCaseRows {
     /** A row id, with a note after it in brackets or in parentheses ({@code SCH-004 [run on PostgreSQL, see 1.4a]}). */
     private static final Pattern ROW_ID = Pattern.compile("(" + ID + ")(?: [\\[(][^\\])]*[\\])])?");
     private static final Pattern ROW_RANGE = Pattern.compile("(" + ID + ") (?:\\.\\.|to) (" + ID + "|" + NUMBER + ")");
+    private static final Pattern RANGE_SEPARATOR = Pattern.compile("\\s*+(?:\\.\\.|to)\\s*+");
+    private static final Pattern PLAIN_NUMBER = Pattern.compile(NUMBER);
     /**
-     * A range in a label: {@code A-01 .. A-03}, {@code A-04to05}. The blanks are taken possessively (what follows them is no
-     * blank, so nothing is given back), and a start right after a capital letter is refused: an id that starts there is also
-     * read from the first letter of the run, and that one is found first, so no match is lost and no start is tried twice.
-     */
-    private static final Pattern TEXT_RANGE = Pattern.compile(
-            "(?<![A-Z])(" + ID + ")\\s*+(?:\\.\\.|to)\\s*+(" + ID + "|" + NUMBER + ")");
-    /**
-     * A slash list in a label: {@code A-01/02/03}. As in {@link #TEXT_RANGE}, a start right after a capital letter is
-     * refused: an id that starts there is also read from the first letter of the run, and that one is found first, so no
-     * match is lost and a long run of capitals is not scanned again from every letter in it.
+     * A slash list in a label: {@code A-01/02/03}. A start right after a capital letter is refused: an id that starts there is
+     * also read from the first letter of the run, and that one is found first, so no match is lost and a long run of capitals is
+     * not scanned again from every letter in it.
      */
     private static final Pattern TEXT_SLASH = Pattern.compile(
             "(?<![A-Z])(" + ID + ")((?:/" + NUMBER + "[A-Za-z]?)+)");
@@ -65,8 +60,8 @@ final class TestCaseRows {
     private static final String ITEM = ID + "|" + NUMBER + "[A-Za-z]?";
     private static final Pattern LEADING = Pattern.compile(
             "^\\s*(" + ID + ")((?:(?:" + SEPARATOR + ")(?:" + ITEM + "))*)");
-    /** A separator and the item after it. A start inside a run of blanks is refused: the run is read from its first blank. */
-    private static final Pattern CONTINUATION = Pattern.compile("(?<!\\s)(" + SEPARATOR + ")(" + ITEM + ")");
+    private static final Pattern SEPARATOR_TOKEN = Pattern.compile(SEPARATOR);
+    private static final Pattern ITEM_TOKEN = Pattern.compile(ITEM);
     /** A status mark at the very start of the third cell of a row (section 1.7). */
     private static final Pattern MARK = Pattern.compile(
             "^\\*\\*(?:removed by [^*]+|superseded by ([^*]+)|not JUnit \\([^*]+\\)):\\*\\*");
@@ -297,11 +292,19 @@ final class TestCaseRows {
         Set<String> ids = new LinkedHashSet<>();
         Matcher plain = PLAIN_ID.matcher(label);
         while (plain.find()) {
-            ids.add(plain.group());
-        }
-        Matcher range = TEXT_RANGE.matcher(label);
-        while (range.find()) {
-            ids.addAll(expand(range.group(1), range.group(2)));
+            String id = plain.group();
+            ids.add(id);
+            int after = plain.end();
+            boolean handled = false;
+            if (id.endsWith("t") && after < label.length() && label.charAt(after) == 'o') {
+                String trimmed = id.substring(0, id.length() - 1);
+                if (PLAIN_ID.matcher(trimmed).matches()) {
+                    handled = addRangeIfPresent(label, trimmed, after - 1, ids);
+                }
+            }
+            if (!handled) {
+                addRangeIfPresent(label, id, after, ids);
+            }
         }
         Matcher slash = TEXT_SLASH.matcher(label);
         while (slash.find()) {
@@ -320,6 +323,27 @@ final class TestCaseRows {
         return ids;
     }
 
+    private static boolean addRangeIfPresent(String label, String startId, int offset, Set<String> ids) {
+        Matcher sep = RANGE_SEPARATOR.matcher(label);
+        sep.region(offset, label.length());
+        if (!sep.lookingAt()) {
+            return false;
+        }
+        Matcher endId = PLAIN_ID.matcher(label);
+        endId.region(sep.end(), label.length());
+        if (endId.lookingAt()) {
+            ids.addAll(expand(startId, endId.group()));
+            return true;
+        }
+        Matcher endNum = PLAIN_NUMBER.matcher(label);
+        endNum.region(sep.end(), label.length());
+        if (endNum.lookingAt()) {
+            ids.addAll(expand(startId, endNum.group()));
+            return true;
+        }
+        return false;
+    }
+
     /** The ids that a label starts with: the first id and the ones joined to it by a range, a slash, "&amp;", a comma or "and". */
     static List<String> leadingIds(String label) {
         Matcher lead = LEADING.matcher(label);
@@ -329,10 +353,22 @@ final class TestCaseRows {
         List<String> ids = new ArrayList<>();
         ids.add(lead.group(1));
         String previous = lead.group(1);
-        Matcher more = CONTINUATION.matcher(lead.group(2));
-        while (more.find()) {
-            String separator = more.group(1).strip();
-            String item = more.group(2);
+        String tail = lead.group(2);
+        int pos = 0;
+        while (pos < tail.length()) {
+            Matcher sep = SEPARATOR_TOKEN.matcher(tail);
+            sep.region(pos, tail.length());
+            if (!sep.lookingAt()) {
+                break;
+            }
+            Matcher itemMatcher = ITEM_TOKEN.matcher(tail);
+            itemMatcher.region(sep.end(), tail.length());
+            if (!itemMatcher.lookingAt()) {
+                break;
+            }
+            String separator = sep.group().strip();
+            String item = itemMatcher.group();
+            pos = itemMatcher.end();
             boolean numberOnly = item.matches(NUMBER + "[A-Za-z]?");
             boolean ranged = Objects.equals(separator, "..") || Objects.equals(separator, "to");
             if (ranged) {
