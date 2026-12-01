@@ -1131,6 +1131,49 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @Test
+    @DisplayName("I0137-02: metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
+    void metadataRejectsLoopbackHttpWhenHttpsRequiredAndMalformedCallbackReturns400() throws Exception {
+        for (String loopback : List.of("http://127.0.0.1:8080/x", "http://localhost:8080/x", "http://[::1]:8080/x")) {
+            assertThatThrownBy(() -> invokeNormalizeUri(loopback, true)).isInstanceOfSatisfying(FailureException.class,
+                    refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+        }
+        assertThat(invokeNormalizeUri("https://auth.example.test/authorize?tenant=acme", true))
+                .isEqualTo("https://auth.example.test/authorize?tenant=acme");
+
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                statuses.add(send("GET", redirect + "?state=%ZZ").statusCode());
+                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
+            };
+
+            assertThat(providerFor("malformed-callback", browser).login(server.endpoint("/mcp")))
+                    .isEqualTo("access-one");
+            assertThat(statuses).containsExactly(400, 200);
+            assertThat(server.codeRequests()).hasSize(1);
+        }
+    }
+
+    private static String invokeNormalizeUri(String value, boolean requireHttps) {
+        try {
+            var method = OAuthAccessTokenProvider.class.getDeclaredMethod("normalizeUri", String.class, boolean.class);
+            method.setAccessible(true);
+            return (String) method.invoke(null, value, requireHttps);
+        } catch (java.lang.reflect.InvocationTargetException target) {
+            if (target.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException(target.getCause());
+        } catch (ReflectiveOperationException reflection) {
+            throw new IllegalStateException(reflection);
+        }
+    }
+
     private OAuthAccessTokenProvider providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         CliMessages messages = mock(CliMessages.class);

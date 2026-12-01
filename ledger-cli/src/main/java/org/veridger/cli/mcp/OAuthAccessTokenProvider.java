@@ -121,23 +121,26 @@ public class OAuthAccessTokenProvider {
      */
     public String login(URI resource) {
         try {
-            String requestedResource = normalizeUri(resource.toASCIIString());
+            String requestedResource = normalizeUri(resource.toASCIIString(), false);
+            boolean requireHttps = !WebAddress.isLoopback(URI.create(requestedResource).getHost());
             ResourceMetadata protectedResource;
             AuthorizationMetadata authorization;
             String normalizedResource;
             String issuer;
             String tokenEndpoint;
             try {
-                protectedResource = readResourceMetadata(resource);
-                authorization = readAuthorizationMetadata(resource, protectedResource).checked();
-                normalizedResource = normalizeUri(protectedResource.resource());
+                protectedResource = readResourceMetadata(resource, requireHttps);
+                authorization = readAuthorizationMetadata(resource, protectedResource, requireHttps)
+                        .checked(requireHttps);
+                normalizedResource = normalizeUri(protectedResource.resource(), requireHttps);
                 if (!sameOrigin(requestedResource, normalizedResource)) {
                     throw metadataFailed();
                 }
-                String declaredIssuer = normalizeUri(protectedResource.authorizationServers().getFirst());
-                issuer = normalizeUri(authorization.issuer() == null ? declaredIssuer : authorization.issuer());
+                String declaredIssuer = normalizeUri(protectedResource.authorizationServers().getFirst(), requireHttps);
+                issuer = normalizeUri(authorization.issuer() == null ? declaredIssuer : authorization.issuer(),
+                        requireHttps);
                 if (authorization.issuer() != null && protectedResource.authorizationServers().stream()
-                        .map(OAuthAccessTokenProvider::normalizeUri).noneMatch(issuer::equals)) {
+                        .map(entry -> normalizeUri(entry, requireHttps)).noneMatch(issuer::equals)) {
                     throw metadataFailed();
                 }
                 tokenEndpoint = authorization.tokenEndpoint();
@@ -169,7 +172,7 @@ public class OAuthAccessTokenProvider {
                     }
                 }
                 OAuthTokenCache.Entry entry = browserLogin(protectedResource, authorization, requestedResource,
-                        normalizedResource, issuer, tokenEndpoint);
+                        normalizedResource, issuer, tokenEndpoint, requireHttps);
                 cache.write(entry);
                 return entry.accessToken();
             }
@@ -272,7 +275,7 @@ public class OAuthAccessTokenProvider {
 
     private OAuthTokenCache.Entry browserLogin(ResourceMetadata protectedResource,
             AuthorizationMetadata authorization, String requestedResource, String normalizedResource, String issuer,
-            String tokenEndpoint)
+            String tokenEndpoint, boolean requireHttps)
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
         HttpServer callback = null;
         try {
@@ -297,7 +300,7 @@ public class OAuthAccessTokenProvider {
             OAuth2AuthorizationRequestCustomizers.withPkce().accept(requestBuilder);
             OAuth2AuthorizationRequest authorizationRequest = requestBuilder.build();
             String requestAddress = authorizationRequest.getAuthorizationRequestUri();
-            URI browserAddress = browserAddress(requestAddress);
+            URI browserAddress = browserAddress(requestAddress, requireHttps);
             output.info(messages.get("mcp.oauth.open", requestAddress));
             browser.open(browserAddress);
 
@@ -403,14 +406,16 @@ public class OAuthAccessTokenProvider {
                 && Objects.equals(leftUri.getRawAuthority(), rightUri.getRawAuthority());
     }
 
-    private ResourceMetadata readResourceMetadata(URI resource) throws IOException, InterruptedException {
+    private ResourceMetadata readResourceMetadata(URI resource, boolean requireHttps)
+            throws IOException, InterruptedException {
         URI origin = origin(resource);
         String path = resource.getRawPath();
         URI specific = origin.resolve("/.well-known/oauth-protected-resource"
                 + (path == null || path.isBlank() || "/".equals(path) ? "" : path));
-        ResourceMetadata metadata = getJson(specific, ResourceMetadata.class);
+        ResourceMetadata metadata = getJson(specific, ResourceMetadata.class, requireHttps);
         if (metadata.authorizationServers() == null || metadata.authorizationServers().isEmpty()) {
-            metadata = getJson(origin.resolve("/.well-known/oauth-protected-resource"), ResourceMetadata.class);
+            metadata = getJson(origin.resolve("/.well-known/oauth-protected-resource"), ResourceMetadata.class,
+                    requireHttps);
         }
         if (metadata.resource() == null || metadata.authorizationServers() == null
                 || metadata.authorizationServers().isEmpty()) {
@@ -419,16 +424,17 @@ public class OAuthAccessTokenProvider {
         return metadata;
     }
 
-    private AuthorizationMetadata readAuthorizationMetadata(URI resource, ResourceMetadata protectedResource)
+    private AuthorizationMetadata readAuthorizationMetadata(URI resource, ResourceMetadata protectedResource,
+            boolean requireHttps)
             throws IOException, InterruptedException {
         URI resourceOrigin = origin(resource);
         AuthorizationMetadata metadata = getJson(resourceOrigin.resolve("/.well-known/oauth-authorization-server"),
-                AuthorizationMetadata.class);
+                AuthorizationMetadata.class, requireHttps);
         if (metadata.authorizationEndpoint() == null || metadata.tokenEndpoint() == null
                 || metadata.registrationEndpoint() == null) {
-            URI issuer = URI.create(protectedResource.authorizationServers().getFirst());
+            URI issuer = URI.create(normalizeUri(protectedResource.authorizationServers().getFirst(), requireHttps));
             metadata = getJson(origin(issuer).resolve("/.well-known/oauth-authorization-server"),
-                    AuthorizationMetadata.class);
+                    AuthorizationMetadata.class, requireHttps);
         }
         if (metadata.authorizationEndpoint() == null || metadata.tokenEndpoint() == null
                 || metadata.registrationEndpoint() == null) {
@@ -475,7 +481,13 @@ public class OAuthAccessTokenProvider {
             respond(exchange, 405, "mcp.oauth.ignored");
             return;
         }
-        Callback callback = parseQuery(exchange.getRequestURI().getRawQuery());
+        Callback callback;
+        try {
+            callback = parseQuery(exchange.getRequestURI().getRawQuery());
+        } catch (IllegalArgumentException malformed) {
+            respond(exchange, 400, "mcp.oauth.ignored");
+            return;
+        }
         if (!MessageDigest.isEqual(utf8(expectedState), utf8(callback.state()))) {
             respond(exchange, 400, "mcp.oauth.ignored");
             return;
@@ -524,10 +536,11 @@ public class OAuthAccessTokenProvider {
      * and each one that a redirect names; at most {@link #MAX_REDIRECTS} redirects are followed, and no more than
      * {@link #MAX_RESPONSE_BYTES} of the body are read.
      */
-    private <T> T getJson(URI uri, Class<T> type) throws IOException, InterruptedException {
+    private <T> T getJson(URI uri, Class<T> type, boolean requireHttps) throws IOException, InterruptedException {
         URI current = uri;
         for (int followed = 0; followed <= MAX_REDIRECTS; followed++) {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(normalizeUri(current.toASCIIString())))
+            HttpRequest request = HttpRequest
+                    .newBuilder(URI.create(normalizeUri(current.toASCIIString(), requireHttps)))
                     .timeout(HTTP_TIMEOUT).header("Accept", "application/json").GET().build();
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
@@ -563,8 +576,18 @@ public class OAuthAccessTokenProvider {
      * loopback host. Any other kind of address (a file, a share, a script) is never opened.
      */
     static URI browserAddress(String address) {
+        return browserAddress(address, false);
+    }
+
+    /**
+     * The address that is given to the browser, checked once more before it is opened: {@code https}, or {@code http} for a
+     * loopback host (when {@code requireHttps} is true, only {@code https} is allowed so a remote server cannot pivot to
+     * plain {@code http} on the client's loopback interface). Any other kind of address (a file, a share, a script) is never
+     * opened.
+     */
+    static URI browserAddress(String address, boolean requireHttps) {
         URI uri = URI.create(address);
-        if (!WebAddress.isAllowed(uri)) {
+        if (!WebAddress.isAllowed(uri) || (requireHttps && !"https".equalsIgnoreCase(uri.getScheme()))) {
             throw metadataFailed();
         }
         return uri;
@@ -574,19 +597,26 @@ public class OAuthAccessTokenProvider {
         return URI.create(uri.getScheme() + "://" + uri.getRawAuthority());
     }
 
+    private static String normalizeUri(String value) {
+        return normalizeUri(value, false);
+    }
+
     /**
      * The address in its normal form, or {@link ErrorCode#MCP_OAUTH_METADATA_FAILED}: absolute, {@code https} (plain
-     * {@code http} for a loopback host only, see {@link WebAddress}), with a host and without user information or a fragment.
-     * Every address of the metadata of a server (resource, issuer and every endpoint) and every address that a request goes
-     * to is checked with it.
+     * {@code http} for a loopback host only when {@code requireHttps} is false, see {@link WebAddress}), with a host and
+     * without user information or a fragment. Every address of the metadata of a server (resource, issuer and every endpoint)
+     * and every address that a request goes to is checked with it.
      */
-    private static String normalizeUri(String value) {
+    private static String normalizeUri(String value, boolean requireHttps) {
         URI uri = URI.create(value).normalize();
         if (!uri.isAbsolute() || uri.getRawUserInfo() != null || uri.getRawFragment() != null
                 || !WebAddress.isAllowed(uri)) {
             throw metadataFailed();
         }
         String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        if (requireHttps && !"https".equals(scheme)) {
+            throw metadataFailed();
+        }
         String host = uri.getHost().toLowerCase(Locale.ROOT);
         if (host.indexOf(':') >= 0 && !host.startsWith("[")) {
             host = "[" + host + "]";
@@ -657,9 +687,10 @@ public class OAuthAccessTokenProvider {
          * ({@link OAuthAccessTokenProvider#normalizeUri}): nothing is requested from an endpoint, and nothing is opened
          * in the browser, that the rule does not allow.
          */
-        AuthorizationMetadata checked() {
-            return new AuthorizationMetadata(issuer, normalizeUri(authorizationEndpoint), normalizeUri(tokenEndpoint),
-                    normalizeUri(registrationEndpoint), scopesSupported);
+        AuthorizationMetadata checked(boolean requireHttps) {
+            return new AuthorizationMetadata(issuer, normalizeUri(authorizationEndpoint, requireHttps),
+                    normalizeUri(tokenEndpoint, requireHttps), normalizeUri(registrationEndpoint, requireHttps),
+                    scopesSupported);
         }
     }
 

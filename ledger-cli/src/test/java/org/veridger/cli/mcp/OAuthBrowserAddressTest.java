@@ -33,4 +33,15 @@ class OAuthBrowserAddressTest {
         assertThatThrownBy(() -> OAuthAccessTokenProvider.browserAddress(address)).isInstanceOfSatisfying(FailureException.class,
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
     }
+
+    @DisplayName("I0137-01: when the resource requires https, only https is allowed and plain http loopback addresses are refused")
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:8080/authorize", "http://localhost/authorize?x=1", "http://[::1]:9/authorize"})
+    void loopbackHttpIsRefusedWhenHttpsIsRequired(String address) {
+        assertThat(OAuthAccessTokenProvider.browserAddress("https://auth.example.test/authorize?response_type=code", true))
+                .isEqualTo(URI.create("https://auth.example.test/authorize?response_type=code"));
+        assertThatThrownBy(() -> OAuthAccessTokenProvider.browserAddress(address, true)).isInstanceOfSatisfying(
+                FailureException.class,
+                refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+    }
 }
