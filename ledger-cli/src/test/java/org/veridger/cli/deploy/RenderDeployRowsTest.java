@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -38,17 +39,9 @@ class RenderDeployRowsTest {
     private static final String[] LINUX = { "--java=/usr/lib/jvm/java-25/bin/java",
             "--jdbc-url=jdbc:postgresql://db.example.org:5432/ledger", "--app-account=ledger_app" };
 
-    /**
-     * A string of 32 or more hexadecimal characters, or of base64 (or base64url) characters with a digit and both cases. Every
-     * quantifier is possessive and the three looks ahead skip only the characters that are not the kind they look for, so that no
-     * character is read twice: the first digit is reached over the characters that are no digit, and so on. The strings that
-     * match are those of the pattern before ({@code [A-Za-z0-9+/_-]*[0-9]} and the like), because what a quantifier would give
-     * back is always followed by a character of its own set, and a look ahead refuses that.
-     */
-    private static final Pattern TOKEN_LIKE = Pattern.compile(
-            "(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}+(?![0-9A-Fa-f])"
-                    + "|(?<![A-Za-z0-9+/=_-])(?=[A-Za-z+/_-]*+[0-9])(?=[0-9a-z+/_-]*+[A-Z])(?=[0-9A-Z+/_-]*+[a-z])"
-                    + "[A-Za-z0-9+/_-]{32,}+={0,2}+(?![A-Za-z0-9+/=_-])");
+    /** A string of 32 or more hexadecimal characters, or of base64 (or base64url) characters with a digit and both cases. */
+    private static final Pattern HEX_TOKEN = Pattern.compile("[0-9A-Fa-f]{32,}");
+    private static final Pattern BASE64_RUN = Pattern.compile("[A-Za-z0-9+/=_-]{32,}");
     /** A JDBC URL or a DSN with the password in it, or a setting named password that has a value. */
     private static final Pattern DSN_WITH_PASSWORD = Pattern.compile(
             "(?i)jdbc:[a-z0-9]+:(//)?[^\\s'\"]*[?&;](password|pwd)=|://[^/\\s:@'\"]+:[^/\\s@'\"]+@|\\bpassword\\s*[:=]\\s*[^\\s#'\"]+");
@@ -124,8 +117,50 @@ class RenderDeployRowsTest {
         return values;
     }
 
+    private static boolean hasTokenLike(String content) {
+        if (HEX_TOKEN.matcher(content).find()) {
+            return true;
+        }
+        Matcher run = BASE64_RUN.matcher(content);
+        while (run.find()) {
+            if (isBase64Token(run.group())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBase64Token(String run) {
+        int end = run.length();
+        int padding = 0;
+        while (end > 0 && run.charAt(end - 1) == '=') {
+            end--;
+            padding++;
+        }
+        if (padding > 2 || end < 32) {
+            return false;
+        }
+        boolean digit = false;
+        boolean upper = false;
+        boolean lower = false;
+        for (int i = 0; i < end; i++) {
+            char ch = run.charAt(i);
+            if (ch == '=') {
+                return false;
+            }
+            if (ch >= '0' && ch <= '9') {
+                digit = true;
+            } else if (ch >= 'A' && ch <= 'Z') {
+                upper = true;
+            } else if (ch >= 'a' && ch <= 'z') {
+                lower = true;
+            }
+        }
+        return digit && upper && lower;
+    }
+
     private static boolean looksLikeASecret(String content) {
-        return TOKEN_LIKE.matcher(content).find() || DSN_WITH_PASSWORD.matcher(content).find();
+        return hasTokenLike(content) || DSN_WITH_PASSWORD.matcher(content).find();
     }
 
     @Test
@@ -152,11 +187,11 @@ class RenderDeployRowsTest {
         String base64 = "Gh7".repeat(10) + "Gh";
         for (String secret : List.of(hex, hex + "g", "key: " + hex + "\n", base64, base64 + "=", base64 + "==",
                 "x " + base64 + "\n", "Gh7-".repeat(8), "Gh7+".repeat(8), "Gh7/".repeat(8), "Gh7_".repeat(8))) {
-            assertThat(TOKEN_LIKE.matcher(secret).find()).as(secret).isTrue();
+            assertThat(hasTokenLike(secret)).as(secret).isTrue();
         }
         for (String other : List.of(hex.substring(1), base64.substring(1), "Ghk".repeat(10) + "Gh", "gh7".repeat(10) + "gh",
                 "GH7".repeat(10) + "GH", base64 + "===", base64 + "=a", "Gh7 ".repeat(8), "", "=".repeat(40))) {
-            assertThat(TOKEN_LIKE.matcher(other).find()).as(other).isFalse();
+            assertThat(hasTokenLike(other)).as(other).isFalse();
         }
         // long runs, one with no digit, one with no upper and one with no lower case letter, and many that are one character
         // short, are read in one pass
@@ -167,12 +202,12 @@ class RenderDeployRowsTest {
         String shortRuns = (hex.substring(1) + " ").repeat(20_000);
         String hexThenLetter = "0123456789abcdef".repeat(10_000) + "g";
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
-            assertThat(TOKEN_LIKE.matcher(noDigit).find()).isFalse();
-            assertThat(TOKEN_LIKE.matcher(noUpper).find()).isFalse();
-            assertThat(TOKEN_LIKE.matcher(noLower).find()).isFalse();
-            assertThat(TOKEN_LIKE.matcher(longSecret).find()).isTrue();
-            assertThat(TOKEN_LIKE.matcher(shortRuns).find()).isFalse();
-            assertThat(TOKEN_LIKE.matcher(hexThenLetter).find()).isTrue();
+            assertThat(hasTokenLike(noDigit)).isFalse();
+            assertThat(hasTokenLike(noUpper)).isFalse();
+            assertThat(hasTokenLike(noLower)).isFalse();
+            assertThat(hasTokenLike(longSecret)).isTrue();
+            assertThat(hasTokenLike(shortRuns)).isFalse();
+            assertThat(hasTokenLike(hexThenLetter)).isTrue();
         });
     }
 }
