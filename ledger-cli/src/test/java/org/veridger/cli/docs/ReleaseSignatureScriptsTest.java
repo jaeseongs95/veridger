@@ -367,7 +367,15 @@ class ReleaseSignatureScriptsTest {
                 "  [ -f \"$FAKE_RELEASE/$name\" ] || return 22",
                 "  cp \"$FAKE_RELEASE/$name\" \"$out\"",
                 "}",
-                fakePython ? "python3() { return 0; }" : ":",
+                fakePython
+                        ? "python3() {\n"
+                                + "  if [ $# -eq 4 ]; then FAKE_HOOK_JAVA=$2; FAKE_HOOK_JAR=$3;\n"
+                                + "  elif [ $# -eq 3 ] && [ -n \"${FAKE_HOOK_JAVA:-}\" ]; then printf \"'%s' -jar '%s' %s\" \"$FAKE_HOOK_JAVA\" \"$FAKE_HOOK_JAR\" \"$3\"; fi\n"
+                                + "  return 0\n"
+                                + "}"
+                        : ":",
+                "systemctl() { return 0; }",
+                "launchctl() { return 0; }",
                 "flock() { return 0; }", "");
         assertThat(replaced).contains("\nset -eu\n");
         return replaced.replaceFirst("\nset -eu\n", Matcher.quoteReplacement("\n" + seam));
@@ -671,7 +679,8 @@ class ReleaseSignatureScriptsTest {
         args.addAll(List.of(options));
         // a HOME of its own: nothing of the profile of the user is read or written (python3 is a function of the copy)
         return tools.runShell(tmp, Map.of("FAKE_RELEASE", posix(release), "HOME", home.toString(), "USERPROFILE", home.toString(),
-                "XDG_DATA_HOME", home.resolve("data").toString()), args.toArray(String[]::new));
+                "XDG_DATA_HOME", home.resolve("data").toString(), "XDG_CONFIG_HOME", home.resolve("config").toString()),
+                args.toArray(String[]::new));
     }
 
     @Test
