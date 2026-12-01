@@ -4,17 +4,21 @@ package org.veridger.cli.deploy;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -161,6 +165,82 @@ class HostDatabaseUpdateBoundaryTest {
         try (Stream<Path> files = Files.list(privateDirectory)) {
             assertThat(files.map(path -> path.getFileName().toString()).toList())
                     .containsExactlyInAnyOrder("postgresql.jar", "owner-password", "settings.properties");
+        }
+    }
+
+    @Test
+    @DisplayName("I0145: refuses a symbolic link or NTFS junction at or above the private update directory")
+    void refusesJunctionOrSymlinkAtPrivateUpdateDirectory(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        Path outside = Files.createDirectory(temp.resolve("outside"));
+
+        createDirectoryLink(privateDirectory, outside);
+        try {
+            assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+            assertThat(output.getErr()).contains("Refused a link");
+            assertThat(outside).isEmptyDirectory();
+        } finally {
+            Files.deleteIfExists(privateDirectory);
+        }
+
+        Files.delete(installed);
+        createDirectoryLink(installed, outside);
+        try {
+            assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+            assertThat(output.getErr()).contains("Refused a link");
+            assertThat(outside).isEmptyDirectory();
+        } finally {
+            Files.deleteIfExists(installed);
+        }
+    }
+
+    @Test
+    @DisplayName("I0145: WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
+    void windowsAccessRequireTrustedOwnerRefusesLinksAndUntrustedOwners() throws IOException {
+        WindowsAccess access = new WindowsAccess();
+        Path real = Files.createDirectory(temp.resolve("trusted-dir"));
+        UserPrincipal owner = Files.getOwner(real);
+        access.requireTrustedOwner(real, Set.of(owner));
+
+        assertThatThrownBy(() -> access.requireTrustedOwner(real, Set.of()))
+                .isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("untrusted owner");
+
+        Path link = temp.resolve("dir-link");
+        createDirectoryLink(link, real);
+        try {
+            assertThatThrownBy(() -> access.requireTrustedOwner(link, Set.of(owner)))
+                    .isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("symbolic link or junction");
+        } finally {
+            Files.deleteIfExists(link);
+        }
+    }
+
+    private static void createDirectoryLink(Path link, Path target) throws IOException {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
+                throw unavailable;
+            }
+            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true).start();
+            try {
+                String output;
+                try (var reader = process.inputReader(UTF_8)) {
+                    output = reader.lines().collect(Collectors.joining("\n"));
+                }
+                int exit = process.waitFor();
+                if (exit != 0) {
+                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                process.destroyForcibly();
+                throw new IOException("Interrupted while creating directory junction", interrupted);
+            }
         }
     }
 
