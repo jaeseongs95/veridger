@@ -40,6 +40,12 @@ public final class WebAddress {
         return "https".equals(scheme) || "http".equals(scheme) && isLoopback(host);
     }
 
+    /** Whether the address has a host that is not a loopback host. */
+    public static boolean isRemote(URI uri) {
+        String host = uri.getHost();
+        return host != null && !isLoopback(host);
+    }
+
     /** A loopback host by its name or literal address; an address that is no literal is never looked up. */
     public static boolean isLoopback(String host) {
         String name = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
