@@ -110,7 +110,7 @@ class ReadQueryTest {
     }
 
     @Test
-    @DisplayName("MCR-H03: the history of one issue: create, edit, deliverable resolution, verification, ascending")
+    @DisplayName("E-30 / MCR-H03: the history of one issue: create, edit, deliverable resolution, verification, ascending")
     void h03_entityHistory(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1, Map.of("title", "two")));
@@ -208,11 +208,13 @@ class ReadQueryTest {
     @DisplayName("MCR-H10: imported rows are visible with their source reference and assurance")
     void h10_importedRows(Scenario s) {
         SaveResult i = s.newIssue("i");
+        // SQL, not a service: a history row of the operation IMPORT is made by the legacy import only, no service writes one
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
                 + "changes, reason, operation_key, source_ref) VALUES (?, TIMESTAMP '2025-01-01 00:00:00', "
                 + "'claude:old', 'ledger_author', 'IMPORTED_LOGIN', 'ISSUE', ?, 'IMPORT', '{}', "
                 + "'imported by a migration', ?, 'import-7')")
                 .param(s.count("SELECT MAX(id) FROM history") + 1).param(i.id()).param(Scenario.uuid()).update();
+        // SQL, not a service: the history counter moves past the id of the inserted row, as the import does it
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
         HistoryView imported = rows(s).stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
         assertThat(imported.sourceRef()).isEqualTo("import-7");
@@ -484,6 +486,7 @@ class ReadQueryTest {
         var p1 = s.issueFields("urgent");
         p1.put("severity", "P1");
         SaveResult urgent = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, p1));
+        // SQL, not a service: UNRATED is a severity of old rows only, no save accepts it (SVC-SAV-03)
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         ListService lists = s.bean(ListService.class);
         assertThat(lists.issues(new IssuesQuery(s.projectId(), "RESOLVED", null, null, null, null, null, null))
@@ -540,11 +543,13 @@ class ReadQueryTest {
                         Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null,
                         false)));
         SaveResult noDeliverable = s.newIssue("no deliverable");
+        // SQL, not a service: an issue enters RESOLVED only with its deliverable, so no service makes RESOLVED without one
         s.ctx().jdbc().sql("UPDATE issue SET status = 'RESOLVED' WHERE id = ?").param(noDeliverable.id()).update();
         SaveResult completedSpec = s.newSpec("completed spec");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", completedSpec.id(), 1, "COMPLETED",
                 Scenario.EVIDENCE)));
         SaveResult unknownTask = s.newTask("unknown");
+        // SQL, not a service: no transition leads to the task state UNKNOWN
         s.ctx().jdbc().sql("UPDATE task SET state = 'UNKNOWN' WHERE id = ?").param(unknownTask.id()).update();
         SaveResult done = s.newTask("done");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("task", done.id(), 1, "COMPLETED",
@@ -590,6 +595,7 @@ class ReadQueryTest {
         SaveResult open = s.newIssue("open");
         SaveResult source = s.newIssue("source");
         s.newIssue("rated later");
+        // SQL, not a service: UNRATED is a severity of old rows only, no save accepts it (SVC-SAV-03)
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         s.newSpec("sp1");
         s.newTask("t1");
@@ -691,7 +697,7 @@ class ReadQueryTest {
     }
 
     @Test
-    @DisplayName("MCR-010: reading changes nothing, needs no attestation and no grant")
+    @DisplayName("E-31 / MCR-010: reading changes nothing, needs no attestation and no grant")
     void mcr010_readsAreReadOnly(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.newTask("t");

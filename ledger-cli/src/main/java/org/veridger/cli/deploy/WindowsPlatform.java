@@ -50,8 +50,11 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
 
     /** A drive and plain segments, with {@code /}: the form every path of a Windows installation is written in. */
     private static final String PATH = "[A-Za-z]:(?:/" + DeployForms.SEGMENT + ")+";
-    /** The Java runtime of Windows lives in a directory with a space ({@code Program Files}); it is only ever an XML element. */
-    private static final String JAVA = "[A-Za-z]:(?:/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._+ -]+)+";
+    /**
+     * The Java runtime of Windows lives in a directory with a space and a parenthesis ({@code Program Files (x86)}); it is only
+     * ever an XML element ({@link WinswServices}), where a space is as plain as a letter.
+     */
+    private static final String JAVA = "[A-Za-z]:(?:/(?!\\.{1,2}(?:/|$))[ " + DeployForms.NAME_CHARACTERS + "]+)+";
 
     private final HostAccounts accounts;
     private final ProcessUser processUser;

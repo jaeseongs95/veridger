@@ -92,6 +92,40 @@ class McpCheckCommandUnitTest {
     }
 
     @Test
+    @DisplayName("I0135-14: resolveEndpoint takes https of any host and http of a loopback host only, and refuses http of every other host")
+    void plainHttpIsForALoopbackHostOnly() {
+        McpCheckCommand cmd = command("tok", new ArrayList<>());
+
+        for (String allowed : List.of("https://example.test/mcp", "https://10.0.0.5:8443/mcp", "http://127.0.0.1:8080/mcp",
+                "http://127.1.2.3/mcp", "http://localhost/mcp", "HTTP://LOCALHOST:8080/mcp", "http://[::1]:8080/mcp")) {
+            assertThat(cmd.resolveEndpoint(allowed)).as(allowed).isEqualTo(URI.create(allowed));
+        }
+        for (String refused : List.of("http://example.test/mcp", "http://example.test:80/mcp", "http://10.0.0.5:8080/mcp",
+                "http://192.168.1.2/mcp", "http://0.0.0.0:8080/mcp", "http://[2001:db8::1]/mcp",
+                "http://localhost.example.test/mcp", "http://127.0.0.1.example.test/mcp")) {
+            assertThatThrownBy(() -> cmd.resolveEndpoint(refused)).as(refused).isInstanceOfSatisfying(UsageException.class,
+                    e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-15: mcp-check with plain http of a remote host stops with INVALID_OPTION_VALUE before the token is read, the OAuth sign-in starts or anything is printed")
+    void aRemotePlainHttpAddressStopsTheCommandFirst() {
+        List<String> lines = new ArrayList<>();
+        McpCheckCommand withoutToken = command("   ", lines);
+
+        for (String arguments : List.of("--url=http://example.test/mcp", "--url=http://10.0.0.5:8080/mcp")) {
+            assertThatThrownBy(() -> withoutToken.run(List.of(), new DefaultApplicationArguments(arguments)))
+                    .as(arguments).isInstanceOfSatisfying(UsageException.class,
+                            e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
+            assertThatThrownBy(() -> withoutToken.run(List.of(), new DefaultApplicationArguments(arguments, "--oauth")))
+                    .as(arguments + " --oauth").isInstanceOfSatisfying(UsageException.class,
+                            e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
+        }
+        assertThat(lines).isEmpty();
+    }
+
+    @Test
     @DisplayName("MCHK-03 callTool translates authorization, unreachable, and generic failures without leaking messages")
     void callToolExceptionTranslation() {
         McpCheckCommand cmd = command("tok", new ArrayList<>());

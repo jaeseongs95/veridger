@@ -16,6 +16,7 @@ import java.util.TimeZone;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -125,6 +126,7 @@ class TimeZoneTest {
     private record Stored(Instant instant, LocalDateTime wall) {
     }
 
+    @DisplayName("REPO-029: the stored value is utc and reads back equal in other jvm and session zones")
     @ParameterizedTest
     @ValueSource(strings = {"Asia/Seoul", "America/New_York"})
     void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherJvmAndSessionZones(String zone, Databases databases) {
@@ -146,6 +148,7 @@ class TimeZoneTest {
         }
     }
 
+    @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
     void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt(Databases databases) {
         try (LedgerTestContext seoul = LedgerTestContext.create(databases, "Asia/Seoul")) {
@@ -180,6 +183,7 @@ class TimeZoneTest {
         return context;
     }
 
+    @DisplayName("SCH-019: every timestamp column is written through the single utc conversion")
     @Test
     void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion(Databases databases) {
         String zone = "Asia/Seoul";

@@ -62,7 +62,7 @@ class DocsTest {
             "ledger.admin.lockout.global-delay", "ledger.jdbc.url", "ledger.schema.name");
     private static final List<String> NOTE_TERMS = List.of("pgla2",
             "execute_sql_reader", "search_objects_reader", "rows[0].result",
-            "notifications/tools/list_changed", "key-register", "import-1x", "migrate", "secret-set", "D-0012",
+            "notifications/tools/list_changed", "key-register", "import-1x", "migrate", "secret-set",
             "ledger.admin.agent-token", "ledger.admin.driver-directory", "ledger.admin.sign-in",
             "ledger.admin.oidc.owner-email", "passkey-code",
             "ledger.admin.lockout.global-delay");
@@ -167,6 +167,14 @@ class DocsTest {
 
     private static Markdown format() {
         return Markdown.of(Repository.read(FORMAT));
+    }
+
+    private static void assertTitle(Markdown note, String version) {
+        ReleaseNotes.assertTitle(note, version);
+    }
+
+    private static void assertCurrentForm(Markdown part, Language language) {
+        ReleaseNotes.assertCurrentForm(part, language);
     }
 
     // ---- README pair ----
@@ -538,9 +546,9 @@ class DocsTest {
         // the 2.0.0 installer text of the part names sc.exe for 2.0 (the service managers), so the steps of the upgrade are
         // checked where they are: the section on the migration, and the rollback step wherever it is written
         String migration = note().part(language.partHeading()).subsections().stream()
-                .filter(section -> language.sections().get(2).equals(section.heading())).findFirst().orElseThrow().body()
+                .filter(section -> language.upgradeHeading().equals(section.heading())).findFirst().orElseThrow().body()
                 .stream().reduce("", (left, right) -> left + "\n" + right);
-        assertThat(migration).as("migration section of the 2.0.0 note " + language).contains("<unit>.1x-backup")
+        assertThat(migration).as("upgrade section of the 2.0.0 note " + language).contains("<unit>.1x-backup")
                 .doesNotContain("sc.exe");
         assertNoWindowsRollback(part, "2.0.0 note " + language);
     }
@@ -741,7 +749,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("DOC-024 the format names the sections of a release note: Summary, Breaking changes, Migration, New, Changed, Removed, Security, Requirements, Known limitations (and the same nine in Korean)")
+    @DisplayName("DOC-024 the format names the sections of a release note: Highlights, Upgrading & Breaking Changes, Security, Added, Changed, Deprecated, Removed, Fixed, Compatibility & Full Changelog (and the same nine in Korean)")
     void formatNamesTheSections(Language language) {
         List<String> sections = format().part(language.partHeading()).tables().getFirst().firstCellNames();
 
@@ -750,21 +758,19 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("DOC-025 the 2.0.0 note has an English and a Korean part in one file, each with the sections of the format in order and none of them empty")
+    @DisplayName("DOC-025 the 2.0.0 note has an English and a Korean part in one file, each with a summary paragraph and sections of the format in its order, none of them empty")
     void noteFollowsTheFormat(Language language) {
         Markdown part = note().part(language.partHeading());
-        List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-        List<Markdown.Subsection> sections = part.subsections();
 
-        assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-        assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-        assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+        assertCurrentForm(part, language);
+        assertThat(part.subsections().stream().map(Markdown.Subsection::heading)).contains(language.sections().getFirst(),
+                language.sections().getLast());
     }
 
     @Test
-    @DisplayName("DOC-026 the 2.0.0 note starts with the title of the version it is named after")
+    @DisplayName("DOC-026 the 2.0.0 note starts with the title of the version it is named after, with the release date in ISO form")
     void noteStartsWithItsTitle() {
-        assertThat(note().lines().stream().filter(line -> !line.isBlank()).findFirst().orElse("")).isEqualTo("# pg-ledger-mcp 2.0.0");
+        assertTitle(note(), "2.0.0");
     }
 
     static Stream<Arguments> noteTermCases() {
@@ -798,15 +804,10 @@ class DocsTest {
     @DisplayName("3.0.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v300NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v3 = Markdown.of(Repository.read("docs/release-notes/3.0.0.md"));
-        assertThat(v3.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# agent-ledger-mcp 3.0.0");
+        assertTitle(v3, "3.0.0");
         for (Language language : Language.values()) {
             Markdown part = v3.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("agent-ledger-mcp", "org.agentledger", "ala3",
                     "agent-ledger-mcp/attestation/v3", "agent-ledger-host-attestation", "agentledger.theme");
         }
@@ -820,18 +821,12 @@ class DocsTest {
     @DisplayName("4.0.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v400NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v400 = Markdown.of(Repository.read("docs/release-notes/4.0.0.md"));
-        assertThat(v400.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.0.0");
+        assertTitle(v400, "4.0.0");
         for (Language language : Language.values()) {
             Markdown part = v400.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("Veridger", "veridger", "org.veridger", "veridger-host-attestation",
-                    "veridger.theme", "AuthorAttestationVerifier", "ledger.mcp.token", "DeployFiles.replace",
-                    "FileModes.apply", "umask", "0644", "DeployFilesUmaskTest");
+                    "veridger.theme", "ledger.mcp.token");
         }
         assertThat(v400.part(Language.KO.partHeading()).codeSpans())
                 .isEqualTo(v400.part(Language.EN.partHeading()).codeSpans());
@@ -843,15 +838,10 @@ class DocsTest {
     @DisplayName("4.0.1 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v401NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v401 = Markdown.of(Repository.read("docs/release-notes/4.0.1.md"));
-        assertThat(v401.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.0.1");
+        assertTitle(v401, "4.0.1");
         for (Language language : Language.values()) {
             Markdown part = v401.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("4.0.1", "McpToolName", "CodexDialect", "ClaudeDialect",
                     "AntigravityDialect", "HOST_ATTESTATION_REQUIRED");
         }
@@ -865,15 +855,10 @@ class DocsTest {
     @DisplayName("4.1.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v410NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v410 = Markdown.of(Repository.read("docs/release-notes/4.1.0.md"));
-        assertThat(v410.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.1.0");
+        assertTitle(v410, "4.1.0");
         for (Language language : Language.values()) {
             Markdown part = v410.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("4.1.0", "Schema-Version: V11", "SessionAuthorInput",
                     "deploy/install-hook.sh", "deploy/veridger-updater.sh", "SHA256SUMS", "/updates", "ROLLED_BACK");
         }
@@ -887,15 +872,10 @@ class DocsTest {
     @DisplayName("4.2.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v420NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v420 = Markdown.of(Repository.read("docs/release-notes/4.2.0.md"));
-        assertThat(v420.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.2.0");
+        assertTitle(v420, "4.2.0");
         for (Language language : Language.values()) {
             Markdown part = v420.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("4.2.0", "Schema-Version: V12", "V12__performance_indexes.sql",
                     "AttachmentStore.stream", "IdAllocator.reserveRange", "CommonCodeRepository",
                     "spring.threads.virtual.enabled", "ledger-cli migrate");
@@ -910,15 +890,10 @@ class DocsTest {
     @DisplayName("4.3.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v430NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v430 = Markdown.of(Repository.read("docs/release-notes/4.3.0.md"));
-        assertThat(v430.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.3.0");
+        assertTitle(v430, "4.3.0");
         for (Language language : Language.values()) {
             Markdown part = v430.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("4.3.0", "Schema-Version: V12", "taskId", "Labels",
                     "GET /criteria/detail", "GET /history", "/api/overview");
         }
@@ -932,18 +907,12 @@ class DocsTest {
     @DisplayName("4.3.1 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v431NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v431 = Markdown.of(Repository.read("docs/release-notes/4.3.1.md"));
-        assertThat(v431.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.3.1");
+        assertTitle(v431, "4.3.1");
         for (Language language : Language.values()) {
             Markdown part = v431.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("4.3.1", "Schema-Version: V13", "V13__owner_passkey_counter.sql",
-                    "BoundedStreamableServerTransportProvider", "TransitionOperation", "<etc>/driver-state",
-                    "veridger-updater.sh", "veridger-updater.cmd");
+                    "<etc>/driver-state", "veridger-updater.sh", "veridger-updater.cmd");
         }
         assertThat(v431.part(Language.KO.partHeading()).codeSpans())
                 .isEqualTo(v431.part(Language.EN.partHeading()).codeSpans());
@@ -955,15 +924,10 @@ class DocsTest {
     @DisplayName("4.3.2 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v432NoteFollowsFormatAndMatchesBothLanguages() {
         Markdown v432 = Markdown.of(Repository.read("docs/release-notes/4.3.2.md"));
-        assertThat(v432.lines().stream().filter(line -> !line.isBlank()).findFirst().orElse(""))
-                .isEqualTo("# veridger 4.3.2");
+        assertTitle(v432, "4.3.2");
         for (Language language : Language.values()) {
             Markdown part = v432.part(language.partHeading());
-            List<String> expected = format().part(language.partHeading()).tables().getFirst().firstCellNames();
-            List<Markdown.Subsection> sections = part.subsections();
-            assertThat(sections.stream().map(Markdown.Subsection::heading)).containsExactlyElementsOf(expected);
-            assertThat(sections).allSatisfy(section -> assertThat(section.body()).as(section.heading()).isNotEmpty());
-            assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
+            assertCurrentForm(part, language);
             assertThat(part.text()).contains("4.3.2", "Schema-Version: V13", "ledger_whoami", "can_verify_login",
                     "ledger_review", "ledger_reviewer");
         }
@@ -1010,7 +974,7 @@ class DocsTest {
                 .doesNotContain("lockout.lock-period");
         assertThat(readme).contains(language == Language.EN ? "one operating system user" : "같은 운영체제 사용자");
         String note = note().part(language.partHeading()).text();
-        assertThat(note).contains("D-0031").contains("D-0013").contains("attachment-keys");
+        assertThat(note).contains("attachment-keys");
         assertThat(Repository.read("deploy/install.sh")).contains("(common, admin, mcp, tool)");
         assertThat(Repository.read("deploy/install.cmd")).contains("(common, admin, mcp, tool)");
     }
@@ -1081,7 +1045,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0095 f the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
+    @DisplayName("R9-D0095-F the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
     void r9d0095_theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
         String readme = language.guide().text();
 

@@ -200,7 +200,7 @@ class SaveTest {
     }
 
     @Test
-    @DisplayName("SVC-SAV-09: an issue cannot move to another project")
+    @DisplayName("E-14 / SVC-SAV-09: an issue cannot move to another project")
     void sav09_projectMove(Scenario s) {
         SaveResult i = s.newIssue("i");
         Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,

@@ -20,6 +20,7 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Attachment;
@@ -53,8 +54,20 @@ public class AttachmentMaintenanceService {
     public record KeyUse(KeyState state, Instant replacedAt) {
     }
 
+    /** Counter minus sum, in bytes, for the bytes of open uploads and for the bytes of kept files; both are 0 when they agree. */
+    public record QuotaDrift(long stagingBytes, long keptBytes) {
+
+        public boolean drifted() {
+            return stagingBytes != 0L || keptBytes != 0L;
+        }
+    }
+
     /** One bundle file paired with its highest-rev storage copy; {@code file} or {@code current} is null if missing. */
     public record StoredEntry(Attachment attachment, AttachmentFile file, AttachmentStorage current) {
+    }
+
+    /** One page of {@link #storedEntriesAfter}: its entries, the number of bundles it holds and the id to continue after. */
+    public record StoredPage(List<StoredEntry> entries, int attachments, String lastId) {
     }
 
     private final UploadStagingRepository uploads;
@@ -96,9 +109,33 @@ public class AttachmentMaintenanceService {
         return uploads.completed(limit);
     }
 
+    /** Removes an expired open upload and releases the bytes that it held in the quota gate, in one transaction. */
     @Transactional
     public boolean removeExpired(String uploadId, Instant now) {
-        return uploads.deleteExpired(uploadId, now);
+        Optional<UploadStaging> row = uploads.findById(uploadId);
+        if (row.isEmpty() || !uploads.deleteExpired(uploadId, now)) {
+            return false;
+        }
+        uploads.addStagingBytes(-row.orElseThrow().declaredSize());
+        return true;
+    }
+
+    /**
+     * The counters of the quota gate against the sums of the rows they count. The gate is locked first, so every transaction that
+     * changed rows and counters has committed both or neither when the sums are read. With {@code correct} a difference is written
+     * back, otherwise it is only reported.
+     */
+    @Transactional
+    public QuotaDrift reconcileQuota(boolean correct) {
+        uploads.lockQuotaGate();
+        QuotaCounters counters = uploads.quotaCounters();
+        QuotaCounters actual = new QuotaCounters(uploads.declaredOpenBytes(), files.totalBytes());
+        QuotaDrift drift = new QuotaDrift(counters.stagingBytes() - actual.stagingBytes(),
+                counters.keptBytes() - actual.keptBytes());
+        if (correct && drift.drifted()) {
+            uploads.setQuotaCounters(actual);
+        }
+        return drift;
     }
 
     @Transactional
@@ -118,18 +155,29 @@ public class AttachmentMaintenanceService {
         return storages.currentsOfKey(keyId);
     }
 
+    /**
+     * The next page of {@code limit} bundles after {@code afterId} (an empty id starts at the first) with their files and current
+     * copies, in id order. The bundle records are read first and the files and copies after them, so a bundle that a concurrent
+     * finish added is seen with all its rows or not at all. The next page starts after {@link StoredPage#lastId()}; an empty
+     * page ends the walk.
+     */
     @Transactional(readOnly = true)
-    public List<StoredEntry> storedEntries() {
+    public StoredPage storedEntriesAfter(String afterId, int limit) {
+        List<Attachment> page = attachments.pageAfter(afterId, limit);
+        if (page.isEmpty()) {
+            return new StoredPage(List.of(), 0, afterId);
+        }
+        String lastId = page.getLast().id();
         Map<FileRef, AttachmentStorage> currents = new HashMap<>();
-        for (AttachmentStorage copy : storages.currents()) {
+        for (AttachmentStorage copy : storages.currentsInRange(afterId, lastId)) {
             currents.put(new FileRef(copy.attachmentId(), copy.seq()), copy);
         }
         Map<String, List<AttachmentFile>> byAttachment = new HashMap<>();
-        for (AttachmentFile file : files.all()) {
+        for (AttachmentFile file : files.inRange(afterId, lastId)) {
             byAttachment.computeIfAbsent(file.attachmentId(), ignored -> new ArrayList<>()).add(file);
         }
         List<StoredEntry> entries = new ArrayList<>();
-        for (Attachment attachment : attachments.all()) {
+        for (Attachment attachment : page) {
             List<AttachmentFile> bundleFiles = byAttachment.getOrDefault(attachment.id(), List.of());
             if (bundleFiles.isEmpty()) {
                 entries.add(new StoredEntry(attachment, null, null));
@@ -139,7 +187,7 @@ public class AttachmentMaintenanceService {
                 entries.add(new StoredEntry(attachment, file, currents.get(new FileRef(file.attachmentId(), file.seq()))));
             }
         }
-        return List.copyOf(entries);
+        return new StoredPage(List.copyOf(entries), page.size(), lastId);
     }
 
     @Transactional(readOnly = true)

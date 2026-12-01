@@ -8,6 +8,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.lang.ArchRule;
@@ -15,23 +16,32 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.admin.archfixture.FatController;
+import org.veridger.admin.archfixture.FixtureService;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
+import org.veridger.testing.HandlerShape;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 import java.util.Map;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Controller;
+import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
@@ -173,6 +183,93 @@ class ArchitectureTest {
         rule.rule().check(MAIN);
     }
 
+    /** A handler method: a method of a controller that a request is mapped to (a {@code @GetMapping} is one by its meta-annotation). */
+    private static boolean isHandler(Method method) {
+        return !method.isSynthetic() && AnnotatedElementUtils.hasAnnotation(method, RequestMapping.class);
+    }
+
+    /**
+     * Whether a class is an application service: a Spring component of the application module (a {@code @Service} is one), or a
+     * {@code @Service} of the admin that serves a screen of its own (the overview, the update, the driver registration: they read
+     * a host or the monitor of the MCP server and not the ledger, so they are not in the application module).
+     */
+    private static boolean isApplicationService(String className) {
+        boolean application = className.startsWith("org.veridger.application.");
+        if (!application && !className.startsWith("org.veridger.admin.")) {
+            return false;
+        }
+        try {
+            Class<?> type = Class.forName(className, false, ArchitectureTest.class.getClassLoader());
+            return application ? AnnotatedElementUtils.hasAnnotation(type, Component.class)
+                    : type.isAnnotationPresent(Service.class);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("the class " + className + " is named by a controller and is not on the classpath", e);
+        }
+    }
+
+    /**
+     * The handlers that read and change nothing of the ledger: a page that is fixed (the sign-in page, the refusal to delete a
+     * code, the identity of the session). They call no service; a handler that is not in this list has to call exactly one.
+     */
+    private static final Set<String> FIXED_HANDLERS = Set.of("ApiController.session", "CodesController.deleteByMethod",
+            "CodesController.deleteByForm", "LoginController.page");
+
+    private static final String NO_CALL = " calls 0 application-service methods";
+
+    @Test
+    @DisplayName("ARC-021 each handler of a controller calls exactly one application-service method and has no branch (no if, no "
+            + "conditional expression, no loop, no switch, also in its lambdas, method references and private helpers), reaches no "
+            + "service through another class of the module, and touches no repository, database or JDBC type; the handlers that "
+            + "call none are the named fixed pages")
+    void arc021_aHandlerCallsOneServiceMethodAndBranchesNowhere() {
+        List<Class<?>> controllers = MAIN.stream().filter(type -> type.isMetaAnnotatedWith(Controller.class))
+                .filter(type -> !type.isInterface()).<Class<?>>map(JavaClass::reflect).toList();
+
+        assertThat(controllers).isNotEmpty();
+        assertThat(HandlerShape.handlers(controllers, ArchitectureTest::isHandler)).hasSizeGreaterThan(40);
+        List<String> problems = HandlerShape.problems(controllers, ArchitectureTest::isHandler,
+                ArchitectureTest::isApplicationService,
+                HandlerShape.Options.strict(name -> name.startsWith("org.veridger.admin.")));
+
+        assertThat(problems.stream().filter(problem -> !problem.contains(NO_CALL)).toList()).isEmpty();
+        assertThat(problems.stream().filter(problem -> problem.contains(NO_CALL))
+                .map(problem -> problem.substring(0, problem.indexOf(' '))).toList())
+                .containsExactlyInAnyOrderElementsOf(FIXED_HANDLERS);
+        noClasses().that().areMetaAnnotatedWith(Controller.class).should().dependOnClassesThat()
+                .resideInAnyPackage("org.veridger.database..", "java.sql..", "javax.sql..", "org.springframework.jdbc..")
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("ARC-021: the rule fails on a handler that calls two service methods (also by a method reference, a private "
+            + "helper or a class of the module), none, that branches (an if, a conditional expression, a branch in a lambda or "
+            + "in a private helper) or that reaches the service through a class of the module, and passes the clean one and "
+            + "the one that hands the answer to a presenter (the rule can fail)")
+    void arc021_theRuleCanFail() {
+        String fixtures = FixtureService.class.getPackageName() + ".";
+        List<String> problems = HandlerShape.problems(List.of(FatController.class), ArchitectureTest::isHandler,
+                name -> Objects.equals(FixtureService.class.getName(), name),
+                HandlerShape.Options.strict(name -> name.startsWith(fixtures)));
+
+        assertThat(problems.stream().map(problem -> problem.substring(0, problem.indexOf(' '))).distinct().toList())
+                .containsExactlyInAnyOrder("FatController.twoCalls", "FatController.methodReference",
+                        "FatController.noCall", "FatController.branch", "FatController.ternary",
+                        "FatController.lambdaBranch", "FatController.helperCalls", "FatController.helperBranch",
+                        "FatController.collaboratorCalls", "FatController.collaboratorDeeper");
+        assertThat(problems).anyMatch(problem -> problem.startsWith("FatController.twoCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatController.methodReference calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatController.helperCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatController.noCall calls 0 "))
+                .anyMatch(problem -> problem.startsWith("FatController.branch branches "))
+                .anyMatch(problem -> problem.startsWith("FatController.ternary branches "))
+                .anyMatch(problem -> problem.startsWith("FatController.lambdaBranch branches "))
+                .anyMatch(problem -> problem.startsWith("FatController.helperBranch branches "))
+                .anyMatch(problem -> problem.startsWith("FatController.collaboratorCalls reaches an application service "))
+                .anyMatch(problem -> problem.startsWith("FatController.collaboratorDeeper reaches an application service "))
+                .noneMatch(problem -> problem.startsWith("FatController.clean "))
+                .noneMatch(problem -> problem.startsWith("FatController.cleanPresenter "));
+    }
+
     @Test
     @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources of the admin and of its tests")
     void sourceRules() {
@@ -277,19 +374,19 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
+    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
+    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
     void arc1x02_noDependencyOnTheMigrationTool() {
         NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
+    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }

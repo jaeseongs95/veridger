@@ -74,6 +74,8 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.attachments.upload-ttl` | servers, CLI | how long an upload lives after its last chunk, default 10m |
 | `ledger.attachments.orphan-grace` | servers, CLI | how long a file without a row (or a replaced file) waits before `attachments-check` moves it to `orphans/`, default 24h |
 | `ledger.attachments.reaper-interval` | MCP server | how often expired uploads are removed, default 1m |
+| `ledger.attachments.transfer.url` | MCP server | the address of this server for the transfer of the files, `https://<host>` (or `http://localhost:<port>`), without user information, path, query or fragment; `artifact_begin` and `artifact_read` give it to the client as `transferUrl`, so `ledger-cli attachments-upload send` and `attachments-download` need no `--url`. The installer writes `https://<name>` into `mcp.yaml` when `--mcp-host=<name>` is given; an installation without it, or with another address, sets it in `local.yaml`. Not set: `transferUrl` is `null` |
+| `ledger.attachments.transfer.mcp-chunks` | MCP server | whether `artifact_chunk` takes file bytes, default `false`: off, the tool answers `ARTIFACT_MCP_CHUNK_DISABLED` and stores nothing, and the files go with `ledger-cli attachments-upload`. Only the owner sets it to `true`, in `local.yaml`, for a client that has no HTTP path to the server; restart the MCP server |
 | `ledger.secrets.home` | `ledger-cli` | the directory of the installation that holds the settings, the driver registration, the driver jars and the secret directory, default `/etc/veridger` on Linux and `C:/ProgramData/veridger/etc` on Windows, where the installer of the host puts it |
 | `ledger.secrets.directory` | `ledger-cli` | the secret directory (it holds the folders `common`, `admin`, `mcp` and `tool` and is itself no configuration tree), default `secrets` below `ledger.secrets.home` (`/etc/veridger/secrets` on Linux) |
 | `ledger.secrets.instance` | `ledger-cli` | the instance name that the default paths follow, default `veridger` |
@@ -88,7 +90,11 @@ through `spring.config.import`, which the installers put into the service defini
 
 ### Choosing an attachment directory
 
-Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
+There are two cases.
+
+**A new location inside the installation's attachment directory (no host work, no restart).** In the administrator's **Attachments** page type a name in **New location name** and press **Create and use**. The name is one step of lower-case letters, digits, underscores and hyphens (at most 63 characters; no dots, slashes, drive letters or device names such as `con`). The page records `<attachment directory>/locations/<name>` (`/var/lib/<name>/attachments/locations/<name>` on Linux) and the MCP server makes the folder, readable by the service account only (`0700` on Linux, an ACL of the service account on Windows), when the next upload begins. Uploads that begin afterwards use it; no setting changes and no service restarts. The page refuses a name that leads out of the attachment directory (a link or junction), and a folder of that name that already exists and holds anything but the folders of the product. Because the folder is inside the one directory that the service may write, a standard installation (including one made by an earlier version) needs no change of `ReadWritePaths` or of `local.yaml`, so an update that replaces the jars is enough.
+
+**A separate volume or another directory outside it (host work).** Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
 
 Add the path to the `ledger.attachments.allowed-directories` list in `local.yaml` and restart both services. Select and save the path in the administrator's **Attachments** page. Uploads that begin after the change use the selected path. Earlier uploads and files remain in their original directories. Keep those directories mounted and backed up.
 
@@ -167,7 +173,7 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 | `--schema=<name>` | `ledger.schema.name`, optional |
 | `--mcp-port=<n>` | the loopback port of the MCP server, default 8765 |
 | `--admin-port=<n>` | the loopback port of the admin web, default 8865 |
-| `--mcp-host=<host>` | optional: the one host name (lower case, no port) that the reverse proxy of the operator passes in the `Host` header for the MCP server; it is allowed in the `Host` check of the MCP server besides `127.0.0.1` and `localhost`, which are always allowed. Without it the server is reached on loopback only |
+| `--mcp-host=<host>` | optional: the one host name (lower case, no port) that the reverse proxy of the operator passes in the `Host` header for the MCP server; it is allowed in the `Host` check of the MCP server besides `127.0.0.1` and `localhost`, which are always allowed. The installer also writes the address of the server for the transfer of the attachments, `ledger.attachments.transfer.url` (`https://<host>`), into `mcp.yaml`. Without it the server is reached on loopback only |
 | `--admin-host=<host>` | optional: the same for the admin web, and a name other than `--mcp-host`. With it, the installer also writes `ledger.admin.passkey.rp-id` (the name) and `ledger.admin.passkey.origins` (`https://<name>`) into `admin.yaml`, so the passkeys of a remote installation work without a hand edit (set `rp-id` and `origins` in `local.yaml` for another arrangement) |
 | `--stdin` | read the passwords from standard input instead of the terminal: first the one of the application account (only while it is not stored), then the DDL one; the convention of `docker login --password-stdin` |
 
@@ -222,6 +228,16 @@ The release files are run with the rights of the host (the installers as root or
   installer of 11.0.0 or later has been run once again on that host: run it after you have upgraded, and do not rely on the
   Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it and
   it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
+- **The folders of the service.** The service account can modify the update folder (`etc\update` on Windows, with the folder
+  `etc\update\staged` below it) and could put a directory junction where the staged folder was between two steps of the updater.
+  The Windows host updater (`veridger-updater.cmd`, which runs as `SYSTEM`) therefore holds `etc\update` and `etc\update\staged`
+  open without `FILE_SHARE_DELETE` for the whole run: neither folder can be renamed, deleted or replaced by a junction while it
+  runs, and the service can still create, rename and delete files in them. It reads, copies and deletes the files in them only
+  through handles that it has checked (a regular file, no reparse point, one link, the expected path), and it writes the status
+  as a new file that it renames over `status.properties`; a file that fails a check is neither read nor deleted. The Linux
+  updater gives the same guarantee with file descriptors that do not follow links. The compiler of the small helper and the
+  signature check write only into a folder that only `SYSTEM` and the administrators can use, never into the shared temporary
+  folder. When there is no request, the updater ends at once and compiles nothing.
 - **Your own jars.** With `--jars` a directory with no `SHA256SUMS` and no `SHA256SUMS.sig` is used as it is: a build of your own
   is not signed. A directory that carries either file has to carry both, and the signature and every digest are verified.
 - **By hand.** To check a download yourself (on Windows run the second command in `cmd.exe`, whose `<` passes the file unchanged):
@@ -315,7 +331,7 @@ For an interactive installation that downloads the release and verifies the sign
 
 #### Paths that are refused
 
-The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services, so they are held to a small set of characters: a drive letter, then names made of the letters `A-Z` and `a-z`, the digits and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files`). The set is not wider, because every character that is allowed has to be written safely into the service registration. A path with parentheses or with letters outside ASCII (for example a folder of Korean letters, or `C:\Program Files (x86)\...`) is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed. To go on, use a JDK 25 in a folder whose names have none of those characters, for example `C:\Java\jdk-25`, and give its `java.exe` with `--java`, as above; for a home of another installation the same rule applies to the `--home` path, so choose a folder without such characters.
+The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services (an XML file, YAML settings, a command line), so they are held to a list of characters: a drive letter, then names made of letters of any script (a folder of Korean letters, `café`), combining marks, digits, parentheses and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files (x86)`). So `C:\Program Files (x86)\Java\jdk-25\bin\java.exe` and `C:\Users\홍길동\jdk-25\bin\java.exe` are accepted. Every other character is refused, and none of them is escaped to make it pass: a quote, `'`, `%`, `&`, `|`, `^`, `$`, `!`, `;`, `<`, `>`, a backtick, `=`, `,`, `#`, braces and brackets, a backslash inside a name, a line end and the invisible characters of Unicode (a zero width space, the right-to-left override) would each need a different escape in the XML of the service, in the YAML, in the command line of the service, in `cmd.exe` and in PowerShell, or are read there as syntax (`%` is expanded by `cmd.exe`, `&` and `|` end a command, `$` and the backtick are read by PowerShell). A path with such a character is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed; `install.cmd` checks `--java` with the same list before anything else. The home of an installation has no space (the service gets its arguments as one command line); use a folder without one. The XML of the service escapes `& < > " '` anyway, so a value that came from anywhere else would still leave the file well-formed. The Linux installer takes the same names for the path of the Java (without a space).
 
 #### Automatic PostgreSQL schema updates
 
@@ -343,7 +359,7 @@ without HTTPS.
 The installers call `setup`, and you run it yourself after an upgrade or against a database that you prepared by hand. A new ledger
 has to start with some data, so `ledger-cli` carries a seed bundle: the file `ledger-seed.mv.db`, which the build writes with a Java
 program from the text files `src/seed/issue-categories.tsv` and `src/seed/install-defaults.properties` of the module `ledger-cli`
-and packs into `ledger-cli.jar`. It is never committed. The bundle holds the 14 default defect categories (code, Korean and English
+and packs into `ledger-cli.jar`. It is never committed. The bundle holds the 14 default issue categories (code, Korean and English
 name and description) and the defaults of an installation (the instance name and the two ports); it holds no secret. The file has the
 format of the H2 database, and that is all H2 is here: the ledger is always kept by the database system that you install, and the
 registration of an H2 driver, or of a JDBC URL of H2, is refused by `driver-register` and by the driver page of the admin web.
@@ -375,7 +391,7 @@ and the ports from it when an option is not given, and the installers ask for th
    `ledger-cli` as the service user, for example `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
 3. Install the client hooks (see Client hooks). On each client PC run `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger` (the last word is the name the host uses for this MCP server); it creates the host key of the PC account and prints three lines. Register them on this server, the way you ran `project-add`: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, where `<fingerprint>` is the value the PC showed. Until the key is registered, the writes and `ledger_whoami` of that PC return `ATTESTATION_SIGNATURE_INVALID`.
 4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
-5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first.
+5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once; to import again, start from a schema that only `migrate` and `setup` have prepared (the section "Importing again" of the migration guide).
 
 When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first (`migrate` applies the schema that holds the host keys), then the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
 

@@ -26,7 +26,7 @@ class CatalogTest {
             .collect(Collectors.toUnmodifiableSet());
 
     @Test
-    @DisplayName("MCC-001: tools/list holds exactly the 34 tools (13 write, 5 snake_case attachment, 1 download, 15 read) with accurate ToolAnnotations")
+    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 34 tools (13 write, 5 snake_case attachment, 1 download, 15 read) with accurate ToolAnnotations")
     void theServerHasThirtyFourToolsWithAnnotations(McpSession session) {
         assertThat(session.tools()).extracting(Tool::name).hasSize(34)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());

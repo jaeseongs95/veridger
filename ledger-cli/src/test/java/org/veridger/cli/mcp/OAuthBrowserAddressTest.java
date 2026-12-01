@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.URI;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
+
+/** The address that is given to the browser is checked once more before it is opened. */
+class OAuthBrowserAddressTest {
+
+    @DisplayName("I0135-04: an https address, and an http address of a loopback host, are given to the browser as they are")
+    @ParameterizedTest
+    @ValueSource(strings = {"https://auth.example.test/authorize?response_type=code&state=abc", "http://127.0.0.1:8080/authorize",
+            "http://localhost/authorize?x=1", "http://[::1]:9/authorize"})
+    void anAllowedAddressIsOpened(String address) {
+        assertThat(OAuthAccessTokenProvider.browserAddress(address)).isEqualTo(URI.create(address));
+    }
+
+    @DisplayName("I0135-04: a file, a share, a script, ftp, plain http of a remote host and an address without a host are never opened")
+    @ParameterizedTest
+    @ValueSource(strings = {"file:///C:/Windows/System32/calc.exe", "smb://server/share/x", "javascript:alert(1)",
+            "ftp://example.test/authorize", "http://example.test/authorize", "http://10.0.0.5/authorize", "http://0.0.0.0/authorize",
+            "mailto:someone@example.test", "/authorize?state=abc"})
+    void anyOtherAddressIsRefused(String address) {
+        assertThatThrownBy(() -> OAuthAccessTokenProvider.browserAddress(address)).isInstanceOfSatisfying(FailureException.class,
+                refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+    }
+
+    @DisplayName("I0137-01: when the resource requires https, only https is allowed and plain http loopback addresses are refused")
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:8080/authorize", "http://localhost/authorize?x=1", "http://[::1]:9/authorize"})
+    void loopbackHttpIsRefusedWhenHttpsIsRequired(String address) {
+        assertThat(OAuthAccessTokenProvider.browserAddress("https://auth.example.test/authorize?response_type=code", true))
+                .isEqualTo(URI.create("https://auth.example.test/authorize?response_type=code"));
+        assertThatThrownBy(() -> OAuthAccessTokenProvider.browserAddress(address, true)).isInstanceOfSatisfying(
+                FailureException.class,
+                refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+    }
+}

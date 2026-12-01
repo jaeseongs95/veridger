@@ -61,8 +61,8 @@ public final class LedgerAppContext {
     }
 
     /** Builds a fixture the first time it is asked for and returns the same one afterwards (for a whole test class). */
-    public <T> T once(String key, Supplier<T> build) {
-        return bean(LedgerTestFixtures.class).once(key, build);
+    public <T> T once(String key, Class<T> type, Supplier<T> build) {
+        return bean(LedgerTestFixtures.class).once(key, type, build);
     }
 
     /** A number no other scenario of this context has used. */

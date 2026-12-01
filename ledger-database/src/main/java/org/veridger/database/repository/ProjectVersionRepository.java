@@ -2,6 +2,9 @@
 
 package org.veridger.database.repository;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -64,17 +67,33 @@ public class ProjectVersionRepository {
                         Collectors.toList())));
     }
 
+    /**
+     * Readiness of every version of a project. The links of one kind are narrowed first ({@code item_kind}), joined
+     * with the table of that kind once and counted per version; a version without links of a kind (or without any
+     * link) counts 0, a link whose target is gone counts nothing.
+     */
     public List<Readiness> readiness(String project) {
         return jdbc.sql("""
-                SELECT pv.id, pv.name, COUNT(i.id), COUNT(s.id), COUNT(t.id), COUNT(c.id),
-                       COUNT(CASE WHEN c.state = 'MET' THEN 1 END)
+                SELECT pv.id, pv.name, SUM(COALESCE(ik.n, 0)), SUM(COALESCE(sk.n, 0)), SUM(COALESCE(tk.n, 0)),
+                       SUM(COALESCE(ck.n, 0)), SUM(COALESCE(ck.met, 0))
                 FROM project_version pv
-                LEFT JOIN project_version_item ref ON ref.project_id = pv.project_id AND ref.version_id = pv.id
-                LEFT JOIN issue i ON ref.item_kind = 'issue' AND i.project_id = pv.project_id AND i.id = ref.item_id
-                LEFT JOIN spec s ON ref.item_kind = 'spec' AND s.project_id = pv.project_id AND s.id = ref.item_id
-                LEFT JOIN task t ON ref.item_kind = 'task' AND t.project_id = pv.project_id AND t.id = ref.item_id
-                LEFT JOIN milestone_criterion c
-                    ON ref.item_kind = 'criterion' AND c.project_id = pv.project_id AND c.id = ref.item_id AND %s
+                LEFT JOIN (SELECT ref.version_id, COUNT(*) AS n FROM project_version_item ref
+                           JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
+                           WHERE ref.project_id = :project AND ref.item_kind = 'issue'
+                           GROUP BY ref.version_id) ik ON ik.version_id = pv.id
+                LEFT JOIN (SELECT ref.version_id, COUNT(*) AS n FROM project_version_item ref
+                           JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
+                           WHERE ref.project_id = :project AND ref.item_kind = 'spec'
+                           GROUP BY ref.version_id) sk ON sk.version_id = pv.id
+                LEFT JOIN (SELECT ref.version_id, COUNT(*) AS n FROM project_version_item ref
+                           JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
+                           WHERE ref.project_id = :project AND ref.item_kind = 'task'
+                           GROUP BY ref.version_id) tk ON tk.version_id = pv.id
+                LEFT JOIN (SELECT ref.version_id, COUNT(*) AS n, COUNT(CASE WHEN c.state = 'MET' THEN 1 END) AS met
+                           FROM project_version_item ref
+                           JOIN milestone_criterion c ON c.project_id = ref.project_id AND c.id = ref.item_id AND %s
+                           WHERE ref.project_id = :project AND ref.item_kind = 'criterion'
+                           GROUP BY ref.version_id) ck ON ck.version_id = pv.id
                 WHERE pv.project_id = :project GROUP BY pv.id, pv.name ORDER BY pv.name, pv.id
                 """.formatted(MilestoneArchiveRepository.ACTIVE)).param("project", project)
                 .query((rs, row) -> new Readiness(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4),
@@ -122,6 +141,27 @@ public class ProjectVersionRepository {
                 ORDER BY pv.name
                 """).param("project", project).param("kind", kind.token()).param("item", item)
                 .query((rs, row) -> new Stored(rs.getString(1), rs.getString(2), rs.getString(3))).list();
+    }
+
+    /**
+     * The versions that hold each of the items of one kind of one project, in the order of {@link #versionsForItem}
+     * (by name); one select per chunk of the ids, whatever their number. An item that no version holds is not in the result.
+     */
+    public Map<String, List<Stored>> versionsForItems(String project, HistoryEntity kind, Collection<String> ids) {
+        Map<String, List<Stored>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("""
+                    SELECT ref.item_id, pv.id, pv.name, pv.description FROM project_version pv
+                    JOIN project_version_item ref ON ref.project_id = pv.project_id AND ref.version_id = pv.id
+                    WHERE ref.project_id = :project AND ref.item_kind = :kind AND ref.item_id IN (:ids)
+                    ORDER BY ref.item_id, pv.name
+                    """).param("project", project).param("kind", kind.token()).param("ids", chunk)
+                    .query((rs, row) -> Map.entry(rs.getString(1),
+                            new Stored(rs.getString(2), rs.getString(3), rs.getString(4))))
+                    .list().forEach(entry -> out.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
+                            .add(entry.getValue()));
+        }
+        return out;
     }
 
     public void insert(String project, String id, String name, String description) {

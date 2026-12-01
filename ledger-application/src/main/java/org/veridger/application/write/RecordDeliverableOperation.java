@@ -367,7 +367,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 .with("check_ref", null, checkRef)
                 .with("check_result", null, name(checkResult));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.DELIVERABLE, delivHistoryId,
-                HistoryOp.CREATE, changes).withEvidence(evidence).withAttachment(attachment));
+                HistoryOp.CREATE, changes).withEvidence(evidence).withAttachment(attachment)
+                .withOwner(targetId));
         return new DeliverableWrite(deliverableId, historyId);
     }
 
@@ -392,7 +393,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         deliverables.update(known.withCheck(checkRef, checkResult, checkedAt));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.DELIVERABLE, delivHistoryId,
                 HistoryOp.EDIT, changes).withEvidence(evidence).withBefore(Snapshot.DeliverableRow.of(known))
-                .withAttachment(attachment));
+                .withAttachment(attachment)
+                .withOwner(known.targetId()));
         return new DeliverableWrite(known.id(), historyId);
     }
 

@@ -3,18 +3,17 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.veridger.admin.web.AdminHttpExceptionAdvice;
-import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.GrantScreens;
+import org.veridger.application.admin.GrantScreens.Access;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
-import org.veridger.application.admin.SessionAliasService;
-import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -87,41 +86,70 @@ public class GrantsController {
     public record AliasForm(String author, String alias) {
     }
 
-    private final GrantService grants;
-    private final SessionAliasService aliases;
-    private final SessionNames sessionNames;
-    private final Choices choices;
-    private final GrantsUiProperties uiProperties;
+    /**
+     * The narrowing and the page of the list, as request parameters: {@code q} (text of the session ID or of the alias),
+     * {@code host}, {@code project} (text of the project name), {@code scope} (permission tokens, any of them), and
+     * {@code limit}, {@code cursor} and {@code back} (the page, see {@link Paging}). Blank values are absent.
+     */
+    public record GrantsFilter(String q, String host, String project, List<String> scope, Integer limit, String cursor,
+            String back) {
 
-    public GrantsController(GrantService grants, SessionAliasService aliases, SessionNames sessionNames, Choices choices,
-            GrantsUiProperties uiProperties) {
+        /** The list without a narrowing, on its first page. */
+        static final GrantsFilter NONE = new GrantsFilter(null, null, null, null, null, null, null);
+
+        /** The permission tokens asked for, whether they came as repeated parameters or as one comma-separated value. */
+        public List<String> scopeTokens() {
+            return scope == null ? List.of() : scope.stream().flatMap(value -> Arrays.stream(value.split(",")))
+                    .map(String::trim).filter(value -> !value.isEmpty()).distinct().toList();
+        }
+
+        /** The narrowing and the page of the list, as the screen asks for them. */
+        GrantScreens.Narrowing narrowing() {
+            return new GrantScreens.Narrowing(q, host, project, scopeTokens(), Paging.limitOf(limit), cursor);
+        }
+
+        /** The narrowing as the parameters of the links to the other pages. */
+        Map<String, String> parameters() {
+            Map<String, String> parameters = new LinkedHashMap<>();
+            parameters.put("q", q);
+            parameters.put("host", host);
+            parameters.put("project", project);
+            parameters.put("scope", String.join(",", scopeTokens()));
+            return parameters;
+        }
+    }
+
+    public record DeleteSessionForm(String author, long sessionNo) {
+    }
+
+    private final GrantScreens grants;
+    private final GrantPages grantPages;
+    private final Pages pages;
+
+    public GrantsController(GrantScreens grants, GrantPages grantPages, Pages pages) {
         this.grants = grants;
-        this.aliases = aliases;
-        this.sessionNames = sessionNames;
-        this.choices = choices;
-        this.uiProperties = uiProperties;
+        this.grantPages = grantPages;
+        this.pages = pages;
     }
 
     @GetMapping("/grants")
-    String page(Model model) {
-        fill(model);
+    String page(@ModelAttribute("filter") GrantsFilter filter, Model model) {
+        pages.fill(model, grantPages.page(filter, grants.page(filter.narrowing())));
         return "grants";
     }
 
     @PostMapping("/grants/author")
     String grantAuthor(@ModelAttribute AuthorGrantForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("authorGrantForm", form));
-        aliases.grant(new GrantCommand(form.resolvedAuthor(), form.project(), form.scopes(), form.expiresAt(), form.note()),
-                form.alias(), actor);
+        grants.grant(new GrantCommand(form.resolvedAuthor(), form.project(), form.scopes(), form.expiresAt(),
+                form.note()), form.alias(), actor, recovery(request, "authorGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantIssued");
         return "redirect:/grants";
     }
 
     @PostMapping("/grants/alias")
     String rename(@ModelAttribute AliasForm form, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("aliasForm", form));
-        aliases.rename(form.author(), form.alias(), actor);
+        grants.rename(form.author(), form.alias(), actor, recovery(request, "aliasForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionAliasSaved");
         return "redirect:/grants";
     }
@@ -129,65 +157,32 @@ public class GrantsController {
     @PostMapping("/grants/sync")
     String sync(@ModelAttribute SyncForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("syncForm", form));
-        SyncResult result = grants.syncProjectScopes(
-                new SyncCommand(form.author(), form.project(), form.scopes(), form.expiresAt(), form.note()), actor);
-        if (result.added() == 0 && result.revoked() == 0) {
-            flash.addFlashAttribute("flashKey", "flash.grantUnchanged");
-        } else {
-            flash.addFlashAttribute("flashKey", "flash.grantSynced");
-        }
+        SyncResult result = grants.sync(
+                new SyncCommand(form.author(), form.project(), form.scopes(), form.expiresAt(), form.note()), actor,
+                recovery(request, "syncForm", form));
+        flash.addFlashAttribute("flashKey", FlashKeys.grantSync(result));
         return "redirect:/grants";
     }
 
     @PostMapping("/grants/revoke")
     String revoke(@ModelAttribute RevokeForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("revokeGrantForm", form));
-        grants.revoke(new RevokeCommand(form.resolvedAuthor(), form.project(), form.scope()), actor);
+        grants.revoke(new RevokeCommand(form.resolvedAuthor(), form.project(), form.scope()), actor,
+                recovery(request, "revokeGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantRevoked");
         return "redirect:/grants";
-    }
-
-    public record DeleteSessionForm(String author, long sessionNo) {
     }
 
     @PostMapping("/grants/session/delete")
     String deleteSession(@ModelAttribute DeleteSessionForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "grants", () -> recoveryModel("deleteSessionForm", form));
-        grants.deleteSession(form.author(), form.sessionNo(), actor);
+        grants.deleteSession(form.author(), form.sessionNo(), actor, recovery(request, "deleteSessionForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionDeleted");
         return "redirect:/grants";
     }
 
-    private void fill(Model model) {
-        populateCommon(model.asMap());
-    }
-
-    private Map<String, Object> recoveryModel(String formKey, Object formValue) {
-        Map<String, Object> model = new LinkedHashMap<>();
-        populateCommon(model);
-        model.put(formKey, formValue);
-        return model;
-    }
-
-    private void populateCommon(Map<String, Object> target) {
-        List<SessionGrant> liveGrants = grants.liveAll();
-        Choices.ProjectChoice choice = choices.project(null);
-        Map<String, String> projectNames = Choices.projectNames(choice.projects());
-        List<SessionAccessView.SessionCard> sessions = SessionAccessView.build(liveGrants,
-                List.copyOf(projectNames.keySet()), sessionNames.visibleAuthors());
-
-        target.put("activeScopeCount", sessions.stream().mapToInt(SessionAccessView.SessionCard::totalGrantCount).sum());
-        target.put("sessions", sessions);
-        target.put("knownAuthors", SessionAccessView.knownAuthors(sessions));
-        target.put("knownHosts", uiProperties.knownHosts());
-        target.put("filterHosts", sessions.stream().map(SessionAccessView.SessionCard::host)
-                .filter(host -> !host.isEmpty()).distinct().sorted().toList());
-        target.put("projectNames", projectNames);
-        target.put("choice", choice);
-        target.put("scopes", Scope.assignable());
-        target.put("scopeGroups", List.of("issue", "spec", "task", "criterion", "deliverable", "version"));
+    /** The page a refusal shows again: the first page, with the form as it was typed under its name in the template. */
+    private FailurePage<Access> recovery(HttpServletRequest request, String formKey, Object form) {
+        return pages.failureFrom(request, "grants", access -> grantPages.recovery(formKey, form, access));
     }
 }

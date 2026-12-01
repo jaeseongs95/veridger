@@ -179,19 +179,18 @@ class FreeTextIdsTest {
         Map<String, String> noText = s.criterionFields("r", "c");
         noText.remove("criterion_text");
 
-        for (Object[] attempt : new Object[][] {{"task", null, noPurpose, "purpose"},
-                {"task", null, nullPurpose, "purpose"}, {"issue", null, noSymptom, "symptom"},
-                {"criterion", s.criterionId("1"), noText, "criterion_text"}}) {
-            LedgerException refused = Expect.failure(() -> create(s, (String) attempt[0], (String) attempt[1],
-                    cast(attempt[2])), ValidationCode.VALIDATION_FAILED);
-            assertThat(((ValidationException) refused).issues().getFirst().path()).isEqualTo(attempt[3]);
+        for (Attempt attempt : List.of(new Attempt("task", null, noPurpose, "purpose"),
+                new Attempt("task", null, nullPurpose, "purpose"), new Attempt("issue", null, noSymptom, "symptom"),
+                new Attempt("criterion", s.criterionId("1"), noText, "criterion_text"))) {
+            LedgerException refused = Expect.failure(() -> create(s, attempt.entity(), attempt.id(), attempt.fields()),
+                    ValidationCode.VALIDATION_FAILED);
+            assertThat(((ValidationException) refused).issues().getFirst().path()).isEqualTo(attempt.path());
             assertThat(((ValidationException) refused).issues().getFirst().reason().name()).isEqualTo("REQUIRED");
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, String> cast(Object fields) {
-        return (Map<String, String>) fields;
+    /** A create that has to be refused: what is sent and the path of the field that is missing. */
+    private record Attempt(String entity, String id, Map<String, String> fields, String path) {
     }
 
     @Test

@@ -334,8 +334,8 @@ class ReadQueryRepositoryTest {
         seed.task(project, 1, "t");
         seed.criterion(project, project.code().value() + "-C-1", "r", "c");
         StatsQueryRepository stats = ctx.bean(StatsQueryRepository.class);
-        assertThat(stats.issuesByStatus(project.id())).containsExactly(Map.entry("OPEN", 3L));
-        assertThat(stats.issuesBySeverity(project.id())).containsExactly(Map.entry("P2", 3L));
+        assertThat(stats.issueBreakdown(project.id()).byStatus()).containsExactly(Map.entry("OPEN", 3L));
+        assertThat(stats.issueBreakdown(project.id()).bySeverity()).containsExactly(Map.entry("P2", 3L));
         assertThat(stats.specsByStatus(project.id())).containsExactly(Map.entry("PLANNED", 1L));
         assertThat(stats.tasksByState(project.id())).containsExactly(Map.entry("PLANNED", 1L));
         assertThat(stats.criteriaByState(project.id())).containsExactly(Map.entry("UNKNOWN", 1L));
@@ -343,7 +343,7 @@ class ReadQueryRepositoryTest {
                 Map.entry(LocalDate.of(2026, 11, 5), 2L), Map.entry(LocalDate.of(2026, 11, 6), 1L));
         assertThat(stats.specsCreatedPerDay(project.id())).containsExactly(
                 Map.entry(LocalDate.of(2026, 11, 5), 1L));
-        assertThat(stats.issuesByStatus(null).get("OPEN")).isGreaterThanOrEqualTo(3L);
+        assertThat(stats.issueBreakdown(null).byStatus().get("OPEN")).isGreaterThanOrEqualTo(3L);
     }
 
     @Test

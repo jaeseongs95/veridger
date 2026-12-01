@@ -103,7 +103,7 @@ class ImportSecrets1xCommandTest {
 
     @Test
     @RequiresOwnerOnlyStorage
-    @DisplayName("SEC-027 / LGN-015 --env: the agent token becomes ledger.mcp.token and ledger.admin.agent-token; the admin token of 1.x is not imported and one line says so; the other settings are not carried over; only names are printed")
+    @DisplayName("SEC-027 / LGN-015 / SPL-007 --env: the agent token becomes ledger.mcp.token and ledger.admin.agent-token; the admin token of 1.x is not imported and one line says so; the other settings are not carried over; only names are printed")
     void sec027_importsFromAFile(Tool tool, CapturedOutput captured) throws IOException {
         RecordingOutput output = new RecordingOutput();
 
@@ -142,7 +142,7 @@ class ImportSecrets1xCommandTest {
 
     @Test
     @RequiresOwnerOnlyStorage
-    @DisplayName("SEC-027 a secret that is stored already is kept and never replaced (the run that stopped half way is completed); the output says so")
+    @DisplayName("SEC-027 / SPL-007 a secret that is stored already is kept and never replaced (the run that stopped half way is completed); the output says so")
     void sec027_keepsWhatExists(Tool tool, CapturedOutput captured) throws IOException {
         String chosen = "chosen-by-the-owner-0123456789";
         preStore("ledger.mcp.token", chosen);
@@ -190,7 +190,7 @@ class ImportSecrets1xCommandTest {
 
     @Test
     @RequiresOwnerOnlyStorage
-    @DisplayName("M1X-024 / LGN-015 the secrets of the installer of 2.0 are stored: without --replace both secrets of the agents are kept; with --replace they hold the 1.x value, ledger.admin.token stays as the installer made it, and the output names the secrets as replaced, never a value")
+    @DisplayName("M1X-024 / LGN-015 / SPL-007 the secrets of the installer of 2.0 are stored: without --replace both secrets of the agents are kept; with --replace they hold the 1.x value, ledger.admin.token stays as the installer made it, and the output names the secrets as replaced, never a value")
     void m1x024_replaceOverwritesWhatTheInstallerStored(Tool tool, CapturedOutput captured) throws IOException {
         preStoreGenerated();
         RecordingOutput kept = new RecordingOutput();

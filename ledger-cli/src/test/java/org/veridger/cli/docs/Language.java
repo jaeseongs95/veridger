@@ -24,12 +24,13 @@ enum Language {
     EN("README.md", "Tool", "Command", "Section", "English", false, "removed",
             List.of("ANSI SQL", "DBMS-specific", "JDBC driver", "bundled", "UTC", "sudo deploy/install.sh",
                     "deploy\\install.cmd", "macOS is not supported"),
-            List.of("Summary", "Breaking changes", "Migration", "New", "Changed", "Removed", "Security", "Requirements",
-                    "Known limitations")),
+            List.of("Highlights", "Upgrading & Breaking Changes", "Security", "Added", "Changed", "Deprecated", "Removed", "Fixed",
+                    "Compatibility & Full Changelog")),
     KO("README.ko.md", "도구", "명령", "섹션", "한국어", true, "제거",
             List.of("ANSI SQL", "DBMS 고유", "JDBC 드라이버", "동봉", "UTC", "sudo deploy/install.sh",
                     "deploy\\install.cmd", "macOS는 지원하지 않습니다"),
-            List.of("요약", "호환되지 않는 변경", "이전 절차", "추가", "변경", "제거", "보안", "요구 사항", "알려진 제한"));
+            List.of("핵심 변경사항", "업그레이드 안내 및 호환성 변경", "보안 강화", "신규 기능", "개선 및 변경", "지원 중단 예정", "제거", "버그 수정",
+                    "호환성 및 전체 변경 이력"));
 
     private final String readmeFile;
     private final String toolHeader;
@@ -88,6 +89,16 @@ enum Language {
 
     List<String> sections() {
         return sections;
+    }
+
+    /** The heading of the section with the upgrade steps and the breaking changes (the second of the sections). */
+    String upgradeHeading() {
+        return sections.get(1);
+    }
+
+    /** The heading of the section that lists what was removed. */
+    String removedHeading() {
+        return sections.get(6);
     }
 
     /** The sentence of the old README that said the installer was planned: it is untrue now and must not be there (DOC-030). */

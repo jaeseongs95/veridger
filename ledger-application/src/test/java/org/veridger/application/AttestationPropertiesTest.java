@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.veridger.application.gate.AttestationProperties;
+
+/** SVC-GATE-34: the setting {@code ledger.attestation.window} (no Spring context: the binder of Spring Boot alone). */
+class AttestationPropertiesTest {
+
+    private static AttestationProperties bind(Map<String, String> properties) {
+        return new Binder(new MapConfigurationPropertySource(properties)).bindOrCreate("ledger.attestation",
+                AttestationProperties.class);
+    }
+
+    @Test
+    @DisplayName("SVC-GATE-34: ledger.attestation.window is a Duration in a @ConfigurationProperties record whose default is 5 minutes")
+    void gate34_defaultIsFiveMinutes() {
+        assertThat(AttestationProperties.class.isRecord()).isTrue();
+        assertThat(AttestationProperties.class.getAnnotation(ConfigurationProperties.class).prefix())
+                .isEqualTo("ledger.attestation");
+        assertThat(bind(Map.of()).window()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(AttestationProperties.DEFAULT_WINDOW).isEqualTo("PT5M");
+        assertThat(bind(Map.of("ledger.attestation.window", "PT2M")).window()).isEqualTo(Duration.ofMinutes(2));
+        assertThat(bind(Map.of("ledger.attestation.window", "90s")).window()).isEqualTo(Duration.ofSeconds(90));
+        assertThat(bind(Map.of("ledger.attestation.window", "PT1S")).window()).isEqualTo(Duration.ofSeconds(1));
+    }
+
+    @Test
+    @DisplayName("SVC-GATE-34: a zero, negative or under-one-second window, or a null, is refused (the start stops)")
+    void gate34_unusableWindowsAreRefused() {
+        for (String window : new String[] {"PT0S", "0s", "-1s", "-PT5M", "PT0.5S", "PT0.999S"}) {
+            assertThatThrownBy(() -> bind(Map.of("ledger.attestation.window", window)))
+                    .as("the window %s", window)
+                    .isInstanceOf(BindException.class)
+                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
+        }
+        for (Duration window : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMillis(999), null}) {
+            assertThatThrownBy(() -> new AttestationProperties(window))
+                    .as("the window %s", window)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("ledger.attestation.window");
+        }
+    }
+}

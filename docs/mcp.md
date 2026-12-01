@@ -32,11 +32,11 @@ Attachment tools. Use a session with a live grant to start, seal, inspect a seal
 
 | Tool | What |
 |---|---|
-| `artifact_begin` | start the upload of one ordered file list (`files`, required `operationKey`, optional `purpose` = `evidence`); answers one signed `uploadTicket` per file for `attachments-upload send` |
-| `artifact_chunk` | for MCP-only clients, send the next chunk (at most 262144 bytes, base64) with `chunkSha256`; idempotent by `uploadId`, `sequence` and `chunkSha256` (no `operationKey`) |
+| `artifact_begin` | start the upload of one ordered file list (`files`, required `operationKey`, optional `purpose` = `evidence`); answers one signed `uploadTicket` per file for `attachments-upload send` and, when the owner of the server has set it, the address of the server for that transfer as `transferUrl` |
+| `artifact_chunk` | for MCP-only clients, send the next chunk (at most 262144 bytes, base64) with `chunkSha256`; idempotent by `uploadId`, `sequence` and `chunkSha256` (no `operationKey`). **Off by default:** it answers `ARTIFACT_MCP_CHUNK_DISABLED` and stores nothing unless the owner of the server has set `ledger.attachments.transfer.mcp-chunks` to `true` |
 | `artifact_finish` | verify every declared file size and SHA-256 and seal the attachment bundle; idempotent by `attachmentId` (no `operationKey`) |
 | `artifact_status` | inspect the state, size, SHA-256, expiry and progress of an `uploadId` or `attachmentId` (never a path or storage key) |
-| `artifact_read` | prepare local download of file `seq` in a sealed attachment; answers its five-minute `downloadTicket` for `attachments-download` |
+| `artifact_read` | prepare local download of file `seq` in a sealed attachment; answers its five-minute `downloadTicket` for `attachments-download` and the `transferUrl` of the server (as `artifact_begin`) |
 | `artifact_download_chunk` | for MCP-only clients, read one page (at most 262144 bytes, base64 `data`) of the file with the `downloadTicket` of `artifact_read`; the ticket authorizes it, so the client hook does not sign it (no `operationKey`) |
 
 Read tools (no attestation and no grant; structured queries that replace the raw SQL tools of 1.x):
@@ -65,10 +65,10 @@ The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: 
 All MCP tools accept `fields` to return up to 16 selected paths inside `data`. For example, use
 `["items.id","items.state","items.version","not_found"]` with `ledger_get` before a bulk write.
 Paths apply to each array element. Selecting `items` on a page also returns `truncated` and `next_cursor`.
-`ledger_get` retains `not_found`. Attachment content retains its byte-range information.
+`ledger_get` retains `not_found`. The pages of `artifact_download_chunk` retain their byte-range information (`offsetBytes`, `size`, `totalBytes`).
 Use `structured_only=true` when the client consumes MCP `structuredContent`. The default also includes the JSON text copy.
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
-their own `reason`. For attachment text, request `["data","size","totalBytes"]` with the needed byte range (`data` is the base64 page).
+their own `reason`. For attachment text through MCP, request `["data","size","totalBytes"]` from `artifact_download_chunk` with the needed byte range (`data` is the base64 page); `artifact_read` returns no file content, only the plan and the `downloadTicket`.
 
 Use `ledger_batch` with `op=project_version` and `version_create` to register a version. Renaming it or changing its
 description requires `version_update`. For existing records, pass `link_items` or `unlink_items` grouped by kind:
@@ -106,6 +106,19 @@ definitions without a restart. A change made by another process (the admin web, 
  "observed_at": "2026-11-05T10:00:00Z", "reason": "second report of the same failure"}
 ```
 
+### Tool description versions
+
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 12.0.0]`, and the
+server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
+definition (a client that loaded the tools before the server was updated): connect again or open a new session.
+
+Each tool declares the version of its own description in `ledger-mcp-server/src/main/resources/messages/mcp.properties` (the key
+`<tool>.descriptionVersion`; the Korean bundle has no such key, so the version is written in one place). The version of the server is the
+version of the build. At every release, read the description of each tool against what the tool does and move its `descriptionVersion` to
+the new version. A test fails for a tool without a declaration and for a tool whose declared version is not the version of the build, so a
+tool that nobody read again cannot ship. The marker is added by the server (`ToolCatalog`), never typed into a description, and a
+registration again after a change of the common codes keeps it.
+
 ## Project permissions
 
 Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone archiving and restoration, and session grant administration are owner operations.
@@ -133,6 +146,7 @@ For a cross-project relationship, grant the relationship's update permission in 
 | `RESOLVED → VERIFIED` for an issue or `COMPLETED → VERIFIED` for a specification or task | `ledger_review` with `verify`, evidence, and an independent session. An issue also needs a deliverable. |
 | Decide a release criterion as `MET` or `NOT_MET` | `ledger_review` with `verify`, evidence, and an independent session. |
 | Return a report for rework, `RESOLVED → OPEN` for an issue or `COMPLETED → ACTIVE` for a specification, task, or criterion | `ledger_review` with `verify`, evidence, and an independent session. |
+| Undo your own return while no one but a reviewer has changed the record since: `OPEN → RESOLVED` or `OPEN → VERIFIED` for an issue, `ACTIVE → COMPLETED` or `ACTIVE → VERIFIED` for a specification or task, `ACTIVE → COMPLETED` for a criterion | `ledger_review` with `verify`, evidence, and an independent session, the rules of the return. The history row is a reviewer decision. An edit, transition, correction, deliverable or observation by anyone but a reviewer ends it: the worker reports again, and `OPEN` or `ACTIVE` otherwise never reaches `VERIFIED`. |
 | Withdraw a prior verdict such as `VERIFIED → ACTIVE` on a task | `ledger_review` with `verify` and evidence. |
 | Withdraw a verdict while cancelling work, dismissing or disputing an issue, or merging issues | `ledger_review` with `verify`, the applicable update permission, and evidence. Merging checks both projects. |
 | Withdraw an author report without a review decision | `ledger_transition` with the record's update permission. |
@@ -189,7 +203,8 @@ The history and detail views retain source references on older records.
   Run `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`. Pass its JSON to
   `artifact_begin` from the authorized MCP session. Save the returned `data` object privately as `staging.json`: it holds one signed
   `uploadTicket` per file.
-  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<server-url>]`.
+  Run `ledger-cli attachments-upload send --file-list=paths.txt --staging=staging.json [--url=<server-url>]`; without `--url` the CLI sends to the
+  `transferUrl` of the staging data (see Server address).
   The CLI sends bounded chunks over HTTP to `POST /attachments/upload-chunk` of the server with each file's upload ticket and nothing
   else: no MCP connection, no bearer token and no browser sign-in. File contents bypass the agent context.
   It reads each file's server position (`GET /attachments/upload-chunk`) on retry and returns the attachment ID and file SHA-256 digests.
@@ -198,8 +213,14 @@ The history and detail views retain source references on older records.
   Keep the staging JSON private until the transfer is complete: the upload tickets are its credential.
   `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file>` sends one file the same way; the ticket is read from the first line of the file, or from the standard input when the file is `-`, and never from an argument, which would stay in the process list, the shell history and the log of a tool call. A file of 0 bytes is sent as no chunk at all: `artifact_finish` seals it. A server that answers `ARTIFACT_BUSY` for a chunk is asked again three times (1, 2 and 4 seconds); if it is still busy the command stops and the same command resumes it.
 - **Server address.** `--url` is the address of the server, `scheme://host[:port]`; an MCP address such as `https://host/mcp` is reduced to
-  its `scheme://host[:port]`, so the path is ignored. Without it the CLI goes to the local server (`http://127.0.0.1:` and the MCP port of the install).
-  The address is never taken from a plan or a ticket, so a forged plan cannot send a ticket to another host. Redirects are not followed.
+  its `scheme://host[:port]`, so the path is ignored. Without `--url` the CLI uses the `transferUrl` of the data object that `artifact_begin`
+  or `artifact_read` gave, and without that it goes to the local server (`http://127.0.0.1:` and the MCP port of the install). `--url` always wins.
+  The server knows its address from `ledger.attachments.transfer.url` (the installer writes `https://<name>` into `mcp.yaml` for `--mcp-host=<name>`;
+  an installation without `--mcp-host` sets it in `local.yaml`, or leaves it out: then `transferUrl` is `null`). The address of the data object is held to
+  exactly the rules of `--url`: `https`, or plain `http` for `localhost`, `127.0.0.0/8` and `::1` only, with no user information, query or fragment; any
+  other address stops the command with `ATTACHMENTS_TRANSFER_URL_INVALID` before a ticket or a byte is sent. The address of a plan is a statement of
+  the server that answered the MCP call: a data object that someone changed can name another `https` host, so keep it as the server gave it, and name the
+  server yourself with `--url` when the data object has passed through anything that you do not trust. Redirects are not followed.
 - **Tickets, not sign-in.** The credential of a file transfer is a short-lived HMAC-signed ticket that the server gave to an authenticated MCP
   call and that only this server process can check: `artifact_begin` issues one upload ticket per file (bound to the author, the attachment, the
   upload, and the declared size and SHA-256; it expires one hour after the session expiry of the moment it was issued, about 70 minutes after `artifact_begin` with the default 10 minute upload TTL, and does not slide), `artifact_read` issues one download ticket (bound
@@ -211,6 +232,11 @@ The history and detail views retain source references on older records.
   signed ticket in the header `X-Veridger-Download` or `X-Veridger-Upload` is their authentication. A chunk is a `multipart/form-data` request of at most about
   272 KiB, so the proxy must allow that body size. The `Host` allow list and the `Origin` rule apply as for `/mcp`; the CLI sends no `Origin`.
 - **OAuth reuse.** `mcp-check` with `--oauth` shares private credentials under `.veridger/oauth/` in the current user's home. The attachment commands do not use OAuth.
+  The address of the server is `https`; plain `http` is accepted for a loopback host only (`localhost`, `127.0.0.0/8`, `::1`), so a bearer token or an OAuth credential is never sent to a remote host in the clear.
+  The same rule holds for every address in the OAuth metadata of the server (resource, issuer, authorization, registration and token endpoint) and for the address that is opened in the browser;
+  a metadata document is read with at most three redirects, each address held to the rule, and at most 256 KiB, and the answer to a client registration at most 256 KiB;
+  an address that breaks the rule ends the sign-in with `MCP_OAUTH_METADATA_FAILED` before anything is sent or opened.
+  The loopback address that receives the redirect of the browser answers only a `GET` with the `state` of this sign-in (`405` for another method, `400` for a missing or wrong `state`); such a request is ignored and the sign-in goes on waiting.
   Valid credentials for the same MCP endpoint are reused across executions; expired tokens are renewed with a refresh token.
   First login, revoked credentials, or authorization that cannot be renewed requires browser consent. Never add credential files to a ledger attachment or repository.
   The `oauth` folder must be private to your account. The home and `.veridger` above it may be owned by the system or the administrators
@@ -218,13 +244,19 @@ The history and detail views retain source references on older records.
   or re-permission them, and neither may be a link. When the folder cannot be made private, nothing is stored: the CLI warns on standard error
   and continues with a browser sign-in on every run. A failure is told by cause: unusable server metadata, or a browser sign-in or token request that did not complete.
 - **MCP-only transfer.** Clients that have no HTTP path to the server use `artifact_chunk` for each chunk of at most 262144 bytes and `artifact_status`
-  to resume, and `artifact_download_chunk` to read pages of a file with its download ticket.
+  to resume, **only where the owner of the server has allowed it**: `artifact_chunk` is off by default (`ledger.attachments.transfer.mcp-chunks`, default
+  `false`) and answers `ARTIFACT_MCP_CHUNK_DISABLED` without looking at its arguments and without storing a byte; the message gives the three steps of the CLI
+  (`attachments-upload plan`, `artifact_begin` then `attachments-upload send`, `artifact_finish`). The owner sets it to `true` in `local.yaml` (and restarts the
+  server) for a client that has no HTTP path to the server. `artifact_download_chunk` is not switched by this setting. To download, they call `artifact_download_chunk` with the `downloadTicket` of `artifact_read`: start at `offsetBytes` 0 and advance by the
+  returned `size` until `offsetBytes` plus `size` reaches `totalBytes`. `artifact_download_chunk` is the only tool that returns file content (base64 `data`).
 - **Download an original.** Call `artifact_read` with `attachmentId` and `seq` (default `0`). Save its `data` object privately as
-  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]`.
+  `download.json`. Run `ledger-cli attachments-download --plan=download.json --out=review.txt [--url=<server-url>]` (without `--url` it uses the `transferUrl` of the plan).
   The CLI calls `GET /attachments/download` with the plan's `downloadTicket`, saves the original after verifying size and SHA-256 and prints its local path.
   It leaves no file when the size or the digest differs. Read the necessary parts of the saved file.
   The ticket expires after five minutes and the server checks the author's live grants again before transfer. Request a new ticket after expiry
   or server restart. `--oauth` no longer exists for `attachments-*` and is refused as an unknown option; `mcp-check --oauth` is unchanged.
+  `artifact_read` answers the plan and the ticket only, never the file content (no `data`, no `text`, no byte range); the content comes from
+  `attachments-download`, or, for a client without an HTTP path, from `artifact_download_chunk` (see MCP-only transfer).
 - **Storage.** The database holds only bundle/file metadata and storage copy revisions (`upload_staging`, `attachment`,
   `attachment_file`, `attachment_storage`; no body column, no foreign key). Each file copy is under `ledger.attachments.directory`,
   named by 128 random bits, with no extension and no original name, encrypted with AES-256-GCM in segments (one per chunk, the
@@ -237,7 +269,7 @@ The history and detail views retain source references on older records.
 - **Errors.** `ARTIFACT_CHUNK_CONFLICT`, `CHUNK_HASH_MISMATCH`, `ARTIFACT_BUSY` (send again later), `ARTIFACT_INCOMPLETE`,
   `ARTIFACT_HASH_MISMATCH` (the bytes are kept), `ARTIFACT_CORRUPTED`, `ARTIFACT_LIMIT`, `ARTIFACT_UNSUPPORTED_PURPOSE`,
   `ARTIFACT_EXPIRED`, `ARTIFACT_NOT_FOUND`, `ARTIFACT_OPERATION_CONFLICT`, `ARTIFACT_STORAGE_FULL` (the disk is too full: the owner
-  has to free it), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE` (the storage path cannot be used for this purpose: a file where the folder belongs, a folder where a file belongs, or it cannot be made owner-only on this file system or for this account), `ARTIFACT_KEY_MISSING` (no usable key: the key file is missing, empty or not 256 bits long; restore it). Every error of these tools
+  has to free it), `ARTIFACT_MCP_CHUNK_DISABLED` (`artifact_chunk` is off unless the owner allows it: send the files with the CLI), `ARTIFACT_STORAGE_IO_ERROR`, `ARTIFACT_STORAGE_UNSAFE` (the storage path cannot be used for this purpose: a file where the folder belongs, a folder where a file belongs, or it cannot be made owner-only on this file system or for this account), `ARTIFACT_KEY_MISSING` (no usable key: the key file is missing, empty or not 256 bits long; restore it). Every error of these tools
   carries `details.retryable`, `true` only when the same request sent later can succeed (`ARTIFACT_BUSY`, and `ARTIFACT_LIMIT`
   with `details.limit` `staging-budget` or `open-uploads`); `ARTIFACT_INCOMPLETE` is `false` (send the missing chunk, then finish).
 - **Check.** `ledger-cli attachments-check` reports the attachments that are missing or damaged (never deleted) and those no

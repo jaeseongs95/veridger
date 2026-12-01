@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Map;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -57,6 +58,7 @@ class LongTextDeclarationTest {
         return new SqlBuilder(source);
     }
 
+    @DisplayName("RUN-001: every dialect has its declaration and the table covers every dialect")
     @Test
     void run001_everyDialectHasItsDeclarationAndTheTableCoversEveryDialect() {
         assertThat(EXPECTED.keySet()).as("a row for every dialect").containsExactlyInAnyOrder(Database.values());
@@ -66,12 +68,14 @@ class LongTextDeclarationTest {
         }
     }
 
+    @DisplayName("RUN-002: the migrator takes the dialect from the product name of the connection")
     @ParameterizedTest
     @EnumSource(Database.class)
     void run002_theMigratorTakesTheDialectFromTheProductNameOfTheConnection(Database database) throws SQLException {
         assertThat(reporting(PRODUCT_NAMES.get(database)).longTextType()).isEqualTo(EXPECTED.get(database));
     }
 
+    @DisplayName("RUN-002: a product without a dialect is refused")
     @Test
     void run002_aProductWithoutADialectIsRefused() throws SQLException {
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
@@ -81,6 +85,7 @@ class LongTextDeclarationTest {
     }
 
     /** RUN-020: Db2 gives a CLOB without a length only 1M, so its declaration carries a length; no declaration is blank or a placeholder. */
+    @DisplayName("RUN-020: db2 writes a length and no declaration is blank or a placeholder")
     @Test
     void run020_db2WritesALengthAndNoDeclarationIsBlankOrAPlaceholder() {
         assertThat(SqlBuilder.longTextType(Database.DB2)).contains("(");

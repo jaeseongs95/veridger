@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.veridger.domain.model.Criterion;
@@ -28,6 +30,9 @@ public interface CriterionRepository extends Repository<Criterion, CriterionId>,
     }
 
     Optional<Criterion> findByIdKey(String key);
+
+    /** Raw fetch of several criteria; like {@link #findOneById} it may return a differently cased row, compare the id. */
+    List<Criterion> findByIdIn(Collection<CriterionId> ids);
 
     Optional<Criterion> findByProjectIdAndMilestoneAndCode(ProjectId projectId, String milestone, String code);
 }

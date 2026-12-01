@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -34,6 +35,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -170,11 +172,12 @@ class SchemaMigratorTest {
         }
     }
 
+    @DisplayName("SCH-001: a fresh database gets every real file in order with its digest")
     @Test
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -208,7 +211,9 @@ class SchemaMigratorTest {
                 succeeded(23, 1, "V23__ledger_sessions.sql", resource("db/V23__ledger_sessions.sql"), T0),
                 succeeded(24, 1, "V24__remove_session_aliases.sql", resource("db/V24__remove_session_aliases.sql"), T0),
                 succeeded(25, 1, "V25__attachment_manifest_limit.sql", resource("db/V25__attachment_manifest_limit.sql"), T0),
-                succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0)));
+                succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0),
+                succeeded(27, 1, "V27__upload_quota_counters.sql", resource("db/V27__upload_quota_counters.sql"), T0),
+                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("project_version")).isTrue();
@@ -258,7 +263,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
@@ -294,7 +299,139 @@ class SchemaMigratorTest {
                 .containsEntry("display_name", "OLD").containsEntry("next_issue_no", 7L).containsEntry("version", 2L);
     }
 
+    /** T0014-08 (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
+    @Test
+    @DisplayName("T0014-08: V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
+    void v27BackfillsTheQuotaCountersFromTheRowsOfAnExistingDatabase() throws IOException {
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        Map<String, String> throughV26 = new LinkedHashMap<>();
+        for (var file : shipped) {
+            if (file.version() <= 26) {
+                throughV26.put(file.fileName(), file.text());
+            }
+        }
+        Path dir = files(throughV26);
+        migrator(dir).migrate();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        jdbc.sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) VALUES "
+                + "('a1', 0, 'a.txt', 'text/plain', 100, '" + "a".repeat(64) + "'), "
+                + "('a1', 1, 'b.txt', 'text/plain', 250, '" + "b".repeat(64) + "'), "
+                + "('a2', 0, 'c.txt', 'text/plain', 7, '" + "c".repeat(64) + "')").update();
+        for (int i = 0; i < 3; i++) {
+            String state = i < 2 ? "STAGING" : "COMPLETED";
+            jdbc.sql("INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, declared_size, "
+                    + "declared_sha256, received_bytes, stored_bytes, next_sequence, storage_key, key_id, state, expires_at, "
+                    + "created_at, updated_at) VALUES (:id, :id, 0, 'claude:a', :id, 'f.txt', 'text/plain', :size, :sha, 0, 0, 0, "
+                    + ":key, 'k1', :state, :at, :at, :at)")
+                    .param("id", "u" + i).param("size", 1000L * (i + 1)).param("sha", "d".repeat(64))
+                    .param("key", String.valueOf(i).repeat(32)).param("state", state)
+                    .param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
+        }
+        String v27 = "V27__upload_quota_counters.sql";
+        Files.writeString(dir.resolve(v27), resource("db/" + v27));
+
+        assertThat(migrator(dir).migrate()).containsExactly(27);
+
+        assertThat(jdbc.sql("SELECT kept_bytes, staging_bytes FROM upload_quota_gate WHERE id = 1").query().singleRow())
+                .as("kept: 100 + 250 + 7; open: 1000 + 2000, the finished row of 3000 is not counted")
+                .containsEntry("kept_bytes", 357L).containsEntry("staging_bytes", 3000L);
+    }
+
+    /**
+     * T0013B-01 (V28): a database that has history rows when the column owner_key arrives. The rows whose owner is certain get it
+     * (the issue before the first |; the one spec or criterion id that is followed by | and an existing task, issue or spec; the one
+     * target that has a deliverable of the key, also when the key was shortened to the column), the rows that two readings fit or
+     * that name no existing entity stay NULL, and the rows of an entity itself have none.
+     */
+    @Test
+    @DisplayName("T0013B-01: V28 stores the owner of the history rows of an existing database whose owner is certain and leaves the others NULL")
+    void v28BackfillsTheOwnerOfTheHistoryRowsWhoseOwnerIsCertain() throws IOException {
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        Map<String, String> beforeV28 = new LinkedHashMap<>();
+        for (var file : shipped) {
+            if (file.version() < 28) {
+                beforeV28.put(file.fileName(), file.text());
+            }
+        }
+        Path dir = files(beforeV28);
+        migrator(dir).migrate();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by) "
+                + "VALUES ('p1', 'P1', 'One', 'One', 0, 1, 'user:owner')").update();
+        for (String issue : List.of("P1-I-0001", "P1-I-0002")) {
+            jdbc.sql("INSERT INTO issue (id, project_id, title, category, severity, status, version, created_at, "
+                    + "updated_at, created_by) VALUES (:id, 'p1', 't', 'bug', 'minor', 'OPEN', 1, "
+                    + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', 'claude:a')")
+                    .param("id", issue).update();
+        }
+        for (String spec : List.of("sa", "sx", "sx|ty", "sp", "sp|q", "sd", "sd@code_change:abc")) {
+            jdbc.sql("INSERT INTO spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
+                    + "VALUES (:id, :key, 'p1', 't', 'DRAFT', 1, TIMESTAMP '2026-11-05 10:00:00', "
+                    + "TIMESTAMP '2026-11-05 10:00:00', 'claude:a')")
+                    .param("id", spec).param("key", spec.toUpperCase(Locale.ROOT)).update();
+        }
+        for (String task : List.of("ta", "ty|tz", "tz", "tk")) {
+            jdbc.sql("INSERT INTO task (id, id_key, project_id, title, state, version, created_at, updated_at, created_by) "
+                    + "VALUES (:id, :key, 'p1', 't', 'PLANNED', 1, TIMESTAMP '2026-11-05 10:00:00', "
+                    + "TIMESTAMP '2026-11-05 10:00:00', 'claude:a')")
+                    .param("id", task).param("key", task.toUpperCase(Locale.ROOT)).update();
+        }
+        jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, state, version, created_by) "
+                + "VALUES ('ca', 'CA', 'p1', 'm', 'c1', 'PLANNED', 1, 'claude:a')").update();
+        String longRef = "r".repeat(290);
+        long deliverableId = 1;
+        for (String[] d : new String[][] {{"SPEC", "sa", "code_change", "abc@def"}, {"SPEC", "sa", "code_change", longRef},
+                {"TASK", "ta", "document", "r1"}, {"ISSUE", "P1-I-0001", "code_change", "i1"},
+                {"SPEC", "sd", "code_change", "abc@document:r"}, {"SPEC", "sd@code_change:abc", "document", "r"}}) {
+            jdbc.sql("INSERT INTO deliverable (id, target_entity, target_id, kind, deliverable_ref, summary, recorded_by, "
+                    + "recorded_at, origin) VALUES (:id, :target, :targetId, :kind, :ref, 's', 'claude:a', "
+                    + "TIMESTAMP '2026-11-05 10:00:00', 'NATIVE')")
+                    .param("id", deliverableId++).param("target", d[0]).param("targetId", d[1]).param("kind", d[2])
+                    .param("ref", d[3]).update();
+        }
+        String shortenedKey = ("spec:sa@code_change:" + longRef).substring(0, 235) + "#" + "f".repeat(64);
+        assertThat(shortenedKey).hasSize(300);
+        // entity, entity_id, the owner that V28 must store (null: none)
+        String[][] rows = {
+                {"ISSUE", "P1-I-0001", null}, {"SPEC", "sa", null},
+                {"ISSUE_CASE", "P1-I-0001|1", "P1-I-0001"}, {"ISSUE_TASK", "P1-I-0001|ta", "P1-I-0001"},
+                {"ISSUE_SPEC", "P1-I-0001|sa", "P1-I-0001"}, {"ISSUE_RELATION", "P1-I-0001|P1-I-0002|blocks", "P1-I-0001"},
+                {"ISSUE_CASE", "P9-I-0009|1", null},
+                {"SPEC_TASK", "sa|ta", "sa"}, {"SPEC_TASK", "sx|ty|tz", null}, {"SPEC_TASK", "sp|q|tk", "sp|q"},
+                {"SPEC_TASK", "sa|nobody", null},
+                {"CRITERION_LINK", "ca|ta", "ca"}, {"CRITERION_LINK", "ca|P1-I-0001", "ca"},
+                {"CRITERION_LINK", "ca|sa", "ca"}, {"CRITERION_LINK", "ca|nobody", null},
+                {"DELIVERABLE", "spec:sa@code_change:abc@def", "sa"}, {"DELIVERABLE", "spec:sa@code_change:abc@def", "sa"},
+                {"DELIVERABLE", shortenedKey, "sa"}, {"DELIVERABLE", "task:ta@document:r1", "ta"},
+                {"DELIVERABLE", "issue:P1-I-0001@code_change:i1", "P1-I-0001"},
+                {"DELIVERABLE", "P1-I-0001@fix:legacy", "P1-I-0001"},
+                {"DELIVERABLE", "spec:sd@code_change:abc@document:r", null},
+                {"DELIVERABLE", "spec:nobody@code_change:x", null}, {"DELIVERABLE", "task:nobody@code_change:x", null}};
+        long historyId = 1;
+        for (String[] row : rows) {
+            jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
+                    + "changes, reason, operation_key) VALUES (:id, TIMESTAMP '2026-11-05 10:00:00', 'claude:a', "
+                    + "'ledger_author', 'DECLARED', :entity, :entityId, 'CREATE', '{}', 'seed', :key)")
+                    .param("id", historyId).param("entity", row[0]).param("entityId", row[1])
+                    .param("key", "k" + historyId).update();
+            historyId++;
+        }
+        String v28 = "V28__history_owner_key.sql";
+        Files.writeString(dir.resolve(v28), resource("db/" + v28));
+
+        assertThat(migrator(dir).migrate()).containsExactly(28);
+
+        List<String> stored = jdbc.sql("SELECT id, owner_key FROM history ORDER BY id")
+                .query((rs, n) -> rs.getString("owner_key") == null ? "-" : rs.getString("owner_key")).list();
+        assertThat(stored).containsExactly(Stream.of(rows).map(row -> row[2] == null ? "-" : row[2]).toArray(String[]::new));
+        jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
+                + "reason, operation_key, owner_key) VALUES (900, TIMESTAMP '2026-11-05 10:00:00', 'claude:a', "
+                + "'ledger_author', 'DECLARED', 'SPEC_TASK', 'sa|tk', 'CREATE', '{}', 'seed', 'k900', 'sa')").update();
+        assertThat(jdbc.sql("SELECT owner_key FROM history WHERE id = 900").query(String.class).single()).isEqualTo("sa");
+    }
+
     /** RUN-004: the declaration that the dialect of SqlBuilder gives for the placeholder on the test PostgreSQL holds a long text. */
+    @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
         String type = new SqlBuilder(pool).longTextType();
@@ -324,6 +461,7 @@ class SchemaMigratorTest {
      * that has no dialect (the database itself is the test PostgreSQL), and the migrator names a schema to create: it is refused with
      * DATABASE_PRODUCT_UNSUPPORTED and neither that schema nor the history table exists afterwards.
      */
+    @DisplayName("RUN-022: a product without a dialect is refused before any schema or table is made")
     @Test
     void run022_aProductWithoutADialectIsRefusedBeforeAnySchemaOrTableIsMade() throws SQLException {
         DataSource derby = org.mockito.Mockito.mock(DataSource.class);
@@ -343,6 +481,7 @@ class SchemaMigratorTest {
         assertThat(repository.tableExists()).as("the history table is not created").isFalse();
     }
 
+    @DisplayName("SCH-002: a second run does nothing")
     @Test
     void sch002_aSecondRunDoesNothing() {
         Path dir = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
@@ -435,6 +574,7 @@ class SchemaMigratorTest {
      * RUN-013 (SCH-003, SCH-021): a changed applied file stops the run before anything is applied, and adds no row to the history (the
      * change of a file is not an attempt). The history stays as it was, so the original files are still intact.
      */
+    @DisplayName("SCH-003 / SCH-021: a changed file stops before anything is applied and adds no row")
     @Test
     void sch003_021_run013_aChangedFileStopsBeforeAnythingIsAppliedAndAddsNoRow() {
         Path original = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -461,6 +601,7 @@ class SchemaMigratorTest {
      * RUN-015 (SCH-004, SCH-005, SCH-020): a failed file leaves a FAILED row of its attempt; the next run uses the next attempt for
      * the same version and keeps the earlier rows: attempt 1 and 2 stay FAILED, attempt 3 is SUCCEEDED.
      */
+    @DisplayName("SCH-004 / SCH-005 / SCH-020: a failed file is retried with the next attempt and every attempt is kept")
     @Test
     void sch004_005_020_run015_aFailedFileIsRetriedWithTheNextAttemptAndEveryAttemptIsKept() {
         Path broken = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", BROKEN_THREE,
@@ -519,6 +660,7 @@ class SchemaMigratorTest {
     }
 
     /** SCH-034: a failure while the failure is recorded does not hide the failure of the file. */
+    @DisplayName("SCH-034: the cause survives a failure to record the failure")
     @Test
     void sch034_theCauseSurvivesAFailureToRecordTheFailure() {
         // the statement of the file fails, the attempt is rolled back, and then the database cannot be reached any more, so the FAILED
@@ -540,6 +682,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-014 (SCH-006): a gap in the files is refused before the database is touched. */
+    @DisplayName("SCH-006 / RUN-014: a gap in the files is refused")
     @Test
     void sch006_run014_aGapInTheFilesIsRefused() {
         Path gap = files(Map.of("V1__one.sql", ONE, "V3__three.sql", THREE));
@@ -549,6 +692,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("t_one")).isFalse();
     }
 
+    @DisplayName("SCH-006 / RUN-014: a late file below an applied version is refused")
     @Test
     void sch006_run014_aLateFileBelowAnAppliedVersionIsRefused() {
         Path all = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -566,6 +710,7 @@ class SchemaMigratorTest {
      * points comes back whole, which the judgement accepts, and PostgreSQL has no probe of the schema character set. The real
      * database and the real {@code SqlBuilder} (the product name from the connection) answer; nothing is replaced.
      */
+    @DisplayName("RUN-029: the test database answers the encoding probe with the text whole")
     @Test
     void run029_theTestDatabaseAnswersTheEncodingProbeWithTheTextWhole() {
         SqlBuilder dialect = new SqlBuilder(pool);
@@ -599,6 +744,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-033 (a): a database that answers with the right length and a text that lost the Korean letters. */
+    @DisplayName("RUN-033: a lossy answer is refused before any ddl")
     @Test
     void run033_aLossyAnswerIsRefusedBeforeAnyDdl() {
         SqlBuilder lossy = new SqlBuilder(pool) {
@@ -614,6 +760,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-033 (b): a probe that fails on the real database with a data exception (22P05: the text has no equivalent in LATIN1). */
+    @DisplayName("RUN-033: a data exception of the probe is refused before any ddl")
     @Test
     void run033_aDataExceptionOfTheProbeIsRefusedBeforeAnyDdl() {
         SqlBuilder failing = new SqlBuilder(pool) {
@@ -634,6 +781,7 @@ class SchemaMigratorTest {
      * ({@code @@character_set_server}, {@code DATABASE()}) does not run on it; the test gives the text of the schema probe only, a query of
      * the same shape (three columns) that finds no row, so the real repository (the list) and the real judgement run.
      */
+    @DisplayName("RUN-033: no schema row is refused before any ddl")
     @Test
     void run033_noSchemaRowIsRefusedBeforeAnyDdl() {
         SqlBuilder noRow = new SqlBuilder(pool) {
@@ -650,6 +798,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-029: {@code migrate} runs the probe before anything is changed and applies the files on the test database. */
+    @DisplayName("RUN-029: migrate proves the encoding and applies")
     @Test
     void run029_migrateProvesTheEncodingAndApplies() {
         Path dir = files(Map.of("V1__one.sql", ONE));
@@ -659,6 +808,7 @@ class SchemaMigratorTest {
     }
 
 
+    @DisplayName("SCH-007: names that do not match are rejected not skipped")
     @ParameterizedTest
     @ValueSource(strings = {"v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql"})
     void sch007_namesThatDoNotMatchAreRejectedNotSkipped(String name) {
@@ -667,6 +817,7 @@ class SchemaMigratorTest {
                 .containsExactly(name);
     }
 
+    @DisplayName("SCH-008: comments blank lines and semicolons in literals are split correctly")
     @Test
     void sch008_commentsBlankLinesAndSemicolonsInLiteralsAreSplitCorrectly() {
         String text = "-- a comment with a semicolon; inside\n\nCREATE TABLE t_text (id INTEGER NOT NULL, "
@@ -685,6 +836,7 @@ class SchemaMigratorTest {
         return Parallel.all(List.of(migrate, migrate));
     }
 
+    @DisplayName("SCH-009: two migrations at once leave the schema whole with one success per version")
     @Test
     void sch009_twoMigrationsAtOnceLeaveTheSchemaWholeWithOneSuccessPerVersion() {
         List<List<Integer>> applied = twoMigrationsAtOnce();
@@ -749,6 +901,7 @@ class SchemaMigratorTest {
                 }).run();
     }
 
+    @DisplayName("SCH-003 / SCH-021: the application refuses to start on a schema that is not up to date")
     @ParameterizedTest
     @MethodSource("refusals")
     void sch003_010_theApplicationRefusesToStartOnASchemaThatIsNotUpToDate(Refusal refusal) {
@@ -775,6 +928,7 @@ class SchemaMigratorTest {
                 .verify(), InfrastructureCode.SCHEMA_HISTORY_MISSING);
     }
 
+    @DisplayName("SCH-011: line endings do not change the digest")
     @Test
     void sch011_lineEndingsDoNotChangeTheDigest() {
         Path lf = files(Map.of("V1__one.sql", ONE));
@@ -784,6 +938,7 @@ class SchemaMigratorTest {
         verifier(crlf).verify();
     }
 
+    @DisplayName("SCH-015: a neighbour schema is left untouched")
     @Test
     void sch015_aNeighbourSchemaIsLeftUntouched() {
         // the neighbour schema is another program's schema with a table of its own; the schema of the product is the one the

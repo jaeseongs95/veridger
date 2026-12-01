@@ -21,6 +21,7 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -68,6 +69,10 @@ public class GrantService {
 
     /** How many scopes were added and revoked during one {@link #syncProjectScopes} call. */
     public record SyncResult(int added, int revoked) {
+    }
+
+    /** One page of the listed sessions and the cursor of the page after it (absent on the last page). */
+    public record SessionPage(List<LedgerSession> sessions, String nextCursor) {
     }
 
     private final GrantStateRepository state;
@@ -363,5 +368,55 @@ public class GrantService {
     @Transactional(readOnly = true)
     public List<SessionGrant> liveAll() {
         return state.findAllLive(clock.instant());
+    }
+
+    /**
+     * One keyset page of the listed sessions (the latest generation of each author that is not deleted) in author order,
+     * after the author {@code after} ({@code null}: from the first), narrowed by {@code filter}.
+     */
+    @Transactional(readOnly = true)
+    public SessionPage sessionPage(SessionFilter filter, String after, int limit) {
+        List<LedgerSession> fetched = sessions.listedPage(filter, clock.instant(), after, limit + 1);
+        boolean more = fetched.size() > limit;
+        List<LedgerSession> page = List.copyOf(more ? fetched.subList(0, limit) : fetched);
+        return new SessionPage(page, more ? page.getLast().author() : null);
+    }
+
+    /** How many listed sessions {@code filter} lets through. */
+    @Transactional(readOnly = true)
+    public int countSessions(SessionFilter filter) {
+        return sessions.countListed(filter, clock.instant());
+    }
+
+    /** The number of listed sessions of each host, by host name. */
+    @Transactional(readOnly = true)
+    public Map<String, Integer> sessionCountsByHost() {
+        return sessions.countListedByHost();
+    }
+
+    /** The live grants of the given authors now, ordered by author, project and scope. */
+    @Transactional(readOnly = true)
+    public List<SessionGrant> liveOf(List<String> authors) {
+        return state.findLiveOf(authors, clock.instant());
+    }
+
+    /**
+     * The number of scopes the live grants hold in all: per author and project the distinct scopes of the grants, where a
+     * bundle scope stands for its parts. Two aggregates give it without reading a grant: the grants by scope, each counted with
+     * its parts, less the pairs where a bundle and one of its own parts are both live (their part is counted once).
+     */
+    @Transactional(readOnly = true)
+    public int activeScopeCount() {
+        Instant now = clock.instant();
+        long total = 0;
+        for (GrantStateRepository.ScopeCount row : state.countLiveByScope(now)) {
+            total += row.total() * row.scope().effectiveScopes().size();
+        }
+        for (GrantStateRepository.ScopeOverlap overlap : state.countLiveOverlaps(now)) {
+            if (overlap.bundle().effectiveScopes().contains(overlap.scope())) {
+                total -= overlap.total();
+            }
+        }
+        return Math.toIntExact(total);
     }
 }

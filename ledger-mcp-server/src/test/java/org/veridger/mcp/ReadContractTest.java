@@ -553,7 +553,7 @@ class ReadContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("removedSqlTools")
-    @DisplayName("MCR-011: the SQL tools of the old server do not exist: the call is a protocol error and changes "
+    @DisplayName("E-02 / E-31 / MCR-011: the SQL tools of the old server do not exist: the call is a protocol error and changes "
             + "nothing")
     void theSqlToolsAreGone(String tool, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);

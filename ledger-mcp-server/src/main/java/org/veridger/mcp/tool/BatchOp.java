@@ -27,6 +27,11 @@ public sealed interface BatchOp {
 
     BatchOpInput toInput(String defaultReason);
 
+    /** The operations of a {@code ledger_batch} call as the application takes them; a missing entry stays missing. */
+    static List<BatchOpInput> inputs(List<BatchOp> ops, String defaultReason) {
+        return ops.stream().map(op -> op == null ? null : op.toInput(defaultReason)).toList();
+    }
+
     String reason();
 
     default String reasonOr(String defaultReason) {

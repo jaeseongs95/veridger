@@ -11,12 +11,15 @@ import java.util.Set;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
+import org.veridger.cli.secret.SecretFolder;
 
 /**
  * Dispatches the first non-option argument to its {@link Command}. An option that is neither a Spring property (a dot in
  * its name), a Boot flag nor declared by the command is refused (UNKNOWN_OPTION), so a mistyped option never passes
- * silently. A refusal is thrown as a {@link CliException}; Boot maps it to the exit code ({@link CliExitCodeMapper}) and
- * reports it ({@link CliFailureAnalyzer}).
+ * silently. An option that names a secret of the product ({@link SecretFolder#refusedOnCommandLine}), or whose value is a JDBC URL
+ * with a password in it ({@link SecretFolder#carriesPassword}), is refused before any command runs (SECRET_ON_COMMAND_LINE): a secret on the command line is visible in the process list and the shell history, so it
+ * enters only through {@code secret-set} and the secret store. A refusal is thrown as a {@link CliException}; Boot maps it to the
+ * exit code ({@link CliExitCodeMapper}) and reports it ({@link CliFailureAnalyzer}).
  */
 @Component
 public class CliRunner implements ApplicationRunner {
@@ -51,6 +54,7 @@ public class CliRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments arguments) {
+        refuseSecrets(arguments);
         List<String> operands = arguments.getNonOptionArgs();
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_COMMAND);
@@ -70,5 +74,29 @@ public class CliRunner implements ApplicationRunner {
             // are the only refusals without a command: there the user has to choose one, so the whole list is shown)
             throw refusal.forCommand(command);
         }
+    }
+
+    /**
+     * The refusal names the secret (or the option, for a JDBC URL with a password) and never the value: a value is only looked at
+     * here, never kept, and the refusal carries no part of it.
+     */
+    private static void refuseSecrets(ApplicationArguments arguments) {
+        arguments.getOptionNames().stream().map(option -> refusedOption(arguments, option)).flatMap(Optional::stream).findFirst()
+                .ifPresent(name -> {
+                    throw new UsageException(ErrorCode.SECRET_ON_COMMAND_LINE, name);
+                });
+    }
+
+    /**
+     * What the refusal names for an option: the secret that its name stands for, or, for an option of any other name, the option
+     * itself when its value is a JDBC URL with the password in it ({@link SecretFolder#carriesPassword}).
+     */
+    private static Optional<String> refusedOption(ApplicationArguments arguments, String option) {
+        Optional<String> named = SecretFolder.refusedOnCommandLine(option);
+        if (named.isPresent()) {
+            return named;
+        }
+        List<String> values = Optional.ofNullable(arguments.getOptionValues(option)).orElse(List.of());
+        return values.stream().anyMatch(SecretFolder::carriesPassword) ? Optional.of(option) : Optional.empty();
     }
 }

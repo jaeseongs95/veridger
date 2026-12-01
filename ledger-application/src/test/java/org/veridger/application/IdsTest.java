@@ -69,7 +69,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("SVC-IDS-02 / D-0049: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
+    @DisplayName("E-11 / SVC-IDS-02 / D-0049: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
     void ids02_prefixMismatch(Scenario s) {
         Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, "OTHER-I-0009", "x")),
                 ValidationCode.ID_PREFIX_MISMATCH);
@@ -187,7 +187,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("VRF-046 (D-0049): an explicit issue id is stored only in the canonical form: no other padding, no number 0")
+    @DisplayName("VRF-046 / VRF-048 (D-0049): an explicit issue id is stored only in the canonical form: no other padding, no number 0")
     void vrf046_canonicalIssueIds(Scenario s) {
         s.newIssue("one");
         s.newIssue("two");
@@ -219,7 +219,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("VRF-047 (D-0049): an explicit task id of the issued form is stored only in the canonical form, a free text is unchanged")
+    @DisplayName("VRF-047 / VRF-048 (D-0049): an explicit task id of the issued form is stored only in the canonical form, a free text is unchanged")
     void vrf047_canonicalTaskIds(Scenario s) {
         s.newTask("one");
         SaveService save = s.bean(SaveService.class);

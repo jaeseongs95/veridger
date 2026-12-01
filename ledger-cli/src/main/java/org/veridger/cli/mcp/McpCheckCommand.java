@@ -15,7 +15,6 @@ import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -27,6 +26,7 @@ import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.net.WebAddress;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.domain.rule.ToolContract;
 import org.slf4j.Logger;
@@ -40,8 +40,9 @@ import tools.jackson.databind.json.JsonMapper;
  * runs on) over Streamable HTTP, lists its tools and checks that every tool of {@link ToolContract} is there; it prints
  * how many tools the server lists. The URL defaults to the local server (loopback and the MCP port of the install defaults); it is
  * {@code scheme://host[:port][/path]} without user information, query or fragment, so that nothing secret can be part of
- * it. The bearer token is the setting {@code ledger.mcp.token} ({@link McpCheckProperties}: the secret store, or
- * {@code --ledger.mcp.token=<token>}). The command needs no database.
+ * it; the scheme is {@code https}, or {@code http} for a loopback host only, so that the token never goes to a remote host in
+ * the clear ({@link WebAddress}). The bearer token is the setting {@code ledger.mcp.token} ({@link McpCheckProperties}: the secret store, stored with
+ * {@code secret-set ledger.mcp.token}; the runner refuses a token given as an option). The command needs no database.
  *
  * <p>Every failure is exit code 1 with a message that never contains the token or the text of an exception of the client
  * (those can hold request headers): the token is missing, the URL cannot be reached, the server refused the request (a
@@ -116,7 +117,11 @@ public class McpCheckCommand implements Command {
                 String.valueOf(ToolContract.all().size())));
     }
 
-    /** The URL as given: http or https, a host, and nothing that could carry a secret. */
+    /**
+     * The URL as given: {@code https}, or plain {@code http} for a loopback host only ({@link WebAddress}: the bearer token
+     * and the OAuth credentials are sent there, so they never go to a remote host in the clear), a host, and nothing that
+     * could carry a secret.
+     */
     private static URI endpoint(String text) {
         URI uri;
         try {
@@ -124,9 +129,7 @@ public class McpCheckCommand implements Command {
         } catch (IllegalArgumentException notAUri) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        boolean web = "http".equals(scheme) || "https".equals(scheme);
-        if (!web || uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null
+        if (!WebAddress.isAllowed(uri) || uri.getUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }

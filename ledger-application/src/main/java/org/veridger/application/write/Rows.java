@@ -178,6 +178,11 @@ public class Rows {
         return issues.guardVerifyCandidate(id);
     }
 
+    /** Guards an issue that a reviewer's return is undone for, as it is {@code OPEN} (S-0007). */
+    public boolean guardReturnedCandidate(IssueId id) {
+        return issues.guardReturnedCandidate(id);
+    }
+
     public Issue issueForWrite(IssueId id, Long expectedVersion) {
         Issue row = issues.findById(id).orElseThrow(() -> notFound(HistoryEntity.ISSUE.token(), id.value()));
         requireVersion(HistoryEntity.ISSUE.token(), id.value(), expectedVersion, row.version());

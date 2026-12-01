@@ -66,7 +66,7 @@ class LoopbackBindTest {
     }
 
     @Test
-    @DisplayName("PCS-010: whatever address a setting gives (every interface, an address of the network, IPv6), the customizer sets 127.0.0.1 last")
+    @DisplayName("PCS-010 / MCC-017: whatever address a setting gives (every interface, an address of the network, IPv6), the customizer sets 127.0.0.1 last")
     void pcs010_theCustomizerIsLastAndLoopback() throws Exception {
         for (String configured : List.of("0.0.0.0", "::", "192.0.2.1")) {
             List<WebServerFactoryCustomizer<ConfigurableWebServerFactory>> customizers = new ArrayList<>();
@@ -120,7 +120,7 @@ class LoopbackBindTest {
     }
 
     @Test
-    @DisplayName("PCS-012: with server.address=0.0.0.0 the server accepts a connection on 127.0.0.1 and refuses one on every other address of this host (skipped, an assumption, when the host has no other IPv4 address)")
+    @DisplayName("PCS-012 / MCC-017: with server.address=0.0.0.0 the server accepts a connection on 127.0.0.1 and refuses one on every other address of this host (skipped, an assumption, when the host has no other IPv4 address)")
     void pcs012_onlyLoopbackAccepts() throws IOException {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(LoopbackOnly.address(), port), 2000);

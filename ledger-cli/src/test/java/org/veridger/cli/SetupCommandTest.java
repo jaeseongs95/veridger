@@ -162,6 +162,31 @@ class SetupCommandTest {
         assertThat(digests.group(2)).isNotEqualTo(digests.group(1));
     }
 
+    @Test
+    @DisplayName("REH4-SEED-01 after the categories were replaced as an import of a ledger with other categories leaves them (two codes with the names and the order of the old ledger, written without the code service), setup keeps them and says 12 equal and 2 differ; the exit code is 0 and nothing changes")
+    void reh4Seed01_categoriesThatAnImportReplaced(Cli cli) {
+        run(cli, new RecordingOutput(), true, "setup", "--app-account=" + account(database));
+        // what an import writes over the seed: the names, the descriptions and the order of two categories
+        database.update("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?",
+                "옛 구조", "Old structure", 91, "ARC");
+        database.update("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?",
+                "옛 동시성", "Old concurrency", 92, "CON");
+        List<Object> before = state();
+        RecordingOutput output = new RecordingOutput();
+
+        Outcome result = run(cli, output, true, "setup", "--app-account=" + account(database));
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(state()).as("the second setup changes no row, revision or audit row").isEqualTo(before);
+        assertThat(number("SELECT sort_order FROM common_code WHERE code = 'ARC'")).isEqualTo(91);
+        assertThat(database.rows("SELECT name_ko FROM common_code WHERE code = 'ARC'").getFirst())
+                .containsEntry("name_ko", "옛 구조");
+        assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 12 equal to the seed, 2 differ from the seed and were kept (" + KEPT_REASON + ")");
+        Matcher digests = DIGESTS.matcher(report(output));
+        assertThat(digests.find()).isTrue();
+        assertThat(digests.group(2)).isNotEqualTo(digests.group(1));
+    }
+
     private static Properties bundle() throws IOException {
         Properties properties = new Properties();
         try (InputStream stream = new ClassPathResource("messages.properties").getInputStream()) {

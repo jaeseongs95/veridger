@@ -14,6 +14,15 @@ final class LikePattern {
 
     /** The pattern that matches a text that contains {@code keyword} (the bind value of the {@code LIKE}). */
     static String contains(String keyword) {
-        return "%" + keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        return "%" + escaped(keyword) + "%";
+    }
+
+    /** The pattern that matches a text that starts with {@code prefix} (the bind value of the {@code LIKE}). */
+    static String startsWith(String prefix) {
+        return escaped(prefix) + "%";
+    }
+
+    private static String escaped(String keyword) {
+        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }

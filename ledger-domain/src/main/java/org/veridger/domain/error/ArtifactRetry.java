@@ -13,7 +13,8 @@ import java.util.Set;
  * It is {@code true} for {@code ARTIFACT_BUSY} (the append that was in progress has ended) and for {@code ARTIFACT_LIMIT} when the limit
  * that is named in the detail {@code limit} is {@code staging-budget} or {@code open-uploads} (an upload that ends or the reaper frees
  * it). It is {@code false} for {@code ARTIFACT_LIMIT} of {@code file-size} and {@code attachment-budget} (the owner has to tidy the
- * attachments), {@code ARTIFACT_STORAGE_FULL} (the owner has to free the disk), {@code ARTIFACT_INCOMPLETE} (the caller has to send the
+ * attachments), {@code ARTIFACT_STORAGE_FULL} (the owner has to free the disk), {@code ARTIFACT_MCP_CHUNK_DISABLED} (the owner has to allow
+ * the tool; the caller sends the files with the CLI instead), {@code ARTIFACT_INCOMPLETE} (the caller has to send the
  * missing chunk first; the same finish sent later fails again), the storage and key failures {@code ARTIFACT_STORAGE_IO_ERROR},
  * {@code ARTIFACT_STORAGE_UNSAFE} and {@code ARTIFACT_KEY_MISSING} (the owner has to repair the disk, the storage path that cannot be used, or restore the key file: missing, empty or of the wrong length),
  * and for the expired, not found, hash, conflict, corrupted and purpose errors. A code that is no upload code has no answer.
@@ -27,6 +28,7 @@ public final class ArtifactRetry {
 
     private static final Set<ErrorCode> RETRYABLE = Set.of(ConflictCode.ARTIFACT_BUSY);
     private static final Set<ErrorCode> NOT_RETRYABLE = Set.of(ConflictCode.ARTIFACT_STORAGE_FULL,
+            ConflictCode.ARTIFACT_MCP_CHUNK_DISABLED,
             ConflictCode.ARTIFACT_INCOMPLETE, ConflictCode.ARTIFACT_EXPIRED, ConflictCode.ARTIFACT_HASH_MISMATCH,
             ConflictCode.CHUNK_HASH_MISMATCH, ConflictCode.ARTIFACT_CHUNK_CONFLICT, ConflictCode.ARTIFACT_OPERATION_CONFLICT,
             LookupCode.ARTIFACT_NOT_FOUND, InfrastructureCode.ARTIFACT_CORRUPTED, InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,

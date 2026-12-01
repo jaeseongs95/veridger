@@ -43,7 +43,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
-/** SVC-CC-01 .. SVC-CC-16: extensible common codes. */
+/** SVC-CC-01 .. SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
 @LedgerServiceTest
 class CommonCodeTest {
 
@@ -229,7 +229,7 @@ class CommonCodeTest {
     }
 
     @Test
-    @DisplayName("SVC-CC-11..16 & SET-023: optimistic locking, seed rollback/idempotency, and concurrent set/addIfAbsent")
+    @DisplayName("SVC-CC-14 & SVC-CC-17 & SVC-CC-18 & SET-023: a set that lost the race is VERSION_CONFLICT, a seed with an invalid code adds nothing, addIfAbsent never overwrites, reactivation needs the confirmation")
     void cc11_to_16_concurrencyAndSeed(Scenario s) {
         CommonCodeService real = s.bean(CommonCodeService.class);
         String name = "CC11_" + s.code();

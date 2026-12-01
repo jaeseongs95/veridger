@@ -170,8 +170,9 @@ class AttachmentToolsTest {
                 new TypeReference<Map<String, Object>>() {
                 });
         assertThat(envelope.keySet()).containsExactlyInAnyOrder("schemaVersion", "ok", "data", "error");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> wire = (Map<String, Object>) envelope.get("data");
+        Map<String, Object> wire = session.mapper().convertValue(envelope.get("data"),
+                new TypeReference<Map<String, Object>>() {
+                });
         assertThat(wire.keySet()).containsExactlyInAnyOrder("kind", "attachmentId", "state", "files");
         AttachmentOutputs.Status kept = session.read(statusResult, AttachmentOutputs.Status.class);
         assertThat(kept.kind()).isEqualTo("attachment");

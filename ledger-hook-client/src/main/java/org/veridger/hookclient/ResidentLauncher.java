@@ -153,12 +153,34 @@ public final class ResidentLauncher {
         if (WindowsIsolatedProcess.isSupported()) {
             return WindowsIsolatedProcess.spawn(command, environment.temporary(), state.logFile());
         }
-        ProcessBuilder builder = new ProcessBuilder(command).directory(environment.temporary().toFile())
+        ProcessBuilder builder = new ProcessBuilder(detached(command)).directory(environment.temporary().toFile())
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(state.logFile().toFile()));
         Process process = builder.start();
         // no input: the program reads nothing from the client, and an open pipe would tie it to this process
         process.getOutputStream().close();
         return StartedResident.ofProcess(process);
+    }
+
+    /**
+     * The shell script that starts the program on a POSIX host without the session and the process group of the client
+     * ({@link #detached}). A program that stays in the session of its starter ends with it when a terminal is closed (the
+     * terminal hangs up its session: SIGHUP): an installer that ran in a terminal would take the program with it. The script
+     * is the arguments of {@code sh -c}; the command follows as {@code "$@"}. In this order: {@code setsid} (util-linux: the
+     * program becomes the leader of a session of its own; the process of the shell is no process group leader, so setsid
+     * does not fork and the process that the client watches is the program), the {@code setsid} of Perl's POSIX module (the
+     * same call, where there is no command of that name: macOS has none), and last the program that ignores SIGHUP (an
+     * ignored signal stays ignored through {@code exec}, and the JVM leaves a signal that it finds ignored as it is), which
+     * is the one that remains of the three when the host has neither.
+     */
+    static final String DETACH_SCRIPT = "if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; "
+            + "elif command -v perl >/dev/null 2>&1; then exec perl -MPOSIX -e 'defined POSIX::setsid() or die; exec @ARGV or die' \"$@\"; "
+            + "else trap '' HUP; exec \"$@\"; fi";
+
+    /** The command that starts the program in a session of its own: {@code sh -c <script> sh <command>} ({@link #DETACH_SCRIPT}). */
+    static List<String> detached(List<String> command) {
+        List<String> shell = new ArrayList<>(List.of("/bin/sh", "-c", DETACH_SCRIPT, "sh"));
+        shell.addAll(command);
+        return shell;
     }
 
     /** Minimal handle to a spawned resident process for startup liveness and exit-code checks. */

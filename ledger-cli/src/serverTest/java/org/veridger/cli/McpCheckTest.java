@@ -19,6 +19,7 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.McpTestServer;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.StoredSecrets;
 import org.veridger.domain.rule.ToolContract;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -42,6 +43,12 @@ class McpCheckTest {
         return cli.run(tmp.resolve("secrets"), null, output, args);
     }
 
+    /** The token comes from the secret store (the folder mcp of the secret directory): the runner refuses it as an option. */
+    private Cli withToken(Cli cli, String token) {
+        StoredSecrets.store(tmp.resolve("secrets"), "mcp", "ledger.mcp.token", token);
+        return cli;
+    }
+
     private McpTestServer server(List<String> tools) {
         try {
             return McpTestServer.start(Files.createDirectories(tmp.resolve("tomcat")), TOKEN, tools);
@@ -60,7 +67,7 @@ class McpCheckTest {
     void checksARunningServer(Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
         try (McpTestServer server = server(ToolContract.all())) {
-            Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output, "mcp-check", "--url=" + server.url());
+            Outcome result = run(withToken(cli, TOKEN), output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
             assertThat(result.failure()).isNull();
@@ -87,7 +94,7 @@ class McpCheckTest {
         tools.add("ledger_future_tool");
         RecordingOutput output = new RecordingOutput();
         try (McpTestServer server = server(tools)) {
-            Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output, "mcp-check", "--url=" + server.url());
+            Outcome result = run(withToken(cli, TOKEN), output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
             assertThat(output.info()).contains("35 tools listed").contains("all 34 expected tools");
@@ -100,7 +107,7 @@ class McpCheckTest {
         List<String> tools = ToolContract.all().stream().map(name -> "ledger_" + name).toList();
         RecordingOutput output = new RecordingOutput();
         try (McpTestServer server = server(tools)) {
-            Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output,
+            Outcome result = run(withToken(cli, TOKEN), output,
                     "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
@@ -115,7 +122,7 @@ class McpCheckTest {
                 .flatMap(name -> java.util.stream.Stream.of("ledger_" + name, "other_" + name)).toList();
         Outcome result;
         try (McpTestServer server = server(tools)) {
-            result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), new RecordingOutput(),
+            result = run(withToken(cli, TOKEN), new RecordingOutput(),
                     "mcp-check", "--url=" + server.url());
         }
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
@@ -123,7 +130,7 @@ class McpCheckTest {
     }
 
     @Test
-    @DisplayName("CLI-040 the bearer token comes from the secret store (the setting ledger.mcp.token, read as a configtree file) when no option gives it; the default URL is the local server")
+    @DisplayName("CLI-040 the bearer token comes from the secret store (the setting ledger.mcp.token, read as a configtree file); the default URL is the local server")
     void tokenFromTheSecretStore(Cli cli, CapturedOutput captured) throws IOException {
         // the folder of the token of the agents (SecretFolder.MCP), a configuration tree of its own that the CLI imports
         Path secrets = Files.createDirectories(tmp.resolve("secrets").resolve("mcp"));
@@ -157,7 +164,7 @@ class McpCheckTest {
         tools.remove("ledger_stats");
         RecordingOutput output = new RecordingOutput();
         try (McpTestServer server = server(tools)) {
-            Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output, "mcp-check", "--url=" + server.url());
+            Outcome result = run(withToken(cli, TOKEN), output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(result.code()).contains(ErrorCode.MCP_TOOL_MISSING);
@@ -172,7 +179,7 @@ class McpCheckTest {
     void wrongBearer(Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
         try (McpTestServer server = server(ToolContract.all())) {
-            Outcome result = run(cli.withArguments("--ledger.mcp.token=" + WRONG_TOKEN), output, "mcp-check",
+            Outcome result = run(withToken(cli, WRONG_TOKEN), output, "mcp-check",
                     "--url=" + server.url());
 
             assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
@@ -191,7 +198,7 @@ class McpCheckTest {
             url = server.url();
         }
 
-        Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output, "mcp-check", "--url=" + url);
+        Outcome result = run(withToken(cli, TOKEN), output, "mcp-check", "--url=" + url);
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.MCP_UNREACHABLE);
@@ -205,7 +212,7 @@ class McpCheckTest {
     void aBadUrlNeverReachesTheNetwork(Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli.withArguments("--ledger.mcp.token=" + TOKEN), output, "mcp-check",
+        Outcome result = run(withToken(cli, TOKEN), output, "mcp-check",
                 "--url=file:///etc/passwd");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());

@@ -32,7 +32,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MCW-040, MCW-041: end-to-end round trips with the built hook jar. The hook prints the host key of the test PC for the
+ * MCW-040, MCW-046: end-to-end round trips with the built hook jar. The hook prints the host key of the test PC for the
  * server, the owner registers it (the service that the owner command {@code host-key-register} calls) and grants the
  * session, the hook jar signs {@code _hostAttestation} with the host key (and denies any model-supplied
  * {@code _hostAttestation}), and the MCP Java SDK client sends exactly what the hook returned.
@@ -141,7 +141,7 @@ class HookRoundTripTest {
     }
 
     @Test
-    @DisplayName("MCW-041: the hook of a PC whose host key is not registered is ATTESTATION_SIGNATURE_INVALID, the same PC is accepted once the owner registers its key and refused again after it is revoked; the grants stay")
+    @DisplayName("MCW-046: the hook of a PC whose host key is not registered is ATTESTATION_SIGNATURE_INVALID, the same PC is accepted once the owner registers its key and refused again after it is revoked; the grants stay")
     void registrationAndRevocation(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
             @Autowired HostKeyService hostKeys, @TempDir Path work) throws IOException {
         Path keys = work.resolve("keys");

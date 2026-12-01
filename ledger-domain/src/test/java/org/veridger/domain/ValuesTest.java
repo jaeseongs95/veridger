@@ -5,13 +5,18 @@ package org.veridger.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.CriterionFields;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
+import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.model.IssueFields;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecFields;
@@ -38,6 +43,7 @@ import org.veridger.domain.value.UtcInstant;
 /** DOM-028 .. DOM-034: digests, limits, field sets, cursors, row limits, text normalisation and UTC time. */
 class ValuesTest {
 
+    @DisplayName("DOM-028: payload digest ignores order and nulls and sees every value")
     @Test
     void dom028_payloadDigestIgnoresOrderAndNullsAndSeesEveryValue() {
         Fields a = Fields.empty().text("id", "E2E-I-0001").text("reason", "because of the reason")
@@ -62,6 +68,7 @@ class ValuesTest {
     /** sha256 of {@code t4:save{k2:idt10:E2E-D-0001k1:vt1:1}}, computed independently with sha256sum. */
     private static final String GOLDEN = "700bad380a8773163a485424a6869901846cf6df8a7bd73b9bd477b2dad8f8df";
 
+    @DisplayName("DOM-029: in-range text passes and out-of-range text fails VALIDATION_FAILED; Korean text counts characters")
     @Test
     void dom029_limitsAtTheBoundaries() {
         for (TextRule rule : new TextRule[] {TextRule.TITLE, TextRule.SYMPTOM, TextRule.ROOT_CAUSE, TextRule.SUMMARY,
@@ -92,6 +99,71 @@ class ValuesTest {
                 "ref-1", null, "summary", "  ", CheckResult.PASSED, null, null, AuthorId.OWNER, DomainFixtures.NOW));
     }
 
+    private static ValidationIssue onlyIssue(Throwable failure) {
+        assertThat(failure).isInstanceOf(ValidationException.class);
+        List<ValidationIssue> issues = ((ValidationException) failure).issues();
+        assertThat(issues).hasSize(1);
+        return issues.get(0);
+    }
+
+    private static IssueCase observed(String observation, String evidence) {
+        return IssueCase.observe(1L, IssueId.of("E2E-I-0001"), observation, evidence, null, DomainFixtures.NOW,
+                AuthorId.OWNER, DomainFixtures.NOW);
+    }
+
+    @DisplayName("DOM-029: the shortest value, the blank value and the path of a limit failure")
+    @Test
+    void dom029_shortestBlankAndPathOfTheLimits() {
+        assertThat(TextRule.TITLE.required("x")).isEqualTo("x");
+        assertThat(TextRule.TITLE.required("x".repeat(300))).hasSize(300);
+        ValidationIssue tooLong = onlyIssue(Expect.invalid(() -> TextRule.TITLE.required("x".repeat(301))));
+        assertThat(tooLong.path()).isEqualTo("title");
+        assertThat(tooLong.reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(tooLong.reasonArgs()).containsExactly("300");
+        for (String empty : new String[] {"", "   "}) {
+            ValidationIssue blank = onlyIssue(Expect.invalid(() -> TextRule.TITLE.required(empty)));
+            assertThat(blank.path()).isEqualTo("title");
+            assertThat(blank.reason()).isEqualTo(ValidationReason.REQUIRED);
+        }
+        // Korean and supplementary characters count as one character each, not as bytes or UTF-16 units
+        assertThat(TextRule.TITLE.required("가".repeat(300))).hasSize(300);
+        String emoji = new String(Character.toChars(0x1F600));
+        assertThat(TextRule.TITLE.required(emoji.repeat(300)).codePointCount(0, emoji.repeat(300).length()))
+                .isEqualTo(300);
+        Expect.invalid(() -> TextRule.TITLE.required("가".repeat(301)));
+        Expect.invalid(() -> TextRule.TITLE.required(emoji.repeat(301)));
+
+        assertThat(observed("x", null).observation()).isEqualTo("x");
+        assertThat(observed("x".repeat(4000), null).observation()).hasSize(4000);
+        ValidationIssue observationTooLong = onlyIssue(Expect.invalid(() -> observed("x".repeat(4001), null)));
+        assertThat(observationTooLong.path()).isEqualTo("observation");
+        assertThat(observationTooLong.reasonArgs()).containsExactly("4000");
+        for (String empty : new String[] {"", "   ", null}) {
+            ValidationIssue blank = onlyIssue(Expect.invalid(() -> observed(empty, null)));
+            assertThat(blank.path()).isEqualTo("observation");
+            assertThat(blank.reason()).isEqualTo(ValidationReason.REQUIRED);
+        }
+
+        assertThat(observed("o", "e").evidence()).isEqualTo("e");
+        assertThat(observed("o", "e".repeat(2000)).evidence()).hasSize(2000);
+        ValidationIssue evidenceTooLong = onlyIssue(Expect.invalid(() -> observed("o", "e".repeat(2001))));
+        assertThat(evidenceTooLong.path()).isEqualTo("evidence");
+        assertThat(evidenceTooLong.reasonArgs()).containsExactly("2000");
+        assertThat(observed("o", "  ").evidence()).as("blank optional evidence is absent").isNull();
+        for (TextRule quote : new TextRule[] {TextRule.ORIGIN_QUOTE, TextRule.SOURCE_QUOTE}) {
+            assertThat(quote.optional("q".repeat(2000))).hasSize(2000);
+            assertThat(onlyIssue(Expect.invalid(() -> quote.optional("q".repeat(2001)))).path())
+                    .isEqualTo(quote.path());
+        }
+        assertThat(TextRule.GRANT_NOTE.optional("n".repeat(500))).hasSize(500);
+        assertThat(onlyIssue(Expect.invalid(() -> TextRule.GRANT_NOTE.optional("n".repeat(501)))).path())
+                .isEqualTo("grant_note");
+        // evidence_sha256: 63 and 65 characters and upper case are refused with the path of the digest
+        for (String bad : List.of("b".repeat(63), "b".repeat(65), "B".repeat(64))) {
+            assertThat(onlyIssue(Expect.invalid(() -> Sha256.of(bad))).path()).isEqualTo("sha256");
+        }
+    }
+
     private static Patch<String> set(String v) {
         return Patch.set(v);
     }
@@ -100,6 +172,7 @@ class ValuesTest {
         return Patch.absent();
     }
 
+    @DisplayName("DOM-030: create needs required fields and edit needs at least one")
     @Test
     void dom030_createNeedsRequiredFieldsAndEditNeedsAtLeastOne() {
         IssueFields complete = IssueFields.of(set("e2e"), set("title"), set("PROCESS"), set("P2"), set("symptom"),
@@ -156,6 +229,7 @@ class ValuesTest {
                 "milestone", "goalLabel", "code", "criterionText");
     }
 
+    @DisplayName("DOM-031: cursors round trip and detect damage")
     @Test
     void dom031_cursorsRoundTripAndDetectDamage() {
         PageCursor cursor = new PageCursor(PageCursor.Kind.ISSUES, "2026-11-05T10:00:00Z", "E2E-I-0042");
@@ -174,6 +248,7 @@ class ValuesTest {
         Expect.invalid(() -> new PageCursor(PageCursor.Kind.ISSUES, "a\nb", "x"));
     }
 
+    @DisplayName("DOM-032: max rows")
     @Test
     void dom032_maxRows() {
         assertThat(MaxRows.of(1).value()).isEqualTo(1);
@@ -186,6 +261,7 @@ class ValuesTest {
         assertThat(MaxRows.of(50.0).value()).isEqualTo(50);
     }
 
+    @DisplayName("DOM-033: text normalisation")
     @Test
     void dom033_textNormalisation() {
         for (String blank : new String[] {"", "   ", null}) {
@@ -204,6 +280,7 @@ class ValuesTest {
         assertThat(ValidationCode.VALIDATION_FAILED.token()).isEqualTo("VALIDATION_FAILED");
     }
 
+    @DisplayName("DOM-034: time input needs a zone and output ends in z")
     @Test
     void dom034_timeInputNeedsAZoneAndOutputEndsInZ() {
         UtcInstant z = UtcInstant.parse("t", "2026-11-05T10:00:00Z");
@@ -217,6 +294,7 @@ class ValuesTest {
         }
     }
 
+    @DisplayName("HLP-001: sha256 has fixed vectors and is the attestation helper")
     @Test
     void hlp001_sha256HasFixedVectorsAndIsTheAttestationHelper() {
         assertThat(Sha256.ofText("abc").hex()).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

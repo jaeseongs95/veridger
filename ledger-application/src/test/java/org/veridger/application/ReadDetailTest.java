@@ -51,7 +51,7 @@ import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
-/** MCR-G01 .. MCR-G07, MCR-D01 .. MCR-D05, MCR-S01, MCR-T01, MCR-T02 and read-side checks. */
+/** MCR-G01 .. MCR-G07, MCR-D01 .. MCR-D06, MCR-T01, MCR-T02 and read-side checks. */
 @LedgerServiceTest
 class ReadDetailTest {
 
@@ -122,7 +122,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-G07: a verified issue reads as VERIFIED")
+    @DisplayName("E-29 / MCR-G07: a verified issue reads as VERIFIED")
     void g07_verified(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
         var item = s.bean(GetService.class).get(List.of(i.id())).items().getFirst();
@@ -132,7 +132,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-D01: the detail of an issue has deliverables, tasks, specs, criteria, cases, relations and changes")
+    @DisplayName("LDIR-08: MCR-D01: the detail of an issue has deliverables, tasks, specs, criteria, cases, relations and changes")
     void d01_fullDetail(Scenario s) {
         SaveResult i = s.newIssue("i");
         SaveResult other = s.newIssue("other");
@@ -172,7 +172,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-S01: the detail of a spec includes parent/children, deliverables, tasks, issues, criteria and completedBy")
+    @DisplayName("MCR-D06: the detail of a spec includes parent/children, deliverables, tasks, issues, criteria and completedBy")
     void s01_specDetail(Scenario s) {
         SaveResult parent = s.newSpec("parent");
         var childFields = s.specFields("child");
@@ -277,7 +277,7 @@ class ReadDetailTest {
     }
 
     @Test
-    @DisplayName("MCR-D04 / SVC-FIX-12: creator, owner and resolver are told apart")
+    @DisplayName("VRF-013: MCR-D04 / SVC-FIX-12: creator, owner and resolver are told apart")
     void d04_creatorOwnerResolver(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));

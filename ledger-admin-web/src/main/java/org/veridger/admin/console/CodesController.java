@@ -4,12 +4,9 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.FormErrors;
-import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -44,43 +41,44 @@ public class CodesController {
     public record CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
             String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
             String confirmReactivation) {
+
+        /** The command of the service: it takes the texts of the wire; a value that was left empty stays empty (the service defaults it). */
+        CodeCommand command() {
+            return new CodeCommand(token(group), code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder,
+                    token(state), token(direction));
+        }
+
+        /** Whether the checkbox that confirms making a retired code active again is ticked. */
+        boolean confirmsReactivation() {
+            return confirmReactivation != null;
+        }
+
+        private static String token(Token value) {
+            return value == null ? null : value.token();
+        }
     }
 
-    private final Choices choices;
-    private final CommonCodeService codes;
+    private final CodeScreens screens;
+    private final Pages pages;
     private final FormErrors forms;
 
-    public CodesController(Choices choices, CommonCodeService codes, FormErrors forms) {
-        this.choices = choices;
-        this.codes = codes;
+    public CodesController(CodeScreens screens, Pages pages, FormErrors forms) {
+        this.screens = screens;
+        this.pages = pages;
         this.forms = forms;
     }
 
     @GetMapping("/codes")
     String page(Model model) {
-        model.addAttribute("codes", choices.allCodes());
-        model.addAttribute("groups", CodeGroup.values());
-        model.addAttribute("states", CodeState.values());
-        model.addAttribute("directions", CodeDirection.values());
+        pages.fill(model, screens.page());
         return "codes";
     }
 
     @PostMapping("/codes")
     String set(@Valid @ModelAttribute CodeForm form, BindingResult errors, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "codes", () -> {
-            Map<String, Object> model = new LinkedHashMap<>();
-            model.put("codes", choices.allCodes());
-            model.put("groups", CodeGroup.values());
-            model.put("states", CodeState.values());
-            model.put("directions", CodeDirection.values());
-            model.put("codeForm", form);
-            return model;
-        });
-        forms.raiseIfAny(errors);
-        codes.set(new CodeCommand(token(form.group()), form.code(), form.nameKo(), form.nameEn(),
-                form.descriptionKo(), form.descriptionEn(), form.sortOrder(), token(form.state()),
-                token(form.direction())), form.confirmReactivation() != null, actor);
+        screens.set(form.command(), form.confirmsReactivation(), actor, form,
+                pages.failureAfter(request, "codes", forms.pending(errors)));
         flash.addFlashAttribute("flashKey", "flash.codeSaved");
         return "redirect:/codes";
     }
@@ -94,10 +92,5 @@ public class CodesController {
     @PostMapping("/codes/delete")
     String deleteByForm() {
         throw new AdminException(AdminCode.COMMON_CODE_DELETE_FORBIDDEN, List.of());
-    }
-
-    /** The service takes the texts of the wire; a value that was left empty stays empty (the service defaults it). */
-    private static String token(Token value) {
-        return value == null ? null : value.token();
     }
 }

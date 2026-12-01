@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Method;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,6 +106,23 @@ class DriverRegisteredConditionTest {
         runner.withPropertyValues("ledger.jdbc.driver.jar=" + slashed(DRIVER_JAR),
                 "ledger.jdbc.driver.class-name=org.NoSuch", "ledger.jdbc.driver.sha256=" + sha())
                 .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
+    }
+
+    @Test
+    @DisplayName("W7-EMB-03: the embedded profile is gone: with that profile active and nothing registered the database is not made, and no case of this class is left over from the profile")
+    void theEmbeddedProfileIsGone() {
+        runner.withInitializer(context -> context.getEnvironment().addActiveProfile("embedded"))
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
+        new ApplicationContextRunner().withUserConfiguration(GuardedByAProgramThatDoesNotNeedIt.class)
+                .withInitializer(context -> context.getEnvironment().addActiveProfile("embedded"))
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
+        String removedCase = "DRV-0" + "51";
+        for (Method method : DriverRegisteredConditionTest.class.getDeclaredMethods()) {
+            DisplayName name = method.getAnnotation(DisplayName.class);
+            if (name != null) {
+                assertThat(name.value()).as(method.getName()).doesNotContain(removedCase);
+            }
+        }
     }
 
     @Test

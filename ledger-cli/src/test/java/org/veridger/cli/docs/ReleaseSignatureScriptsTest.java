@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * D-0026 / T-0039: the install and update scripts pin the version of the release they belong to, verify the SSH signature
@@ -366,7 +367,15 @@ class ReleaseSignatureScriptsTest {
                 "  [ -f \"$FAKE_RELEASE/$name\" ] || return 22",
                 "  cp \"$FAKE_RELEASE/$name\" \"$out\"",
                 "}",
-                fakePython ? "python3() { return 0; }" : ":",
+                fakePython
+                        ? "python3() {\n"
+                                + "  if [ $# -eq 4 ]; then FAKE_HOOK_JAVA=$2; FAKE_HOOK_JAR=$3;\n"
+                                + "  elif [ $# -eq 3 ] && [ -n \"${FAKE_HOOK_JAVA:-}\" ]; then printf \"'%s' -jar '%s' %s\" \"$FAKE_HOOK_JAVA\" \"$FAKE_HOOK_JAR\" \"$3\"; fi\n"
+                                + "  return 0\n"
+                                + "}"
+                        : ":",
+                "systemctl() { return 0; }",
+                "launchctl() { return 0; }",
                 "flock() { return 0; }", "");
         assertThat(replaced).contains("\nset -eu\n");
         return replaced.replaceFirst("\nset -eu\n", Matcher.quoteReplacement("\n" + seam));
@@ -670,7 +679,8 @@ class ReleaseSignatureScriptsTest {
         args.addAll(List.of(options));
         // a HOME of its own: nothing of the profile of the user is read or written (python3 is a function of the copy)
         return tools.runShell(tmp, Map.of("FAKE_RELEASE", posix(release), "HOME", home.toString(), "USERPROFILE", home.toString(),
-                "XDG_DATA_HOME", home.resolve("data").toString()), args.toArray(String[]::new));
+                "XDG_DATA_HOME", home.resolve("data").toString(), "XDG_CONFIG_HOME", home.resolve("config").toString()),
+                args.toArray(String[]::new));
     }
 
     @Test
@@ -752,7 +762,10 @@ class ReleaseSignatureScriptsTest {
         Matcher release = Pattern.compile("(?ms)^function Test-ReleaseVersion.*?^}").matcher(text);
         assertThat(sig.find()).as(script).isTrue();
         assertThat(release.find()).as(script).isTrue();
-        Path harness = Files.writeString(tmp.resolve("harness.ps1"), "$releaseSigningKey = '" + keys.aPublic + "'\r\n" + sig.group()
+        // the updater (SYSTEM) keeps the files of the signature check in its closed work folder, which is $work; the installers
+        // take a temporary file of the folder of the user that runs them and do not read it
+        Path harness = Files.writeString(tmp.resolve("harness.ps1"), "$releaseSigningKey = '" + keys.aPublic + "'\r\n"
+                + "$work = '" + tmp.toString().replace("'", "''") + "'\r\n" + sig.group()
                 + "\r\n" + release.group() + "\r\n"
                 + "$mode = $args[0]\r\n"
                 + "try {\r\n"
@@ -830,6 +843,7 @@ class ReleaseSignatureScriptsTest {
             prepare(tools, keys, dir, state);
             Path home = Files.createDirectories(tmp.resolve("home-" + state));
             Path local = Files.createDirectories(tmp.resolve("local-" + state));
+            InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox-" + state));
             Path runner = Files.writeString(tmp.resolve("run-" + state + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
                     + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
             ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
@@ -838,14 +852,18 @@ class ReleaseSignatureScriptsTest {
             builder.environment().put("LOCALAPPDATA", local.toString());
             // Windows PowerShell started from PowerShell 7 would take its module path
             builder.environment().remove("PSModulePath");
+            sandbox.apply(builder);
             Process process = builder.start();
             String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
             if (state == Sig.GOOD) {
                 assertThat(process.exitValue()).as(out).isZero();
                 assertThat(local.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
+                assertThat(sandbox.calls()).as("the task was registered with the schtasks of the test, not with the real one")
+                        .hasSize(1).first().asString().startsWith("/Create /TN \"Veridger Hook Resident\" /XML ");
                 continue;
             }
+            assertThat(sandbox.calls()).as("a refused directory reaches no schtasks: " + state).isEmpty();
             assertThat(process.exitValue()).as(state + ": " + out).isNotZero();
             assertThat(local.resolve("Programs")).as("nothing is installed: " + state).doesNotExist();
             assertThat(out).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key",
@@ -860,12 +878,14 @@ class ReleaseSignatureScriptsTest {
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = Path.of(System.getProperty("ledger.docs.root")).resolve("deploy/install.cmd");
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
         for (Sig state : List.of(Sig.MISSING, Sig.OTHER_KEY)) {
             Path dir = tmp.resolve("jars-" + state);
             prepare(tools, keys, dir, state);
             ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString(), dir.toString(), "winsw.exe",
                     "driver.jar", "org.postgresql.Driver", "owner", "app", "jdbc:postgresql://127.0.0.1/x").redirectErrorStream(true);
             builder.environment().remove("PSModulePath");
+            sandbox.apply(builder);
             Process process = builder.start();
             String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
@@ -873,6 +893,7 @@ class ReleaseSignatureScriptsTest {
             assertThat(out).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key");
             assertThat(out).as("nothing of the installer ran: " + state).doesNotContain("render-deploy", "install-default");
         }
+        assertThat(sandbox.calls()).as("a refused directory reaches no schtasks").isEmpty();
     }
 
     @Test
@@ -930,6 +951,7 @@ class ReleaseSignatureScriptsTest {
         builder.environment().put("FAKE_RELEASE", release.toString());
         builder.environment().put("TEMP", Files.createDirectories(tmp.resolve("temp-" + release.getFileName())).toString());
         builder.environment().remove("PSModulePath");
+        InstallerSandbox.in(tmp.resolve("sandbox-" + release.getFileName())).apply(builder);
         Process process = builder.start();
         String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(out).isTrue();

@@ -89,7 +89,7 @@ class GateTest {
     }
 
     @Test
-    @DisplayName("SVC-GATE-03: no grant names the author, the scope and the project")
+    @DisplayName("E-03 / SVC-GATE-03: no grant names the author, the scope and the project")
     void gate03_noGrant(Scenario s) {
         LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.NOGRANT,
                 s.create("issue", null, s.issueFields("t"))), TrustCode.SESSION_NOT_GRANTED);
@@ -136,7 +136,7 @@ class GateTest {
 
     @ParameterizedTest
     @MethodSource("verificationsThroughTheAuthorChannel")
-    @DisplayName("SVC-GATE-04: a verification needs the reviewer channel even with a verify grant")
+    @DisplayName("SVC-GATE-04 / SVC-BAT-05: a verification needs the reviewer channel even with a verify grant")
     void gate04_verificationNeedsTheReviewerChannel(Consumer<Scenario> attempt, Scenario s) {
         Expect.failure(() -> attempt.accept(s), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }

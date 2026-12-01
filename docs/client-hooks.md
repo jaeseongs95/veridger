@@ -18,6 +18,13 @@ Run the installer on the host where the agent runs, with Java 25 available on it
 
 The vendor pages describe plugin and manual installation. Keep `ledger-client-hook.jar` and `ledger-hook-resident.jar` together when installing manually.
 
+The installers do four more things after they have written the configuration of the hosts:
+
+- **Start at login.** The resident program is gone after a restart of the PC. The installer registers it so that it starts again: on Windows a Scheduled Task named `Veridger Hook Resident` of the current user (a logon trigger, least privilege, hidden, no time limit, one instance; it runs `javaw.exe -jar ledger-client-hook.jar start`), on Linux the systemd user service `veridger-hook-resident` (`~/.config/systemd/user/`, enabled with `systemctl --user enable`; a user service starts at the first login of the user, and `loginctl enable-linger <user>` makes it start at boot), on macOS the launchd agent `org.veridger.hook-resident` (`~/Library/LaunchAgents/`, `RunAtLoad`). The registration names the jar of this installation, so every installation or update writes it again. A registration that fails is a warning and the installation goes on; the first call of a host after a restart starts the program, as it did before. `--no-autostart` registers nothing and removes the registration of an earlier installation.
+- **Install the `ledger-cli` command.** The files of an attachment travel with `ledger-cli attachments-upload` and `attachments-download`, so the installer also puts `ledger-cli.jar` of the release (verified like the hook jars) in `~/.local/share/veridger-cli/<version>` (Windows: `%LOCALAPPDATA%\Programs\veridger-cli\<version>`) and writes the command `ledger-cli` that runs it with the Java of the installation: a script in `~/.local/bin`, or `ledger-cli.cmd` in `%LOCALAPPDATA%\Microsoft\WindowsApps`, a folder that the `PATH` of every user has (no `PATH` is edited). `--cli-bin=<dir>` writes the command into another folder, and the installer warns when that folder is not on the `PATH`. A file of that name that the installer did not write is kept as `ledger-cli.backup` (`ledger-cli.cmd.backup`). A directory of your own jars (`--jars`) without `ledger-cli.jar` installs no command. The server address of a transfer comes with the data of `artifact_begin` and `artifact_read` (`transferUrl`), so the command needs no `--url` on a server whose owner has set it.
+- **Run what it stored.** The smoke test does not call Java directly. It runs the command that is stored in the configuration of each host, in the shell in which that host runs it, so a command that its host cannot run fails the installation and not the first write of the user. Codex runs the command in the shell of the session: PowerShell on Windows (`pwsh`, else `powershell`, started as `-NoProfile -Command`; `cmd.exe` only when Codex finds no PowerShell) and the shell of the user elsewhere, so the installer runs it on Windows in PowerShell the way Codex starts it and in `cmd.exe`. Claude Code runs it in Git Bash on Windows, or in PowerShell when Git Bash is not installed (`CLAUDE_CODE_GIT_BASH_PATH` names the Git Bash it uses, when it is an existing file named `bash.exe`, `sh.exe`, `bash` or `sh`; any other value is ignored and Git Bash is searched for as if the variable were not set, and so does the installer, with a warning; before Claude Code v2.1.219 such a variable stops Claude Code at its start), and in `sh` elsewhere; the installer stores a quoted command for Git Bash and an explicit `powershell.exe -EncodedCommand` command when there is no Git Bash, and runs it in that shell. The Antigravity documentation does not say which shell runs a hook command; the installer runs the stored command in `cmd.exe` on Windows and `sh -c` elsewhere. A path that a host's shell would read as syntax (for example a folder named `%PATH%` for `cmd.exe`) fails the installation with the name of the shell.
+- **Report.** It prints the key command for the owner, as before.
+
 ## Verify the connection
 
 1. Start a new agent session and confirm the MCP tool list loads. Check the endpoint and Bearer credential if it cannot connect.
@@ -52,10 +59,14 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   process ends (it is killed, the PC shuts down). The word `start` is the pair of `stop`: `java -jar ledger-client-hook.jar start`
   returns (exit code 0, no output) when the program is ready; it does nothing when a program of this build runs, replaces one of
   another build and starts one when none runs. `install-hook.sh` and `install-hook.cmd` run it at the end of an installation and of
-  an update (a failed start stops the installer), so the program is up before the first call of a host. A call to the running
-  program takes about a tenth of a second.
-- A call that finds no program (after a restart of the PC, or after a `stop`) starts one itself and is answered: this is the
-  recovery, not the normal case. When the address file is missing, names a process that is gone (the process id and the start time
+  an update (a failed start stops the installer), so the program is up before the first call of a host. After a restart of the PC
+  the registration of the installer starts it again at the next login (see above). A call to the running program takes about a
+  tenth of a second.
+- On Linux and macOS the program is started in a session of its own (`setsid`; where the host has no such command, the `setsid`
+  of Perl; where it has neither, with SIGHUP ignored), so that closing the terminal in which an installer or a hook ran does not
+  take it along. Windows starts it without a window and its own console.
+- A call that finds no program (after a `stop`, or after a restart of a PC on which no registration was made) starts one itself and
+  is answered: this is the recovery, not the normal case. When the address file is missing, names a process that is gone (the process id and the start time
   must both match, so a reused id is not taken for it) or does not answer, the client starts `java -jar` of a copy of the program,
   and only one starts even when several calls arrive together (a lock on the state folder; the program holds a second lock of its
   own). That start takes about a second, more on a loaded PC; a plugin that was copied by hand has no installer, so run `start`

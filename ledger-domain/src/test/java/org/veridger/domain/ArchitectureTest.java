@@ -2,14 +2,19 @@
 
 package org.veridger.domain;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -43,6 +48,7 @@ class ArchitectureTest {
         assertThat(rule.problems()).isEmpty();
     }
 
+    @DisplayName("ARC-001 / ARC-003 / ARC-004: no lombok no set accessible no reflection no processes")
     @Test
     void arc001_002_003_004_noLombokNoSetAccessibleNoReflectionNoProcesses() {
         ArchitectureRules.noLombok().check(MAIN);
@@ -52,6 +58,7 @@ class ArchitectureTest {
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
+    @DisplayName("ARC-006 / ARC-007: no streams no environment no value")
     @Test
     void arc006_007_noStreamsNoEnvironmentNoValue() {
         ArchitectureRules.noStandardStreamsAndOtherLoggers().check(MAIN);
@@ -75,6 +82,7 @@ class ArchitectureTest {
         ArchitectureRules.domainIsIndependent().check(MAIN);
     }
 
+    @DisplayName("ARC-010 / ARC-018 / ARC-019 / ARC-024: no tree models no thread local no ambient time")
     @Test
     void arc010_018_019_024_noTreeModelsNoThreadLocalNoAmbientTime() {
         ArchitectureRules.noJsonTreeModels().check(MAIN);
@@ -83,12 +91,40 @@ class ArchitectureTest {
         ArchitectureRules.noAmbientTime().check(MAIN);
     }
 
+    @DisplayName("DOM-035: every time component of an aggregate is an Instant: no other java.time type, no Date, and every component named at or ...At")
+    @Test
+    void dom035_everyInstantOfAnAggregateIsAnInstant() {
+        assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
+                .flatMap(type -> type.getFields().stream())
+                .anyMatch(field -> field.getRawType().isEquivalentTo(Instant.class)))
+                .as("the rule is not vacuous: the aggregates hold instants").isTrue();
+        fields().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .and().haveRawType(JavaClass.Predicates.resideInAPackage("java.time"))
+                .should().haveRawType(Instant.class).check(MAIN);
+        fields().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .and().haveNameMatching("(.*At|at)")
+                .should().haveRawType(Instant.class).check(MAIN);
+        noFields().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .should().haveRawType(java.util.Date.class).orShould().haveRawType(java.sql.Timestamp.class).check(MAIN);
+    }
+
+    @DisplayName("ARC-022: the aggregates have no setters")
+    @Test
+    void arc022_aggregatesHaveNoSetters() {
+        assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
+                .flatMap(type -> type.getMethods().stream()).count()).as("the rule is not vacuous").isPositive();
+        noMethods().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
+                .should().haveNameMatching("set[A-Z].*").check(MAIN);
+    }
+
+    @DisplayName("ARC-022 / DOM-035: aggregates are records, enums or interfaces without boolean or zone-bearing time components")
     @Test
     void arc022_dom035_aggregatesAreRecordsWithoutBooleansOrLocalTime() {
         ArchitectureRules.modelTypesAreRecordsEnumsOrInterfaces().check(MAIN);
         ArchitectureRules.aggregatesHaveNoBooleanNorLocalTime().check(MAIN);
     }
 
+    @DisplayName("ARC-032: no utility names no vendor names")
     @Test
     void arc025_032_noUtilityNamesNoVendorNames() {
         assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
@@ -140,19 +176,19 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
+    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
+    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
     void arc1x02_noDependencyOnTheMigrationTool() {
         NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
+    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }

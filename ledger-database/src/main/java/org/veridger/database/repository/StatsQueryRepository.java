@@ -23,18 +23,28 @@ public class StatsQueryRepository {
         this.jdbc = jdbc;
     }
 
-    public Map<String, Long> issuesByStatus(ProjectId project) {
-        return counts(
-                "SELECT status AS bucket, COUNT(*) AS n FROM issue GROUP BY status ORDER BY status",
-                "SELECT status AS bucket, COUNT(*) AS n FROM issue WHERE project_id = :project GROUP BY status ORDER BY status",
-                project);
+    /** Issue counts by status and by severity, both from one read of the issues. */
+    public record IssueBreakdown(Map<String, Long> byStatus, Map<String, Long> bySeverity) {
     }
 
-    public Map<String, Long> issuesBySeverity(ProjectId project) {
-        return counts(
-                "SELECT severity AS bucket, COUNT(*) AS n FROM issue GROUP BY severity ORDER BY severity",
-                "SELECT severity AS bucket, COUNT(*) AS n FROM issue WHERE project_id = :project GROUP BY severity ORDER BY severity",
-                project);
+    /**
+     * Issues by status and by severity with one {@code GROUP BY status, severity} (one scan of the issues instead of
+     * one per dimension). The severities are in the order of the database; the order of the statuses is not specified.
+     */
+    public IssueBreakdown issueBreakdown(ProjectId project) {
+        JdbcClient.StatementSpec spec = project == null
+                ? jdbc.sql("SELECT severity, status, COUNT(*) AS n FROM issue GROUP BY severity, status "
+                        + "ORDER BY severity, status")
+                : jdbc.sql("SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id = :project "
+                        + "GROUP BY severity, status ORDER BY severity, status").param("project", project.value());
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        Map<String, Long> bySeverity = new LinkedHashMap<>();
+        spec.query(rs -> {
+            long n = rs.getLong("n");
+            bySeverity.merge(rs.getString("severity"), n, Long::sum);
+            byStatus.merge(rs.getString("status"), n, Long::sum);
+        });
+        return new IssueBreakdown(byStatus, bySeverity);
     }
 
     public Map<String, Long> specsByStatus(ProjectId project) {

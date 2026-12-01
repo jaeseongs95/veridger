@@ -6,13 +6,11 @@ import java.util.List;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.DetailService;
-import org.veridger.application.read.GetService;
+import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.ListService;
 import org.veridger.application.read.SearchService;
 import org.veridger.application.read.StatsService;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CriterionState;
@@ -32,9 +30,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ReadTools implements ToolAdapter {
 
-    private static final int MAX_DETAIL_IDS = 10;
-
-    private final GetService get;
+    private final GetWithDetailsService get;
     private final DetailService detail;
     private final HistoryService history;
     private final SearchService search;
@@ -43,7 +39,7 @@ public class ReadTools implements ToolAdapter {
     private final StatsService stats;
     private final CatalogService catalog;
 
-    public ReadTools(GetService get, DetailService detail, HistoryService history, SearchService search,
+    public ReadTools(GetWithDetailsService get, DetailService detail, HistoryService history, SearchService search,
             ListService lists, AttentionService attention, StatsService stats, CatalogService catalog) {
         this.get = get;
         this.detail = detail;
@@ -58,13 +54,7 @@ public class ReadTools implements ToolAdapter {
     @McpTool(name = "ledger_get", description = "tool.ledger_get", generateOutputSchema = true)
     public ReadOutputs.Got get(@McpToolParam(description = "param.ids", required = true) List<String> ids,
             @McpToolParam(description = "param.include_details", required = false) Boolean include_details) {
-        boolean withDetails = Boolean.TRUE.equals(include_details);
-        if (withDetails && ids != null && ids.size() > MAX_DETAIL_IDS) {
-            throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_DETAIL_IDS));
-        }
-        GetService.Result result = get.get(ids);
-        return ReadOutputs.got(result, withDetails ? detail.details(result.items()) : null);
+        return ReadOutputs.got(get.get(ids, include_details));
     }
 
     @McpTool(name = "ledger_issue", description = "tool.ledger_issue", generateOutputSchema = true)
@@ -104,10 +94,9 @@ public class ReadTools implements ToolAdapter {
             @McpToolParam(description = "param.include_before", required = false) Boolean include_before,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        boolean withBefore = include_before != null && include_before;
         return ReadOutputs.page(history.history(new HistoryService.HistoryQuery(ids, id_from, id_to, entity,
                 entity_id, project, op, author_id, at_from, at_to, include_before, max_rows, cursor)),
-                row -> ReadOutputs.history(row, withBefore));
+                ReadOutputs.historyView(include_before));
     }
 
     /** Keyword matching mode for {@code ledger_search}. */
@@ -200,10 +189,9 @@ public class ReadTools implements ToolAdapter {
             @McpToolParam(description = "param.include_attention_context", required = false) Boolean include_context,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        var query = new AttentionService.AttentionQuery(project, kind, max_rows, cursor);
-        return Boolean.TRUE.equals(include_context)
-                ? ReadOutputs.page(attention.attentionWithContext(query), ReadOutputs::attentionRow)
-                : ReadOutputs.page(attention.attention(query), ReadOutputs::attentionRow);
+        return ReadOutputs.page(attention.attentionPage(
+                new AttentionService.AttentionQuery(project, kind, max_rows, cursor), include_context),
+                ReadOutputs::attentionRow);
     }
 
     @McpTool(name = "ledger_stats", description = "tool.ledger_stats", generateOutputSchema = true)
@@ -219,13 +207,9 @@ public class ReadTools implements ToolAdapter {
             @McpToolParam(description = "param.include_project_versions", required = false) Boolean include_versions,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        var page = catalog.projects(new CatalogService.ProjectsQuery(max_rows, cursor, project, display_name));
-        if (!Boolean.TRUE.equals(include_versions)) {
-            return ReadOutputs.page(page, row -> ReadOutputs.projectRow(row, null));
-        }
-        var versions = catalog.versionsByProject(page.items());
-        return ReadOutputs.page(page,
-                row -> ReadOutputs.projectRow(row, versions.getOrDefault(row.id(), List.of())));
+        return ReadOutputs.page(catalog.projectListing(
+                new CatalogService.ProjectsQuery(max_rows, cursor, project, display_name), include_versions),
+                ReadOutputs::projectRow);
     }
 
     @McpTool(name = "ledger_codes", description = "tool.ledger_codes", generateOutputSchema = true)

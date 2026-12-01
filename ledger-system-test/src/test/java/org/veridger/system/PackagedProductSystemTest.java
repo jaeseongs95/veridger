@@ -11,9 +11,15 @@ import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTranspor
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,18 +30,32 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -69,6 +89,8 @@ class PackagedProductSystemTest {
     /** The environment variable of the product that binds to {@code ledger.jdbc.password} (Spring relaxed binding). */
     private static final String PASSWORD_VARIABLE = "LEDGER_JDBC_PASSWORD";
     private static final int PROCESS_SECONDS = 180;
+    /** The rounds of the race of a merge and a case against the deployed server (E2E-006). */
+    private static final int RACE_ROUNDS = 20;
 
     /** The directory of the whole class (a static field is injected before the {@code @BeforeAll} method). */
     @TempDir
@@ -80,6 +102,7 @@ class PackagedProductSystemTest {
     private Path cliJar;
     private Path mcpJar;
     private Path hookJar;
+    private Path adminJar;
     private InstalledInstance instance;
     private Path etc;
     private Path runs;
@@ -91,7 +114,14 @@ class PackagedProductSystemTest {
     private String secondHostId;
     private String secondAuthor;
     private Process server;
+    private Process adminServer;
     private McpSyncClient client;
+    private ToolDescriptionContract.Texts served;
+    private ToolDescriptionContract.Texts contract;
+    /** The log of every start of the MCP server and of the admin web, one file for each start (a start never truncates an earlier log). */
+    private final List<Path> serverLogs = new ArrayList<>();
+    private int serverStarts;
+    private Path serverLog;
 
     // the facts of the steps that later steps need
     private String projectId;
@@ -109,6 +139,11 @@ class PackagedProductSystemTest {
     private List<Map<String, String>> schemaHistoryAfterMigrate;
     private int historyRowsAfterWrites;
     private int receiptsAfterWrites;
+    private String adminToken;
+    private final List<String> retiredTokens = new ArrayList<>();
+    private String restartKey;
+    private Map<String, Object> restartInput;
+    private JsonNode restartResult;
 
     @BeforeAll
     void prepare() throws IOException {
@@ -122,6 +157,7 @@ class PackagedProductSystemTest {
         cliJar = jar("ledger.cli.jar");
         mcpJar = jar("ledger.mcp.jar");
         hookJar = jar("ledger.hook.jar");
+        adminJar = jar("ledger.admin.jar");
         // only the names: the schemas are made by the product, and the leftover sweep of TestDatabase cleans a name that a
         // killed run leaves (the shared pool of TestDatabase is not opened here)
         schema = TestDatabase.shared().reserveSchemaName();
@@ -154,7 +190,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(1)
-    @DisplayName("SYS-001: render-deploy writes the settings and the service definition of an instance")
+    @DisplayName("SYS-001 / SPL-008: render-deploy writes the settings and the service definition of an instance")
     void renderDeploy() throws IOException {
         List<String> command = new ArrayList<>(List.of("render-deploy"));
         command.addAll(instance.renderArguments(slash(JavaProcess.java()), database.url(), database.appUser(), schema, port));
@@ -176,7 +212,7 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(2)
-    @DisplayName("SYS-002: token-generate stores the token of the agents in the secret directory and keeps it")
+    @DisplayName("SYS-002 / SPL-008: token-generate stores the token of the agents in the secret directory and keeps it")
     void tokenGenerate() throws IOException {
         JavaProcess.Result first = cli(false, null, "token-generate", "ledger.mcp.token");
         assertThat(first.exit()).as(first.streams()).isZero();
@@ -294,17 +330,9 @@ class PackagedProductSystemTest {
     @DisplayName("SYS-006: the packaged server starts with the registered driver, the schema guard and the application account; mcp-check passes")
     void serverStartsAndMcpCheckPasses() throws Exception {
         require(serverArguments, "SYS-001");
-        List<String> arguments = new ArrayList<>();
-        for (int i = 0; i < serverArguments.size(); i++) {
-            String argument = serverArguments.get(i);
-            // the jar of the rendered service definition is the built jar; every other argument is the service's own
-            arguments.add(i > 0 && serverArguments.get(i - 1).equals("-jar") ? mcpJar.toString() : argument);
-        }
-        arguments.add("--ledger.jdbc.pool-size=2");
-        arguments.addAll(instance.attachmentArguments());
-        server = JavaProcess.start(runs, appEnvironment(), work.resolve("server.log"), arguments);
+        Path log = startServer();
 
-        awaitHealthy();
+        awaitHealthy(server, port, log);
         JavaProcess.Result check = cli(false, null, "mcp-check", "--url=http://127.0.0.1:" + port + "/mcp");
         assertThat(check.exit()).as(check.streams()).isZero();
         assertThat(check.out()).contains("/mcp");
@@ -520,8 +548,301 @@ class PackagedProductSystemTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
+    // ---- the descriptions of the tools against what the server does (S-0009) -------------------------------------------------
+
     @Test
     @Order(9)
+    @DisplayName("S0009-01: tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
+    void descriptionsComeFromToolsList() throws Exception {
+        require(client, "SYS-007");
+        String build = System.getProperty("ledger.test.project-version");
+        served = ToolDescriptionContract.read(client);
+
+        McpSyncClient korean = openClientWithBearer(token, "ko-KR");
+        try {
+            // the server answers the model in English whatever the locale of the request is (McpMessagesConfiguration)
+            assertThat(ToolDescriptionContract.read(korean)).isEqualTo(served);
+            assertThat(korean.getCurrentInitializationResult().instructions())
+                    .isEqualTo(client.getCurrentInitializationResult().instructions());
+        } finally {
+            korean.closeGracefully();
+        }
+
+        assertThat(client.getCurrentInitializationResult().serverInfo().version()).isEqualTo(build);
+        assertThat(client.getCurrentInitializationResult().instructions()).startsWith("Veridger " + build + ".");
+        served.tools().forEach((name, text) -> assertThat(ToolDescriptionContract.markerVersion(text))
+                .as("the marker of %s", name).contains(build));
+
+        // the Korean text is packaged but not served: it has to quote what the served text quotes
+        Properties koreanBundle = mcpJarProperties("BOOT-INF/classes/", "messages/mcp_ko.properties");
+        served.tools().forEach((name, text) -> assertThat(ToolDescriptionContract.bigNumbers(koreanBundle.getProperty("tool." + name)))
+                .as("the numbers of tool.%s in the Korean bundle", name).isEqualTo(ToolDescriptionContract.bigNumbers(text)));
+        ToolDescriptionContract.PROPERTY_KEYS.forEach((property, key) -> assertThat(
+                ToolDescriptionContract.bigNumbers(koreanBundle.getProperty(key)))
+                .as("the numbers of %s in the Korean bundle", key)
+                .isEqualTo(ToolDescriptionContract.bigNumbers(served.properties().get(property))));
+
+        contract = ToolDescriptionContract.contract(served);
+    }
+
+    @Test
+    @Order(10)
+    @DisplayName("S0009-02: the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
+    void quotedLimitsAreTheLimitsOfTheServer() throws Exception {
+        require(contract, "S0009-01");
+        Set<Long> chunkNumbers = ToolDescriptionContract.bigNumbers(contract.tool("artifact_chunk"));
+        assertThat(chunkNumbers).as("artifact_chunk quotes the largest chunk in bytes").hasSize(1);
+        long limit = chunkNumbers.iterator().next();
+        long base64Length = (limit + 2) / 3 * 4;
+        assertThat(ToolDescriptionContract.bigNumbers(contract.properties().get("artifact_chunk.data")))
+                .as("param data quotes the chunk and its base64 length").containsExactlyInAnyOrder(limit, base64Length);
+        assertThat(ToolDescriptionContract.bigNumbers(contract.tool("artifact_download_chunk")))
+                .as("artifact_download_chunk quotes the largest page").containsExactly(limit);
+        assertThat(ToolDescriptionContract.bigNumbers(contract.properties().get("artifact_download_chunk.maxBytes")))
+                .as("param maxBytes quotes the largest page").containsExactly(limit);
+        assertThat(contract.all().flatMap(text -> ToolDescriptionContract.bigNumbers(text).stream()).distinct().toList())
+                .as("every number of four digits that a description quotes").isSubsetOf(limit, base64Length);
+        Set<String> quoted = new TreeSet<>();
+        contract.all().forEach(text -> quoted.addAll(ToolDescriptionContract.quantities(text)));
+        assertThat(quoted).as("the sizes and the times that the descriptions quote are all checked below")
+                .isSubsetOf("64 MiB", "10 minutes", "70 minutes", "5 minutes");
+
+        // a file of limit + 1 bytes: a chunk of limit + 1 is refused, one of limit is taken, and the one byte left completes it
+        byte[] body = new byte[Math.toIntExact(limit) + 1];
+        new Random(9).nextBytes(body);
+        Instant before = Instant.now();
+        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
+                "files", List.of(declaration("limits.bin", body)))));
+        Instant after = Instant.now();
+        assertThat(begun.path("maxChunkBytes").asLong()).as("maxChunkBytes of artifact_begin").isEqualTo(limit);
+        String attachmentId = begun.path("attachmentId").asString();
+        String uploadId = begun.path("files").get(0).path("uploadId").asString();
+        if (quoted.contains("10 minutes")) {
+            assertThat(Instant.parse(begun.path("expiresAt").asString())).as("the upload expires 10 minutes after the begin")
+                    .isBetween(before.plus(Duration.ofMinutes(10)).minusSeconds(5), after.plus(Duration.ofMinutes(10)).plusSeconds(5));
+        }
+        if (quoted.contains("70 minutes")) {
+            long ticketExpiry = mapper.readTree(Base64.getUrlDecoder().decode(
+                    begun.path("files").get(0).path("uploadTicket").asString().split("[.]")[0])).path("expiry").asLong();
+            assertThat(Instant.ofEpochSecond(ticketExpiry)).as("the upload ticket lasts about 70 minutes")
+                    .isBetween(before.plus(Duration.ofMinutes(69)), after.plus(Duration.ofMinutes(71)));
+        }
+        assertThat(send(client, "artifact_chunk", chunkArguments(uploadId, 0, body)).isError())
+                .as("a chunk of %d bytes is refused", limit + 1).isTrue();
+        byte[] first = Arrays.copyOf(body, Math.toIntExact(limit));
+        assertThat(Base64.getEncoder().encodeToString(first)).as("the base64 text of a chunk of %d bytes", limit)
+                .hasSize(Math.toIntExact(base64Length));
+        assertThat(call(client, "artifact_chunk", chunkArguments(uploadId, 0, first)).path("received").asLong()).isEqualTo(limit);
+        call(client, "artifact_chunk", chunkArguments(uploadId, 1, Arrays.copyOfRange(body, first.length, body.length)));
+        call(client, "artifact_finish", hooked("artifact_finish", Map.of("attachmentId", attachmentId)));
+
+        // the pages: the default and the largest are limit bytes, one more is refused
+        Instant asked = Instant.now();
+        JsonNode plan = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", 0)));
+        if (quoted.contains("5 minutes")) {
+            assertThat(Instant.parse(plan.path("expiresAt").asString())).as("the download ticket lasts five minutes")
+                    .isBetween(asked.plus(Duration.ofMinutes(5)).minusSeconds(10), Instant.now().plus(Duration.ofMinutes(5)).plusSeconds(10));
+        }
+        String ticket = plan.path("downloadTicket").asString();
+        assertThat(call(client, "artifact_download_chunk", Map.of("downloadTicket", ticket, "offsetBytes", 0)).path("size").asLong())
+                .as("the default page").isEqualTo(limit);
+        assertThat(call(client, "artifact_download_chunk", Map.of("downloadTicket", ticket, "offsetBytes", 0, "maxBytes", limit))
+                .path("size").asLong()).as("the largest page").isEqualTo(limit);
+        assertThat(send(client, "artifact_download_chunk", Map.of("downloadTicket", ticket, "offsetBytes", 0, "maxBytes", limit + 1))
+                .isError()).as("a page of %d bytes is refused", limit + 1).isTrue();
+
+        // the error codes that the descriptions name are codes of the server (its table), and some of them are made here
+        Set<String> named = new TreeSet<>();
+        contract.all().forEach(text -> named.addAll(ToolDescriptionContract.errorCodes(text)));
+        assertThat(named).as("the error codes that the descriptions name").isNotEmpty().isSubsetOf(mcpErrorCodes());
+        long maxFile = 64L * 1024 * 1024;
+        String keyAtLimit = UUID.randomUUID().toString();
+        if (quoted.contains("64 MiB")) {
+            call(client, "artifact_begin", hooked("artifact_begin", Map.of("operationKey", keyAtLimit,
+                    "files", List.of(declared("at-limit.bin", maxFile, sha(new byte[0]))))));
+            assertThat(failureCode("artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
+                    "files", List.of(declared("over-limit.bin", maxFile + 1, sha(new byte[0])))))))
+                    .as("a file of 64 MiB + 1 byte is refused").isEqualTo("ARTIFACT_LIMIT").isIn(named);
+            assertThat(failureCode("artifact_begin", hooked("artifact_begin", Map.of("operationKey", keyAtLimit,
+                    "files", List.of(declared("other.bin", 1, sha(new byte[1])))))))
+                    .as("an operation key that is open for another file").isEqualTo("ARTIFACT_OPERATION_CONFLICT")
+                    .isIn(mcpErrorCodes());
+        }
+        assertThat(declaredButOtherBytes()).as("finish of bytes that are not the declared ones")
+                .isEqualTo("ARTIFACT_HASH_MISMATCH").isIn(named);
+        assertThat(incompleteFinish()).as("finish of an upload that lacks its bytes").isEqualTo("ARTIFACT_INCOMPLETE").isIn(named);
+    }
+
+    @Test
+    @Order(11)
+    @DisplayName("S0009-03: the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
+    void followingTheDescriptionsWorks() throws Exception {
+        require(contract, "S0009-01");
+        String begin = contract.tool("artifact_begin");
+        String read = contract.tool("artifact_read");
+        ToolDescriptionContract.CliCall plan = ToolDescriptionContract.cliCall("artifact_begin", begin, "attachments-upload plan");
+        ToolDescriptionContract.CliCall send = ToolDescriptionContract.cliCall("artifact_begin", begin, "attachments-upload send");
+        ToolDescriptionContract.CliCall download = ToolDescriptionContract.cliCall("artifact_read", read, "attachments-download");
+
+        // the order of the steps in the description of artifact_begin
+        assertThat(List.of(begin.indexOf("attachments-upload plan"), begin.indexOf("attachments-upload send"),
+                begin.lastIndexOf("artifact_finish"))).as("plan, send and artifact_finish in this order in the description")
+                .isSorted().doesNotContain(-1);
+        // the chunk tools are the way for a client without an HTTP path only
+        assertThat(contract.tool("artifact_chunk")).containsIgnoringCase("no HTTP path");
+        assertThat(contract.tool("artifact_download_chunk")).containsIgnoringCase("no HTTP path");
+
+        // the commands and the options are those of the packaged CLI
+        // a call without a command is refused with the usage of every command (on the standard error), which names the options
+        JavaProcess.Result help = JavaProcess.run(runs, Map.of(), null, PROCESS_SECONDS, cliJar);
+        assertThat(help.exit()).as("a call without a command is refused").isNotZero();
+        String helpText = help.out() + System.lineSeparator() + help.err();
+        for (ToolDescriptionContract.CliCall call : List.of(plan, send, download)) {
+            String command = call.command().split(" ")[0];
+            Set<String> usage = ToolDescriptionContract.usageOptions(helpText, command);
+            assertThat(usage).as("the options of ledger-cli %s", command).containsAll(call.options());
+            if (call.namesUrl()) {
+                assertThat(usage).contains("--url");
+            }
+        }
+
+        // the steps of the description, in order, with three files (one of them larger than a chunk, one empty)
+        Path folder = Files.createDirectory(work.resolve("described"));
+        List<String> names = List.of("alpha.bin", "베타 파일.bin", "empty.bin");
+        List<byte[]> contents = List.of(sampleBytes(0), sampleBytes(7), new byte[0]);
+        for (int i = 0; i < names.size(); i++) {
+            Files.write(folder.resolve(names.get(i)), contents.get(i));
+        }
+        Path paths = Files.writeString(folder.resolve("paths.txt"), String.join("\n", names), StandardCharsets.UTF_8);
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("--file-list", paths.toString());
+        values.put("--operation-key", UUID.randomUUID().toString());
+        values.put("--url", "http://127.0.0.1:" + port + "/mcp");
+
+        JavaProcess.Result planned = cli(false, null, plan.arguments(values).toArray(String[]::new));
+        assertThat(planned.exit()).as(planned.streams()).isZero();
+        Map<String, Object> declaration = new LinkedHashMap<>();
+        mapper.readTree(planned.out()).properties()
+                .forEach(field -> declaration.put(field.getKey(), mapper.convertValue(field.getValue(), Object.class)));
+        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", declaration));
+        values.put("--staging", Files.writeString(folder.resolve("staging.json"), mapper.writeValueAsString(begun)).toString());
+        JavaProcess.Result sent = cli(false, null, send.arguments(values).toArray(String[]::new));
+        assertThat(sent.exit()).as(sent.streams()).isZero();
+        String attachmentId = begun.path("attachmentId").asString();
+        JsonNode sealed = call(client, "artifact_finish", hooked("artifact_finish", Map.of("attachmentId", attachmentId)));
+        assertThat(sealed.path("attachmentId").asString()).isEqualTo(attachmentId);
+        assertThat(sealed.path("files").size()).isEqualTo(names.size());
+
+        Set<String> used = new TreeSet<>(responseNames(begun));
+        used.addAll(responseNames(sealed));
+        for (int seq = 0; seq < names.size(); seq++) {
+            JsonNode downloadPlan = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq)));
+            used.addAll(responseNames(downloadPlan));
+            values.put("--plan", Files.writeString(folder.resolve("plan-" + seq + ".json"), mapper.writeValueAsString(downloadPlan)).toString());
+            values.put("--out", folder.resolve("saved-" + seq + ".bin").toString());
+            JavaProcess.Result saved = cli(false, null, download.arguments(values).toArray(String[]::new));
+            assertThat(saved.exit()).as(saved.streams()).isZero();
+            assertThat(Files.readAllBytes(folder.resolve("saved-" + seq + ".bin"))).as(names.get(seq)).isEqualTo(contents.get(seq));
+        }
+        used.addAll(responseNames(call(client, "artifact_status", hooked("artifact_status", Map.of("attachmentId", attachmentId)))));
+        String ticket = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", 0)))
+                .path("downloadTicket").asString();
+        used.addAll(responseNames(call(client, "artifact_download_chunk",
+                Map.of("downloadTicket", ticket, "offsetBytes", 0, "maxBytes", 16))));
+
+        // the field names that the descriptions use are properties of a schema or keys of a response of this walk
+        Set<String> known = new TreeSet<>(ToolDescriptionContract.schemaNames(client));
+        known.addAll(used);
+        Set<String> fields = new TreeSet<>();
+        contract.all().forEach(text -> fields.addAll(ToolDescriptionContract.fieldNames(text)));
+        assertThat(fields).as("the field names that the descriptions use").isNotEmpty().isSubsetOf(known);
+    }
+
+    /** The keys of a response at any depth. */
+    private static Set<String> responseNames(JsonNode node) {
+        Set<String> names = new TreeSet<>();
+        node.properties().forEach(field -> {
+            names.add(field.getKey());
+            names.addAll(responseNames(field.getValue()));
+        });
+        node.forEach(element -> names.addAll(responseNames(element)));
+        return names;
+    }
+
+    private static Map<String, Object> declared(String name, long size, String sha256) {
+        return Map.of("fileName", name, "mediaType", "application/octet-stream", "size", size, "sha256", sha256);
+    }
+
+    private static Map<String, Object> declaration(String name, byte[] bytes) throws NoSuchAlgorithmException {
+        return declared(name, bytes.length, sha(bytes));
+    }
+
+    private static Map<String, Object> chunkArguments(String uploadId, long sequence, byte[] bytes) throws NoSuchAlgorithmException {
+        return Map.of("uploadId", uploadId, "sequence", sequence, "data", Base64.getEncoder().encodeToString(bytes),
+                "chunkSha256", sha(bytes));
+    }
+
+    /** The error code of a call that is refused (the call fails the test when it is not). */
+    private String failureCode(String tool, Map<String, Object> sent) {
+        CallToolResult result = send(client, tool, sent);
+        assertThat(result.isError()).as("%s is refused: %s", tool, result.content()).isTrue();
+        return mapper.valueToTree(result.structuredContent()).path("error").path("code").asString();
+    }
+
+    /** The error code of {@code artifact_finish} for 16 bytes that are not the declared ones. */
+    private String declaredButOtherBytes() throws Exception {
+        byte[] other = new byte[16];
+        other[0] = 1;
+        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
+                "files", List.of(declaration("declared.bin", new byte[16])))));
+        call(client, "artifact_chunk", chunkArguments(begun.path("files").get(0).path("uploadId").asString(), 0, other));
+        return failureCode("artifact_finish", hooked("artifact_finish", Map.of("attachmentId", begun.path("attachmentId").asString())));
+    }
+
+    /** The error code of {@code artifact_finish} for an upload whose second chunk is missing. */
+    private String incompleteFinish() throws Exception {
+        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
+                "files", List.of(declaration("short.bin", new byte[32])))));
+        call(client, "artifact_chunk", chunkArguments(begun.path("files").get(0).path("uploadId").asString(), 0, new byte[16]));
+        return failureCode("artifact_finish", hooked("artifact_finish", Map.of("attachmentId", begun.path("attachmentId").asString())));
+    }
+
+    /** A properties file of the packaged MCP server jar (UTF-8), {@code prefix} being the folder of its classes in the jar. */
+    private Properties mcpJarProperties(String prefix, String name) throws IOException {
+        try (ZipFile jar = new ZipFile(mcpJar.toFile())) {
+            ZipEntry entry = jar.getEntry(prefix + name);
+            assertThat(entry).as("%s in %s", prefix + name, mcpJar).isNotNull();
+            try (Reader reader = new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8)) {
+                Properties properties = new Properties();
+                properties.load(reader);
+                return properties;
+            }
+        }
+    }
+
+    /** The error codes of the table of the packaged server (the bundle of the domain library inside its jar). */
+    private Set<String> mcpErrorCodes() throws IOException {
+        try (ZipFile jar = new ZipFile(mcpJar.toFile())) {
+            ZipEntry library = jar.stream().filter(entry -> entry.getName().startsWith("BOOT-INF/lib/ledger-domain-")
+                    && entry.getName().endsWith(".jar") && !entry.getName().contains("test-fixtures")).findFirst().orElseThrow();
+            try (ZipInputStream inner = new ZipInputStream(jar.getInputStream(library))) {
+                for (ZipEntry entry = inner.getNextEntry(); entry != null; entry = inner.getNextEntry()) {
+                    if (entry.getName().equals("messages/ledger-errors.properties")) {
+                        Properties properties = new Properties();
+                        properties.load(new InputStreamReader(inner, StandardCharsets.UTF_8));
+                        Set<String> codes = new TreeSet<>();
+                        properties.stringPropertyNames().stream().filter(key -> key.startsWith("error."))
+                                .forEach(key -> codes.add(key.substring("error.".length())));
+                        return codes;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("messages/ledger-errors.properties is not in the domain library of " + mcpJar);
+    }
+
+    @Test
+    @Order(12)
     @DisplayName("SYS-008: the rows, one receipt per write and the before_data are in the database as the writes made them")
     void rowsReceiptsAndBeforeData() throws IOException {
         require(issueId, "SYS-007");
@@ -565,7 +886,7 @@ class PackagedProductSystemTest {
     }
 
     @Test
-    @Order(10)
+    @Order(13)
     @DisplayName("SYS-009: migrate as the application account is refused, nothing is created and schema_history does not change")
     void migrateAsApplicationAccountIsRefused() {
         require(schemaHistoryAfterMigrate, "SYS-004");
@@ -577,7 +898,7 @@ class PackagedProductSystemTest {
     }
 
     @Test
-    @Order(11)
+    @Order(14)
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
     void unsignedWriteIsRefused() throws IOException {
         require(client, "SYS-007");
@@ -606,10 +927,288 @@ class PackagedProductSystemTest {
         assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
     }
 
+    // ---- the deployed server: secrets, restarts, races and logs (E2E-001 .. E2E-013, SEC-009, ADM-025) ----------------------
+
+    @Test
+    @Order(15)
+    @DisplayName("E2E-005: the token of the admin web and the bearer token of the MCP server are different values, and the admin token is refused by the MCP server (401) while its own bearer is not")
+    void adminTokenAndBearerDiffer() throws Exception {
+        require(server, "SYS-006");
+        JavaProcess.Result generated = cli(false, null, "token-generate", "ledger.admin.token");
+        assertThat(generated.exit()).as(generated.streams()).isZero();
+        Path file = etc.resolve("secrets").resolve("admin").resolve("ledger.admin.token");
+        assertThat(file).isRegularFile();
+        adminToken = Files.readString(file, StandardCharsets.UTF_8).strip();
+
+        assertThat(adminToken.length()).isGreaterThanOrEqualTo(16);
+        assertThat(adminToken).isNotEqualTo(token);
+        assertThat(bearerStatus(adminToken)).as("the admin token as a bearer of the MCP server").isEqualTo(401);
+        assertThat(bearerStatus(token)).as("the bearer token of the MCP server").isNotEqualTo(401);
+    }
+
+    @Test
+    @Order(16)
+    @DisplayName("SEC-009: a secret rotated with secret-set is in force after the restart: the old bearer is refused (401), the new one is accepted, and a session with it works")
+    void rotatedBearerIsInForceAfterTheRestart() throws Exception {
+        require(adminToken, "E2E-005");
+        String rotated = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
+        JavaProcess.Result stored = cli(false, rotated + "\n", "secret-set", "ledger.mcp.token", "--stdin");
+        assertThat(stored.exit()).as(stored.streams()).isZero();
+        assertThat(stored.out() + stored.err()).doesNotContain(rotated);
+        Path file = etc.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token");
+        assertThat(Files.readString(file, StandardCharsets.UTF_8).strip()).isEqualTo(rotated);
+
+        closeQuietly(client);
+        client = null;
+        restartServer();
+
+        assertThat(bearerStatus(token)).as("the old bearer after the restart").isEqualTo(401);
+        assertThat(bearerStatus(rotated)).as("the new bearer after the restart").isNotEqualTo(401);
+        retiredTokens.add(token);
+        token = rotated;
+        client = openClientWithBearer(token);
+        JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
+        assertThat(who.path("author").asString()).isEqualTo(author);
+    }
+
+    @Test
+    @Order(17)
+    @DisplayName("E2E-013: the server stops and starts while a client holds a session: a new session works, no row is lost or written twice, and the same operation key replays the first answer")
+    void restartDuringTraffic() throws Exception {
+        require(client, "SEC-009");
+        restartKey = UUID.randomUUID().toString();
+        restartInput = issueInput(projectId, "written before the restart");
+        restartResult = writeKeyed(restartKey, "ledger_issue_save", restartInput);
+        assertThat(restartResult.path("version").asLong()).isEqualTo(1);
+        List<Map<String, String>> historyBefore = rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id");
+        List<Map<String, String>> receiptsBefore = rows("SELECT operation_key FROM " + schema + ".request_receipt ORDER BY operation_key");
+
+        // the session of the client is open while the server process ends and a new one starts with the same settings
+        McpSyncClient held = client;
+        restartServer();
+        closeQuietly(held);
+        client = openClientWithBearer(token);
+
+        JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
+        assertThat(who.path("author").asString()).isEqualTo(author);
+        assertThat(rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id")).as("no write is lost").isEqualTo(historyBefore);
+        JsonNode replayed = writeKeyed(restartKey, "ledger_issue_save", restartInput);
+        assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
+        assertThat(replayed.path("version").asLong()).isEqualTo(restartResult.path("version").asLong());
+        assertThat(replayed.path("history_id").asLong()).isEqualTo(restartResult.path("history_id").asLong());
+        assertThat(rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id")).as("no duplicate write").isEqualTo(historyBefore);
+        assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt ORDER BY operation_key")).isEqualTo(receiptsBefore);
+        assertThat(rows("SELECT id FROM " + schema + ".issue WHERE title = 'written before the restart'")).hasSize(1);
+    }
+
+    @Test
+    @Order(18)
+    @DisplayName("E2E-007: after migrate and setup are run again and the server is restarted, the rows of every table are identical (digest by table), the bearer token and the admin token are unchanged, the bearer is still accepted and the receipt of the earlier write replays")
+    void rerunAndRestartKeepEverything() throws Exception {
+        require(restartResult, "E2E-013");
+        Path mcpFile = etc.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token");
+        Path adminFile = etc.resolve("secrets").resolve("admin").resolve("ledger.admin.token");
+        String mcpBefore = Files.readString(mcpFile, StandardCharsets.UTF_8);
+        String adminBefore = Files.readString(adminFile, StandardCharsets.UTF_8);
+        Map<String, String> digestsBefore = tableDigests();
+        String ownerPassword = database.ownerPassword().orElseThrow(() -> new IllegalStateException(
+                "the system test needs the password file of the owner (ledger.test.jdbc-password-file)"));
+
+        JavaProcess.Result migrated = cli(true, ownerPassword + "\n", "migrate", "--owner-account=" + database.user(), "--stdin",
+                "--app-account=" + database.appUser());
+        assertThat(migrated.exit()).as(migrated.streams()).isZero();
+        JavaProcess.Result setup = cli(true, ownerPassword + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
+                "--app-account=" + database.appUser());
+        assertThat(setup.exit()).as(setup.streams()).isZero();
+        closeQuietly(client);
+        client = null;
+        restartServer();
+
+        assertThat(tableDigests()).as("the digest of every table").isEqualTo(digestsBefore);
+        assertThat(Files.readString(mcpFile, StandardCharsets.UTF_8)).isEqualTo(mcpBefore);
+        assertThat(Files.readString(adminFile, StandardCharsets.UTF_8)).isEqualTo(adminBefore);
+        assertThat(bearerStatus(token)).isNotEqualTo(401);
+        client = openClientWithBearer(token);
+        JsonNode replayed = writeKeyed(restartKey, "ledger_issue_save", restartInput);
+        assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
+        assertThat(tableDigests()).as("the replay writes nothing").isEqualTo(digestsBefore);
+    }
+
+    @Test
+    @Order(19)
+    @DisplayName("ADM-025: a code set by another process (here code-set of the command line tool) while an MCP session is open is announced to the session as tools/list_changed, and the new tools/list shows UI_UX in the schema of ledger_issue_save")
+    void aCodeOfAnotherProcessIsAnnounced() throws Exception {
+        require(client, "E2E-007");
+        CountDownLatch changed = new CountDownLatch(1);
+        McpSyncClient watching = openClientWithBearer(token, tools -> changed.countDown());
+        try {
+            JavaProcess.Result set = cli(true, null, "code-set", "ISSUE_CATEGORY", "UI_UX", "Interface");
+            assertThat(set.exit()).as(set.streams()).isZero();
+
+            // the server looks for a code change of another process every few seconds (ledger.mcp.code-poll-interval); the bound
+            // here only ends a run that never gets the notification
+            assertThat(changed.await(60, TimeUnit.SECONDS)).as("notifications/tools/list_changed").isTrue();
+            Tool issueSave = watching.listTools().tools().stream().filter(tool -> tool.name().equals("ledger_issue_save"))
+                    .findFirst().orElseThrow();
+            assertThat(String.valueOf(issueSave.inputSchema())).contains("UI_UX");
+        } finally {
+            closeQuietly(watching);
+        }
+    }
+
+    @Test
+    @Order(20)
+    @DisplayName("E2E-006: a merge and a case recorded on the same issue from two client connections against the deployed server: the merge always commits, and the case is either refused with MERGED_ISSUE or recorded before the merge and then visible as a case of the target")
+    void aMergeAndACaseRaceOnTheDeployedServer() throws Exception {
+        require(client, "E2E-007");
+        McpSyncClient second = openClientWithBearer(token);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            String target = write("ledger_issue_save", issueInput(projectId, "race target")).path("id").asString();
+            for (int round = 0; round < RACE_ROUNDS; round++) {
+                String source = write("ledger_issue_save", issueInput(projectId, "race source " + round)).path("id").asString();
+                Map<String, Object> mergeInput = new LinkedHashMap<>(Map.of("entity", "issue", "id", source, "expected_version", 1,
+                        "to", "MERGED", "merged_into", target, "reason", REASON, "operationKey", UUID.randomUUID().toString()));
+                Map<String, Object> caseInput = new LinkedHashMap<>(Map.of("issue_id", source, "observation",
+                        "seen in round " + round, "reason", REASON, "operationKey", UUID.randomUUID().toString()));
+                Map<String, Object> mergeSent = hookedAs("claude", hostId, author, "ledger_transition", mergeInput);
+                Map<String, Object> caseSent = hookedAs("claude", hostId, author, "ledger_record_case", caseInput);
+                CountDownLatch go = new CountDownLatch(1);
+                Future<CallToolResult> merging = pool.submit(() -> {
+                    go.await();
+                    return send(client, "ledger_transition", mergeSent);
+                });
+                Future<CallToolResult> recording = pool.submit(() -> {
+                    go.await();
+                    return send(second, "ledger_record_case", caseSent);
+                });
+                go.countDown();
+                CallToolResult merged = merging.get(60, TimeUnit.SECONDS);
+                CallToolResult recorded = recording.get(60, TimeUnit.SECONDS);
+
+                assertThat(merged.isError()).as("round %d: the merge commits: %s", round, merged.content()).isFalse();
+                JsonNode mergeData = mapper.valueToTree(merged.structuredContent()).path("data");
+                JsonNode envelope = mapper.valueToTree(recorded.structuredContent());
+                if (recorded.isError()) {
+                    assertThat(envelope.path("error").path("code").asString()).as("round %d", round).isEqualTo("MERGED_ISSUE");
+                } else {
+                    JsonNode recordedData = envelope.path("data");
+                    assertThat(recordedData.path("history_id").asLong()).as("round %d: the case was recorded before the merge", round)
+                            .isLessThan(mergeData.path("history_id").asLong());
+                    List<Long> targetCases = new ArrayList<>();
+                    call(client, "ledger_issue", Map.of("id", target)).path("cases")
+                            .forEach(item -> targetCases.add(item.path("case_id").asLong()));
+                    assertThat(targetCases).as("round %d: the case is visible as a case of the target", round)
+                            .contains(recordedData.path("case_id").asLong());
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+            closeQuietly(second);
+        }
+    }
+
+    @Test
+    @Order(21)
+    @DisplayName("E2E-001 / E2E-011: with the settings, the registered driver and the secrets of the instance both the MCP server and the admin web start and answer UP on /healthz, mcp-check passes, and neither listens on an address other than loopback")
+    void bothServicesAreUpOnLoopbackOnly() throws Exception {
+        require(server, "SYS-006");
+        // the admin web reads the token of the agents as well: the copy of the bearer token that the installer makes
+        JavaProcess.Result copied = cli(false, null, "token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token");
+        assertThat(copied.exit()).as(copied.streams()).isZero();
+        List<String> unit = instance.serverArguments(true);
+        List<String> arguments = new ArrayList<>();
+        for (int i = 0; i < unit.size(); i++) {
+            arguments.add(i > 0 && unit.get(i - 1).equals("-jar") ? adminJar.toString() : unit.get(i));
+        }
+        int adminPort = freePort();
+        arguments.add("--server.port=" + adminPort);
+        arguments.add("--ledger.jdbc.pool-size=2");
+        arguments.addAll(instance.attachmentArguments());
+        Path log = work.resolve("admin.log");
+        serverLogs.add(log);
+        adminServer = JavaProcess.start(runs, appEnvironment(), log, arguments);
+
+        awaitHealthy(adminServer, adminPort, log);
+        awaitHealthy(server, port, serverLog);
+        JavaProcess.Result check = cli(false, null, "mcp-check", "--url=http://127.0.0.1:" + port + "/mcp");
+        assertThat(check.exit()).as(check.streams()).isZero();
+        assertLoopbackOnly(port);
+        assertLoopbackOnly(adminPort);
+    }
+
+    @Test
+    @Order(22)
+    @DisplayName("E2E-012: after the whole run no log and no output of a process holds a token or a password, and none holds a stack trace (the refusals of the run are expected errors: an unsigned write, a wrong bearer, a migrate by the application account)")
+    void logsHoldNoSecretAndNoStackTrace() throws IOException {
+        require(server, "SYS-006");
+        close();
+        List<String> secrets = new ArrayList<>(retiredTokens);
+        secrets.add(token);
+        secrets.add(adminToken);
+        database.ownerPassword().ifPresent(secrets::add);
+        database.appPassword().ifPresent(secrets::add);
+        Pattern frame = Pattern.compile("(?m)^\\s+at [A-Za-z_$][\\w$.<>]*\\(.*\\)\\s*$|^Caused by: |Exception in thread ");
+
+        List<Path> logs = new ArrayList<>(serverLogs);
+        try (Stream<Path> files = Files.walk(work)) {
+            files.filter(Files::isRegularFile).filter(file -> {
+                String name = file.getFileName().toString();
+                return (name.endsWith(".log") || name.endsWith(".out")) && !serverLogs.contains(file);
+            }).forEach(logs::add);
+        }
+        assertThat(logs).as("the logs of the run").isNotEmpty();
+        List<String> withSecret = new ArrayList<>();
+        List<String> withTrace = new ArrayList<>();
+        for (Path log : logs) {
+            String content = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
+            for (String secret : secrets) {
+                if (secret != null && !secret.isEmpty() && content.contains(secret)) {
+                    withSecret.add(work.relativize(log).toString());
+                }
+            }
+            Matcher found = frame.matcher(content);
+            if (found.find()) {
+                withTrace.add(work.relativize(log) + ": " + found.group().strip());
+            }
+        }
+        // the paths (and for a trace its first line): a secret is never part of a message
+        assertThat(withSecret).as("logs that hold a token or a password").isEmpty();
+        assertThat(withTrace).as("logs that hold a stack trace").isEmpty();
+    }
+
+    /** The service answers on the loopback address, and on no other address of this host (an own address is refused or unreachable). */
+    private static void assertLoopbackOnly(int onPort) throws IOException {
+        assertThat(connects(InetAddress.getLoopbackAddress(), onPort)).as("loopback port %d", onPort).isTrue();
+        List<InetAddress> others = new ArrayList<>();
+        for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            if (!network.isUp()) {
+                continue;
+            }
+            for (InetAddress address : Collections.list(network.getInetAddresses())) {
+                if (!address.isLoopbackAddress() && !address.isLinkLocalAddress() && !address.isAnyLocalAddress()) {
+                    others.add(address);
+                }
+            }
+        }
+        for (InetAddress address : others) {
+            assertThat(connects(address, onPort)).as("%s port %d", address.getHostAddress(), onPort).isFalse();
+        }
+    }
+
+    private static boolean connects(InetAddress address, int onPort) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(address, onPort), 2000);
+            return true;
+        } catch (IOException refusedOrUnreachable) {
+            return false;
+        }
+    }
+
     // ---- the end -------------------------------------------------------------------------------------------------
 
     @Test
-    @Order(12)
+    @Order(30)
     @DisplayName("SYS-011: the server process ends and the schemas are dropped")
     void stopAndDrop() {
         close();
@@ -621,7 +1220,7 @@ class PackagedProductSystemTest {
     }
 
     @Test
-    @Order(13)
+    @Order(31)
     @DisplayName("SYS-012: no file of the instance and no output of a process holds a password")
     void noPasswordOnDisk() throws IOException {
         List<String> offenders = new ArrayList<>();
@@ -772,40 +1371,140 @@ class PackagedProductSystemTest {
     }
 
     private McpSyncClient openClientWithBearer(String bearer) {
+        return openClientWithBearer(bearer, null, tools -> {
+        });
+    }
+
+    /** A client of the server; {@code language} is the value of the header {@code Accept-Language} that it sends, or null. */
+    private McpSyncClient openClientWithBearer(String bearer, String language) {
+        return openClientWithBearer(bearer, language, tools -> {
+        });
+    }
+
+    /** A session whose consumer is told every {@code notifications/tools/list_changed} (with the tools of the new list). */
+    private McpSyncClient openClientWithBearer(String bearer, Consumer<List<Tool>> toolsChange) {
+        return openClientWithBearer(bearer, null, toolsChange);
+    }
+
+    /**
+     * A session of the server: {@code language} is the value of the header {@code Accept-Language} that it sends, or null, and
+     * {@code toolsChange} is told every {@code notifications/tools/list_changed}.
+     */
+    private McpSyncClient openClientWithBearer(String bearer, String language, Consumer<List<Tool>> toolsChange) {
         var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + port).endpoint("/mcp")
                 .jsonMapper(new JacksonMcpJsonMapper(mapper))
-                .addHttpRequestCustomizer((request, method, uri, body, context) ->
-                        request.header("Authorization", "Bearer " + bearer))
+                .addHttpRequestCustomizer((request, method, uri, body, context) -> {
+                    request.header("Authorization", "Bearer " + bearer);
+                    if (language != null) {
+                        request.header("Accept-Language", language);
+                    }
+                })
                 .build();
         McpSyncClient mcp = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(30))
-                .initializationTimeout(Duration.ofSeconds(30)).build();
+                .initializationTimeout(Duration.ofSeconds(30)).toolsChangeConsumer(toolsChange).build();
         mcp.initialize();
         return mcp;
     }
 
-    /** Closes the clients and ends the server process; safe to call again. */
+    /** Closes the clients and ends the server processes; safe to call again. */
     private void close() {
-        for (McpSyncClient mcp : Stream.of(client).filter(java.util.Objects::nonNull).toList()) {
-            try {
-                mcp.closeGracefully();
-            } catch (RuntimeException ignored) {
-                // the server is stopped next; a client that cannot close gracefully holds nothing the test needs
-            }
-        }
+        closeQuietly(client);
         client = null;
+        JavaProcess.stop(adminServer);
         JavaProcess.stop(server);
     }
 
-    /** Polls {@code /healthz} until the server answers UP; fails at once when the process ends (with its log). */
-    private void awaitHealthy() throws Exception {
+    private static void closeQuietly(McpSyncClient mcp) {
+        if (mcp == null) {
+            return;
+        }
+        try {
+            mcp.closeGracefully();
+        } catch (RuntimeException ignored) {
+            // the server is stopped next, or stopped already; a client that cannot close gracefully holds nothing the test needs
+        }
+    }
+
+    /**
+     * Starts the packaged MCP server with the arguments of its rendered service definition and the log file of this start. A start
+     * writes a log of its own: an earlier log is never truncated, so the logs of the whole run can be read at its end.
+     */
+    private Path startServer() throws IOException {
+        List<String> arguments = new ArrayList<>();
+        for (int i = 0; i < serverArguments.size(); i++) {
+            String argument = serverArguments.get(i);
+            // the jar of the rendered service definition is the built jar; every other argument is the service's own
+            arguments.add(i > 0 && serverArguments.get(i - 1).equals("-jar") ? mcpJar.toString() : argument);
+        }
+        arguments.add("--ledger.jdbc.pool-size=2");
+        arguments.addAll(instance.attachmentArguments());
+        arguments.addAll(instance.mcpChunkArguments());
+        Path log = work.resolve(serverStarts == 0 ? "server.log" : "server-" + serverStarts + ".log");
+        serverStarts++;
+        serverLogs.add(log);
+        serverLog = log;
+        server = JavaProcess.start(runs, appEnvironment(), log, arguments);
+        return log;
+    }
+
+    /** Ends the MCP server (the sessions of its clients stay open on the client side) and starts it again with the same settings. */
+    private void restartServer() throws Exception {
+        JavaProcess.stop(server);
+        assertThat(server.isAlive()).as("the server process has ended").isFalse();
+        Path log = startServer();
+        awaitHealthy(server, port, log);
+    }
+
+    /** The status code of an MCP request with this bearer token and no session: 401 for a token the server does not know. */
+    private int bearerStatus(String bearer) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+                .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + bearer)
+                .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")).build();
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+        }
+    }
+
+    /** A write with an operation key of the caller's choice, signed by the hook as the author of the first host. */
+    private JsonNode writeKeyed(String operationKey, String tool, Map<String, Object> input) throws IOException {
+        Map<String, Object> keyed = new LinkedHashMap<>(input);
+        keyed.put("operationKey", operationKey);
+        return call(client, tool, hookedAs("claude", hostId, author, tool, keyed));
+    }
+
+    private static Map<String, Object> issueInput(String projectId, String title) {
+        return new LinkedHashMap<>(Map.of("project_id", projectId, "title", title, "category", "ARC", "severity", "P2",
+                "symptom", "symptom of the issue", "root_cause", "cause of the issue", "reason", REASON));
+    }
+
+    /** The digest of the rows of every table of the schema (the rows as text, in the order of that text), by table. */
+    private Map<String, String> tableDigests() {
+        Map<String, String> digests = new LinkedHashMap<>();
+        for (Map<String, String> table : rows("SELECT table_name FROM information_schema.tables WHERE table_schema = '" + schema
+                + "' AND table_type = 'BASE TABLE' ORDER BY table_name")) {
+            String name = table.get("table_name");
+            // the open uploads expire by themselves (the reaper of the server removes them after their time to live), so
+            // their table is no state of the data that a restart must keep
+            if ("upload_staging".equals(name)) {
+                continue;
+            }
+            digests.put(name, owner.value("SELECT md5(COALESCE(string_agg(t::text, chr(10) ORDER BY t::text), '')) AS digest FROM "
+                    + schema + "." + name + " t"));
+        }
+        return digests;
+    }
+
+    /** Polls {@code /healthz} of the process on the port until it answers UP; fails at once when the process ends (with its log). */
+    private void awaitHealthy(Process process, int onPort, Path log) throws Exception {
         HttpClient http = HttpClient.newHttpClient();
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/healthz"))
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + onPort + "/healthz"))
                 .timeout(Duration.ofSeconds(5)).build();
         long deadline = System.nanoTime() + Duration.ofSeconds(PROCESS_SECONDS).toNanos();
         String last = "no answer yet";
         while (System.nanoTime() < deadline) {
-            assertThat(server.isAlive()).as("the server ended with exit %s; its log:\n%s", server.isAlive() ? "-" : server.exitValue(),
-                    JavaProcess.tail(JavaProcess.text(work.resolve("server.log"))))
+            assertThat(process.isAlive()).as("the process ended with exit %s; its log:\n%s", process.isAlive() ? "-" : process.exitValue(),
+                    JavaProcess.tail(JavaProcess.text(log)))
                     .isTrue();
             try {
                 HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
@@ -818,8 +1517,8 @@ class PackagedProductSystemTest {
             }
             Thread.sleep(500);
         }
-        throw new AssertionError("the server was not healthy in " + PROCESS_SECONDS + " seconds (last: " + last
-                + "); its log:\n" + JavaProcess.tail(JavaProcess.text(work.resolve("server.log"))));
+        throw new AssertionError("the process was not healthy in " + PROCESS_SECONDS + " seconds (last: " + last
+                + "); its log:\n" + JavaProcess.tail(JavaProcess.text(log)));
     }
 
     private List<Map<String, String>> rows(String sql) {

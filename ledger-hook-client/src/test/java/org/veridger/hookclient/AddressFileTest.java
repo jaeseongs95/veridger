@@ -133,7 +133,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I-0116 a reader that holds the address file open for 300 ms does not make the replacement fail: the write waits for it to let go, then the new address is in place and no temporary file is left")
+    @DisplayName("I0116-01 a reader that holds the address file open for 300 ms does not make the replacement fail: the write waits for it to let go, then the new address is in place and no temporary file is left")
     void replacementWaitsForAReaderThatHoldsTheFileOpen() throws Exception {
         Path target = folder.resolve("address");
         AddressFile file = new AddressFile(target);
@@ -187,7 +187,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I-0116 a refusal of the replacement that goes away within the wait limit is waited out with growing pauses; the write then succeeds")
+    @DisplayName("I0116-02 a refusal of the replacement that goes away within the wait limit is waited out with growing pauses; the write then succeeds")
     void aRefusalThatGoesAwayIsWaitedOut() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger refusals = new AtomicInteger(4);
@@ -207,7 +207,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I-0116 a refusal that lasts beyond the wait limit is the error of the write after about the limit, with the temporary file removed and the old file untouched")
+    @DisplayName("I0116-03 a refusal that lasts beyond the wait limit is the error of the write after about the limit, with the temporary file removed and the old file untouched")
     void aRefusalThatLastsFailsAfterTheLimit() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger attempts = new AtomicInteger();
@@ -228,7 +228,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I-0116 a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
+    @DisplayName("I0116-04 a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
     void aRefusalWithoutATargetIsNotWaitedOut() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger attempts = new AtomicInteger();
@@ -246,7 +246,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I-0116 an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
+    @DisplayName("I0116-05 an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
     void anInterruptedWaitEndsTheWrite() throws IOException {
         Path target = folder.resolve("address");
         AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
@@ -265,7 +265,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I-0116 where an open reader blocks the replacement (Windows; the test is skipped elsewhere), a reader that holds the file open longer than the wait limit makes the write fail with AccessDeniedException; the temporary file is removed and the old address stays")
+    @DisplayName("I0116-06 where an open reader blocks the replacement (Windows; the test is skipped elsewhere), a reader that holds the file open longer than the wait limit makes the write fail with AccessDeniedException; the temporary file is removed and the old address stays")
     void aReaderThatHoldsTheFileBeyondTheLimitFailsTheWrite() throws Exception {
         assumeTrue(anOpenReaderBlocksReplacement(), "the file system lets a file be replaced while it is open");
         Path target = folder.resolve("address");

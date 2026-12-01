@@ -38,8 +38,9 @@ import tools.jackson.databind.json.JsonMapper;
  * The tools of the server as the model sees them. Once the context is up, the catalog takes the tool definitions
  * that Spring AI makes from the {@code @McpTool} methods of the adapters and registers each one on the server, built for
  * this server: every object of its input schema closed (an unknown argument is refused), the descriptions resolved from the
- * message bundle, the closed sets of the domain as enumerations, and the places that hold a common code filled with the
- * active codes of the group. The handler of a registered tool binds the arguments and calls the adapter method
+ * message bundle with the declared version of the description in front ({@link DescriptionVersions}), the closed sets of the
+ * domain as enumerations, and the places that hold a common code filled with the active codes of the group. The handler of a
+ * registered tool binds the arguments and calls the adapter method
  * through {@link ToolBinding}, so the errors become the tool result in one place.
  *
  * <p>The catalog is the only one that registers a tool: the annotation scanner of Spring AI is off
@@ -72,6 +73,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
     private final CommonCodeService codes;
     private final ToolResults results;
     private final MessageSourceAccessor messages;
+    private final DescriptionVersions versions;
     private final JsonMapper mapper;
 
     /** The tool definitions as Spring AI makes them from the annotations, and how to call each tool, by tool name. */
@@ -83,13 +85,15 @@ public class ToolCatalog implements SmartInitializingSingleton {
     private long registeredRevision = -1;
 
     public ToolCatalog(@Lazy McpSyncServer server, List<ToolAdapter> adapters, ToolBindings bindings,
-            CommonCodeService codes, ToolResults results, MessageSourceAccessor modelMessages, JsonMapper mapper) {
+            CommonCodeService codes, ToolResults results, MessageSourceAccessor modelMessages,
+            DescriptionVersions versions, JsonMapper mapper) {
         this.server = server;
         this.adapters = adapters;
         this.bindings = bindings;
         this.codes = codes;
         this.results = results;
         this.messages = modelMessages;
+        this.versions = versions;
         this.mapper = mapper;
     }
 
@@ -132,12 +136,17 @@ public class ToolCatalog implements SmartInitializingSingleton {
                 liveSchemas.put(name, live);
                 added.add(specification(wanted, live, entry.getValue()));
             } else if (!Objects.equals(wanted, registered.get(name))) {
+                if (!Objects.equals(wanted.description(), registered.get(name).description())) {
+                    // the SDK keeps the description in the definition it holds, which cannot be switched in place: a tool whose
+                    // description changed (the version marker included) is replaced, and the SDK announces it itself
+                    added.add(specification(wanted, live, entry.getValue()));
+                }
                 live.switchTo(wanted.inputSchema());
                 switched = true;
             }
         }
-        // a tool that is new to the server is added (the server announces list_changed itself); a tool whose schema
-        // moved is switched in place, which the server does not see, so it is announced here, once
+        // a tool that is new to the server, or whose description changed, is added (the server announces list_changed itself);
+        // a tool whose schema moved is switched in place, which the server does not see, so it is announced here, once
         added.forEach(server::addTool);
         if (switched && added.isEmpty()) {
             server.notifyToolsListChanged();
@@ -173,7 +182,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         binding.codeSlots().forEach(slot -> fillCodes(input, slot));
         ToolAnnotations annotations = defaultAnnotations(original);
         Tool.Builder definition = Tool.builder(original.name(), input.toSdk()).title(original.title())
-                .description(text(original.description())).annotations(annotations)
+                .description(versions.stamp(original.name(), text(original.description()))).annotations(annotations)
                 .meta(original.meta());
         if (original.outputSchema() != null) {
             SchemaDocument output = SchemaDocument.copyOf(original.outputSchema());

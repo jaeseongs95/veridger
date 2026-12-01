@@ -104,9 +104,15 @@ final class InstalledInstance {
 
     /** The service definition of the MCP server as rendered: the WinSW file, or the systemd unit. */
     String serviceDefinition() throws IOException {
+        return serviceDefinition(false);
+    }
+
+    /** The service definition of the MCP server, or of the admin web ({@code <name>-admin}), as rendered. */
+    String serviceDefinition(boolean admin) throws IOException {
+        String suffix = admin ? "-admin" : "";
         return Files.readString(platform == Platform.LINUX
-                ? directory.resolve("etc").resolve("systemd").resolve("system").resolve(LINUX_NAME + ".service")
-                : lib().resolve(WINDOWS_NAME + ".xml"));
+                ? directory.resolve("etc").resolve("systemd").resolve("system").resolve(LINUX_NAME + suffix + ".service")
+                : lib().resolve(WINDOWS_NAME + suffix + ".xml"));
     }
 
     /**
@@ -116,7 +122,12 @@ final class InstalledInstance {
      * @throws AssertionError when the definition has no arguments of the server
      */
     List<String> serverArguments() throws IOException {
-        String definition = serviceDefinition();
+        return serverArguments(false);
+    }
+
+    /** Like {@link #serverArguments()}, for the admin web when {@code admin} is true. */
+    List<String> serverArguments(boolean admin) throws IOException {
+        String definition = serviceDefinition(admin);
         String line;
         if (platform == Platform.LINUX) {
             line = definition.lines().filter(text -> text.startsWith("ExecStart=")).findFirst()
@@ -152,6 +163,14 @@ final class InstalledInstance {
         return List.of(
                 "--ledger.attachments.directory=" + slash(directory.resolve("var").resolve("lib").resolve(LINUX_NAME).resolve("attachments")),
                 "--ledger.attachments.key-directory=" + slash(etc().resolve("attachment-keys")));
+    }
+
+    /**
+     * The owner's switch of {@code artifact_chunk} ({@code ledger.attachments.transfer.mcp-chunks}, off by default in a real
+     * installation): the system tests move bytes through that tool, so the MCP server of a test is started with it on.
+     */
+    List<String> mcpChunkArguments() {
+        return List.of("--ledger.attachments.transfer.mcp-chunks=true");
     }
 
     static String slash(Path path) {

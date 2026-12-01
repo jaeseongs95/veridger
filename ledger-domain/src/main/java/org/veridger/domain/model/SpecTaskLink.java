@@ -40,4 +40,9 @@ public record SpecTaskLink(SpecId specId, TaskId taskId, @CreatedBy @InsertOnlyP
     public String historyId() {
         return specId.value() + "|" + taskId.value();
     }
+
+    @Override
+    public String historyOwner() {
+        return specId.value();
+    }
 }

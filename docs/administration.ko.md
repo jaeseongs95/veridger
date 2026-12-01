@@ -15,6 +15,13 @@
 `java -jar ledger-cli.jar <command> [arguments]`. 옵션은 `--name=value` 형태로 씁니다. Spring 속성(`--ledger.jdbc.url=...`처럼 점이 있는 이름)도 같은 방식으로 전달합니다.
 이 도구는 비밀 디렉터리를 소유한 사용자(Linux에서는 서비스 사용자)로 실행하며, 모든 소유자 작업은 그 사용자 이름으로 기록됩니다.
 
+비밀은 옵션으로 주지 않습니다. 제품의 비밀을 가리키는 옵션(`ledger.jdbc.password`, `ledger.mcp.token`,
+`ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, OpenID Connect 등록의 클라이언트 시크릿. Spring Boot가
+같은 이름으로 묶는 모든 표기 포함)과, 어떤 설정이든 실을 수 있는 옵션 `spring.application.json`은 명령을 실행하기 전에
+`SECRET_ON_COMMAND_LINE`(종료 코드 `2`)으로 거절하며 값은 출력하지 않습니다. 값이 비밀번호가 든 JDBC URL인 옵션(이름이 `password`인 매개변수, 곧 `?password=...`나 `;password=...`, 또는 사용자 정보 `user:password@host`)은 옵션 이름과 상관없이 같은 방식으로 거절합니다. URL에는 비밀번호를 빼고 비밀번호는 `ledger.jdbc.password`로 저장합니다.
+비밀은 `secret-set`(숨김 입력 또는 `--stdin`)으로 저장하고,
+명령은 비밀 저장소에서 읽습니다.
+
 | 명령 | 구문 | 내용 |
 |---|---|---|
 | `secret-set` | `secret-set <name> [--stdin] [--if-absent]` | 숨김 입력으로 비밀을 저장합니다. `--stdin`이면 표준 입력의 첫 줄에서 받으며(인수나 환경 변수로는 받지 않습니다), `--if-absent`이면 이미 있는 비밀을 그대로 두고 아무것도 묻지 않습니다. `--stdin`으로 읽는 줄은 UTF-8이며 그렇지 않은 줄은 거절합니다(`INVALID_ENCODING`). Windows PowerShell 5.1은 프로그램으로 파이프하는 글자를 `$OutputEncoding`으로 인코딩하고 이 값은 바꾸지 않으면 ASCII이므로, 다른 문자가 든 비밀을 파이프하기 전에 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`(바이트 순서 표시 없는 UTF-8)를 설정합니다 |
@@ -37,9 +44,9 @@
 | `attachments-key-create` | `attachments-key-create` | 키 디렉터리에 새 256비트 키 파일을 만들고(서비스 계정만 읽을 수 있습니다. Windows에서는 설치한 사용자와, 읽기만 하는 LocalService) 키 ID를 출력합니다. 키 자체는 출력하지 않으며, 새 업로드를 그 키로 쓰려면 `ledger.attachments.active-key-id`를 그 값으로 설정합니다 |
 | `attachments-prepare` | `attachments-prepare <file> [--name=<name>]` | 일반 파일 하나를 스트리밍으로 한 번 읽어 `artifact_begin`에 쓸 JSON(`fileName`, `size`, `sha256`, `mediaType`)을 출력합니다. 서버나 데이터베이스에 연결하지 않습니다 |
 | `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file> [--url=<url>]` | `artifact_begin`이 준 서명된 업로드 티켓으로 파일 하나를 `POST /attachments/upload-chunk`에 HTTP로 전송합니다(티켓은 파일의 첫 줄에서 읽고 파일이 `-`이면 표준 입력에서 읽으며 인자로는 받지 않습니다. 유일한 자격이 티켓이며 MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다) |
-| `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | 파일을 계획하거나, `artifact_begin` 데이터(`--staging`)의 업로드 티켓으로 HTTP 전송합니다. 서버 주소는 `--url`이며 기본값은 로컬 서버입니다 |
-| `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다 |
-| `mcp-check` | `mcp-check [--url=<url>] [--oauth] [--ledger.mcp.token=<token>]` | OAuth 또는 고정 토큰으로 연결해 도구를 확인합니다 |
+| `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | 파일을 계획하거나, `artifact_begin` 데이터(`--staging`)의 업로드 티켓으로 HTTP 전송합니다. 서버 주소는 `--url`, 없으면 `artifact_begin` 데이터의 `transferUrl`, 그것도 없으면 로컬 서버입니다 |
+| `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다. 서버 주소는 `--url`, 없으면 계획의 `transferUrl`(소유자가 `ledger.attachments.transfer.url`을 설정합니다. `artifact_chunk`는 `ledger.attachments.transfer.mcp-chunks`가 `true`가 아니면 꺼져 있습니다. [설치 안내](installation.ko.md) 참고), 그것도 없으면 로컬 서버입니다 |
+| `mcp-check` | `mcp-check [--url=<url>] [--oauth]` | OAuth 또는 비밀 저장소의 토큰(`secret-set ledger.mcp.token`)으로 연결해 도구를 확인합니다. `--url`은 `https`이며, 루프백 호스트(`localhost`, `127.0.0.0/8`, `::1`)에만 `http`를 허용합니다. 토큰이나 OAuth 인증 정보를 원격 호스트에 평문으로 보내지 않습니다 |
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | 서비스 정의(systemd 유닛, Windows에서는 WinSW 설정)와 설정을 씁니다. 설치기가 호출합니다 |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | 호스트의 파일을 준비합니다(root로, Windows에서는 관리자 권한으로 실행). 폴더를 소유자·모드 또는 ACL(Windows에서는 LocalService의 접근과 설치한 사용자의 비밀 폴더)과 함께 만들고, jar와 드라이버(Windows에서는 WinSW도)를 복사하고, `render-deploy`가 쓰는 것을 씁니다. 설치기가 호출합니다 |
 | `install-default` | `install-default <name>` | 시드 번들에서 설치 기본값 하나(`instance-name`, `mcp-port`, `admin-port`)를 출력합니다. 설치기가 기본값을 이것으로 받습니다 |
@@ -78,4 +85,5 @@
 - **화면.** 키보드로 탐색할 수 있는 사이드바에서 장부를 조회하고 프로젝트와 세션 권한을 관리합니다. 첨부, JDBC 드라이버, 패스키, 업데이트도 이곳에서 엽니다. 목록과 양식은 한국어와 영어를 지원합니다. 시각은 UTC로 전송하고 브라우저의 시간대로 표시합니다.
 - **부여.** 세션은 작성자별 카드로 묶여 호스트 배지와 세션 ID를 분리해 보여 주며, 저장 형식은 기존 `<vendor>:<session-id>`를 그대로 유지합니다. 소유자는 이 화면의 키 절차 없이(PC의 호스트 키는 세션별이 아니라 `host-key-register`로 등록합니다) 그리고 세션별 토큰 발급 없이 모달에서 호스트(`codex`, `claude`, `gemini` 또는 직접 입력)와 세션 ID를 나누어 입력하고(`<vendor>:<session-id>`를 붙여넣으면 자동 분리), 프로젝트의 모든 권한 범위를 한 번에 원자적으로 동기화하거나, 확인 모달을 통해 부여를 회수합니다.
 - **프로젝트 버전.** 버전을 열어 명세, 이슈, 작업, 출시 기준을 조회하고 등록하거나 연결을 변경할 수 있습니다. 에이전트는 `ledger_batch`의 `save` 생성에 `project_version` 이름을 지정하여 하나의 트랜잭션으로 등록과 연결을 처리할 수 있습니다. `ledger_get`에 `include_details=true`를 지정하면 네 가지 항목 모두 `project_versions`를 반환합니다.
+- **상태 변경(이슈·명세·작업·출시 기준 상세 화면).** 로그인한 소유자는 항목이 옮겨 갈 수 있는 상태 중 하나를 고르고 사유(필수, 10~1000자)를 입력합니다. `ledger_review`와 같은 상태 규칙과 같은 트랜잭션을 거치므로 규칙이 거부하는 변경(오래된 버전, 산출물 없음, 상태 그래프가 잇지 않는 검증)은 이유와 함께 화면에 표시되고 아무것도 바꾸지 않습니다. 관리 화면은 독립 세션 규칙의 유일한 예외입니다. 소유자는 작업에 참여한 세션이 아니고, 권한 부여가 필요 없으며, 첨부도 필요 없고(관리 화면에는 업로드가 없습니다) `VERIFIED`·`MET`·`NOT_MET`을 기록할 수 있습니다. MCP의 에이전트 세션은 규칙을 그대로 지키며 관리 웹의 다른 경로에는 이 예외가 없습니다. 검수 판정을 받은 항목에는 "재개방" 선택이 이슈는 `OPEN`, 명세·작업·출시 기준은 `ACTIVE`로 나오며, 재개방하면 작업자가 다시 쓰고 보고할 수 있습니다. 이력 행은 작성자 `user:owner`의 검수 결정(`login` `ledger_reviewer`)이며 사유와, 근거 주소로 `admin-console:` 뒤에 로그인한 신원을 붙인 값(예: `admin-console:passkey:owner`)이 남습니다. `MERGED`는 제공하지 않습니다(병합에는 대상 이슈가 필요하므로 `ledger_review`를 사용하세요). 요청에는 다른 양식처럼 로그인한 소유자와 CSRF 토큰이 필요합니다.
 - **업데이트 (`/updates`).** 소유자가 검증된 릴리스의 설치를 요청하면 호스트가 서비스 재시작과 DB 마이그레이션을 처리합니다. [PostgreSQL 스키마 자동 업데이트](installation.ko.md#postgresql-스키마-자동-업데이트)를 참고하세요.

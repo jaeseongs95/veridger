@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.testing.InstallerSandbox;
 
 /**
  * WSEC-13: what {@code deploy/install.cmd} does when a step fails after it stopped the two services. The script is read as text
@@ -104,7 +105,7 @@ class InstallCmdFailureTest {
      * services that ran. Only the numbers are the same in every language.
      */
     @Test
-    @DisplayName("R9-D0095 e: the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
+    @DisplayName("R9-D0095-E: the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
     void r9D0095_theNoteOfRunningServicesIsLanguageFree(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
         java.nio.file.FileSystem files = tmp.getFileSystem();
         org.junit.jupiter.api.Assumptions.assumeTrue(files.supportedFileAttributeViews().contains("acl")
@@ -117,7 +118,10 @@ class InstallCmdFailureTest {
                 "if defined UP_NoSuchServiceOfR9D0095 (echo RUNNING-none) else (echo NOT-RUNNING-none)", ""),
                 StandardCharsets.US_ASCII);
 
-        Process process = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString()).redirectErrorStream(true).start();
+        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString()).redirectErrorStream(true);
+        // a run of a piece of the installer reaches no Scheduled Task of this machine either
+        InstallerSandbox.in(tmp).apply(builder);
+        Process process = builder.start();
         String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(java.util.stream.Collectors.joining("\n"));
         assertThat(process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 

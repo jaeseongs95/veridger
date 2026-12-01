@@ -47,6 +47,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.CliMessages;
@@ -629,12 +630,13 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    void aCallbackWithAnErrorOrTheWrongStateEndsTheSignInAndNothingIsStored() throws Exception {
+    @DisplayName("I0135-11: a redirect with the right state that carries an error, no code, or an error and a code ends the sign-in and nothing is stored")
+    void aCallbackWithAnErrorOrWithoutACodeEndsTheSignInAndNothingIsStored() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             Path home = profile("bad-callback");
             for (Function<String, String> query : List.<Function<String, String>>of(
-                    state -> "error=access_denied&state=" + state, state -> "code=one-time-code&state=forged",
-                    state -> "state=" + state)) {
+                    state -> "error=access_denied&state=" + state, state -> "state=" + state,
+                    state -> "code=one-time-code&error=access_denied&state=" + state)) {
                 OAuthAccessTokenProvider provider = providerWith(new OAuthTokenCache(JsonMapper.builder().build(),
                         new SystemProcessUser(), cacheDirectory(home)), new CopyOnWriteArrayList<String>()::add,
                         callbackWith(query), Clock.systemUTC());
@@ -642,6 +644,346 @@ class OAuthAccessTokenProviderTest {
                 assertThat(loginFailure(provider, server.endpoint("/mcp"))).isEqualTo(ErrorCode.MCP_OAUTH_FAILED);
             }
             assertThat(server.codeRequests()).isEmpty();
+        }
+    }
+
+    // --- I-0135: every address of the metadata is held to the address rule, the redirects and the bodies are bounded, and a
+    // stray request to the loopback address does not end the sign-in ---
+
+    private static String protectedResource(String resource, String authorizationServer) {
+        return "{\"resource\":\"" + resource + "\",\"authorization_servers\":[\"" + authorizationServer + "\"]}";
+    }
+
+    private static String authorizationMetadata(String issuer, String authorize, String token, String register) {
+        return "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + authorize + "\",\"token_endpoint\":\"" + token
+                + "\",\"registration_endpoint\":\"" + register + "\"}";
+    }
+
+    /** The JSON text with spaces added to be exactly {@code size} bytes long: as long as asked and still valid. */
+    private static String padded(String json, int size) {
+        return json + " ".repeat(size - json.length());
+    }
+
+    /** One request to a loopback address, as the browser or a program of this machine would make it. */
+    private static HttpResponse<Void> send(String method, String address) throws IOException {
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(HttpRequest.newBuilder(URI.create(address)).timeout(java.time.Duration.ofSeconds(5))
+                    .method(method, HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted during loopback callback", interrupted);
+        }
+    }
+
+    private OAuthAccessTokenProvider providerFor(String name, OAuthAccessTokenProvider.AuthorizationBrowser browser)
+            throws IOException {
+        return providerWith(new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
+                cacheDirectory(profile(name))), new CopyOnWriteArrayList<String>()::add, browser, Clock.systemUTC());
+    }
+
+    @Test
+    @DisplayName("I0135-02: an authorization endpoint that is a file, a share, a script, ftp or plain http of a remote host is unusable metadata, the browser is not opened and nothing is registered")
+    void anAuthorizationEndpointThatBreaksTheAddressRuleIsUnusableMetadata() throws Exception {
+        int number = 0;
+        for (String endpoint : List.of("file:///C:/Windows/System32/calc.exe", "smb://server/share/authorize",
+                "javascript:alert(1)", "ftp://example.test/authorize", "http://0.0.0.0:9/authorize",
+                "https://user:secret@example.test/authorize", "https://example.test/authorize#fragment")) {
+            try (StubOAuthServer server = new StubOAuthServer()) {
+                String origin = server.origin();
+                server.override("/.well-known/oauth-authorization-server", 200,
+                        authorizationMetadata(origin, endpoint, origin + "/token", origin + "/register"));
+                AtomicInteger browserCalls = new AtomicInteger();
+
+                assertThat(loginFailure(provider(profile("authorize-" + number++), new CopyOnWriteArrayList<>(),
+                        new CopyOnWriteArrayList<>(), browserCalls), server.endpoint("/mcp"))).as(endpoint)
+                        .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+                assertThat(browserCalls).as(endpoint).hasValue(0);
+                assertThat(server.registrations()).as(endpoint).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-03: a registration endpoint, a token endpoint or an issuer that is plain http of a remote host is unusable metadata, and nothing is registered or asked for a token")
+    void aRegistrationTokenOrIssuerAddressOfARemoteHostInPlainHttpIsUnusableMetadata() throws Exception {
+        String remote = "http://0.0.0.0:9";
+        int number = 0;
+        for (String which : List.of("registration", "token", "issuer")) {
+            try (StubOAuthServer server = new StubOAuthServer()) {
+                String origin = server.origin();
+                server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+                if ("issuer".equals(which)) {
+                    server.override("/.well-known/oauth-protected-resource/mcp", 200, protectedResource(origin, remote));
+                }
+                server.override("/.well-known/oauth-authorization-server", 200, authorizationMetadata(
+                        "issuer".equals(which) ? remote : origin, origin + "/authorize",
+                        "token".equals(which) ? remote + "/token" : origin + "/token",
+                        "registration".equals(which) ? remote + "/register" : origin + "/register"));
+                AtomicInteger browserCalls = new AtomicInteger();
+
+                assertThat(loginFailure(provider(profile("remote-" + number++), new CopyOnWriteArrayList<>(),
+                        new CopyOnWriteArrayList<>(), browserCalls), server.endpoint("/mcp"))).as(which)
+                        .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+                assertThat(browserCalls).as(which).hasValue(0);
+                assertThat(server.registrations()).as(which).isEmpty();
+                assertThat(server.codeRequests()).as(which).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-05: a metadata document behind up to three redirects (of any of the five statuses, relative or loopback addresses) is read, a fourth redirect is not followed")
+    void metadataRedirectsAreFollowedUpToThreeTimes() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            String origin = server.origin();
+            server.redirect("/.well-known/oauth-protected-resource/mcp", 301, "/r1");
+            server.redirect("/r1", 302, origin + "/r2");
+            server.redirect("/r2", 307, "/r3");
+            server.override("/r3", 200, protectedResource(origin, origin));
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+
+            assertThat(provider(profile("redirect-3"), new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(),
+                    new AtomicInteger()).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+            assertThat(server.requestedPaths()).contains("/r1", "/r2", "/r3");
+        }
+        int number = 0;
+        for (int status : List.of(301, 302, 303, 307, 308)) {
+            try (StubOAuthServer server = new StubOAuthServer()) {
+                server.redirect("/.well-known/oauth-protected-resource/mcp", status, "/moved");
+                server.override("/moved", 200, protectedResource(server.origin(), server.origin()));
+                server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+
+                assertThat(provider(profile("redirect-status-" + number++), new CopyOnWriteArrayList<>(),
+                        new CopyOnWriteArrayList<>(), new AtomicInteger()).login(server.endpoint("/mcp")))
+                        .as("status %d", status).isEqualTo("access-one");
+            }
+        }
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.redirect("/.well-known/oauth-protected-resource/mcp", 302, "/r1");
+            server.redirect("/r1", 302, "/r2");
+            server.redirect("/r2", 302, "/r3");
+            server.redirect("/r3", 302, "/r4");
+            server.override("/r4", 200, protectedResource(server.origin(), server.origin()));
+
+            assertThat(loginFailure(provider(profile("redirect-4"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), new AtomicInteger()), server.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+            assertThat(server.requestedPaths()).doesNotContain("/r4");
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-06: a metadata redirect to an address that breaks the rule (user information, ftp, a file, plain http of a remote host) or without a target is not followed")
+    void aMetadataRedirectThatBreaksTheAddressRuleIsNotFollowed() throws Exception {
+        int number = 0;
+        for (String target : java.util.Arrays.asList("USERINFO", "ftp://127.0.0.1/r1", "file:///C:/Windows/win.ini",
+                "http://0.0.0.0:9/r1", null)) {
+            try (StubOAuthServer server = new StubOAuthServer()) {
+                String location = "USERINFO".equals(target)
+                        ? server.origin().replace("http://", "http://user:secret@") + "/r1"
+                        : target;
+                server.redirect("/.well-known/oauth-protected-resource/mcp", 302, location);
+                server.override("/r1", 200, protectedResource(server.origin(), server.origin()));
+
+                assertThat(loginFailure(provider(profile("redirect-rule-" + number++), new CopyOnWriteArrayList<>(),
+                        new CopyOnWriteArrayList<>(), new AtomicInteger()), server.endpoint("/mcp"))).as(String.valueOf(location))
+                        .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+                assertThat(server.requestedPaths()).as(String.valueOf(location)).doesNotContain("/r1");
+                assertThat(server.registrations()).as(String.valueOf(location)).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-07: a metadata document of exactly 256 KiB is read, one byte more is unusable metadata")
+    void aMetadataDocumentLongerThanTheLimitIsUnusable() throws Exception {
+        int limit = 256 * 1024;
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            String origin = server.origin();
+            server.override("/.well-known/oauth-protected-resource/mcp", 200,
+                    padded(protectedResource(origin, origin), limit));
+            server.override("/.well-known/oauth-authorization-server", 200, padded(authorizationMetadata(origin,
+                    origin + "/authorize", origin + "/token", origin + "/register"), limit));
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+
+            assertThat(provider(profile("limit-met"), new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(),
+                    new AtomicInteger()).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+        }
+        int number = 0;
+        for (String document : List.of("/.well-known/oauth-protected-resource/mcp",
+                "/.well-known/oauth-authorization-server")) {
+            try (StubOAuthServer server = new StubOAuthServer()) {
+                String origin = server.origin();
+                String json = document.contains("protected") ? protectedResource(origin, origin)
+                        : authorizationMetadata(origin, origin + "/authorize", origin + "/token", origin + "/register");
+                server.override(document, 200, padded(json, limit + 1));
+                AtomicInteger browserCalls = new AtomicInteger();
+
+                assertThat(loginFailure(provider(profile("limit-over-" + number++), new CopyOnWriteArrayList<>(),
+                        new CopyOnWriteArrayList<>(), browserCalls), server.endpoint("/mcp"))).as(document)
+                        .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
+                assertThat(browserCalls).as(document).hasValue(0);
+                assertThat(server.registrations()).as(document).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-08: the answer to a client registration of exactly 256 KiB is read, one byte more ends the sign-in before the browser is opened")
+    void aRegistrationAnswerLongerThanTheLimitEndsTheSignIn() throws Exception {
+        int limit = 256 * 1024;
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.override("/register", 201, padded("{\"client_id\":\"client-big\"}", limit));
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+
+            assertThat(provider(profile("registration-met"), new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(),
+                    new AtomicInteger()).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+        }
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.override("/register", 201, padded("{\"client_id\":\"client-big\"}", limit + 1));
+            AtomicInteger browserCalls = new AtomicInteger();
+
+            assertThat(loginFailure(provider(profile("registration-over"), new CopyOnWriteArrayList<>(),
+                    new CopyOnWriteArrayList<>(), browserCalls), server.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_FAILED);
+            assertThat(browserCalls).hasValue(0);
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-09: a redirect to the loopback address with a wrong state, or none, is answered 400 and ignored, and the sign-in finishes with the redirect that carries the right state")
+    void aRequestWithAWrongOrMissingStateDoesNotEndTheSignIn() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                statuses.add(send("GET", redirect + "?code=stolen&state=forged").statusCode());
+                statuses.add(send("GET", redirect + "?code=stolen").statusCode());
+                statuses.add(send("GET", redirect).statusCode());
+                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
+            };
+
+            assertThat(providerFor("wrong-state", browser).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+            assertThat(statuses).containsExactly(400, 400, 400, 200);
+            assertThat(server.codeRequests()).hasSize(1);
+            assertThat(server.codeRequests().getFirst()).containsEntry("code", "one-time-code");
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-10: a request of another method than GET, also with the right state, is answered 405 with Allow: GET and ignored")
+    void aRequestOfAnotherMethodIsRefusedAndIgnored() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            List<String> allowed = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                for (String method : List.of("POST", "PUT", "DELETE", "HEAD", "OPTIONS")) {
+                    HttpResponse<Void> response = send(method, redirect + "?code=stolen&state=" + state);
+                    statuses.add(response.statusCode());
+                    allowed.add(response.headers().firstValue("Allow").orElse(""));
+                }
+                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
+            };
+
+            assertThat(providerFor("other-method", browser).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+            assertThat(statuses).containsExactly(405, 405, 405, 405, 405, 200);
+            assertThat(allowed).containsOnly("GET");
+            assertThat(server.codeRequests()).hasSize(1);
+            assertThat(server.codeRequests().getFirst()).containsEntry("code", "one-time-code");
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-12: once the sign-in is decided, a later request with the right state is answered with that result and changes nothing")
+    void aLaterRequestDoesNotChangeTheDecidedResult() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
+                statuses.add(send("GET", redirect + "?error=access_denied&state=" + state).statusCode());
+            };
+
+            assertThat(providerFor("decided-success", browser).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+            assertThat(statuses).containsExactly(200, 200);
+            assertThat(server.codeRequests()).hasSize(1);
+        }
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                statuses.add(send("GET", redirect + "?error=access_denied&state=" + state).statusCode());
+                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
+            };
+
+            assertThat(loginFailure(providerFor("decided-failure", browser), server.endpoint("/mcp")))
+                    .isEqualTo(ErrorCode.MCP_OAUTH_FAILED);
+            assertThat(statuses).containsExactly(400, 400);
+            assertThat(server.codeRequests()).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-13: a state that is shorter, longer, empty, differs in its first or last character, or carries an encoded NUL is refused, and the right one is accepted")
+    void everyStateThatIsNotTheRightOneIsRefused() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                String right = parameters.get("state");
+                String front = right.substring(0, right.length() - 1);
+                String first = right.charAt(0) == 'A' ? "B" : "A";
+                String last = right.endsWith("A") ? "B" : "A";
+                for (String state : List.of(front, right + "x", "", first + right.substring(1), front + last, "%00",
+                        right + "%00")) {
+                    statuses.add(send("GET", redirect + "?code=stolen&state=" + state).statusCode());
+                }
+                statuses.add(send("GET", redirect + "?code=one-time-code&state="
+                        + URLEncoder.encode(right, StandardCharsets.UTF_8)).statusCode());
+            };
+
+            assertThat(providerFor("state-forms", browser).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+            assertThat(statuses).containsExactly(400, 400, 400, 400, 400, 400, 400, 200);
+            assertThat(server.codeRequests()).hasSize(1);
+            assertThat(server.codeRequests().getFirst()).containsEntry("code", "one-time-code");
+        }
+    }
+
+    @Test
+    @DisplayName("I0135-17: the endpoints of the metadata are used in their normal form: an authorization endpoint in upper case with a query is opened in lower case with the query kept")
+    void anAuthorizationEndpointWithAQueryIsOpenedInItsNormalForm() throws Exception {
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            String origin = server.origin();
+            server.override("/.well-known/oauth-authorization-server", 200, authorizationMetadata(origin,
+                    "HTTP" + origin.substring(4) + "/authorize?tenant=acme", origin + "/token", origin + "/register"));
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<URI> opened = new CopyOnWriteArrayList<>();
+
+            assertThat(providerFor("normal-form", authorizationUri -> {
+                opened.add(authorizationUri);
+                completeSignIn(authorizationUri);
+            }).login(server.endpoint("/mcp"))).isEqualTo("access-one");
+
+            assertThat(opened).hasSize(1);
+            URI address = opened.getFirst();
+            assertThat(address.getScheme()).isEqualTo("http");
+            assertThat(address.getRawAuthority()).isEqualTo(origin.substring("http://".length()));
+            assertThat(address.getPath()).isEqualTo("/authorize");
+            assertThat(query(address.getRawQuery())).containsEntry("tenant", "acme").containsEntry("response_type", "code");
         }
     }
 
@@ -789,6 +1131,61 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
+    @Test
+    @DisplayName("I0137-02: metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
+    void metadataRejectsLoopbackHttpWhenHttpsRequiredAndMalformedCallbackReturns400() throws Exception {
+        for (String loopback : List.of("http://127.0.0.1:8080/x", "http://localhost:8080/x", "http://[::1]:8080/x")) {
+            assertThatThrownBy(() -> invokeNormalizeUri(loopback, true)).isInstanceOfSatisfying(FailureException.class,
+                    refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+        }
+        assertThat(invokeNormalizeUri("https://auth.example.test/authorize?tenant=acme", true))
+                .isEqualTo("https://auth.example.test/authorize?tenant=acme");
+
+        try (StubOAuthServer server = new StubOAuthServer()) {
+            server.tokenResponse(200, token("access-one", "refresh-one", 3600));
+            List<Integer> statuses = new CopyOnWriteArrayList<>();
+            OAuthAccessTokenProvider.AuthorizationBrowser browser = authorizationUri -> {
+                Map<String, String> parameters = query(authorizationUri.getRawQuery());
+                String redirect = parameters.get("redirect_uri");
+                URI redirectUri = URI.create(redirect);
+                String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
+                try (var socket = new java.net.Socket(redirectUri.getHost(), redirectUri.getPort());
+                        var reader = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))) {
+                    var out = socket.getOutputStream();
+                    String raw = "GET " + redirectUri.getRawPath() + "?state=%ZZ HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                            + "Connection: close\r\n\r\n";
+                    out.write(raw.getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                    String statusLine = reader.readLine();
+                    assertThat(statusLine).isNotNull();
+                    statuses.add(Integer.parseInt(statusLine.split(" ")[1]));
+                }
+                statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());
+            };
+
+            assertThat(providerFor("malformed-callback", browser).login(server.endpoint("/mcp")))
+                    .isEqualTo("access-one");
+            assertThat(statuses).containsExactly(400, 200);
+            assertThat(server.codeRequests()).hasSize(1);
+        }
+    }
+
+    private static String invokeNormalizeUri(String value, boolean requireHttps) {
+        try {
+            var method = OAuthAccessTokenProvider.class.getDeclaredMethod("normalizeUri", String.class, boolean.class);
+            method.setAccessible(true);
+            return (String) method.invoke(null, value, requireHttps);
+        } catch (java.lang.reflect.InvocationTargetException target) {
+            if (target.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException(target.getCause());
+        } catch (ReflectiveOperationException reflection) {
+            throw new IllegalStateException(reflection);
+        }
+    }
+
     private OAuthAccessTokenProvider providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         CliMessages messages = mock(CliMessages.class);
@@ -797,6 +1194,7 @@ class OAuthAccessTokenProviderTest {
                 "Private credential storage " + String.join(" | ", (String[]) invocation.getRawArguments()[1]));
         when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
         when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
+        when(messages.get("mcp.oauth.ignored")).thenReturn("Request ignored");
         return new OAuthAccessTokenProvider(JsonMapper.builder().build(), output, messages, cache, browser, clock);
     }
 
@@ -833,6 +1231,7 @@ class OAuthAccessTokenProviderTest {
                 "Private credential storage " + String.join(" | ", (String[]) invocation.getRawArguments()[1]));
         when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
         when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
+        when(messages.get("mcp.oauth.ignored")).thenReturn("Request ignored");
         JsonMapper mapper = JsonMapper.builder().build();
         OAuthTokenCache cache = new OAuthTokenCache(mapper, new SystemProcessUser(), cacheDirectory(home));
         return new OAuthAccessTokenProvider(mapper, output, messages, cache, authorizationUri -> {
@@ -959,6 +1358,9 @@ class OAuthAccessTokenProviderTest {
         return values;
     }
 
+    private record Redirect(int status, String location) {
+    }
+
     private record TokenResponse(int status, String body) {
     }
 
@@ -973,6 +1375,7 @@ class OAuthAccessTokenProviderTest {
         private volatile long tokenDelayMillis;
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, TokenResponse> overrides = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<String, Redirect> redirects = new java.util.concurrent.ConcurrentHashMap<>();
         private final List<String> requestedPaths = new CopyOnWriteArrayList<>();
 
         private StubOAuthServer() throws IOException {
@@ -1003,6 +1406,11 @@ class OAuthAccessTokenProviderTest {
             overrides.put(path, new TokenResponse(status, body));
         }
 
+        /** Answers {@code path} with a redirect of this status to {@code location} (no {@code Location} header when null). */
+        void redirect(String path, int status, String location) {
+            redirects.put(path, new Redirect(status, location));
+        }
+
         List<String> requestedPaths() {
             return requestedPaths;
         }
@@ -1029,7 +1437,14 @@ class OAuthAccessTokenProviderTest {
             String path = exchange.getRequestURI().getPath();
             requestedPaths.add(path);
             TokenResponse overridden = overrides.get(path);
-            if (overridden != null) {
+            Redirect redirect = redirects.get(path);
+            if (redirect != null) {
+                if (redirect.location() != null) {
+                    exchange.getResponseHeaders().set("Location", redirect.location());
+                }
+                exchange.sendResponseHeaders(redirect.status(), -1);
+                exchange.close();
+            } else if (overridden != null) {
                 respond(exchange, overridden.status(), overridden.body());
             } else if (path.contains("oauth-protected-resource")) {
                 String resource = resourceOverride == null ? origin() : resourceOverride;

@@ -63,6 +63,7 @@ class ArchitectureTest {
         return PrincipleRules.all(MAIN, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
     }
 
+    @DisplayName("TXD-006: the principle rule holds")
     @ParameterizedTest
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
@@ -90,7 +91,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("SEC-003 only the privileged host updater may launch a backup or migration process")
+    @DisplayName("INS-028 / SEC-003 only the privileged host updater may launch a backup or migration process, and no code reads the environment")
     void sec003_noEnvironmentOrProcess() {
         noClasses().should().callMethod(System.class, "getenv")
                 .orShould().callMethod(System.class, "getenv", String.class)
@@ -101,7 +102,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("SEC-003 (changed by install, SEC-023) standard input is touched by one class only, StandardInput: the command line option --stdin is the one opt-in way to give a secret without a terminal")
+    @DisplayName("INS-028 / SEC-003 (changed by install, SEC-023) standard input is touched by one class only, StandardInput: the command line option --stdin is the one opt-in way to give a secret without a terminal")
     void sec003_onlyStandardInputTouchesStandardInput() {
         noClasses().that().doNotHaveFullyQualifiedName(StandardInput.class.getName()).should()
                 .accessField(System.class, "in").orShould().accessField(FileDescriptor.class, "in")
@@ -165,7 +166,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("The code of the module does not touch JDBC or a DataSource: the database is reached only through the application services and the configuration of the database module")
+    @DisplayName("INS-028: the code of the module does not touch JDBC or a DataSource: the database is reached only through the application services and the configuration of the database module")
     void noJdbcDependency() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.sql..", "javax.sql..", "org.springframework.jdbc..")
                 .check(MAIN);
@@ -212,19 +213,19 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
+    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
+    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
     void arc1x02_noDependencyOnTheMigrationTool() {
         NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
+    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }

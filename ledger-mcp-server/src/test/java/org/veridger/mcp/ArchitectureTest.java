@@ -8,25 +8,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.mcp.archfixture.FatTool;
+import org.veridger.mcp.archfixture.FixtureService;
 import org.veridger.mcp.archfixture.LeakyTokenCheck;
+import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 import java.util.Map;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.stereotype.Component;
 
 /**
  * The ARC rules that apply to the MCP server module (the shared rules come from the attestation test fixtures), and the
@@ -166,6 +174,64 @@ class ArchitectureTest {
                 .isInstanceOf(AssertionError.class).hasMessageContaining("LeakyTokenCheck");
     }
 
+    /** Whether a class is an application service: a Spring component of the application module (a {@code @Service} is one). */
+    private static boolean isApplicationService(String className) {
+        if (!className.startsWith("org.veridger.application.")) {
+            return false;
+        }
+        try {
+            return AnnotatedElementUtils.hasAnnotation(Class.forName(className), Component.class);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("the class " + className + " is named by a tool and is not on the classpath", e);
+        }
+    }
+
+    @Test
+    @DisplayName("ARC-021 each @McpTool method calls exactly one application-service method and has no branch (no if, no "
+            + "conditional expression, no loop, no switch, also in its lambdas, method references and private helpers) and "
+            + "reaches no service through another class of the module")
+    void arc021_aToolCallsOneServiceMethodAndBranchesNowhere() {
+        List<Class<?>> adapters = MAIN.stream().filter(type -> type.isAssignableTo(ToolAdapter.class))
+                .filter(type -> !type.isInterface()).<Class<?>>map(JavaClass::reflect).toList();
+
+        assertThat(adapters).isNotEmpty();
+        assertThat(ToolAdapterShape.toolCount(adapters)).isGreaterThan(0);
+        assertThat(ToolAdapterShape.problems(adapters, ArchitectureTest::isApplicationService,
+                name -> name.startsWith("org.veridger.mcp."))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARC-021: the rule fails on a tool that calls two service methods (also by a method reference, a private "
+            + "helper or a class of the module), none, that branches (an if, a conditional expression, a branch in a lambda, "
+            + "in a private helper or in a lambda of a private helper) or that reaches the service through a class of the "
+            + "module, and passes the clean one, the one that hands the answer to a class of the module and the one whose "
+            + "helper converts without a branch (the rule can fail)")
+    void arc021_theRuleCanFail() {
+        String fixtures = FixtureService.class.getPackageName() + ".";
+        List<String> problems = ToolAdapterShape.problems(List.of(FatTool.class),
+                name -> Objects.equals(FixtureService.class.getName(), name), name -> name.startsWith(fixtures));
+
+        assertThat(problems.stream().map(problem -> problem.substring(0, problem.indexOf(' '))).distinct().toList())
+                .containsExactlyInAnyOrder("FatTool.twoCalls", "FatTool.branch", "FatTool.ternary",
+                        "FatTool.lambdaBranch", "FatTool.methodReference", "FatTool.noCall", "FatTool.helperCalls",
+                        "FatTool.helperBranch", "FatTool.helperLambdaBranch", "FatTool.collaboratorCalls",
+                        "FatTool.collaboratorDeeper");
+        assertThat(problems).anyMatch(problem -> problem.startsWith("FatTool.twoCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.methodReference calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.helperCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.noCall calls 0 "))
+                .anyMatch(problem -> problem.startsWith("FatTool.branch branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.ternary branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.lambdaBranch branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.helperBranch branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.helperLambdaBranch branches "))
+                .anyMatch(problem -> problem.startsWith("FatTool.collaboratorCalls reaches an application service "))
+                .anyMatch(problem -> problem.startsWith("FatTool.collaboratorDeeper reaches an application service "))
+                .noneMatch(problem -> problem.startsWith("FatTool.clean "))
+                .noneMatch(problem -> problem.startsWith("FatTool.cleanPresenter "))
+                .noneMatch(problem -> problem.startsWith("FatTool.cleanHelper "));
+    }
+
     @Test
     @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources of the server and of its tests")
     void sourceRules() {
@@ -208,19 +274,19 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
+    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
+    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
     void arc1x02_noDependencyOnTheMigrationTool() {
         NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
+    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }

@@ -109,7 +109,7 @@ class FormsTest {
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue", "task");
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
-        assertThat(browser.perform(browser.get("/grants")).andReturn().getResponse().getContentAsString())
+        assertThat(browser.perform(browser.get("/grants").param("q", author)).andReturn().getResponse().getContentAsString())
                 .contains(author, "a note");
 
         browser.perform(browser.form("/grants/revoke", Form.of("author", author, "project", project.project(), "scope",

@@ -5,11 +5,13 @@ package org.veridger.admin.web;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
@@ -51,7 +53,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(AdminHttpExceptionAdvice.class);
     private static final String RECOVERY_ATTRIBUTE = AdminHttpExceptionAdvice.class.getName() + ".htmlFormRecovery";
 
-    private record HtmlRecovery(String view, Supplier<Map<String, Object>> model) {
+    /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
+    private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, Map<String, String> inputs) {
     }
 
     private final AdminProblems problems;
@@ -67,7 +70,19 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * 4xx {@link LedgerException} for a browser accepting {@code text/html}. JSON clients are completely unaffected.
      */
     public static void recoverHtml(HttpServletRequest request, String view, Supplier<Map<String, Object>> model) {
-        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model));
+        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, null));
+    }
+
+    /**
+     * As {@link #recoverHtml(HttpServletRequest, String, Supplier)} for a form that marks its failed inputs. A
+     * validation failure whose paths are all in {@code inputs} (the wire path of the failure to the name of the input)
+     * is not shown as the path and the pattern of the failure: the page gets {@code fieldErrors} (input name to a
+     * sentence for a person, in the order of the failures), {@code firstErrorField} (the input to focus) and a banner
+     * that points at the marked inputs. A failure with another path, or of another kind, keeps the banner of the failure.
+     */
+    public static void recoverHtml(HttpServletRequest request, String view, Supplier<Map<String, Object>> model,
+            Map<String, String> inputs) {
+        request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.copyOf(inputs)));
     }
 
     /** Every text field of a form is trimmed, and a field that is left empty is absent (null), so that "required" means it. */
@@ -88,7 +103,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         } else {
             LOG.debug("the request was refused with {}", failure.code().token(), failure);
         }
-        return render(problem, request);
+        return render(problem, request, failure);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -123,7 +138,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         return response;
     }
 
-    private Object render(ProblemDetail problem, HttpServletRequest request) {
+    private Object render(ProblemDetail problem, HttpServletRequest request, LedgerException failure) {
         if (request.getAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null && navigates(request)) {
             int status = problem.getStatus();
             Object code = problem.getProperties() == null ? "" : problem.getProperties().get("code");
@@ -132,6 +147,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 Map<String, Object> model = new LinkedHashMap<>(recovery.model().get());
                 model.put("formErrorDetail", problem.getDetail());
                 model.put("formErrorCode", code);
+                if (failure instanceof ValidationException invalid && recovery.inputs() != null) {
+                    markInputs(model, invalid, recovery.inputs(), locales.resolveLocale(request));
+                }
                 return new ModelAndView(recovery.view(), model, HttpStatus.valueOf(status));
             }
             Map<String, Object> model = new LinkedHashMap<>();
@@ -143,6 +161,20 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         }
         return ResponseEntity.status(problem.getStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
+    }
+
+    /** Puts the sentences of the failed inputs on the page when every path of the failure is an input of the form. */
+    private void markInputs(Map<String, Object> model, ValidationException failure, Map<String, String> inputs,
+            Locale locale) {
+        Map<String, String> sentences = problems.fieldMessages(failure, locale);
+        if (sentences.isEmpty() || !inputs.keySet().containsAll(sentences.keySet())) {
+            return;
+        }
+        Map<String, String> byInput = new LinkedHashMap<>();
+        sentences.forEach((path, sentence) -> byInput.putIfAbsent(inputs.get(path), sentence));
+        model.put("fieldErrors", byInput);
+        model.put("firstErrorField", byInput.keySet().iterator().next());
+        model.put("formErrorDetail", problems.formSummary(locale));
     }
 
     /** A browser navigation names {@code text/html} in its Accept header; an API client does not. */

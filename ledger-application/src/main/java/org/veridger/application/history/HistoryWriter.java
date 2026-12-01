@@ -26,34 +26,47 @@ public class HistoryWriter {
 
     /** What one history row says; the author, login, time, reason and operation key come from the write context. */
     public record Entry(HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
-            ChangeSet changes, Snapshot before, Evidence evidence, Long correctsId, String attachmentId) {
+            ChangeSet changes, Snapshot before, Evidence evidence, Long correctsId, String attachmentId,
+            String ownerKey) {
 
         public static Entry of(HistoryEntity entity, String entityId, HistoryOp op, ChangeSet changes) {
-            return new Entry(entity, entityId, op, null, null, changes, null, Evidence.NONE, null, null);
+            return new Entry(entity, entityId, op, null, null, changes, null, Evidence.NONE, null, null, null);
         }
 
         public Entry withBefore(Snapshot snapshot) {
             return new Entry(entity, entityId, op, fromState, toState, changes, snapshot, evidence, correctsId,
-                    attachmentId);
+                    attachmentId, ownerKey);
         }
 
         public Entry withEvidence(Evidence value) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, value, correctsId,
-                    attachmentId);
+                    attachmentId, ownerKey);
         }
 
         public Entry withStates(String from, String to) {
-            return new Entry(entity, entityId, op, from, to, changes, before, evidence, correctsId, attachmentId);
+            return new Entry(entity, entityId, op, from, to, changes, before, evidence, correctsId, attachmentId,
+                    ownerKey);
         }
 
         public Entry correcting(long historyId) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, historyId,
-                    attachmentId);
+                    attachmentId, ownerKey);
         }
 
         /** The row points to this attachment (a plain id, no foreign key); the write has checked it, null means none. */
         public Entry withAttachment(String id) {
-            return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId, id);
+            return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId, id,
+                    ownerKey);
+        }
+
+        /**
+         * The row belongs to the entity with this id (the issue of a case, the spec of a spec_task link, the target of a
+         * deliverable): the write names it from its command and nothing reads it from the key; null means that the row is of
+         * an entity itself.
+         */
+        public Entry withOwner(String id) {
+            return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId,
+                    attachmentId, id);
         }
     }
 
@@ -102,7 +115,7 @@ public class HistoryWriter {
                 entry.toState(), json.write(entry.changes()),
                 entry.before() == null ? null : json.write(entry.before()), context.reason().text(),
                 entry.evidence().uri(), entry.evidence().sha256(), entry.correctsId(), context.operationKey(), null,
-                entry.attachmentId());
+                entry.attachmentId(), entry.ownerKey());
         return history.insert(row).id();
     }
 }

@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -100,6 +101,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-032 (F10): the three columns whose natural names are reserved words of SQL:2003 are named without them. */
+    @DisplayName("SCH-032: no column is named with a word sql2003 reserves")
     @Test
     void sch032_noColumnIsNamedWithAWordSql2003Reserves() {
         Set<String> names = columns().stream().map(Column::key).collect(java.util.stream.Collectors.toSet());
@@ -127,15 +129,17 @@ class SchemaCatalogTest {
         });
     }
 
+    @DisplayName("REPO-001: the tables are exactly the designed ones")
     @Test
     void repo001_theTablesAreExactlyTheDesignedOnes() {
         assertThat(tableNames("TABLE")).isEqualTo(new TreeSet<>(TABLES));
         assertThat(tableNames("VIEW")).as("no views").isEmpty();
         assertThat(columns().stream().filter(c -> "issue".equals(c.table())).map(Column::name)).contains("case_seq");
         assertThat(columns().stream().filter(c -> "history".equals(c.table())).map(Column::name))
-                .contains("source_ref");
+                .contains("source_ref", "owner_key");
     }
 
+    @DisplayName("ANSI-004: the schema owns no triggers routines or sequences")
     @ParameterizedTest
     @CsvSource({"triggers,event_object_schema", "routines,routine_schema", "sequences,sequence_schema"})
     void ansi004_theSchemaOwnsNoTriggersRoutinesOrSequences(String view, String schemaColumn) {
@@ -144,12 +148,14 @@ class SchemaCatalogTest {
                 + " = :schema").param("schema", schema).query(Integer.class).single()).isZero();
     }
 
+    @DisplayName("REPO-002: no boolean columns")
     @Test
     void repo002_noBooleanColumns() {
         assertThat(columns()).noneMatch(c -> c.type() == Types.BOOLEAN || c.type() == Types.BIT);
     }
 
     /** The enum-valued columns of REPO-002 are text; the CHECK that closes their value set is proved by REPO-003. */
+    @DisplayName("REPO-002: an enum column is text")
     @ParameterizedTest
     @CsvSource({"common_code.state", "deliverable.origin", "request_receipt.operation"})
     void repo002_anEnumColumnIsText(String column) {
@@ -196,6 +202,7 @@ class SchemaCatalogTest {
                         + "'V99__x.sql', '" + "a".repeat(64) + "', TIMESTAMP '2026-11-05 10:00:00', 'MAYBE')");
     }
 
+    @DisplayName("REPO-003 / SCH-035: values outside the fixed sets are refused with sql state class23")
     @ParameterizedTest
     @MethodSource("valuesOutsideTheFixedSets")
     void repo003_012_valuesOutsideTheFixedSetsAreRefusedWithSqlStateClass23(String sql) {
@@ -216,6 +223,7 @@ class SchemaCatalogTest {
         return ((SQLException) NestedExceptionUtils.getMostSpecificCause(e)).getSQLState();
     }
 
+    @DisplayName("REPO-005: created by is not null")
     @ParameterizedTest
     @ValueSource(strings = {"project", "task", "spec", "issue", "milestone_criterion", "issue_task", "issue_spec",
             "spec_task", "issue_relation", "criterion_link", "common_code"})
@@ -225,6 +233,7 @@ class SchemaCatalogTest {
     }
 
     /** RUN-010 (SCH-012): the history table in the common form of the three products (format 2). */
+    @DisplayName("SCH-012 / RUN-010: schema history has exactly the columns of the common form")
     @Test
     void sch012_run010_schemaHistoryHasExactlyTheColumnsOfTheCommonForm() {
         assertThat(columns().stream().filter(c -> "schema_history".equals(c.table())).map(Column::name))
@@ -273,6 +282,7 @@ class SchemaCatalogTest {
     }
 
     /** RUN-010, RUN-016: the key is (version, attempt); the outcome is SUCCEEDED or FAILED and nothing else. */
+    @DisplayName("SCH-012 / RUN-016: the history key and the outcome check")
     @Test
     void run016_theHistoryKeyAndTheOutcomeCheck() {
         String insert = "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES "
@@ -299,6 +309,7 @@ class SchemaCatalogTest {
         }
     }
 
+    @DisplayName("SCH-016: seed codes")
     @Test
     void sch016_seedCodes() {
         assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'ISSUE_SEVERITY' AND state = 'ACTIVE' "
@@ -318,6 +329,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-035: V4 adds the direction to every code; only caused_by and blocks of the seed are GIVEN. */
+    @DisplayName("SCH-035: the direction of the relation kinds")
     @Test
     void sch035_theDirectionOfTheRelationKinds() {
         assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), "common_code") && "direction".equals(c.name()))
@@ -335,6 +347,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-036 (TX-04): V5 adds the version of a common code; every code that exists starts at 0. */
+    @DisplayName("SCH-036: the version of the common codes")
     @Test
     void sch036_theVersionOfTheCommonCodes() {
         assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), "common_code") && "version".equals(c.name()))
@@ -348,6 +361,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-037 (TX-03): V6 makes the key of a driver registration unique, so that a database refuses the second claim. */
+    @DisplayName("SCH-037: the key of a driver registration is unique")
     @Test
     void sch037_theKeyOfADriverRegistrationIsUnique() {
         assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), "driver_audit_key")).singleElement().satisfies(c -> {
@@ -370,6 +384,7 @@ class SchemaCatalogTest {
      * code hash are unique, no column is a boolean or a BLOB) and lets the owner's audit trail carry the four passkey operations.
      */
     @Test
+    @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a flag of 2 and a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
     void sch038_thePasskeyTablesAndTheirAuditOperations() {
         String credential = "cred-" + java.util.UUID.randomUUID();
         String insert = "INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
@@ -412,6 +427,7 @@ class SchemaCatalogTest {
      * type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner, the state
      * is checked, and the attachment column of history is a nullable VARCHAR.
      */
+    @DisplayName("ATA-015: the attachment tables hold metadata only")
     @Test
     void ata015_theAttachmentTablesHoldMetadataOnly() {
         List<Column> own = columns().stream().filter(c -> Objects.equals(c.table(), "upload_staging")
@@ -507,6 +523,7 @@ class SchemaCatalogTest {
         });
     }
 
+    @DisplayName("SCH-017: counters and revision row")
     @Test
     void sch017_countersAndRevisionRow() {
         assertThat(jdbc.sql("SELECT name FROM id_counter ORDER BY name").query(String.class).list())
@@ -519,6 +536,7 @@ class SchemaCatalogTest {
                 .param("id", fresh.id().value()).query(Long.class).single()).isZero();
     }
 
+    @DisplayName("SCH-018: timestamp columns are exactly the listed ones without defaults")
     @Test
     void sch018_timestampColumnsAreExactlyTheListedOnesWithoutDefaults() {
         List<Column> timestamps = columns().stream().filter(c -> c.type() == Types.TIMESTAMP).toList();

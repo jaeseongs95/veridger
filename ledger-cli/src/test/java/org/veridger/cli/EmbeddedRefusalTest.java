@@ -19,6 +19,7 @@ import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.StoredSecrets;
 import org.veridger.database.driver.EmbeddedDatabaseRefusal;
 import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseSettings;
@@ -46,6 +47,8 @@ class EmbeddedRefusalTest {
         drivers = OwnerOnlyFiles.restrict(Files.createDirectories(root.resolve("drivers"))).toRealPath();
         file = root.resolve("config").resolve("jdbc-driver.yaml");
         jar = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql.jar")).toRealPath();
+        // the password is a secret of the store (the folder common), never an option of the command line (I0131-01)
+        StoredSecrets.store(root.resolve("secrets"), "common", "ledger.jdbc.password", "unused");
     }
 
     private static String slashed(Path path) {
@@ -54,7 +57,7 @@ class EmbeddedRefusalTest {
 
     private Outcome register(Cli cli, String url, String className) {
         return cli.withArguments("--ledger.cli.driver.file=" + slashed(file), "--ledger.cli.driver.directory=" + slashed(drivers),
-                "--ledger.jdbc.url=" + url, "--ledger.jdbc.password=unused").asProcessUser("alice").run(root.resolve("secrets"), null,
+                "--ledger.jdbc.url=" + url).asProcessUser("alice").run(root.resolve("secrets"), null,
                         new RecordingOutput(), "driver-register", "--jar=" + jar, "--class=" + className);
     }
 

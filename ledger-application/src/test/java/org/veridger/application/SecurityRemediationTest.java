@@ -88,7 +88,7 @@ class SecurityRemediationTest {
     }
 
     @Test
-    @DisplayName("SEC-MCP-06: user:owner and user:* are rejected by the attestation verifier and GrantService")
+    @DisplayName("SEC-MCP-07: user:owner and user:* are rejected by the attestation verifier and GrantService")
     void mcp06_reservedOwnerIdentityIsRejectedForSessionsAndGrants(Scenario s) {
         AttestationVerifier verifier = s.bean(AttestationVerifier.class);
         GrantService grants = s.bean(GrantService.class);

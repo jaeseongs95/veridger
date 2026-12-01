@@ -36,6 +36,7 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
+import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
@@ -46,6 +47,7 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.domain.value.TextRule;
+import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.AttachmentOutputs;
@@ -330,10 +332,8 @@ class ToolDescriptionsTest {
 
     @Test
     @DisplayName("MCR-014: the numbers of the detail tools are the code constants: 10 IDs of include_details, the last 5 changes")
-    void detailToolsQuoteTheirLimits() throws ReflectiveOperationException {
-        var maxDetailIds = ReadTools.class.getDeclaredField("MAX_DETAIL_IDS");
-        maxDetailIds.setAccessible(true);
-        int detailIds = maxDetailIds.getInt(null);
+    void detailToolsQuoteTheirLimits() {
+        int detailIds = GetWithDetailsService.MAX_DETAIL_IDS;
         assertThat(detailIds).isEqualTo(10);
         assertThat(DetailService.RECENT_CHANGES).isEqualTo(5);
         for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec", "tool.ledger_task", "tool.ledger_criterion")) {
@@ -660,9 +660,9 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCC-029: English and Korean keys say the same: every key has both texts, and a key has the same numbers of two digits or more, the same upper-case codes and the same tool names in both")
     void bothLanguagesNameTheSameThings() {
-        assertThat(new TreeSet<>(EN.keySet())).isEqualTo(new TreeSet<>(KO.keySet()));
+        assertThat(texts(EN)).isEqualTo(texts(KO));
         List<String> differences = new ArrayList<>();
-        for (String key : new TreeSet<>(EN.keySet())) {
+        for (String key : texts(EN)) {
             if (key.startsWith("catalog.")) {
                 continue;
             }
@@ -679,6 +679,15 @@ class ToolDescriptionsTest {
             }
         }
         assertThat(differences).isEmpty();
+    }
+
+    /**
+     * The keys that are texts. The declared version of a description (S-0010) is no text: it stands in the English bundle only,
+     * so that the version is written in one place.
+     */
+    private static Set<String> texts(ResourceBundle bundle) {
+        return bundle.keySet().stream().filter(key -> !key.endsWith(DescriptionVersions.KEY_SUFFIX))
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     @Test

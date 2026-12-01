@@ -13,15 +13,16 @@ rem   deploy\install.cmd [--stdin] <jars-dir> <winsw.exe> <driver-jar> <driver-c
 rem
 rem One-stop interactive/release usage (downloads the release JARs from GitHub Releases, verifies the SSH signature of SHA256SUMS
 rem with the pinned release key and then the SHA-256 of each file, and installs nothing if either fails):
-rem   deploy\install.cmd --download [latest|v11.0.2]
+rem   deploy\install.cmd --download [latest|v12.0.0]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
 rem Another Java than the first java.exe of the PATH: give --java <path-to-java.exe> as the very first argument, before --stdin, --download
 rem and the others: deploy\install.cmd --java "C:\Program Files\Eclipse Adoptium\jdk-25\bin\java.exe" [--stdin] <jars-dir> ... (a path with a
 rem space is put in quotes). The installer runs that java and registers the services with it. Without --java the java of the PATH is used.
 rem The path is checked before anything else happens: it has to be an existing java.exe file. The names in it (and in the home of the
-rem installation) are written into the definitions of the services, so they have letters, digits and . _ + - only, and --java also spaces:
-rem no parentheses (not "Program Files (x86)"), no letters outside ASCII. A java at another path is used by --java.
+rem installation) are written into the definitions of the services, so they have letters (of any script: a folder of Korean letters
+rem is fine), digits, parentheses (as in "Program Files (x86)") and . _ + - only, and --java also spaces. Every other character (a
+rem quote, % & | ^ ! ; and so on) is refused: it would have to be escaped in every file the path is written to.
 rem
 rem The secret folder (common, admin, mcp, tool) and secrets belong to the installing user with read for LocalService
 rem (nothing is handed over). Run it again as the same user. Passwords are never given on a command line.
@@ -64,7 +65,7 @@ goto :run_install
 
 :download_mode
 set "VI_VER=%~2"
-if "%VI_VER%"=="" set "VI_VER=v11.0.2"
+if "%VI_VER%"=="" set "VI_VER=v12.0.0"
 set "DL_GUID="
 for /f "usebackq delims=" %%G in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
 if not defined DL_GUID (
@@ -179,7 +180,12 @@ exit /b 1
 
 :ask
 set "%2="
-for /f "usebackq delims=" %%V in (`""%JAVA%" %JVMOPTS% -jar "%CLIJAR%" --ledger.secrets.home=C:/nonexistent install-default %1 || echo !"`) do set "%2=%%V"
+rem the answer goes to a file, not into a for /f command: a parenthesis in the path of java ("Program Files (x86)") would end that command early
+set "VI_ASK=%TEMP%\veridger-ask-%RANDOM%.txt"
+"%JAVA%" %JVMOPTS% -jar "%CLIJAR%" --ledger.secrets.home=C:/nonexistent install-default %1 > "%VI_ASK%"
+if errorlevel 1 (del "%VI_ASK%" >nul 2>&1 & echo install.cmd: install-default %1 failed& exit /b 1)
+set /p "%2=" < "%VI_ASK%"
+del "%VI_ASK%" >nul 2>&1
 if not defined %2 (
   echo install.cmd: install-default %1 gave no value
   exit /b 1
@@ -189,11 +195,11 @@ for /f "delims=%~3" %%X in ("%VALUE%") do echo install.cmd: install-default %1 i
 exit /b 0
 
 :check_java_arg
-powershell -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[A-Za-z0-9._+ -]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
+powershell -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
 set "VI_RC=%ERRORLEVEL%"
 if "%VI_RC%"=="0" exit /b 0
 if "%VI_RC%"=="3" (echo install.cmd: --java is not an existing file. Put a path with spaces in quotes& exit /b 1)
-if "%VI_RC%"=="2" (echo install.cmd: --java must be the path of java.exe below a drive, with letters, digits and . _ + - and spaces in its names, no parentheses and no letters outside ASCII& exit /b 1)
+if "%VI_RC%"=="2" (echo install.cmd: --java must be the path of java.exe below a drive, with letters, digits, parentheses and . _ + - and spaces in its names and no other character& exit /b 1)
 echo install.cmd: --java could not be checked& exit /b 1
 
 :verify_local

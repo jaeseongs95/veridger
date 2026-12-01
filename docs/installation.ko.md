@@ -72,6 +72,8 @@
 | `ledger.attachments.upload-ttl` | 서버, CLI | 마지막 청크 뒤 업로드가 사는 시간, 기본 10m |
 | `ledger.attachments.orphan-grace` | 서버, CLI | 행 없는 파일(또는 대체된 파일)을 `attachments-check`가 `orphans/`로 옮기기 전 유예, 기본 24h |
 | `ledger.attachments.reaper-interval` | MCP 서버 | 만료된 업로드를 지우는 주기, 기본 1m |
+| `ledger.attachments.transfer.url` | MCP 서버 | 파일 전송에 쓸 이 서버의 주소, `https://<host>`(또는 `http://localhost:<port>`)이며 사용자 정보, 경로, 쿼리, 프래그먼트가 없어야 합니다. `artifact_begin`과 `artifact_read`가 클라이언트에 `transferUrl`로 주므로 `ledger-cli attachments-upload send`와 `attachments-download`에 `--url`이 필요 없습니다. 설치 프로그램은 `--mcp-host=<name>`이 있으면 `mcp.yaml`에 `https://<name>`을 씁니다. 옵션 없이 설치했거나 다른 주소를 쓰려면 `local.yaml`에 설정합니다. 설정하지 않으면 `transferUrl`은 `null`입니다 |
+| `ledger.attachments.transfer.mcp-chunks` | MCP 서버 | `artifact_chunk`가 파일 바이트를 받는지 여부, 기본 `false`입니다. 꺼져 있으면 도구는 `ARTIFACT_MCP_CHUNK_DISABLED`로 답하고 아무것도 저장하지 않으며 파일은 `ledger-cli attachments-upload`로 보냅니다. 서버로 가는 HTTP 경로가 없는 클라이언트를 위해 소유자만 `local.yaml`에서 `true`로 설정하며 MCP 서버를 재시작합니다 |
 | `ledger.secrets.home` | `ledger-cli` | 설정, 드라이버 등록, 드라이버 jar, 비밀 디렉터리를 담는 설치 디렉터리, 기본값은 Linux에서 `/etc/veridger`, Windows에서 `C:/ProgramData/veridger/etc`로, 그 호스트의 설치 프로그램이 두는 곳입니다 |
 | `ledger.secrets.directory` | `ledger-cli` | 비밀 디렉터리(폴더 `common`, `admin`, `mcp`, `tool`을 담으며 그 자체는 설정 트리가 아닙니다), 기본값은 `ledger.secrets.home` 아래 `secrets`(Linux에서 `/etc/veridger/secrets`) |
 | `ledger.secrets.instance` | `ledger-cli` | 기본 경로가 따르는 인스턴스 이름, 기본 `veridger` |
@@ -85,7 +87,11 @@
 
 ### 첨부 저장 경로 선택
 
-서버에 첨부 전용 디렉터리를 준비하고 서비스 계정에 읽기와 쓰기 권한을 줍니다. Linux에서는 새 경로를 두 systemd 서비스의 `ReadWritePaths`에도 추가합니다. 별도 볼륨을 쓸 때는 볼륨 아래에 첨부 전용 디렉터리를 두고 서비스가 시작되기 전에 마운트되도록 설정합니다.
+두 경우로 나뉩니다.
+
+**설치가 정한 첨부 디렉터리 안의 새 위치(호스트 작업과 재시작 없음).** 관리자 페이지의 **첨부**에서 **새 저장 위치 이름**에 이름을 넣고 **만들고 사용**을 누릅니다. 이름은 영문 소문자, 숫자, 밑줄, 하이픈으로 된 한 단계 이름(최대 63자)이며 점, 슬래시, 드라이브 문자, `con` 같은 장치 이름은 쓸 수 없습니다. 화면은 `<attachment directory>/locations/<name>`(Linux는 `/var/lib/<name>/attachments/locations/<name>`)을 기록합니다. 앞의 표기에서 첫 꺾쇠 부분은 설치가 정한 첨부 디렉터리이고, 마지막 꺾쇠 부분은 입력한 이름입니다. 다음 업로드가 시작될 때 MCP 서버가 서비스 계정만 쓸 수 있는 폴더(Linux `0700`, Windows는 서비스 계정 ACL)를 만듭니다. 그 뒤에 시작하는 업로드부터 이 위치를 사용하며 설정 변경과 서비스 재시작은 필요 없습니다. 첨부 디렉터리 밖으로 나가는 이름(링크·정션)과, 이미 있는데 제품 폴더가 아닌 것이 들어 있는 같은 이름의 폴더는 거부합니다. 폴더가 서비스가 쓸 수 있는 디렉터리 안에 있으므로 표준 설치(이전 버전으로 설치한 것 포함)에서 `ReadWritePaths`나 `local.yaml`을 바꿀 필요가 없고 jar를 바꾸는 업데이트로 충분합니다.
+
+**별도 볼륨 또는 그 밖의 디렉터리(호스트 작업).** 서버에 첨부 전용 디렉터리를 준비하고 서비스 계정에 읽기와 쓰기 권한을 줍니다. Linux에서는 새 경로를 두 systemd 서비스의 `ReadWritePaths`에도 추가합니다. 별도 볼륨을 쓸 때는 볼륨 아래에 첨부 전용 디렉터리를 두고 서비스가 시작되기 전에 마운트되도록 설정합니다.
 
 그 경로를 `local.yaml`의 `ledger.attachments.allowed-directories` 목록에 넣고 두 서비스를 다시 시작합니다. 관리자 페이지의 **첨부**에서 새 경로를 선택하고 저장하면 그 뒤에 시작하는 업로드부터 적용됩니다. 이미 시작한 업로드와 기존 파일은 원래 경로를 사용합니다. 기존 경로도 마운트와 백업을 유지합니다.
 
@@ -149,7 +155,7 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 | `--schema=<name>` | `ledger.schema.name`, 선택 |
 | `--mcp-port=<n>` | MCP 서버의 루프백 포트, 기본값 8765 |
 | `--admin-port=<n>` | 관리 웹의 루프백 포트, 기본값 8865 |
-| `--mcp-host=<host>` | 선택 옵션입니다. 운영자의 역방향 프록시가 MCP 서버를 위해 `Host` 헤더로 넘기는 호스트 이름 하나(소문자, 포트 없음)이며, MCP 서버의 `Host` 검사가 `127.0.0.1`과 `localhost`(항상 허용)에 더해 허용합니다. 주지 않으면 서버는 루프백으로만 접근합니다 |
+| `--mcp-host=<host>` | 선택 옵션입니다. 운영자의 역방향 프록시가 MCP 서버를 위해 `Host` 헤더로 넘기는 호스트 이름 하나(소문자, 포트 없음)이며, MCP 서버의 `Host` 검사가 `127.0.0.1`과 `localhost`(항상 허용)에 더해 허용합니다. 설치 프로그램은 첨부 전송에 쓸 서버 주소 `ledger.attachments.transfer.url`(`https://<host>`)도 `mcp.yaml`에 씁니다. 주지 않으면 서버는 루프백으로만 접근합니다 |
 | `--admin-host=<host>` | 선택 옵션이며 관리 웹에 대해 같은 뜻이고, `--mcp-host`와 다른 이름이어야 합니다. 이 옵션이 있으면 설치기가 `admin.yaml`에 `ledger.admin.passkey.rp-id`(그 이름)와 `ledger.admin.passkey.origins`(`https://<name>`)도 써서, 원격 설치의 passkey가 직접 고치지 않아도 동작합니다(다른 구성은 `local.yaml`에 `rp-id`와 `origins`를 지정) |
 | `--stdin` | 비밀번호를 터미널 대신 표준 입력에서 읽음. 먼저 앱 계정의 비밀번호(아직 저장되어 있지 않을 때만), 그다음 DDL 계정의 비밀번호. `docker login --password-stdin`과 같은 관례입니다 |
 
@@ -198,6 +204,14 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   올린 기존 호스트는 install을 한 번 다시 실행해야 업데이터가 서명을 검증합니다. 업그레이드한 뒤 실행하고, 옛 설치의 업데이트
   버튼에 기대지 마십시오. 서명된 `SHA256SUMS`가 업데이터를 나열하면 설치기는 반드시 내려받아야 하고 해시가 맞아야 하며, 검증된
   릴리스를 쓸 때 설치기 옆의 복사본도 `SHA256SUMS`와 대조합니다.
+- **서비스가 쓸 수 있는 폴더.** 서비스 계정은 업데이트 폴더(Windows의 `etc\update`와 그 아래 `etc\update\staged`)를 수정할 수 있어서,
+  업데이터의 두 단계 사이에 staged 폴더 자리에 디렉터리 정션을 놓을 수 있었습니다. 그래서 `SYSTEM`으로 도는 Windows 호스트 업데이터
+  (`veridger-updater.cmd`)는 실행하는 내내 `etc\update`와 `etc\update\staged`를 `FILE_SHARE_DELETE` 없이 열어 둡니다. 실행 중에는
+  두 폴더의 이름을 바꾸거나 지우거나 정션으로 바꿀 수 없고, 서비스는 그 안에서 파일을 만들고 이름을 바꾸고 지우는 일을 그대로 할 수
+  있습니다. 그 안의 파일은 확인한 핸들(일반 파일, 재분석 지점 아님, 링크 1개, 기대한 경로)로만 읽고 복사하고 지우며, 상태는 새 파일로
+  쓴 뒤 `status.properties` 위로 이름을 바꿉니다. 확인에 실패한 파일은 읽지도 지우지도 않습니다. Linux 업데이터는 링크를 따라가지 않는
+  파일 기술자로 같은 보장을 합니다. 작은 도우미를 컴파일하는 컴파일러와 서명 확인은 `SYSTEM`과 관리자만 쓸 수 있는 폴더에만 쓰고, 공유
+  임시 폴더에는 쓰지 않습니다. 요청이 없으면 업데이터는 곧바로 끝나고 아무것도 컴파일하지 않습니다.
 - **직접 빌드한 jar.** `--jars`로 준 디렉터리에 `SHA256SUMS`와 `SHA256SUMS.sig`가 모두 없으면 그대로 사용합니다. 직접 빌드한 것은
   서명이 없기 때문입니다. 둘 중 하나라도 있으면 둘 다 있어야 하며, 서명과 모든 해시를 검증합니다.
 - **직접 확인.** 내려받은 파일을 직접 확인하려면 다음을 실행합니다(Windows에서는 두 번째 명령을 `cmd.exe`에서 실행합니다. `<`가 파일을 바꾸지 않고 넘깁니다).
@@ -282,7 +296,7 @@ deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver
 
 #### 거부되는 경로
 
-설치 홈(`render-deploy`와 `prepare-host`의 `--home`이며 `install.cmd`는 `C:\ProgramData\<name>`으로 정합니다)과 Java 경로(`--java`)는 서비스 정의에 기록되므로 허용 문자가 좁습니다. 드라이브 문자 다음에 영문자 `A-Z`, `a-z`, 숫자, `. _ + -`로 이루어진 이름만 올 수 있고, Java 경로의 이름에는 공백도 올 수 있습니다(`Program Files`처럼). 허용 문자를 더 넓히지 않는 것은 허용한 모든 문자를 서비스 등록에 안전하게 써야 하기 때문입니다. 괄호나 ASCII 밖의 글자가 든 경로(예: 한글 폴더, `C:\Program Files (x86)\...`)는 설치기가 가장 먼저 실행하는 `render-deploy --check`가 아무것도 바꾸기 전에 거부합니다. 계속하려면 위 문자가 없는 폴더(예: `C:\Java\jdk-25`)에 JDK 25를 두고 그 `java.exe`를 위처럼 `--java`로 줍니다. 다른 설치의 홈에도 같은 규칙이 `--home` 경로에 적용되므로 그런 문자가 없는 폴더를 고릅니다.
+설치 홈(`render-deploy`와 `prepare-host`의 `--home`이며 `install.cmd`는 `C:\ProgramData\<name>`으로 정합니다)과 Java 경로(`--java`)는 서비스 정의(XML 파일, YAML 설정, 명령줄)에 기록되므로 허용 문자 목록이 있습니다. 드라이브 문자 다음에, 모든 문자 체계의 글자(한글 폴더, `café`), 결합 문자, 숫자, 괄호, `. _ + -`로 이루어진 이름이 올 수 있고, Java 경로의 이름에는 공백도 올 수 있습니다(`Program Files (x86)`처럼). 그래서 `C:\Program Files (x86)\Java\jdk-25\bin\java.exe`와 `C:\Users\홍길동\jdk-25\bin\java.exe`를 받아들입니다. 그 밖의 문자는 모두 거부하며, 통과시키려고 이스케이프하지 않습니다. 따옴표, `'`, `%`, `&`, `|`, `^`, `$`, `!`, `;`, `<`, `>`, 역따옴표, `=`, `,`, `#`, 중괄호와 대괄호, 이름 안의 역슬래시, 줄 끝, 보이지 않는 유니코드 문자(폭 없는 공백, 오른쪽에서 왼쪽 재정의)는 서비스의 XML, YAML, 서비스 명령줄, `cmd.exe`, PowerShell마다 이스케이프가 다르거나 그곳에서 문법으로 읽히기 때문입니다(`%`는 `cmd.exe`가 확장하고, `&`와 `|`는 명령을 끝내며, `$`와 역따옴표는 PowerShell이 읽습니다). 그런 문자가 든 경로는 설치기가 가장 먼저 실행하는 `render-deploy --check`가 아무것도 바꾸기 전에 거부하고, `install.cmd`도 다른 무엇보다 먼저 같은 목록으로 `--java`를 검사합니다. 설치 홈에는 공백이 없습니다(서비스가 인자를 명령줄 하나로 받기 때문). 공백 없는 폴더를 고릅니다. 서비스 XML은 `& < > " '`를 어쨌든 이스케이프하므로, 다른 곳에서 온 값도 파일을 올바른 XML로 유지합니다. Linux 설치기도 Java 경로에 같은 이름(공백 제외)을 받아들입니다.
 
 #### PostgreSQL 스키마 자동 업데이트
 
@@ -305,7 +319,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 
 설치 스크립트는 `setup`을 호출하며, 업그레이드한 뒤나 직접 준비한 데이터베이스에서는 운영자가 직접 실행합니다. 새 장부는 처음에 담을 데이터가 필요하므로 `ledger-cli`는
 시드 번들을 함께 가지고 있습니다. 시드 번들은 파일 `ledger-seed.mv.db`이며, 빌드가 `ledger-cli` 모듈의 텍스트 파일 `src/seed/issue-categories.tsv`와
-`src/seed/install-defaults.properties`에서 Java 프로그램으로 만들어 `ledger-cli.jar`에 넣습니다. 이 파일은 저장소에 커밋하지 않습니다. 번들에는 기본 결함 분류 14개
+`src/seed/install-defaults.properties`에서 Java 프로그램으로 만들어 `ledger-cli.jar`에 넣습니다. 이 파일은 저장소에 커밋하지 않습니다. 번들에는 기본 이슈 분류 14개
 (코드, 한국어·영어 이름과 설명)와 설치 기본값(인스턴스 이름과 두 포트)이 들어 있으며, 비밀값은 없습니다. 파일 형식이 H2 데이터베이스일 뿐이며 H2는 여기서 그 용도로만
 쓰입니다. 장부는 언제나 운영자가 설치한 데이터베이스 시스템에 저장되고, H2 드라이버나 H2의 JDBC URL을 등록하려 하면 `driver-register`와 관리 웹의 드라이버 화면이
 거절합니다.
@@ -332,7 +346,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
    `ledger-cli`를 서비스 사용자로 실행합니다. 예: `sudo -u <name> java -jar /opt/<name>/ledger-cli.jar --ledger.secrets.instance=<name> project-add ...`.
 3. 클라이언트 훅을 설치합니다(클라이언트 훅 참조). 클라이언트 PC마다 `java -jar <plugin>/lib/ledger-client-hook.jar host-key ledger`를 실행합니다(마지막 낱말은 호스트가 이 MCP 서버를 부르는 이름입니다). 이 명령이 PC 계정의 호스트 키를 만들고 세 줄을 출력합니다. 그 세 줄을 `project-add`를 실행한 것과 같은 방식으로 이 서버에 등록합니다: `java -jar ledger-cli.jar host-key-register work-pc "<the three lines>" <fingerprint>`, 여기서 `<fingerprint>`는 PC가 보여 준 값입니다. 키를 등록하기 전에는 그 PC의 쓰기와 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID`를 반환합니다.
 4. `grant` 또는 관리 웹의 부여 화면에서 세션 권한을 바로 부여합니다. 호스트 키는 PC를 증명하고, 각 세션이 무엇을 할 수 있는지는 부여가 정합니다.
-5. 1.x에서 온 경우 `import-1x`는 옛 1.x 스키마를 데이터베이스에 그대로 둡니다. 2.0을 받아들인 뒤 [마이그레이션 가이드](migration.ko.md)의 10단계대로 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다.
+5. 1.x에서 온 경우 `import-1x`는 옛 1.x 스키마를 데이터베이스에 그대로 둡니다. 2.0을 받아들인 뒤 [마이그레이션 가이드](migration.ko.md)의 10단계대로 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다. `import-1x`는 한 번만 실행하며, 다시 가져오려면 `migrate`와 `setup`만 마친 스키마에서 시작합니다(마이그레이션 가이드의 "다시 가져오기" 절).
 
 클라이언트가 아직 평문 `<vendor>:<session-id>`를 보내는 서버(서명 형식 이전의 훅)를 업그레이드할 때는 서버를 먼저 갱신하고(`migrate`가 호스트 키를 담는 스키마를 적용합니다), 이어서 훅 JAR를 갱신한 다음, 위와 같이 PC마다 호스트 키를 등록합니다. 그 전까지 옛 훅은 `ATTESTATION_UNSIGNED`로 거절됩니다. 기존 이력과 부여는 바뀌지 않습니다. PC와 서버 사이 시계 차이의 허용 범위는 `ledger.attestation.window`(기본 5분)입니다.
 

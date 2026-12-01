@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -39,6 +40,7 @@ import org.veridger.domain.value.Tokens;
 /** DOM-025 .. DOM-027: batch operations, the exception hierarchy and the message bundles. */
 class BatchAndErrorsTest {
 
+    @DisplayName("DOM-025: batch operation kinds carry the old key sets")
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
@@ -72,6 +74,7 @@ class BatchAndErrorsTest {
         Expect.invalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
     }
 
+    @DisplayName("DOM-025: a batch holds at most two hundred operations")
     @Test
     void dom025_aBatchHoldsAtMostTwoHundredOperations() {
         assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
@@ -111,6 +114,7 @@ class BatchAndErrorsTest {
         };
     }
 
+    @DisplayName("DOM-026: every code maps to one exception subtype of its category")
     @Test
     void dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory() {
         List<ErrorCode> codes = allCodes();
@@ -123,7 +127,8 @@ class BatchAndErrorsTest {
         // PCS-014: MANAGEMENT_PORT_SEPARATE (the start is refused with a port of the actuator of its own) is one more: 88
         // R6-F2: CONCURRENT_MODIFICATION (concurrent entity move/pin contention) is one more: 89
         // S-0006: PASSKEY_ALREADY_REGISTERED (one live passkey at most) is one more: 90
-        assertThat(codes).hasSize(90);
+        // I-0134: ARTIFACT_MCP_CHUNK_DISABLED (artifact_chunk is off unless the owner allows it) is one more: 91
+        assertThat(codes).hasSize(91);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
@@ -133,7 +138,8 @@ class BatchAndErrorsTest {
                 "ATTESTATION_TIME_WINDOW", "KEY_REPLACEMENT_NOT_CONFIRMED", "SESSION_KEY_REQUIRED", "ARTIFACT_UNSUPPORTED_PURPOSE", "ARTIFACT_CHUNK_CONFLICT",
                 "ARTIFACT_BUSY", "ARTIFACT_INCOMPLETE", "ARTIFACT_OPERATION_CONFLICT", "ARTIFACT_LIMIT",
                 "ARTIFACT_HASH_MISMATCH", "CHUNK_HASH_MISMATCH", "ARTIFACT_EXPIRED", "ARTIFACT_STORAGE_FULL", "ARTIFACT_NOT_FOUND",
-                "ARTIFACT_CORRUPTED", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR");
+                "ARTIFACT_CORRUPTED", "ARTIFACT_STORAGE_UNSAFE", "ARTIFACT_KEY_MISSING", "ARTIFACT_STORAGE_IO_ERROR",
+                "ARTIFACT_MCP_CHUNK_DISABLED");
         for (ErrorCode code : codes) {
             LedgerException e = exceptionFor(code);
             assertThat(e.code()).isEqualTo(code);
@@ -144,6 +150,7 @@ class BatchAndErrorsTest {
         assertThat(LedgerException.class.getPermittedSubclasses()).hasSize(7);
     }
 
+    @DisplayName("DOM-027: bundles have the same keys and cover every code")
     @Test
     void dom027_bundlesHaveTheSameKeysAndCoverEveryCode() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
@@ -162,6 +169,7 @@ class BatchAndErrorsTest {
         assertThat(ko.getString("error.SESSION_NOT_GRANTED")).contains("부여");
     }
 
+    @DisplayName("VRF-008: the messages of the verification rules and the ids say what to do")
     @Test
     void vrf008_theMessagesOfTheVerificationRulesAndTheIdsSayWhatToDo() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
@@ -192,6 +200,7 @@ class BatchAndErrorsTest {
         }
     }
 
+    @DisplayName("DOM-027: reason bundles have a pattern for every validation reason")
     @Test
     void dom027_reasonBundlesHaveAPatternForEveryValidationReason() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-reasons", Locale.ROOT);
@@ -254,6 +263,7 @@ class BatchAndErrorsTest {
         assertThat(original.details()).doesNotContainKey("op_index");
     }
 
+    @DisplayName("DOM-048: with details keeps the cause of every subtype")
     @Test
     void dom026_withDetailsKeepsTheCauseOfEverySubtype() {
         Throwable cause = new IllegalStateException("the failure behind");
@@ -278,6 +288,7 @@ class BatchAndErrorsTest {
         }
     }
 
+    @DisplayName("DOM-049: the 18 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
     @Test
     void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
         List<String> schema = List.of("SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
@@ -287,12 +298,27 @@ class BatchAndErrorsTest {
                 "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "JVM_ZONE_NOT_UTC", "SESSION_ZONE_NOT_UTC",
                 "SESSION_CLOCK_UNREADABLE");
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
+        ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
+        assertThat(schema).hasSize(18);
+        Object[] marked = {"<0>", "<1>", "<2>", "<3>"};
         for (String token : schema) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);
             assertThat(code.category()).isEqualTo(ErrorCategory.INFRASTRUCTURE);
             assertThat(code.token()).isEqualTo(token);
             assertThat(en.getString(code.messageKey())).as(token).isNotBlank();
+            assertThat(ko.getString(code.messageKey())).as(token + " in Korean").isNotBlank().containsPattern("[가-힣]");
+            // the same arguments stand in the English and in the Korean message: each argument keeps its meaning
+            String english = new MessageFormat(en.getString(code.messageKey())).format(marked);
+            String korean = new MessageFormat(ko.getString(code.messageKey())).format(marked);
+            for (String argument : List.of("<0>", "<1>", "<2>", "<3>")) {
+                assertThat(korean.contains(argument)).as("%s uses %s in Korean as in English", token, argument)
+                        .isEqualTo(english.contains(argument));
+            }
         }
+        assertThat(new MessageFormat(ko.getString("error.SCHEMA_DIGEST_MISMATCH"))
+                .format(new Object[] {"3", "V3__x.sql", "aaa", "bbb"})).contains("V3", "V3__x.sql", "aaa", "bbb");
+        assertThat(new MessageFormat(ko.getString("error.SCHEMA_VERSION_GAP")).format(new Object[] {"2", "4"}))
+                .contains("2", "V4");
         // the arguments of the patterns are filled in the order the throwing code gives them
         assertThat(new MessageFormat(en.getString("error.SCHEMA_DIGEST_MISMATCH"))
                 .format(new Object[] {"3", "V3__x.sql", "aaa", "bbb"}))
@@ -302,6 +328,7 @@ class BatchAndErrorsTest {
     }
 
     /** SQB-001: the three failures about the database product are INFRASTRUCTURE codes with a message in both bundles. */
+    @DisplayName("SQB-001: the database product failures are infrastructure codes with a message each")
     @Test
     void sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);

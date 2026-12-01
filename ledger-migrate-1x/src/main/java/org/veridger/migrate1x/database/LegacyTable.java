@@ -39,6 +39,8 @@ import java.util.stream.Collectors;
  * answer that was lost cannot cause a second write in 2.0, and the rows are not carried over).
  * {@code spec}, {@code issue_spec}, {@code spec_task}, {@code session_key}, {@code session_token} and {@code owner_audit} are
  * new in this schema; the keys or tokens are issued by the owner after the import and the import writes its own audit row.
+ * {@code history.owner_key} (V28) is derived and so is no column of the catalogue: the import sets it after the copy
+ * ({@code LegacyTargetRepository.fillHistoryOwners}), and the digest of a table does not include it.
  */
 public enum LegacyTable {
 

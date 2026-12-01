@@ -227,7 +227,7 @@ class RenderDeployCommandTest {
     }
 
     @Test
-    @DisplayName("REH2-INS-03 a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
+    @DisplayName("REH2-INS-03 / REH3-INS-02 a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
     void reh2Ins03_aBackupOfTheSameBytesIsKept(Cli cli) throws IOException {
         Path root = tmp.resolve("root");
         Path unit = root.resolve("etc/systemd/system/veridger.service");
@@ -275,7 +275,8 @@ class RenderDeployCommandTest {
 
     static Stream<Arguments> refusals() {
         return Stream.of(
-                Arguments.of(new String[] { JAVA, "--jdbc-url=jdbc:postgresql://h/db?password=x", ACCOUNT }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
+                // I0131-09: a URL with a password is refused by the runner (before render-deploy checks its values), whatever the option
+                Arguments.of(new String[] { JAVA, "--jdbc-url=jdbc:postgresql://h/db?password=x", ACCOUNT }, ErrorCode.SECRET_ON_COMMAND_LINE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, "--app-account=a;b" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--platform=macos" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=80" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),

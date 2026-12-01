@@ -3,10 +3,6 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,10 +12,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.veridger.admin.web.AdminHttpExceptionAdvice;
-import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.admin.ProjectVersionService.ItemForm;
-import org.veridger.domain.rule.CodeGroup;
+import org.veridger.application.admin.VersionScreens;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
@@ -28,40 +22,27 @@ import org.veridger.domain.value.Tokens;
 @RequestMapping("/projects/versions/{versionId}")
 public class VersionWorkspaceController {
     private static final String VIEW = "version-workspace";
-    private static final HistoryEntity[] KINDS = {
-        HistoryEntity.SPEC, HistoryEntity.ISSUE, HistoryEntity.TASK, HistoryEntity.CRITERION
-    };
-    private static final int PAGE_SIZE = 25;
 
-    private final Choices choices;
-    private final ProjectVersionService versions;
-    private final Links links;
+    private final VersionScreens screens;
+    private final Pages pages;
 
-    public VersionWorkspaceController(Choices choices, ProjectVersionService versions, Links links) {
-        this.choices = choices;
-        this.versions = versions;
-        this.links = links;
+    public VersionWorkspaceController(VersionScreens screens, Pages pages) {
+        this.screens = screens;
+        this.pages = pages;
     }
 
     @GetMapping
     String view(@PathVariable String versionId, @RequestParam String project,
             @RequestParam(defaultValue = "spec") String kind, @RequestParam(required = false) String after,
             Model model) {
-        model.addAllAttributes(workspace(project, versionId, kind(kind), after));
+        pages.fill(model, screens.workspace(project, versionId, kind(kind), after));
         return VIEW;
     }
 
     @PostMapping("/items")
     String create(@PathVariable String versionId, @RequestParam String project, @RequestParam String kind,
             @ModelAttribute ItemForm form, OwnerIdentity owner, HttpServletRequest request, RedirectAttributes redirect) {
-        HistoryEntity entity = kind(kind);
-        AdminHttpExceptionAdvice.recoverHtml(request, VIEW, () -> {
-            var model = workspace(project, versionId, entity, null);
-            model.put("form", form);
-            model.put("creating", true);
-            return model;
-        });
-        versions.createItem(owner, project, versionId, entity, form);
+        screens.createItem(owner, project, versionId, kind(kind), form, pages.failure(request, VIEW));
         return saved(project, versionId, kind, "versions.itemSaved", redirect);
     }
 
@@ -69,36 +50,12 @@ public class VersionWorkspaceController {
     String relationship(@PathVariable String versionId, @RequestParam String project, @RequestParam String kind,
             @RequestParam String itemId, @RequestParam(defaultValue = "false") boolean remove,
             HttpServletRequest request, RedirectAttributes redirect) {
-        HistoryEntity entity = kind(kind);
-        AdminHttpExceptionAdvice.recoverHtml(request, VIEW, () -> {
-            var model = workspace(project, versionId, entity, null);
-            model.put("itemId", itemId);
-            return model;
-        });
-        versions.changeItemLink(project, versionId, entity, itemId, !remove);
+        screens.changeItemLink(project, versionId, kind(kind), itemId, remove, pages.failure(request, VIEW));
         return saved(project, versionId, kind, "versions.relationshipSaved", redirect);
     }
 
-    private Map<String, Object> workspace(String project, String versionId, HistoryEntity kind, String after) {
-        var result = versions.items(project, versionId, kind, after, PAGE_SIZE);
-        var model = new LinkedHashMap<String, Object>();
-        model.put("project", project);
-        model.put("projectName", choices.projectName(project));
-        model.put("workspace", result);
-        model.put("itemPage", links.itemPage(kind.token()));
-        model.put("kind", kind.token());
-        model.put("kinds", List.of(KINDS));
-        model.put("after", after);
-        model.put("operationKey", UUID.randomUUID().toString());
-        if (kind == HistoryEntity.ISSUE) {
-            model.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
-            model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
-        }
-        return model;
-    }
-
     private static HistoryEntity kind(String token) {
-        return Tokens.parse("entity", token, KINDS);
+        return Tokens.parse("entity", token, VersionScreens.KINDS.toArray(HistoryEntity[]::new));
     }
 
     private static String saved(String project, String versionId, String kind, String message, RedirectAttributes redirect) {

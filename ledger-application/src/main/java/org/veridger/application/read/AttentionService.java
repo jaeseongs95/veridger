@@ -84,6 +84,24 @@ public class AttentionService {
         return new Page<>(hydrate(page.items()), page.truncated(), page.nextCursor());
     }
 
+    /**
+     * One page of attention items as the caller asked: with the title, owner, and update time of each item when
+     * {@code includeContext} is true, and without them (those three are {@code null}, nothing is looked up) otherwise,
+     * also when it is {@code null}.
+     */
+    public Page<HydratedItem> attentionPage(AttentionQuery query, Boolean includeContext) {
+        if (Boolean.TRUE.equals(includeContext)) {
+            return attentionWithContext(query);
+        }
+        Page<Item> page = attention(query);
+        return new Page<>(page.items().stream().map(AttentionService::bare).toList(), page.truncated(),
+                page.nextCursor());
+    }
+
+    private static HydratedItem bare(Item item) {
+        return new HydratedItem(item.kind(), item.entity(), item.id(), item.projectId(), null, null, null);
+    }
+
     /** Bounded per-kind counts without hydrating rows (used by the admin overview). */
     public Map<AttentionKind, BoundedCount> counts(String project, int cap) {
         String scope = Texts.nullIfBlank(project);
@@ -106,9 +124,7 @@ public class AttentionService {
             return List.of();
         }
         if (entityLookup == null) {
-            return items.stream()
-                    .map(i -> new HydratedItem(i.kind(), i.entity(), i.id(), i.projectId(), null, null, null))
-                    .toList();
+            return items.stream().map(AttentionService::bare).toList();
         }
         Set<String> issueIds = new LinkedHashSet<>();
         Set<String> specIds = new LinkedHashSet<>();

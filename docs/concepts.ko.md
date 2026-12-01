@@ -17,7 +17,7 @@
   `VERIFIED`, `MET`, `NOT_MET` 판정은 검토자 도구 `ledger_review`로 기록하며 `verify` 권한과 확정 첨부 `attachment_id`가 필요합니다. 잘못된 판정 이력의 정정은 `ledger_review_correct`를 사용합니다.
   이슈는 기록된 산출물이 하나 이상 있어야 하고, 그 이슈를 등록하지 않았고 사례를 기록하지 않았고 산출물을 기록하거나 수정하지 않은 세션만 검수할 수 있습니다(병합된 이슈도 그 이슈의 것으로 칩니다).
   명세나 작업은 그것을 만들지 않았고 소유하지 않으며 산출물 기록이나 완료 보고를 한 적이 없는 세션만 검수할 수 있고, 마일스톤 기준은 그것을 등록하거나 완료하지 않은 세션만 `MET`이나 `NOT_MET`으로 정할 수 있습니다(그렇지 않으면 `SAME_SESSION`).
-  검수 결과와 재작업 요청은 `created_by`가 아니라 `owner_actor_id`로 이어집니다. 점검 메타데이터(`check_ref`, `check_result`)는 벤더 독립 선택 항목입니다. `VERIFIED` 개체에는 `ledger_record_deliverable`도 수정도 허용되지 않으며(`VERIFIED_ENTITY`), 검토자가 먼저 `ledger_review`로 다시 열어야 합니다.
+  검수 결과와 재작업 요청은 `created_by`가 아니라 `owner_actor_id`로 이어집니다. 점검 메타데이터(`check_ref`, `check_result`)는 벤더 독립 선택 항목입니다. `VERIFIED` 개체에는 `ledger_record_deliverable`도 수정도 허용되지 않으며(`VERIFIED_ENTITY`), 검토자가 먼저 `ledger_review`로 다시 열어야 합니다. 재작업을 위해 반려한 검토자는 반려한 뒤 검토자 외에는 아무도 기록을 바꾸지 않은 동안(편집·상태 변경·정정·산출물·관측 사례 없음) `ledger_review`로 반려를 번복할 수 있습니다. 기록은 같은 독립 세션과 근거 규칙으로 작업자의 재보고 없이 `RESOLVED`나 `COMPLETED`로 돌아가거나 바로 `VERIFIED`가 됩니다. 그 밖의 변경이 있으면 작업자가 다시 보고해야 하며, 그 외에 `OPEN`·`ACTIVE`는 `VERIFIED`로 갈 수 없습니다.
 - **이력은 추가만 가능합니다.** 쓰기마다 이력 행이 추가되며, 시각, 작성자, 채널, 연산, 상태 변화, 사유를 담습니다. 애플리케이션에는 이력 행을 수정하거나 삭제하는 경로가 없고,
   데이터베이스 모듈의 부여 템플릿(`migrate`가 앱 계정에 적용합니다)은 그 계정에 이력의 `UPDATE`와 `DELETE`를 주지 않습니다. 잘못된 기록은 `CORRECT` 행으로 표시합니다.
   기존 행을 바꾸는 연산은 바꾸기 전의 전체 행도 함께 저장합니다(`before_data`, `ledger_history`에서 `include_before`를 주면 반환됩니다). 한 가지 예외가 있습니다. 대상 개체에서 `updated_at`과 판만 바꾸는 `ledger_record_deliverable`(소유자와 상태는 그대로)은

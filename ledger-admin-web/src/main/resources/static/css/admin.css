@@ -3737,3 +3737,13 @@ main h1[tabindex="-1"]:focus {
   color: var(--text-secondary);
   font-size: .8125rem;
 }
+
+.field-error {
+  margin-block: var(--space-1) 0;
+  font-size: .8125rem;
+  color: var(--danger-text);
+}
+
+input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] {
+  border-color: var(--danger-solid);
+}

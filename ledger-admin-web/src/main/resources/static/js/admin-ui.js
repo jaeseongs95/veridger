@@ -97,7 +97,8 @@ function initializeAdminPage() {
         dialog.setAttribute("open", "");
       }
     }
-    const focusable = dialog.querySelector(
+    // a form that came back with marked inputs puts the cursor on the first one that is wrong
+    const focusable = dialog.querySelector('[aria-invalid="true"]') || dialog.querySelector(
       '.modal-body input:not([type="hidden"]):not([disabled]):not([readonly]), .modal-body textarea:not([disabled]), .modal-body select:not([disabled]), .modal-footer button[type="submit"]'
     );
     if (focusable) { focusable.focus(); }
@@ -654,79 +655,39 @@ function initializeAdminPage() {
     }
   });
 
-  // 11. Grants Search Toolbar — Korean IME-safe
+  // 11. Grants toolbar: the server pages the sessions and applies the filters (a GET form, so the SPA shell loads the
+  // page for the filters like any list). The browser only hides the project rows of the listed sessions that the project
+  // name and permission filters do not name, and keeps the permission summary of the dropdown.
   const sessionToolbar = document.querySelector("[data-session-toolbar]");
   if (sessionToolbar) {
     const projectInput = document.getElementById("grant-project-filter");
-    const searchInput = document.getElementById("session-search");
-    const hostSelect = document.getElementById("grant-host-filter");
     const scopeFilter = document.getElementById("grant-scope-filter");
     const scopeInputs = Array.from(scopeFilter.querySelectorAll('input[type="checkbox"]'));
     const scopeSummary = document.getElementById("grant-scope-selection");
-    const fields = [projectInput, searchInput, hostSelect];
-    const cards = Array.from(document.querySelectorAll("[data-session-card]"), (element) => ({
-      element,
-      projects: Array.from(element.querySelectorAll("[data-project-grant]"))
-    }));
-    const emptyNotice = document.getElementById("session-filter-empty");
-    const resetBtn = sessionToolbar.querySelector("[data-session-filter-reset]");
-    const countEl = document.getElementById("session-filter-count");
+    const projectRows = Array.from(document.querySelectorAll("[data-project-grant]"));
 
-    const savedHost = listFilterValues.get(hostSelect.id);
-    let restoredHostOption;
-    // Revoking the last grant for a host removes it from the server-rendered choices.
-    if (savedHost && !Array.from(hostSelect.options).some((option) => option.value === savedHost)) {
-      restoredHostOption = new Option(savedHost, savedHost);
-      hostSelect.add(restoredHostOption);
+    function selectedScopes() {
+      return scopeInputs.filter((input) => input.checked).map((input) => input.value);
     }
-    fields.forEach((field) => { field.value = listFilterValues.get(field.id) ?? field.value; });
 
-    const savedScopes = listFilterValues.get(scopeFilter.id) ?? [];
-    scopeInputs.forEach((input) => { input.checked = savedScopes.includes(input.value); });
-
-    function applySessionFilters() {
-      fields.forEach((field) => { listFilterValues.set(field.id, field.value); });
-      const project = projectInput.value.trim().toLowerCase();
-      const session = searchInput.value.trim().toLowerCase();
-      const host = hostSelect.value;
-      const scopes = scopeInputs.filter((input) => input.checked).map((input) => input.value);
-      listFilterValues.set(scopeFilter.id, scopes);
+    function showScopeSummary() {
+      const scopes = selectedScopes();
       scopeSummary.textContent = scopes.length === 0 ? scopeFilter.dataset.anyLabel
         : scopeFilter.dataset.countPattern.replace("{0}", String(scopes.length));
-      let visible = 0;
-      cards.forEach(({ element, projects }) => {
-        let matchingProject = projects.length === 0 && project === "" && scopes.length === 0;
-        projects.forEach((row) => {
-          const matches = row.dataset.projectName.toLowerCase().includes(project)
-            && (scopes.length === 0 || row.dataset.scopes.split(",").some((scope) => scopes.includes(scope)));
-          row.hidden = !matches;
-          matchingProject ||= matches;
-        });
-        const show = matchingProject && (!host || element.dataset.host === host)
-          && (element.dataset.sessionId.toLowerCase().includes(session)
-            || element.dataset.sessionAlias.toLowerCase().includes(session));
-        element.hidden = !show;
-        if (show) { visible += 1; }
-      });
-      formatCount(countEl, visible, cards.length);
-      if (emptyNotice) { emptyNotice.hidden = visible > 0 || cards.length === 0; }
     }
 
-    [projectInput, searchInput].forEach((input) => {
-      input.addEventListener("compositionend", applySessionFilters);
-      input.addEventListener("input", (event) => { if (!event.isComposing) { applySessionFilters(); } });
-    });
-    hostSelect.addEventListener("change", applySessionFilters);
-    scopeFilter.addEventListener("change", applySessionFilters);
-    resetBtn.addEventListener("click", () => {
-      restoredHostOption?.remove();
-      scopeInputs.forEach((input) => { input.checked = false; });
-      scopeFilter.open = false;
-      fields.forEach((field) => { field.value = ""; });
-      applySessionFilters();
-      projectInput.focus();
-    });
-    applySessionFilters();
+    function hideOtherProjectRows() {
+      const project = projectInput.value.trim().toLowerCase();
+      const scopes = selectedScopes();
+      projectRows.forEach((row) => {
+        row.hidden = !(row.dataset.projectName.toLowerCase().includes(project)
+          && (scopes.length === 0 || row.dataset.scopes.split(",").some((scope) => scopes.includes(scope))));
+      });
+    }
+
+    scopeFilter.addEventListener("change", showScopeSummary);
+    showScopeSummary();
+    hideOtherProjectRows();
   }
 
   // 12. Common Codes Search + Group + State Filter — Korean IME-safe

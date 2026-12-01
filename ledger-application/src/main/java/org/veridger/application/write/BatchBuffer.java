@@ -185,7 +185,8 @@ final class BatchBuffer {
                 String entityId = pc.issueId().value() + "|" + caseId;
                 pendingHistories.get(pc.historyIndex()).entry = HistoryWriter.Entry
                         .of(HistoryEntity.ISSUE_CASE, entityId, HistoryOp.CREATE, pc.changes())
-                        .withAttachment(pc.attachment());
+                        .withAttachment(pc.attachment())
+                        .withOwner(pc.issueId().value());
             }
         }
         List<HistoryWriter.BatchItem> historyItems = new ArrayList<>(pendingHistories.size());
@@ -225,7 +226,7 @@ final class BatchBuffer {
             case SaveResult r -> new SaveResult(r.status(), r.entity(), r.id(), r.version(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
             case TransitionResult r -> new TransitionResult(r.status(), r.entity(), r.id(), r.from(), r.to(),
-                    r.version(), resolve(r.historyId(), historyIds), r.author(), r.login(), r.reviewReturn());
+                    r.version(), resolve(r.historyId(), historyIds), r.author(), r.login(), r.reviewReturn(), r.reviewReversal());
             case RecordDeliverableResult r -> new RecordDeliverableResult(r.status(), r.targetEntity(), r.targetId(),
                     r.deliverableId(), r.targetState(), r.ownerActorId(), r.version(),
                     resolve(r.historyId(), historyIds), resolveNullable(r.transitionHistoryId(), historyIds),

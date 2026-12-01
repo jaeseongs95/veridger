@@ -7,19 +7,25 @@
 
 ## 브랜치와 개발
 
-- Gitflow를 사용한다. `main`과 `develop`을 상시 운영하고, 작업은 목적에 맞는 브랜치에서 진행한다. 작업이 통합되면 해당 작업 브랜치를 로컬과 원격에서 정리한다.
-- 중간 수정은 작업 브랜치에 올린다. 변경을 작업 브랜치에서 완료하고 검증한 뒤 PR로 `develop`에 통합한다.
-- 변경을 쌓는 동안 PR을 초안으로 둔다. 변경을 확정하고 PR을 검토 준비 상태로 전환하면 `repository-checks.yml`이 당시 최신 커밋의 Ubuntu·Windows 테스트를 실행한다. 처음부터 검토 준비 상태로 연 PR도 검증한다.
-- 검증을 시작한 뒤 추가 커밋을 올렸다면 PR을 초안으로 전환한 후 다시 검토 준비 상태로 전환한다. PR의 현재 커밋에 대한 두 OS 검증을 확인한 뒤 병합한다.
+- Gitflow를 사용한다. `main`과 `develop`을 상시 운영한다. `main`은 공개 릴리스 이력, `develop`은 검증한 변경의 통합 브랜치다.
+- 작업은 아래 순서로 한다. 별도 통합 브랜치나 후보 브랜치 같은 중간 단계를 만들지 않는다.
+  1. 작업마다 `fix/*`, `feature/*` 등 목적에 맞는 브랜치를 `develop`의 기준 커밋에서 만들고, `git worktree`로 작업 트리를 따로 둔다.
+  2. 끝난 작업 브랜치를 로컬 `develop`에 서명 병합 커밋(`git merge --no-ff -S`)으로 합친다.
+  3. 로컬 `develop`의 병합 커밋에서 아래 개발 검증(테스트, 커버리지, SonarQube)을 한 번에 실행한다.
+  4. 실패한 항목은 해당 작업 브랜치에서 고치고 1부터 다시 한다. 로컬 `develop`은 기준 커밋에서 고친 브랜치들로 다시 쌓는다.
+- 원격 `develop`에는 로컬 검증이 모두 통과한 커밋을 한 번 푸시한다. 푸시 전 로컬 이력은 다시 쌓을 수 있고, 원격에 올린 이력은 강제 푸시하거나 재작성하지 않는다. `develop`은 PR 없이 서명 커밋을 요구한다.
+- git 도구를 활용한다. `git merge-tree --write-tree`로 브랜치 간 충돌을 미리 보고, `rerere`로 같은 충돌 해결을 재사용하며, 실패한 병합은 `git bisect run`으로 찾는다. 트리가 같으면(`HEAD^{tree}`) 검증을 반복하지 않는다.
+- 통합을 마친 작업 브랜치와 작업 트리는 병합을 확인한 뒤 로컬과 원격에서 정리한다.
+- PR은 `main`으로 가는 릴리스·핫픽스 병합에 쓴다. PR을 검토 준비 상태로 전환하면 `repository-checks.yml`이 최신 커밋의 Ubuntu·Windows 테스트를 실행한다. 검증을 시작한 뒤 추가 커밋을 올렸다면 PR을 초안으로 전환한 후 다시 검토 준비 상태로 전환하고, 현재 커밋의 두 OS 검증을 확인한 뒤 병합한다.
 - 새 동작을 추가하거나 기존 동작을 변경하기 전에 필요한 테스트를 정한다. 정상 흐름과 영향받는 경계·실패 조건의 테스트를 구현과 함께 추가한다. 결함 수정에는 기존 코드에서 실패하고 수정 후 통과하는 회귀 테스트를 넣는다.
-- 개발 SonarQube 분석은 로컬에서 기존 `veridger` 프로젝트로 실행한다. 전체 코드와 신규 코드 커버리지는 각각 90% 이상이어야 한다. 미해결 보안·신뢰성·유지관리성 이슈는 각 0건을 목표로 한다. 분석 커밋과 두 범위의 커버리지를 함께 기록한다.
+- 개발 SonarQube 분석은 로컬 `develop`의 병합 커밋에서 기존 `veridger` 프로젝트로 실행한다. 전체 코드와 신규 코드 커버리지는 각각 90% 이상이어야 한다. 미해결 보안·신뢰성·유지관리성 이슈는 각 0건을 목표로 한다. 분석 커밋과 두 범위의 커버리지를 함께 기록한다.
 - 개발 분석은 분석할 커밋을 체크아웃하고 로컬 PostgreSQL 테스트 설정과 `SONAR_HOST_URL` 환경 변수를 준비한 뒤 실행한다. 로컬 SonarQube 인증은 `SONAR_TOKEN` 환경 변수 또는 저장소 밖 토큰 파일을 지정하는 Gradle 속성 `sonar.token-file`을 사용한다.
 - `.python-version`에 지정한 버전으로 Python 가상 환경을 만들고 `python -m pip install --require-hashes -r .github/scripts/coverage-requirements.txt`를 한 번 실행한다. 분석 전에 Java와 Python 테스트 보고서를 함께 만든다.
 
   ```powershell
-  .\gradlew.bat --no-daemon clean check jacocoAggregateReport
+  .\gradlew.bat --no-daemon --continue clean check jacocoAggregateReport
   if ($LASTEXITCODE -ne 0) { throw '테스트 또는 JaCoCo 보고서 생성 실패' }
-  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py -m unittest discover -s .github/scripts
+  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py -m unittest discover -s .github/scripts
   if ($LASTEXITCODE -ne 0) { throw '배지 테스트 실패' }
   python -B -m coverage xml --data-file=build/.coverage-badges --fail-under=90 -o build/reports/coverage/sonar-badges.xml
   if ($LASTEXITCODE -ne 0) { throw 'Python 커버리지 보고서 생성 실패' }

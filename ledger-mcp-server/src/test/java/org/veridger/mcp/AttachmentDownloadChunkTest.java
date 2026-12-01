@@ -155,7 +155,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("a forged signature differs from the real one in its decoded bytes, whatever the last character is")
+    @DisplayName("ATA-049 a forged signature differs from the real one in its decoded bytes, whatever the last character is")
     void aForgedSignatureIsAnotherSignature() {
         // 43 characters decode to 32 bytes; the last character holds 4 data bits and 2 dropped bits, so 'A' and 'B' are one
         // byte value: the replacement of the last character that this test used before is not a forgery
@@ -177,7 +177,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("a tampered, truncated, malformed or re-claimed ticket is VALIDATION_FAILED at downloadTicket and returns no data")
+    @DisplayName("ATA-050 a tampered, truncated, malformed or re-claimed ticket is VALIDATION_FAILED at downloadTicket and returns no data")
     void aForgedTicketIsRefused(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-forged", 300);
         Stored other = upload(session, scenario, "dl-forged-other", 200);
@@ -208,7 +208,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("an upload ticket and the ticket of another kind are refused as download tickets")
+    @DisplayName("ATA-051 an upload ticket and the ticket of another kind are refused as download tickets")
     void aTicketOfAnotherPurposeIsRefused(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-purpose", 300);
         var begin = session.call("artifact_begin", Begin.of(UUID.randomUUID().toString(), "next.bin",
@@ -227,7 +227,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("a signed ticket for an attachment the reader may not read, one that does not exist or a file that is not there is ARTIFACT_NOT_FOUND")
+    @DisplayName("ATA-052 a signed ticket for an attachment the reader may not read, one that does not exist or a file that is not there is ARTIFACT_NOT_FOUND")
     void aTicketForAnotherAttachmentIsRefused(McpSession session, Scenario scenario,
             @Autowired AttachmentDownloadTickets tickets) {
         Stored mine = upload(session, scenario, "dl-mine", 300);
@@ -254,7 +254,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("a ticket is good for five minutes: pages come until then, VALIDATION_FAILED after, even with a longer expiry written into it")
+    @DisplayName("ATA-053 a ticket is good for five minutes: pages come until then, VALIDATION_FAILED after, even with a longer expiry written into it")
     void anExpiredTicketIsRefused(McpSession session, Scenario scenario,
             @Autowired AttachmentTransferClockTest.OffsetClock clock) {
         Stored stored = upload(session, scenario, "dl-expired", 300);
@@ -271,7 +271,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("a revoked author is SESSION_NOT_GRANTED with the ticket still alive, and no data")
+    @DisplayName("ATA-054 a revoked author is SESSION_NOT_GRANTED with the ticket still alive, and no data")
     void aRevokedAuthorIsRefused(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-revoked", 300);
         String ticket = ticketOf(session, stored);
@@ -286,7 +286,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("maxBytes: 1 and 262144 are pages of that size, none means 262144; 0, negative, 262145 and a value that is no int are VALIDATION_FAILED at maxBytes")
+    @DisplayName("ATA-055 maxBytes: 1 and 262144 are pages of that size, none means 262144; 0, negative, 262145 and a value that is no int are VALIDATION_FAILED at maxBytes")
     void theBoundsOfMaxBytes(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-max", LENGTH);
         String ticket = ticketOf(session, stored);
@@ -308,7 +308,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("offsetBytes: negative and missing are VALIDATION_FAILED at offsetBytes; the end of the file and past it are an empty page that names the total")
+    @DisplayName("ATA-056 offsetBytes: negative and missing are VALIDATION_FAILED at offsetBytes; the end of the file and past it are an empty page that names the total")
     void theBoundsOfOffsetBytes(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-offset", LENGTH);
         String ticket = ticketOf(session, stored);
@@ -336,7 +336,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("the pages that a client asks for in turn make up the original, and the first page past the end tells the total")
+    @DisplayName("ATA-057 the pages that a client asks for in turn make up the original, and the first page past the end tells the total")
     void thePagesMakeUpTheOriginal(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-pages", LENGTH);
         String ticket = ticketOf(session, stored);
@@ -357,7 +357,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @Test
-    @DisplayName("an argument the tool does not declare is VALIDATION_FAILED at that argument, with no data")
+    @DisplayName("ATA-058 an argument the tool does not declare is VALIDATION_FAILED at that argument, with no data")
     void anUndeclaredArgumentIsRefused(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-unknown", 300);
         Map<String, Object> arguments = call(ticketOf(session, stored), 0, 16);

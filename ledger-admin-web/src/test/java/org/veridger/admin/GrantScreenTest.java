@@ -140,7 +140,7 @@ class GrantScreenTest {
 
         post(browser, "/grants/alias", Form.of("author", author, "alias", "   Review <team>   "))
                 .andExpect(status().is3xxRedirection());
-        for (String url : List.of("/grants", historyUrl, "/issues/" + issueId)) {
+        for (String url : List.of("/grants?q=" + author, historyUrl, "/issues/" + issueId)) {
             String html = browser.perform(browser.get(url)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(html).contains(">Review &lt;team&gt;<");
@@ -167,11 +167,11 @@ class GrantScreenTest {
         assertThat(grants.live(author)).isEmpty();
         assertThat(sessionRows(author)).singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("use_yn", "N").containsEntry("del_yn", "N"));
-        assertThat(grantsHtml(browser)).contains(">Review team one<");
+        assertThat(grantsHtml(browser, author)).contains(">Review team one<");
 
         post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grantsHtml(browser)).doesNotContain(">Review team one<");
+        assertThat(grantsHtml(browser, author)).doesNotContain(">Review team one<");
         assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).contains(">Review team one</td>");
 
@@ -217,8 +217,8 @@ class GrantScreenTest {
                 + "WHERE author_id = :author ORDER BY session_no").param("author", author).query().listOfRows();
     }
 
-    private String grantsHtml(Browser browser) throws Exception {
-        return browser.perform(browser.get("/grants")).andExpect(status().isOk()).andReturn().getResponse()
+    private String grantsHtml(Browser browser, String author) throws Exception {
+        return browser.perform(browser.get("/grants").param("q", author)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
     }
 

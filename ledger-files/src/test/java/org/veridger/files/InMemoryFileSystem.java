@@ -41,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * A file system that lives in memory and says which attribute views it has, so that the POSIX and the DOS branches of this module
@@ -471,15 +472,15 @@ final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
             if (nodes.containsKey(dir.toString())) {
                 throw new FileAlreadyExistsException(dir.toString());
             }
             Node node = add(dir, true);
             for (FileAttribute<?> attribute : attrs) {
-                if ("posix:permissions".equals(attribute.name())) {
-                    node.permissions = Set.copyOf((Set<PosixFilePermission>) attribute.value());
+                if ("posix:permissions".equals(attribute.name()) && attribute.value() instanceof Set<?> permissions) {
+                    node.permissions = permissions.stream().map(PosixFilePermission.class::cast)
+                            .collect(Collectors.toUnmodifiableSet());
                 }
             }
         }
@@ -520,27 +521,25 @@ final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
             if (type == PosixFileAttributeView.class && offersPosixView) {
-                return (V) new PosixView(path);
+                return type.cast(new PosixView(path));
             }
             if (type == DosFileAttributeView.class && offersDosView) {
-                return (V) new DosView(path);
+                return type.cast(new DosView(path));
             }
             if ((type == AclFileAttributeView.class || type == FileOwnerAttributeView.class) && offersAclView
                     && views.contains("acl")) {
-                return (V) new AclView(path);
+                return type.cast(new AclView(path));
             }
             return null;
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
                 throws IOException {
             if (type == BasicFileAttributes.class || type == PosixFileAttributes.class || type == DosFileAttributes.class) {
-                return (A) new Attributes(existing(path));
+                return type.cast(new Attributes(existing(path)));
             }
             throw new UnsupportedOperationException(type.getName());
         }

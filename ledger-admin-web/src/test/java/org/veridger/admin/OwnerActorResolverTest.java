@@ -53,8 +53,7 @@ class OwnerActorResolverTest {
     }
 
     /** What a controller method with the argument looks like. */
-    @SuppressWarnings("unused")
-    private static void anyController(OwnerIdentity actor) {
+    static void anyController(OwnerIdentity actor) {
     }
 
     @Test

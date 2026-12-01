@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import javax.sql.DataSource;
+import org.junit.jupiter.api.DisplayName;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
@@ -193,12 +194,14 @@ class DmlAccountTest {
                 "ALTER TABLE project ADD COLUMN extra INTEGER");
     }
 
+    @DisplayName("REPO-023: the application account may append to the history and read the schema history")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMayRun")
     void repo023_theApplicationAccountMayAppendToTheHistoryAndReadTheSchemaHistory(String sql) {
         assertThatCode(() -> allowed(shared().app(), sql)).doesNotThrowAnyException();
     }
 
+    @DisplayName("REPO-023 / REPO-024 / REPO-038: the application account cannot change history or the schema")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMustNotRun")
     void repo023_024_038_theApplicationAccountCannotChangeHistoryOrTheSchema(String sql) throws Exception {
@@ -271,6 +274,7 @@ class DmlAccountTest {
         }
     }
 
+    @DisplayName("SCH-014: the migration is refused for the application account but it can read the history")
     @Test
     void sch014_theMigrationIsRefusedForTheApplicationAccountButItCanReadTheHistory() throws Exception {
         try (Env fresh = environment(false, false)) {

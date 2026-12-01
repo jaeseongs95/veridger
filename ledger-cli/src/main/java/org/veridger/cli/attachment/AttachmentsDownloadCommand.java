@@ -31,8 +31,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Transfers a verified attachment to a caller-chosen file without putting its body on stdout. The signed ticket of the
  * plan ({@code artifact_read}) is the only credential: the file comes from {@code GET /attachments/download} of the server
- * with that ticket in a header, with no MCP connection, no bearer token and no browser sign-in. The size and the SHA-256 of
- * the plan are checked before the file appears at its path.
+ * with that ticket in a header, with no MCP connection, no bearer token and no browser sign-in. The server is {@code --url}, else the
+ * {@code transferUrl} of the plan (the address the server gave, held to the rules of {@code --url}), else the local server. The size
+ * and the SHA-256 of the plan are checked before the file appears at its path.
  */
 @Component
 public class AttachmentsDownloadCommand implements Command {
@@ -77,7 +78,7 @@ public class AttachmentsDownloadCommand implements Command {
             throw invalid(target, "output already exists or is not a file path");
         }
         DownloadPlan plan = readPlan(planPath);
-        URI base = endpoint.resolve(CliOptions.valueOrNull(arguments, URL));
+        URI base = endpoint.resolve(CliOptions.valueOrNull(arguments, URL), plan.transferUrl());
         save(plan, target, base);
         output.info(json.writeValueAsString(new Saved(target.toString(), plan.size(), plan.sha256())));
     }
@@ -148,7 +149,7 @@ public class AttachmentsDownloadCommand implements Command {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record DownloadPlan(String downloadTicket, Long size, String sha256) {
+    private record DownloadPlan(String downloadTicket, Long size, String sha256, String transferUrl) {
     }
 
     private record Saved(String path, long size, String sha256) {

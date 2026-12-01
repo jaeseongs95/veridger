@@ -1,34 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.console;
+package org.veridger.application.admin;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
-import org.veridger.application.admin.ProjectVersionService;
-import org.veridger.application.read.Page;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.CodesQuery;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
+import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
-import org.springframework.ui.Model;
-import org.springframework.util.StringUtils;
 
 /**
- * The lists the pages and the filter forms offer whole: the projects, the codes of every group, and the active codes of a group.
- * The services page them (at most {@link #ALL} rows a page), so each list follows the cursors to the last page: a list that
- * stopped at the first page would drop the rest without a word.
+ * The lists the pages and the filter forms of the console offer whole: the projects, the codes of every group, the active codes
+ * of a group, the versions of a project. The services page them (at most {@link #ALL} rows a page), so each list follows the
+ * cursors to the last page: a list that stopped at the first page would drop the rest without a word. The screen services of
+ * the console build their pages from these lists; the templates read the display name of a project from this bean (the bean is
+ * named {@code choices}).
  */
-@Component
-public class Choices {
+@Component("choices")
+public class ChoiceLists {
 
     /** The most rows one page of a list asks for. */
     public static final int ALL = 1000;
@@ -36,7 +34,7 @@ public class Choices {
     private final CatalogService catalog;
     private final ProjectVersionService versions;
 
-    public Choices(CatalogService catalog, ProjectVersionService versions) {
+    public ChoiceLists(CatalogService catalog, ProjectVersionService versions) {
         this.catalog = catalog;
         this.versions = versions;
     }
@@ -48,9 +46,18 @@ public class Choices {
         }
     }
 
+    /**
+     * The versions a list page offers as a filter and whether the version asked for is among them.
+     *
+     * @param options the names of the versions of the project
+     * @param listed whether the selected version is none or one of the options
+     */
+    public record VersionFilter(List<String> options, boolean listed) {
+    }
+
     public ProjectChoice project(String requested) {
         List<ProjectView> projects = projects();
-        String selected = StringUtils.hasText(requested) ? requested
+        String selected = requested != null && !requested.isBlank() ? requested
                 : projects.isEmpty() ? null : projects.getFirst().id();
         return new ProjectChoice(projects, selected);
     }
@@ -60,25 +67,19 @@ public class Choices {
         return all(cursor -> catalog.projects(new ProjectsQuery(ALL, cursor)));
     }
 
-    void versionFilter(Model model, String project, String selected) {
-        var names = StringUtils.hasText(project) ? versionNames(project) : List.<String>of();
-        model.addAttribute("versionOptions", names);
-        model.addAttribute("versionListed", !StringUtils.hasText(selected) || names.contains(selected));
+    /** The versions of the project as a filter; {@code selected} is the version asked for, if any. */
+    public VersionFilter versionFilter(String project, String selected) {
+        List<String> names = project != null && !project.isBlank() ? versionNames(project) : List.<String>of();
+        return new VersionFilter(names, selected == null || selected.isBlank() || names.contains(selected));
     }
 
-    List<String> versionNames(String project) {
+    public List<String> versionNames(String project) {
         return versions.list(project).stream().map(ProjectVersionService.Version::name).toList();
     }
 
-    <T> void itemVersions(Model model, String project, HistoryEntity kind, List<T> rows, Function<T, String> id) {
-        model.addAttribute("itemVersions", versions.namesForItems(project, kind, rows.stream().map(id).toList()));
-    }
-
-    /** Display names for a page that already loaded its project choices. */
-    static Map<String, String> projectNames(List<ProjectView> projects) {
-        Map<String, String> names = new LinkedHashMap<>();
-        projects.forEach(project -> names.put(project.id(), project.displayName()));
-        return names;
+    /** The version names of each of the items (by id) of one kind in a project. */
+    public Map<String, List<String>> itemVersions(String project, HistoryEntity kind, List<String> ids) {
+        return versions.namesForItems(project, kind, ids);
     }
 
     /** The display name for a detail page linked to a single project. */
