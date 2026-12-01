@@ -1,5 +1,5 @@
 {
   "name": "veridger",
-  "version": "11.0.2",
+  "version": "12.0.0",
   "description": "Stamp ledger MCP calls with the Claude host session id"
 }

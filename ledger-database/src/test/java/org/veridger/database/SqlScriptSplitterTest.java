@@ -17,7 +17,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * T0013B-10 (PG_LEDGER_MCP-T-0013, edition 11.1.0): the reader that splits the schema file of the owner key into the statements that
+ * T0013B-10 (PG_LEDGER_MCP-T-0013, edition 12.0.0): the reader that splits the schema file of the owner key into the statements that
  * the migration runs and the import of an older ledger runs again. It is no wider than the constructs of the files (comments,
  * strings, quoted names) and every one of them is held here.
  */

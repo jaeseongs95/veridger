@@ -20,7 +20,7 @@ import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.MaxRows;
 
 /**
- * The criterion list statements that the 11.1.0 change sends (T-0012). The measurements that justify them are
+ * The criterion list statements that the 12.0.0 change sends (T-0012). The measurements that justify them are
  * in the evidence of the tasks; a test of the text keeps a later edit from dropping the part that makes them fast.
  */
 @LedgerDataJdbcTest
