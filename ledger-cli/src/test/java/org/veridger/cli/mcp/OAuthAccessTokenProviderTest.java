@@ -1149,14 +1149,16 @@ class OAuthAccessTokenProviderTest {
                 String redirect = parameters.get("redirect_uri");
                 URI redirectUri = URI.create(redirect);
                 String state = URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8);
-                try (var socket = new java.net.Socket(redirectUri.getHost(), redirectUri.getPort())) {
+                try (var socket = new java.net.Socket(redirectUri.getHost(), redirectUri.getPort());
+                        var reader = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))) {
                     var out = socket.getOutputStream();
                     String raw = "GET " + redirectUri.getRawPath() + "?state=%ZZ HTTP/1.1\r\nHost: 127.0.0.1\r\n"
                             + "Connection: close\r\n\r\n";
                     out.write(raw.getBytes(StandardCharsets.US_ASCII));
                     out.flush();
-                    String statusLine = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII)
-                            .lines().findFirst().orElse("");
+                    String statusLine = reader.readLine();
+                    assertThat(statusLine).isNotNull();
                     statuses.add(Integer.parseInt(statusLine.split(" ")[1]));
                 }
                 statuses.add(send("GET", redirect + "?code=one-time-code&state=" + state).statusCode());

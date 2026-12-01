@@ -35,6 +35,16 @@ class WebAddressTest {
         assertThat(WebAddress.isAllowed(URI.create(address))).as(address).isFalse();
     }
 
+    @Test
+    void remoteRequiresANonLoopbackHost() {
+        assertThat(WebAddress.isRemote(URI.create("https://example.test/mcp"))).isTrue();
+        assertThat(WebAddress.isRemote(URI.create("https://10.0.0.5:8443/mcp"))).isTrue();
+        assertThat(WebAddress.isRemote(URI.create("http://127.0.0.1:8080/mcp"))).isFalse();
+        assertThat(WebAddress.isRemote(URI.create("https://localhost/mcp"))).isFalse();
+        assertThat(WebAddress.isRemote(URI.create("http://[::1]:8080/mcp"))).isFalse();
+        assertThat(WebAddress.isRemote(URI.create("https:///no-host"))).isFalse();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "256.1.1.1", "1.2.3.4", "::1", "0:0:0:0:0:0:0:1", "2001:db8::1", "::", ":",
             "::ffff:127.0.0.1", "1:2:3:4:5:6:1.2.3.4", "FE80::ABCD", "a:", ":.", "1.2.3.4:", "1.:", ":1.2.3.4.5.6"})

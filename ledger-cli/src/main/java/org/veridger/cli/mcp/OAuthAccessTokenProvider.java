@@ -122,7 +122,7 @@ public class OAuthAccessTokenProvider {
     public String login(URI resource) {
         try {
             String requestedResource = normalizeUri(resource.toASCIIString(), false);
-            boolean requireHttps = !WebAddress.isLoopback(URI.create(requestedResource).getHost());
+            boolean requireHttps = WebAddress.isRemote(URI.create(requestedResource));
             ResourceMetadata protectedResource;
             AuthorizationMetadata authorization;
             String normalizedResource;
