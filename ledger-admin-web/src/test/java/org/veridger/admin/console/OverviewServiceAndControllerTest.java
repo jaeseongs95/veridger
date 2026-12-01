@@ -123,6 +123,9 @@ class OverviewServiceAndControllerTest {
         when(versions.readiness("p1")).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+        when(stats.stats(new StatsQuery(null, null))).thenReturn(
+                new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+        when(attention.counts(null, 1000, ISSUE_KINDS)).thenReturn(Map.of());
         when(attention.counts("p1", 1000, ISSUE_KINDS))
                 .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
         AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");

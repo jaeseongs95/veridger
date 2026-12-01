@@ -320,7 +320,7 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("H-2: every write operation populates history.project_id directly, including project moves, cross-project links, batches, and corrections")
+    @DisplayName("Writes populate history.project_id directly across moves, cross-project links, batches, and corrections")
     void everyWritePopulatesProjectId(Scenario s) {
         String other = otherProject(s);
         String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update",
@@ -362,7 +362,7 @@ class HistoryOwnerKeyTest {
         String firstArg = issue.compareTo(otherIssue) > 0 ? issue : otherIssue;
         String secondArg = issue.compareTo(otherIssue) > 0 ? otherIssue : issue;
         String expectedOwnerProject = issue.compareTo(otherIssue) > 0 ? other : s.projectId();
-        long relLink = link(s, "relates_to", firstArg, secondArg);
+        long relLink = link(s, "same_family", firstArg, secondArg);
         assertThat(s.historyRow(relLink).projectId()).isEqualTo(expectedOwnerProject);
 
         // Batch: deferred RecordCase + ProjectVersion link/unlink
