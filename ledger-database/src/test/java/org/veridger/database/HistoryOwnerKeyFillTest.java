@@ -19,7 +19,7 @@ import org.veridger.domain.value.Sha256;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * T0013B-08 (PG_LEDGER_MCP-T-0013, edition 11.1.0): the fill of {@code history.owner_key} that the import of a 1.x ledger runs is
+ * T0013B-08 (PG_LEDGER_MCP-T-0013, edition 12.0.0): the fill of {@code history.owner_key} that the import of a 1.x ledger runs is
  * the one of the schema file, read from it and not copied.
  */
 class HistoryOwnerKeyFillTest {

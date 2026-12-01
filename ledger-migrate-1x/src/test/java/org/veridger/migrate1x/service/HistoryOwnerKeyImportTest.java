@@ -16,7 +16,7 @@ import org.veridger.migrate1x.support.ImportRunners;
 import org.veridger.testing.TestOwners;
 
 /**
- * T0013B-09 (PG_LEDGER_MCP-T-0013, edition 11.1.0): the history of an imported 1.x ledger stores the owner of each row where the
+ * T0013B-09 (PG_LEDGER_MCP-T-0013, edition 12.0.0): the history of an imported 1.x ledger stores the owner of each row where the
  * owner is certain, as a database migrated to V28 does (the import runs the {@code UPDATE} statements of the schema file on the
  * copied rows), and stores none where it is not. The fixture of the import ({@link LegacyFixtures#rich()}) with one more history
  * row of each kind that has an owner.

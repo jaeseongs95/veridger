@@ -6,7 +6,7 @@ A release note (``docs/release-notes/<version>.md``) links to the documents of t
 relative path is resolved against ``/releases/`` and does not name a version of the document. The text of the release page is
 the note with every such link replaced by ``https://github.com/<owner>/<repository>/blob/<tag>/<path>``.
 
-    python3 release_notes_links.py docs/release-notes/11.0.2.md v11.0.2 [--repo owner/name] [-o output.md]
+    python3 release_notes_links.py docs/release-notes/12.0.0.md v12.0.0 [--repo owner/name] [-o output.md]
 
 The script reads the note and writes the text for the release page (to standard output, or to the file of ``-o``). It uses the
 standard library only, so it runs on a developer PC as well as on the runner of the release workflow. A link that leaves the
@@ -179,8 +179,8 @@ def rewrite(text: str, folder: str, tag: str, repository: str = DEFAULT_REPOSITO
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fix the relative links of a release note to the tag of the release.")
-    parser.add_argument("note", type=Path, help="the release note, for example docs/release-notes/11.0.2.md")
-    parser.add_argument("tag", help="the tag of the release, for example v11.0.2")
+    parser.add_argument("note", type=Path, help="the release note, for example docs/release-notes/12.0.0.md")
+    parser.add_argument("tag", help="the tag of the release, for example v12.0.0")
     parser.add_argument("--repo", default=DEFAULT_REPOSITORY, help="owner/name of the GitHub repository")
     parser.add_argument("--root", type=Path, default=Path.cwd(),
                         help="the root of the repository, to find the folder of the note (default: the working directory)")
