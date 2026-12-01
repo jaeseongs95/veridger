@@ -9,8 +9,10 @@ import java.net.URI;
 import java.nio.CharBuffer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -213,7 +215,16 @@ public final class HostDatabaseUpdate {
     }
 
     private static Path protect(Path directory) throws IOException {
-        if (Files.isSymbolicLink(directory)) {
+        if (isReparseOrLink(directory)) {
+            throw new IOException("Refused a link at the private update directory");
+        }
+        Path parent = directory.getParent();
+        if (parent != null && isReparseOrLink(parent)) {
+            throw new IOException("Refused a link at the private update directory");
+        }
+        if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
+                && (parent == null
+                        || !Objects.equals(directory.toRealPath(), parent.toRealPath().resolve(directory.getFileName())))) {
             throw new IOException("Refused a link at the private update directory");
         }
         // POSIX: created rwx------ and refused when group or other reach it; ACLs: SYSTEM, the Administrators and this process
@@ -228,6 +239,15 @@ public final class HostDatabaseUpdate {
             throw new IOException("Private update directory must have mode 0700");
         }
         return directory;
+    }
+
+    private static boolean isReparseOrLink(Path path) throws IOException {
+        try {
+            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return attrs.isSymbolicLink() || attrs.isOther();
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
     }
 
     private static Database readDatabase(Path settings) throws IOException {

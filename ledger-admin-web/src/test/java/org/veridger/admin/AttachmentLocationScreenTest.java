@@ -8,10 +8,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -104,11 +107,31 @@ class AttachmentLocationScreenTest {
                 .andExpect(status().is3xxRedirection());
     }
 
-    private static void link(Path link, Path target) {
+    private static void link(Path link, Path target) throws IOException {
         try {
             Files.createSymbolicLink(link, target);
         } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            assumeTrue(false, "symbolic links cannot be created here: " + unavailable);
+            Set<String> views = link.getFileSystem().supportedFileAttributeViews();
+            if (views.contains("posix") || !views.contains("acl")) {
+                assumeTrue(false, "symbolic links cannot be created here: " + unavailable);
+                return;
+            }
+            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true).start();
+            try {
+                String output;
+                try (var reader = process.inputReader(StandardCharsets.UTF_8)) {
+                    output = reader.lines().collect(Collectors.joining("\n"));
+                }
+                int exit = process.waitFor();
+                if (exit != 0) {
+                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                process.destroyForcibly();
+                throw new IOException("Interrupted while creating directory junction", interrupted);
+            }
         }
     }
 
@@ -211,20 +234,25 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-34 (runs where the file system can make a link): a place that is a link out of the attachment directory is refused and nothing is recorded")
+    @DisplayName("I0101-34 (runs where the file system can make a link or junction): a place that is a link or junction out of the attachment directory is refused and nothing is recorded")
     void i0101_34_linkOutOfTheRoot() throws Exception {
         Path outside = Files.createDirectories(BASE.resolve("outside-34"));
         Files.createDirectories(DIRECTORY.resolve("locations"));
-        link(DIRECTORY.resolve("locations").resolve("link-34"), outside);
-        Browser browser = Browser.signedIn(mvc);
-        String csrf = browser.csrfOf("/attachments");
+        Path linkPath = DIRECTORY.resolve("locations").resolve("link-34");
+        link(linkPath, outside);
+        try {
+            Browser browser = Browser.signedIn(mvc);
+            String csrf = browser.csrfOf("/attachments");
 
-        createPlace(browser, csrf, "link-34");
+            createPlace(browser, csrf, "link-34");
 
-        assertThat(page(browser, "en")).contains("The server cannot use this directory");
-        assertThat(locations.active()).isNull();
-        try (var entries = Files.list(outside)) {
-            assertThat(entries).isEmpty();
+            assertThat(page(browser, "en")).contains("The server cannot use this directory");
+            assertThat(locations.active()).isNull();
+            try (var entries = Files.list(outside)) {
+                assertThat(entries).isEmpty();
+            }
+        } finally {
+            Files.deleteIfExists(linkPath);
         }
     }
 

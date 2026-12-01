@@ -133,9 +133,34 @@ jobs:
           $appPw = "ci_ledger_app_pw_2026"
           [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\owner.pw", "$ownerPw`n")
           [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\app.pw", "$appPw`n")
-          choco install postgresql18 --params "/Password:$rootPw /Port:55432" -y --no-progress
+          $installer = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64.exe'
+          $expectedSha256 = '6931c6d04e57c2440bc551365958db91e79b2b041f4f221adc300a8069bb52d2'
+          curl.exe -fsSL --proto '=https' --tlsv1.2 -o $installer 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64.exe'
+          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL installer download failed with exit code $LASTEXITCODE" }
+          try {
+            $actualSha256 = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualSha256 -ne $expectedSha256) {
+              throw "PostgreSQL installer SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
+            }
+            $proc = Start-Process -FilePath $installer -ArgumentList @('--mode','unattended','--unattendedmodeui','none','--superpassword',$rootPw,'--serverport','55432','--enable_acledit','1','--install_runtimes','0') -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+              throw "PostgreSQL installer failed with exit code $($proc.ExitCode)"
+            }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $installer
+          }
           $pgBin = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" | Select-Object -First 1 -ExpandProperty DirectoryName
           if (-not $pgBin) { throw "PostgreSQL bin directory not found after install" }
+          $ready = $false
+          for ($i = 1; $i -le 15; $i++) {
+            & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
+            if ($LASTEXITCODE -eq 0) {
+              $ready = $true
+              break
+            }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $ready) { throw "PostgreSQL did not become ready on 127.0.0.1:55432 within 30 seconds" }
           $env:PGPASSWORD = $rootPw
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET timezone = 'UTC';"
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf();"
