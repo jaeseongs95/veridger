@@ -20,6 +20,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.StorageKey;
 import org.springframework.stereotype.Component;
 
 /**
@@ -89,16 +90,23 @@ public class AttachmentCheck {
         int quarantined = 0;
         for (AttachmentStore target : locations.stores(store)) {
             target.prepare();
-            for (StoredFile file : target.listQuarantined()) {
-                if (maintenance.keyUse(file.key()).state() == KeyState.IN_USE) {
+            List<StoredFile> quarantinedFiles = target.listQuarantined();
+            Map<StorageKey, KeyUse> quarantinedUses = maintenance.keyUses(
+                    quarantinedFiles.stream().map(StoredFile::key).toList());
+            for (StoredFile file : quarantinedFiles) {
+                KeyUse use = quarantinedUses.getOrDefault(file.key(), new KeyUse(KeyState.UNREFERENCED, null));
+                if (use.state() == KeyState.IN_USE) {
                     if (move) {
                         target.restore(file.key());
                     }
                     restored++;
                 }
             }
-            for (StoredFile file : target.list()) {
-                KeyUse use = maintenance.keyUse(file.key());
+            List<StoredFile> activeFiles = target.list();
+            Map<StorageKey, KeyUse> activeUses = maintenance.keyUses(
+                    activeFiles.stream().map(StoredFile::key).toList());
+            for (StoredFile file : activeFiles) {
+                KeyUse use = activeUses.getOrDefault(file.key(), new KeyUse(KeyState.UNREFERENCED, null));
                 switch (use.state()) {
                     case IN_USE -> {
                     }

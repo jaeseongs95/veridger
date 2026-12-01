@@ -89,35 +89,67 @@ public class ConsoleTransitionService {
                 var row = IssueId.parse(id).flatMap(rows::findIssue).orElseThrow(() -> notFound(kind, id));
                 boolean delivered = !deliverables
                         .findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, row.id().value()).isEmpty();
-                yield new Choices(kind.token(), row.id().value(), row.status().name(), row.version(),
-                        targets(IssueStatus.values(), row.status(), kind, row.id().value(), IssueStatus.RESOLVED,
-                                IssueStatus.VERIFIED,
-                                to -> to != IssueStatus.MERGED && (to != IssueStatus.RESOLVED || delivered)),
-                        row.status().verification() ? IssueStatus.OPEN.name() : null);
+                yield issueChoices(row.id().value(), row.status(), row.version(), delivered);
             }
             case SPEC -> {
                 var row = SpecId.parse(id).flatMap(rows::findSpec).orElseThrow(() -> notFound(kind, id));
-                yield new Choices(kind.token(), row.id().value(), row.status().name(), row.version(),
-                        targets(SpecStatus.values(), row.status(), kind, row.id().value(), SpecStatus.COMPLETED,
-                                SpecStatus.VERIFIED, to -> true),
-                        row.status().verification() ? SpecStatus.ACTIVE.name() : null);
+                yield specChoices(row.id().value(), row.status(), row.version());
             }
             case TASK -> {
                 var row = TaskId.parse(id).flatMap(rows::findTask).orElseThrow(() -> notFound(kind, id));
-                yield new Choices(kind.token(), row.id().value(), row.state().name(), row.version(),
-                        targets(TaskState.values(), row.state(), kind, row.id().value(), TaskState.COMPLETED,
-                                TaskState.VERIFIED, to -> to != TaskState.UNKNOWN),
-                        row.state().verification() ? TaskState.ACTIVE.name() : null);
+                yield taskChoices(row.id().value(), row.state(), row.version());
             }
             case CRITERION -> {
                 var row = CriterionId.parse(id).flatMap(rows::findCriterion).orElseThrow(() -> notFound(kind, id));
-                yield new Choices(kind.token(), row.id().value(), row.state().name(), row.version(),
-                        List.of(CriterionState.values()).stream().filter(to -> to != row.state())
-                                .map(CriterionState::name).toList(),
-                        row.state().verification() ? CriterionState.ACTIVE.name() : null);
+                yield criterionChoices(row.id().value(), row.state(), row.version());
             }
             default -> throw new IllegalStateException("STATEFUL has no such entity");
         };
+    }
+
+    /**
+     * As {@link #choices(String, String)}, reusing the already-loaded entity state, version, and deliverable flag so
+     * detail screen rendering does not re-query the entity row or its deliverables.
+     */
+    @Transactional(readOnly = true)
+    public Choices choicesForLoaded(String entity, String id, String state, long version, boolean delivered) {
+        HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
+        return switch (kind) {
+            case ISSUE -> issueChoices(id, Tokens.parseName("state", state, IssueStatus.values()), version, delivered);
+            case SPEC -> specChoices(id, Tokens.parseName("state", state, SpecStatus.values()), version);
+            case TASK -> taskChoices(id, Tokens.parseName("state", state, TaskState.values()), version);
+            case CRITERION -> criterionChoices(id, Tokens.parseName("state", state, CriterionState.values()), version);
+            default -> throw new IllegalStateException("STATEFUL has no such entity");
+        };
+    }
+
+    private Choices issueChoices(String id, IssueStatus status, long version, boolean delivered) {
+        return new Choices(HistoryEntity.ISSUE.token(), id, status.name(), version,
+                targets(IssueStatus.values(), status, HistoryEntity.ISSUE, id, IssueStatus.RESOLVED,
+                        IssueStatus.VERIFIED,
+                        to -> to != IssueStatus.MERGED && (to != IssueStatus.RESOLVED || delivered)),
+                status.verification() ? IssueStatus.OPEN.name() : null);
+    }
+
+    private Choices specChoices(String id, SpecStatus status, long version) {
+        return new Choices(HistoryEntity.SPEC.token(), id, status.name(), version,
+                targets(SpecStatus.values(), status, HistoryEntity.SPEC, id, SpecStatus.COMPLETED, SpecStatus.VERIFIED,
+                        to -> true),
+                status.verification() ? SpecStatus.ACTIVE.name() : null);
+    }
+
+    private Choices taskChoices(String id, TaskState state, long version) {
+        return new Choices(HistoryEntity.TASK.token(), id, state.name(), version,
+                targets(TaskState.values(), state, HistoryEntity.TASK, id, TaskState.COMPLETED, TaskState.VERIFIED,
+                        to -> to != TaskState.UNKNOWN),
+                state.verification() ? TaskState.ACTIVE.name() : null);
+    }
+
+    private static Choices criterionChoices(String id, CriterionState state, long version) {
+        return new Choices(HistoryEntity.CRITERION.token(), id, state.name(), version,
+                List.of(CriterionState.values()).stream().filter(to -> to != state).map(CriterionState::name)
+                        .toList(),
+                state.verification() ? CriterionState.ACTIVE.name() : null);
     }
 
     private <S extends Enum<S> & LifecycleState> List<String> targets(S[] states, S current, HistoryEntity kind,

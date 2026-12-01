@@ -106,7 +106,21 @@ public class AttentionService {
     public Map<AttentionKind, BoundedCount> counts(String project, int cap) {
         String scope = Texts.nullIfBlank(project);
         ProjectId projectId = scope == null ? null : ProjectId.of(scope);
-        Map<AttentionKind, AttentionQueryRepository.BoundedCount> raw = attention.counts(projectId, cap);
+        return toBoundedCounts(attention.counts(projectId, cap));
+    }
+
+    /** Bounded counts for the requested attention {@code kinds} without hydrating rows. */
+    public Map<AttentionKind, BoundedCount> counts(String project, int cap, Set<AttentionKind> kinds) {
+        if (kinds == null || kinds.isEmpty()) {
+            return Map.of();
+        }
+        String scope = Texts.nullIfBlank(project);
+        ProjectId projectId = scope == null ? null : ProjectId.of(scope);
+        return toBoundedCounts(attention.counts(projectId, cap, kinds));
+    }
+
+    private static Map<AttentionKind, BoundedCount> toBoundedCounts(
+            Map<AttentionKind, AttentionQueryRepository.BoundedCount> raw) {
         Map<AttentionKind, BoundedCount> result = new EnumMap<>(AttentionKind.class);
         for (Map.Entry<AttentionKind, AttentionQueryRepository.BoundedCount> entry : raw.entrySet()) {
             AttentionQueryRepository.BoundedCount value = entry.getValue();

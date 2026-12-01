@@ -30,15 +30,15 @@ public class SessionKeyStateRepository {
 
     /** The live key of the author, if it has one. */
     public Optional<SessionPublicKey> findLive(AuthorId author) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM session_key WHERE author_id = :author AND revoked_at IS NULL")
-                .param("author", author.value())
+        return jdbc.sql("SELECT " + COLUMNS + " FROM session_key WHERE active_key = :author AND revoked_at IS NULL")
+                .param("author", SessionPublicKey.liveKey(author))
                 .query((rs, n) -> read(rs))
                 .list().stream().findFirst();
     }
 
     /** The author that holds the key with this fingerprint now, if any. */
     public Optional<SessionPublicKey> findLiveByFingerprint(String fingerprint) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM session_key WHERE fingerprint = :fingerprint "
+        return jdbc.sql("SELECT " + COLUMNS + " FROM session_key WHERE fingerprint_key = :fingerprint "
                 + "AND revoked_at IS NULL")
                 .param("fingerprint", fingerprint)
                 .query((rs, n) -> read(rs))

@@ -184,9 +184,10 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         String delivHistoryId = HistoryKey.deliverableEntityId(target.token(), targetId, kind.value(), deliverableRef);
         DeliverableWrite write = switch (targetUpdate.known()) {
             case Known.Recorded recorded -> amendDeliverable(ctx, recorded.row(), delivHistoryId, checkRef,
-                    checkResult, checkedAt, evidence, recorded.amended(), attachment);
+                    checkResult, checkedAt, evidence, recorded.amended(), attachment, targetUpdate.projectId());
             case Known.New unrecorded -> insertDeliverable(ctx, target, targetId, delivHistoryId, kind,
-                    deliverableRef, location, summary, checkRef, checkResult, checkedAt, evidence, now, attachment);
+                    deliverableRef, location, summary, checkRef, checkResult, checkedAt, evidence, now, attachment,
+                    targetUpdate.projectId());
         };
 
         Long transitionHistoryId = null;
@@ -197,13 +198,15 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                     HistoryOp.TRANSITION, changes)
                     .withStates(targetUpdate.fromState(), targetUpdate.toState())
                     .withEvidence(evidence)
-                    .withBefore(targetUpdate.before()));
+                    .withBefore(targetUpdate.before())
+                    .withProject(targetUpdate.projectId().value()));
         } else if (targetUpdate.op() == HistoryOp.EDIT) {
             transitionHistoryId = ctx.appendHistory(history, HistoryWriter.Entry.of(target.historyEntity(), targetId,
                     HistoryOp.EDIT, ChangeSet.empty().with("owner_actor_id", targetUpdate.oldOwner(),
                             targetUpdate.newOwner()))
                     .withEvidence(evidence)
-                    .withBefore(targetUpdate.before()));
+                    .withBefore(targetUpdate.before())
+                    .withProject(targetUpdate.projectId().value()));
         }
 
         return new RecordDeliverableResult(WriteStatus.COMMITTED, target.token(), targetId, write.deliverableId(),
@@ -257,8 +260,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         return byRef.size() == 1 ? Optional.of(byRef.getFirst()) : Optional.empty();
     }
 
-    private record TargetUpdate(HistoryOp op, String fromState, String toState, String oldOwner, String newOwner,
-            long version, Snapshot before, Known known) {
+    private record TargetUpdate(ProjectId projectId, HistoryOp op, String fromState, String toState, String oldOwner,
+            String newOwner, long version, Snapshot before, Known known) {
     }
 
     private TargetUpdate updateIssue(WriteContext ctx, IssueId id, Supplier<Known> afterTheTarget, AuthorId author,
@@ -278,14 +281,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         if (row.status() == IssueStatus.OPEN && mark && !known.exists()) {
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(nextOwner, now);
             long version = rows.saveIssue(after).version();
-            return new TargetUpdate(HistoryOp.TRANSITION, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(),
-                    oldOwner, newOwner, version, before, known);
+            return new TargetUpdate(row.projectId(), HistoryOp.TRANSITION, IssueStatus.OPEN.name(),
+                    IssueStatus.RESOLVED.name(), oldOwner, newOwner, version, before, known);
         }
         Issue after = row.ownedBy(nextOwner, now);
         long version = rows.saveIssue(after).version();
         HistoryOp op = Objects.equals(oldOwner, newOwner) ? null : HistoryOp.EDIT;
-        return new TargetUpdate(op, row.status().name(), row.status().name(), oldOwner, newOwner, version, before,
-                known);
+        return new TargetUpdate(row.projectId(), op, row.status().name(), row.status().name(), oldOwner, newOwner,
+                version, before, known);
     }
 
     private TargetUpdate updateSpec(WriteContext ctx, SpecId id, Supplier<Known> afterTheTarget, AuthorId author,
@@ -307,14 +310,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         if (canComplete && mark && !known.exists()) {
             Spec after = row.transitioned(SpecStatus.COMPLETED, now).ownedBy(nextOwner, now);
             long version = rows.saveSpec(after).version();
-            return new TargetUpdate(HistoryOp.TRANSITION, row.status().name(), SpecStatus.COMPLETED.name(), oldOwner,
-                    newOwner, version, before, known);
+            return new TargetUpdate(row.projectId(), HistoryOp.TRANSITION, row.status().name(),
+                    SpecStatus.COMPLETED.name(), oldOwner, newOwner, version, before, known);
         }
         Spec after = row.ownedBy(nextOwner, now);
         long version = rows.saveSpec(after).version();
         HistoryOp op = Objects.equals(oldOwner, newOwner) ? null : HistoryOp.EDIT;
-        return new TargetUpdate(op, row.status().name(), row.status().name(), oldOwner, newOwner, version, before,
-                known);
+        return new TargetUpdate(row.projectId(), op, row.status().name(), row.status().name(), oldOwner, newOwner,
+                version, before, known);
     }
 
     private TargetUpdate updateTask(WriteContext ctx, TaskId id, Supplier<Known> afterTheTarget, AuthorId author,
@@ -339,12 +342,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 row.idKey());
         long version = rows.saveTask(after).version();
         if (nextState != row.state()) {
-            return new TargetUpdate(HistoryOp.TRANSITION, row.state().name(), nextState.name(), oldOwner, newOwner,
-                    version, before, known);
+            return new TargetUpdate(row.projectId(), HistoryOp.TRANSITION, row.state().name(), nextState.name(),
+                    oldOwner, newOwner, version, before, known);
         }
         HistoryOp op = Objects.equals(oldOwner, newOwner) ? null : HistoryOp.EDIT;
-        return new TargetUpdate(op, row.state().name(), row.state().name(), oldOwner, newOwner, version, before,
-                known);
+        return new TargetUpdate(row.projectId(), op, row.state().name(), row.state().name(), oldOwner, newOwner,
+                version, before, known);
     }
 
     private record DeliverableWrite(long deliverableId, long historyId) {
@@ -353,7 +356,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     private DeliverableWrite insertDeliverable(WriteContext ctx, DeliverableTarget target, String targetId,
             String delivHistoryId, CodeValue kind, String deliverableRef, String location, String summary,
             String checkRef, CheckResult checkResult, Instant checkedAt, Evidence evidence, Instant now,
-            String attachment) {
+            String attachment, ProjectId projectId) {
         Deliverable row = Deliverable.record(ids.next(Counter.DELIVERABLE), target, targetId, kind, deliverableRef,
                 location, summary, checkRef, checkResult, checkedAt, attachment, ctx.author(), now);
         long deliverableId = inserted(() -> deliverables.insert(row), target.token() + " " + targetId).id();
@@ -368,7 +371,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 .with("check_result", null, name(checkResult));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.DELIVERABLE, delivHistoryId,
                 HistoryOp.CREATE, changes).withEvidence(evidence).withAttachment(attachment)
-                .withOwner(targetId));
+                .withOwner(targetId).withProject(projectId.value()));
         return new DeliverableWrite(deliverableId, historyId);
     }
 
@@ -389,12 +392,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
 
     private DeliverableWrite amendDeliverable(WriteContext ctx, Deliverable known, String delivHistoryId,
             String checkRef, CheckResult checkResult, Instant checkedAt, Evidence evidence, ChangeSet changes,
-            String attachment) {
+            String attachment, ProjectId projectId) {
         deliverables.update(known.withCheck(checkRef, checkResult, checkedAt));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.DELIVERABLE, delivHistoryId,
                 HistoryOp.EDIT, changes).withEvidence(evidence).withBefore(Snapshot.DeliverableRow.of(known))
                 .withAttachment(attachment)
-                .withOwner(known.targetId()));
+                .withOwner(known.targetId())
+                .withProject(projectId.value()));
         return new DeliverableWrite(known.id(), historyId);
     }
 

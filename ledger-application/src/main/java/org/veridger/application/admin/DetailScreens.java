@@ -106,7 +106,7 @@ public class DetailScreens {
      */
     private PageModel withStatusPanel(PageModel page, String entity, String id, StatusForm refused) {
         Map<String, Object> model = new LinkedHashMap<>(page.attributes());
-        model.put("statusChoices", transitions.choices(entity, id));
+        model.put("statusChoices", statusChoices(page, entity, id));
         model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
                 : UUID.randomUUID().toString());
         if (refused != null) {
@@ -114,6 +114,18 @@ public class DetailScreens {
             model.put("statusFormFailed", true);
         }
         return new PageModel(model, page.sessions());
+    }
+
+    private ItemStatusService.Choices statusChoices(PageModel page, String entity, String id) {
+        Object attr = page.attributes().get(entity);
+        return switch (attr) {
+            case DetailService.IssueDetail d -> transitions.choices(ISSUE, d.id(), d.status(), d.version(),
+                    !d.deliverables().isEmpty());
+            case DetailService.SpecDetail d -> transitions.choices(SPEC, d.id(), d.status(), d.version(), false);
+            case DetailService.TaskDetail d -> transitions.choices(TASK, d.id(), d.state(), d.version(), false);
+            case DetailService.CriterionDetail d -> transitions.choices(CRITERION, d.id(), d.state(), d.version(), false);
+            case null, default -> transitions.choices(entity, id);
+        };
     }
 
     private PageModel issueModel(String id) {

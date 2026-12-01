@@ -11,12 +11,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -201,48 +203,65 @@ public class HistoryQueryRepository {
     private static final String ATTACHMENT_IN_PROJECTS = """
             SELECT 1 FROM history h
             WHERE h.attachment_id = :attachmentId
-              AND EXISTS (
-              SELECT 1 FROM project granted WHERE granted.id IN (:projects)
-                AND granted.id = CASE h.entity
-                WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
-                WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
-                WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
-                WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
-                WHEN 'SPEC_TASK' THEN (
-                  SELECT p.project_id FROM spec p
-                  WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                    AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                    AND NOT EXISTS (
-                      SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                        AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
-                    )
+              AND (
+                h.project_id IN (:projects)
+                OR (
+                  h.project_id IS NULL
+                  AND EXISTS (
+                    SELECT 1 FROM project granted WHERE granted.id IN (:projects)
+                      AND granted.id = CASE h.entity
+                      WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
+                      WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
+                      WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
+                      WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
+                      WHEN 'SPEC_TASK' THEN CASE
+                        WHEN h.owner_key IS NOT NULL THEN (SELECT p.project_id FROM spec p WHERE p.id = h.owner_key)
+                        ELSE (
+                          SELECT p.project_id FROM spec p
+                          WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                            AND NOT EXISTS (
+                              SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                                AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                                AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                            )
+                        )
+                      END
+                      WHEN 'CRITERION_LINK' THEN CASE
+                        WHEN h.owner_key IS NOT NULL THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.owner_key)
+                        ELSE (
+                          SELECT p.project_id FROM milestone_criterion p
+                          WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
+                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
+                            AND NOT EXISTS (
+                              SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
+                                AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
+                                AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
+                            )
+                        )
+                      END
+                      ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
+                        SELECT p.project_id FROM issue p WHERE p.id = COALESCE(h.owner_key, %s)
+                      ) END
+                    END)
                 )
-                WHEN 'CRITERION_LINK' THEN (
-                  SELECT p.project_id FROM milestone_criterion p
-                  WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                    AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                    AND NOT EXISTS (
-                      SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                        AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                        AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
-                    )
-                )
-                ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
-                  SELECT p.project_id FROM issue p WHERE p.id = %s
-                ) END
-              END)
+              )
             ORDER BY h.id
             """.formatted(beforeFirstSeparator("h.entity_id"));
 
     /** Checks project access for attachments linked through non-deliverable history. */
     public boolean attachmentInProjects(String attachmentId, List<String> projectIds) {
-        if (projectIds.isEmpty()) {
+        if (projectIds == null || projectIds.isEmpty()) {
             return false;
         }
-        return !jdbc.sql(sqlBuilder.applyLimit(ATTACHMENT_IN_PROJECTS, "1"))
-                .param("attachmentId", attachmentId).param("projects", projectIds).query(Integer.class).list()
-                .isEmpty();
+        String limited = sqlBuilder.applyLimit(ATTACHMENT_IN_PROJECTS, "1");
+        for (List<String> chunk : InLists.chunks(projectIds)) {
+            if (!jdbc.sql(limited).param("attachmentId", attachmentId).param("projects", chunk)
+                    .query(Integer.class).list().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public record DeliverableAttachmentOrigin(String changes, String beforeData) {}
@@ -270,13 +289,18 @@ public class HistoryQueryRepository {
     }
 
     public Map<String, String> caseAttachments(List<String> caseKeys) {
-        if (caseKeys.isEmpty()) {
+        if (caseKeys == null || caseKeys.isEmpty()) {
             return Map.of();
         }
-        return jdbc.sql("SELECT entity_id, attachment_id FROM history WHERE entity = 'ISSUE_CASE' "
-                + "AND op = 'CREATE' AND attachment_id IS NOT NULL AND entity_id IN (:caseKeys)")
-                .param("caseKeys", caseKeys).query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
-                .list().stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Map<String, String> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(caseKeys)) {
+            jdbc.sql("SELECT entity_id, attachment_id FROM history WHERE entity = 'ISSUE_CASE' "
+                    + "AND op = 'CREATE' AND attachment_id IS NOT NULL AND entity_id IN (:caseKeys)")
+                    .param("caseKeys", chunk)
+                    .query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
+                    .list().forEach(entry -> out.put(entry.getKey(), entry.getValue()));
+        }
+        return Map.copyOf(out);
     }
 
     // Direct rows match the linked id. Composite rows belong to the longest matching id,
@@ -852,7 +876,13 @@ public class HistoryQueryRepository {
                 .query(Long.class).single();
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId) {
+    /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */
+    public boolean hasUnkeyedProjectRows() {
+        return !jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM history WHERE project_id IS NULL", "1"))
+                .query(Integer.class).list().isEmpty();
+    }
+
+    private void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId) {
         sql.append("FROM history h WHERE h.id > 0");
         if (!filter.ids().isEmpty()) {
             sql.append(" AND h.id IN (:ids)");
@@ -872,7 +902,12 @@ public class HistoryQueryRepository {
         if (projectVersionId != null) {
             sql.append(" AND ").append(IN_VERSION);
         } else if (filter.project() != null) {
-            sql.append(" AND ").append(inProjectFor(filter.entity()));
+            if (!hasUnkeyedProjectRows()) {
+                sql.append(" AND h.project_id = :project");
+            } else {
+                sql.append(" AND (h.project_id = :project OR (h.project_id IS NULL AND ")
+                        .append(inProjectFor(filter.entity())).append("))");
+            }
         }
         if (filter.op() != null) {
             sql.append(" AND h.op = :op");
@@ -1025,5 +1060,78 @@ public class HistoryQueryRepository {
                     .list().forEach(row -> out.putIfAbsent(row.getKey(), row.getValue()));
         }
         return out;
+    }
+
+    /** Lightweight transition metadata projection used by review-reversal checks without loading JSON blobs. */
+    public record TransitionMeta(long id, String fromState, String toState, String login, String sourceRef) {
+    }
+
+    /** Returns the latest {@code TRANSITION} history row for {@code (entity, entityId)} in descending id order. */
+    public Optional<TransitionMeta> latestTransition(HistoryEntity entity, String entityId) {
+        return jdbc.sql(sqlBuilder.applyLimit(
+                "SELECT id, from_state, to_state, login, source_ref FROM history "
+                        + "WHERE entity = :entity AND entity_id = :entityId AND op = 'TRANSITION' ORDER BY id DESC",
+                "1"))
+                .param("entity", entity.name())
+                .param("entityId", entityId)
+                .query((rs, n) -> new TransitionMeta(rs.getLong("id"), rs.getString("from_state"),
+                        rs.getString("to_state"), rs.getString("login"), rs.getString("source_ref")))
+                .optional();
+    }
+
+    /** Whether any history row for {@code (entity, entityId)} after {@code afterId} was written outside the reviewer channel. */
+    public boolean hasNonReviewerChangeAfter(HistoryEntity entity, String entityId, long afterId) {
+        return hasNonReviewerChangeAfter(entity, entityId, afterId, Channel.REVIEWER.login());
+    }
+
+    /** Whether any history row for {@code (entity, entityId)} after {@code afterId} has a login other than {@code reviewerLogin}. */
+    public boolean hasNonReviewerChangeAfter(HistoryEntity entity, String entityId, long afterId,
+            String reviewerLogin) {
+        return !jdbc.sql(sqlBuilder.applyLimit(
+                "SELECT 1 FROM history WHERE entity = :entity AND entity_id = :entityId AND id > :afterId "
+                        + "AND (login IS NULL OR login <> :reviewerLogin)",
+                "1"))
+                .param("entity", entity.name())
+                .param("entityId", entityId)
+                .param("afterId", afterId)
+                .param("reviewerLogin", reviewerLogin)
+                .query(Integer.class).list().isEmpty();
+    }
+
+    /**
+     * Whether any child history row of {@code childEntity} belonging to {@code ownerKey} (or matching {@code entityIds}
+     * when {@code owner_key IS NULL}) after {@code afterId} has a login other than {@code reviewerLogin}.
+     */
+    public boolean hasChildNonReviewerChangeAfter(HistoryEntity childEntity, String ownerKey,
+            Collection<String> entityIds, long afterId, String reviewerLogin) {
+        if (!jdbc.sql(sqlBuilder.applyLimit(
+                "SELECT 1 FROM history WHERE entity = :entity AND owner_key = :ownerKey AND id > :afterId "
+                        + "AND (login IS NULL OR login <> :reviewerLogin)",
+                "1"))
+                .param("entity", childEntity.name())
+                .param("ownerKey", ownerKey)
+                .param("afterId", afterId)
+                .param("reviewerLogin", reviewerLogin)
+                .query(Integer.class).list().isEmpty()) {
+            return true;
+        }
+        if (entityIds == null || entityIds.isEmpty()) {
+            return false;
+        }
+        String unkeyedSql = sqlBuilder.applyLimit(
+                "SELECT 1 FROM history WHERE entity = :entity AND owner_key IS NULL AND entity_id IN (:ids) "
+                        + "AND id > :afterId AND (login IS NULL OR login <> :reviewerLogin)",
+                "1");
+        for (List<String> chunk : InLists.chunks(entityIds)) {
+            if (!jdbc.sql(unkeyedSql)
+                    .param("entity", childEntity.name())
+                    .param("ids", chunk)
+                    .param("afterId", afterId)
+                    .param("reviewerLogin", reviewerLogin)
+                    .query(Integer.class).list().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

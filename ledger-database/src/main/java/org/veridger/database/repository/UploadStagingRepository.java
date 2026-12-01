@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -222,6 +223,21 @@ public class UploadStagingRepository {
     public boolean holdsStorageKey(StorageKey storageKey) {
         return jdbc.sql("SELECT COUNT(*) FROM upload_staging WHERE storage_key = ?")
                 .param(storageKey.hex()).query(Long.class).single() > 0;
+    }
+
+    /** Subset of {@code storageKeys} referenced by any {@code upload_staging} row. */
+    public Set<StorageKey> heldStorageKeys(Collection<StorageKey> storageKeys) {
+        if (storageKeys == null || storageKeys.isEmpty()) {
+            return Set.of();
+        }
+        Set<StorageKey> found = new LinkedHashSet<>();
+        for (List<String> chunk : InLists.chunks(storageKeys.stream().map(StorageKey::hex).toList())) {
+            jdbc.sql("SELECT storage_key FROM upload_staging WHERE storage_key IN (:keys)")
+                    .param("keys", chunk)
+                    .query((rs, rowNum) -> StorageKey.of(rs.getString("storage_key")))
+                    .list().forEach(found::add);
+        }
+        return Set.copyOf(found);
     }
 
     public List<UploadStaging> expired(Instant now, int limit) {

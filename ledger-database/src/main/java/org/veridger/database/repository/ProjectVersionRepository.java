@@ -53,18 +53,24 @@ public class ProjectVersionRepository {
     }
 
     public Map<String, List<String>> namesForItems(String project, HistoryEntity kind, List<String> ids) {
-        if (ids.isEmpty()) {
+        if (ids == null || ids.isEmpty()) {
             return Map.of();
         }
-        return jdbc.sql("""
-                SELECT ipv.item_id, pv.name FROM project_version pv
-                JOIN project_version_item ipv ON ipv.project_id = pv.project_id AND ipv.version_id = pv.id
-                WHERE ipv.project_id = :project AND ipv.item_kind = :kind AND ipv.item_id IN (:ids)
-                ORDER BY pv.name
-                """).param("project", project).param("kind", kind.token()).param("ids", ids)
-                .query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2))).list().stream()
-                .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue,
-                        Collectors.toList())));
+        Map<String, List<String>> out = new HashMap<>();
+        String kindToken = kind.token();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("""
+                    SELECT ipv.item_id, pv.name FROM project_version pv
+                    JOIN project_version_item ipv ON ipv.project_id = pv.project_id AND ipv.version_id = pv.id
+                    WHERE ipv.project_id = :project AND ipv.item_kind = :kind AND ipv.item_id IN (:ids)
+                    ORDER BY pv.name
+                    """).param("project", project).param("kind", kindToken).param("ids", chunk)
+                    .query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
+                    .list().forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
+                            .add(entry.getValue()));
+        }
+        return out.entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
     }
 
     /**

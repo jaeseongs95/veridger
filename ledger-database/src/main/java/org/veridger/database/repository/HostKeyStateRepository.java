@@ -32,7 +32,7 @@ public class HostKeyStateRepository {
      * fingerprint column is under a unique constraint, and a revoked key is not found.
      */
     public Optional<HostKey> findLiveByFingerprint(String fingerprint) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE fingerprint = :fingerprint AND revoked_at IS NULL")
+        return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE fingerprint_key = :fingerprint AND revoked_at IS NULL")
                 .param("fingerprint", fingerprint)
                 .query((rs, n) -> read(rs))
                 .list().stream().findFirst();
@@ -40,7 +40,7 @@ public class HostKeyStateRepository {
 
     /** The live key with this label, if any. */
     public Optional<HostKey> findLiveByLabel(String label) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE label = :label AND revoked_at IS NULL")
+        return jdbc.sql("SELECT " + COLUMNS + " FROM host_key WHERE label_key = :label AND revoked_at IS NULL")
                 .param("label", label)
                 .query((rs, n) -> read(rs))
                 .list().stream().findFirst();

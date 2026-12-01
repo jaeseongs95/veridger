@@ -131,8 +131,10 @@ public class GrantScreens {
         SessionPage page = grants.sessionPage(query, narrowing.cursor(), narrowing.limit());
         List<String> authors = page.sessions().stream().map(LedgerSession::author).toList();
         List<LedgerSession> sessions = pageSessions.of(Stream.concat(authors.stream(), Stream.ofNullable(formAuthor)));
+        int matchingCount = (narrowing.cursor() == null || narrowing.cursor().isBlank()) && page.nextCursor() == null
+                ? page.sessions().size() : grants.countSessions(query);
         return new Access(choice, projectNames, page, grants.liveOf(authors), grants.sessionCountsByHost(),
-                grants.countSessions(query), grants.activeScopeCount(), sessions);
+                matchingCount, grants.activeScopeCount(), sessions);
     }
 
     private static Map<String, String> projectNames(List<ProjectView> projects) {
