@@ -237,7 +237,10 @@ class InstallScriptsTest {
                 "SHA256SUMS", "backup-", "rollback", "/healthz", "ROLLED_BACK", "SUCCEEDED");
         assertThat(String.join("\n", shCodeLines(UPD_SH))).doesNotContain("chown", "--ignore-missing");
         assertThat(cmd).contains("ReparsePoint", "Get-FileHash", "SHA256SUMS", "UTF8Encoding", "backup-",
-                "https://github.com/", "/healthz", "ROLLED_BACK", "SUCCEEDED");
+                "https://github.com/", "/healthz", "ROLLED_BACK", "SUCCEEDED",
+                "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"",
+                "Missing pinned Java configuration (.updater-java)", "IsPathRooted($java)")
+                .doesNotContain("'java.exe'");
     }
 
     @Test
