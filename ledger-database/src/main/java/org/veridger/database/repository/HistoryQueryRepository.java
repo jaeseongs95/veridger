@@ -5,9 +5,13 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
@@ -151,7 +155,8 @@ public class HistoryQueryRepository {
     private static final String TASK_DIRECT = "h.entity_id IN (SELECT t.id FROM task t WHERE t.project_id = :project)";
     private static final String CRITERION_DIRECT = "h.entity_id IN (SELECT c.id FROM milestone_criterion c "
             + "WHERE c.project_id = :project)";
-    private static final String ISSUE_CHILD = issueOfInProject(beforeFirstSeparator("h.entity_id"));
+    private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
+            issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
             ownedInProject("spec", HistoryQueryRepository::childOf));
     private static final String CRITERION_CHILD = ownedByStoredOwner("milestone_criterion",
@@ -168,7 +173,8 @@ public class HistoryQueryRepository {
      * a deliverable of another entity and stays.
      */
     private static final String DELIVERABLE_IN_PROJECT = "("
-            + deliverableOf("'issue:'", issueOfInProject(afterPrefixBeforeAt("h.entity_id", 6))) + " "
+            + deliverableOf("'issue:'", ownedByStoredOwner("issue", issueOfInProject(afterPrefixBeforeAt("h.entity_id", 6))))
+            + " "
             + "OR " + ISSUE_CHILD + " "
             + "OR " + deliverableOf("'spec:'", ownedByStoredOwner("spec",
                     ownedInProject("spec", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'SPEC'", "'spec:'")))) + " "
@@ -486,15 +492,254 @@ public class HistoryQueryRepository {
             + " JOIN project_version pv ON pv.project_id = ref.project_id AND pv.id = ref.version_id"
             + " WHERE h.id IN (:ids) ORDER BY h.id, pv.name";
 
+    /**
+     * Resolved project IDs and assigned version names for a page of history rows, keyed by {@code history.id}.
+     */
+    public record PageMeta(Map<Long, String> projects, Map<Long, List<String>> versions) {
+        public static final PageMeta EMPTY = new PageMeta(Map.of(), Map.of());
+    }
+
+    private record HistoryMetaRow(long id, HistoryEntity entity, String entityId, String ownerKey) {}
+
+    private record OwnerTarget(HistoryEntity kind, String itemId) {}
+
+    private static final String LEGACY_SPEC_TASK_PROJECT = "SELECT p.project_id FROM spec p WHERE "
+            + childOf("p") + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
+            + childOf("q") + ")";
+    private static final String LEGACY_CRITERION_LINK_PROJECT = "SELECT p.project_id FROM milestone_criterion p WHERE "
+            + childOf("p")
+            + " AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
+            + childOf("q") + ")";
+    private static final String LEGACY_DELIVERABLE_SPEC_PROJECT = "SELECT p.project_id FROM spec p WHERE "
+            + deliverableKeyOf("p.id", "dvp", "'SPEC'", "'spec:'")
+            + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
+            + deliverableKeyOf("q.id", "dvq", "'SPEC'", "'spec:'") + ")";
+    private static final String LEGACY_DELIVERABLE_TASK_PROJECT = "SELECT p.project_id FROM task p WHERE "
+            + deliverableKeyOf("p.id", "dvp", "'TASK'", "'task:'")
+            + " AND NOT EXISTS (SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
+            + deliverableKeyOf("q.id", "dvq", "'TASK'", "'task:'") + ")";
+    private static final String LEGACY_PROJECTS = "SELECT h.id, CASE "
+            + "WHEN h.entity = 'SPEC_TASK' THEN (" + LEGACY_SPEC_TASK_PROJECT + ") "
+            + "WHEN h.entity = 'CRITERION_LINK' THEN (" + LEGACY_CRITERION_LINK_PROJECT + ") "
+            + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' THEN ("
+            + LEGACY_DELIVERABLE_SPEC_PROJECT + ") "
+            + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' THEN ("
+            + LEGACY_DELIVERABLE_TASK_PROJECT + ") "
+            + "END AS project_id FROM history h WHERE h.id IN (:ids)";
+
     /** Current versions of a page of history targets, including the owners of related records. */
     public Map<Long, List<String>> projectVersions(List<Long> historyIds) {
-        if (historyIds.isEmpty()) {
-            return Map.of();
+        return pageMeta(historyIds).versions();
+    }
+
+    /**
+     * Resolves both the owning project ID and current versions for a page of history rows via indexed primary-key and
+     * {@code ix_version_item_by_item} batch lookups, falling back to legacy prefix SQL only for rows without {@code owner_key}.
+     */
+    public PageMeta pageMeta(List<Long> historyIds) {
+        if (historyIds == null || historyIds.isEmpty()) {
+            return PageMeta.EMPTY;
         }
-        return jdbc.sql(PROJECT_VERSIONS).param("ids", historyIds)
-                .query((rs, row) -> Map.entry(rs.getLong(1), rs.getString(2))).list().stream()
-                .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue,
-                        Collectors.toList())));
+        List<HistoryMetaRow> rows = loadMetaRows(historyIds);
+        if (rows.isEmpty()) {
+            return PageMeta.EMPTY;
+        }
+        Map<HistoryMetaRow, OwnerTarget> directTargets = new HashMap<>();
+        Map<HistoryEntity, Set<String>> idsByKind = new EnumMap<>(HistoryEntity.class);
+        List<Long> legacyIds = new ArrayList<>();
+        for (HistoryMetaRow row : rows) {
+            OwnerTarget target = resolveOwnerTarget(row);
+            if (target == null) {
+                if (isLegacyOwnerFallback(row)) {
+                    legacyIds.add(row.id());
+                }
+            } else {
+                directTargets.put(row, target);
+                idsByKind.computeIfAbsent(target.kind(), ignored -> new LinkedHashSet<>()).add(target.itemId());
+            }
+        }
+        Map<Long, String> projects = new HashMap<>();
+        Map<Long, List<String>> versions = new HashMap<>();
+        resolveDirectMeta(directTargets, idsByKind, projects, versions);
+        resolveLegacyMeta(legacyIds, projects, versions);
+        return new PageMeta(Map.copyOf(projects), versions.entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue()))));
+    }
+
+    private List<HistoryMetaRow> loadMetaRows(List<Long> historyIds) {
+        List<HistoryMetaRow> out = new ArrayList<>();
+        for (List<Long> chunk : InLists.chunks(historyIds)) {
+            out.addAll(jdbc.sql("SELECT id, entity, entity_id, owner_key FROM history WHERE id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, n) -> new HistoryMetaRow(rs.getLong(1), HistoryEntity.valueOf(rs.getString(2)),
+                            rs.getString(3), rs.getString(4)))
+                    .list());
+        }
+        return out;
+    }
+
+    private void resolveDirectMeta(Map<HistoryMetaRow, OwnerTarget> directTargets,
+            Map<HistoryEntity, Set<String>> idsByKind, Map<Long, String> projectsOut,
+            Map<Long, List<String>> versionsOut) {
+        if (idsByKind.isEmpty()) {
+            return;
+        }
+        Map<HistoryEntity, Map<String, String>> kindProjects = new EnumMap<>(HistoryEntity.class);
+        Map<HistoryEntity, Map<String, List<String>>> kindVersions = new EnumMap<>(HistoryEntity.class);
+        for (var entry : idsByKind.entrySet()) {
+            HistoryEntity kind = entry.getKey();
+            Map<String, String> itemToProject = resolveItemProjects(kind, entry.getValue());
+            if (!itemToProject.isEmpty()) {
+                kindProjects.put(kind, itemToProject);
+                kindVersions.put(kind, resolveItemVersions(kind, itemToProject));
+            }
+        }
+        for (var entry : directTargets.entrySet()) {
+            HistoryMetaRow row = entry.getKey();
+            OwnerTarget target = entry.getValue();
+            Map<String, String> itemToProject = kindProjects.get(target.kind());
+            if (itemToProject == null) {
+                continue;
+            }
+            String projectId = itemToProject.get(target.itemId());
+            if (projectId == null) {
+                continue;
+            }
+            projectsOut.put(row.id(), projectId);
+            List<String> rowVersions = kindVersions.getOrDefault(target.kind(), Map.of()).get(target.itemId());
+            if (rowVersions != null && !rowVersions.isEmpty()) {
+                versionsOut.put(row.id(), rowVersions);
+            }
+        }
+    }
+
+    private void resolveLegacyMeta(List<Long> legacyIds, Map<Long, String> projectsOut,
+            Map<Long, List<String>> versionsOut) {
+        if (legacyIds.isEmpty()) {
+            return;
+        }
+        for (List<Long> chunk : InLists.chunks(legacyIds)) {
+            jdbc.sql(LEGACY_PROJECTS).param("ids", chunk)
+                    .query((rs, n) -> Map.entry(rs.getLong(1), Objects.requireNonNullElse(rs.getString(2), "")))
+                    .list().forEach(e -> {
+                        if (!e.getValue().isEmpty()) {
+                            projectsOut.put(e.getKey(), e.getValue());
+                        }
+                    });
+            jdbc.sql(PROJECT_VERSIONS).param("ids", chunk)
+                    .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2)))
+                    .list().forEach(e -> versionsOut.computeIfAbsent(e.getKey(), ignored -> new ArrayList<>())
+                            .add(e.getValue()));
+        }
+    }
+
+    private Map<String, String> resolveItemProjects(HistoryEntity kind, Collection<String> itemIds) {
+        String sql = switch (kind) {
+            case ISSUE -> "SELECT id, project_id FROM issue WHERE id IN (:ids)";
+            case SPEC -> "SELECT id, project_id FROM spec WHERE id IN (:ids)";
+            case TASK -> "SELECT id, project_id FROM task WHERE id IN (:ids)";
+            case CRITERION -> "SELECT id, project_id FROM milestone_criterion WHERE id IN (:ids)";
+            default -> throw new IllegalArgumentException("Unsupported owner kind: " + kind);
+        };
+        Map<String, String> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(itemIds)) {
+            jdbc.sql(sql).param("ids", chunk)
+                    .query((rs, n) -> Map.entry(rs.getString(1), rs.getString(2)))
+                    .list().forEach(e -> out.put(e.getKey(), e.getValue()));
+        }
+        return out;
+    }
+
+    private Map<String, List<String>> resolveItemVersions(HistoryEntity kind, Map<String, String> itemToProject) {
+        Set<String> projects = new LinkedHashSet<>(itemToProject.values());
+        Map<String, List<String>> versionsByItem = new HashMap<>();
+        String kindToken = kind.token();
+        for (List<String> projectChunk : InLists.chunks(projects)) {
+            for (List<String> itemChunk : InLists.chunks(itemToProject.keySet())) {
+                jdbc.sql("""
+                        SELECT DISTINCT ref.project_id, ref.item_id, pv.name
+                        FROM project_version_item ref
+                        JOIN project_version pv ON pv.project_id = ref.project_id AND pv.id = ref.version_id
+                        WHERE ref.project_id IN (:projects) AND ref.item_kind = :kind AND ref.item_id IN (:ids)
+                        ORDER BY pv.name
+                        """)
+                        .param("projects", projectChunk)
+                        .param("kind", kindToken)
+                        .param("ids", itemChunk)
+                        .query((rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3) })
+                        .list().forEach(r -> {
+                            String refProject = (String) r[0];
+                            String itemId = (String) r[1];
+                            String versionName = (String) r[2];
+                            if (Objects.equals(refProject, itemToProject.get(itemId))) {
+                                List<String> names = versionsByItem.computeIfAbsent(itemId, ignored -> new ArrayList<>());
+                                if (!names.contains(versionName)) {
+                                    names.add(versionName);
+                                }
+                            }
+                        });
+            }
+        }
+        return versionsByItem;
+    }
+
+    private static OwnerTarget resolveOwnerTarget(HistoryMetaRow row) {
+        return switch (row.entity()) {
+            case ISSUE, SPEC, TASK, CRITERION -> new OwnerTarget(row.entity(), row.entityId());
+            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC -> issueTarget(
+                    row.ownerKey() != null ? row.ownerKey() : beforeFirstSeparatorText(row.entityId()));
+            case SPEC_TASK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.SPEC, row.ownerKey());
+            case CRITERION_LINK ->
+                row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
+            case DELIVERABLE -> resolveDeliverableTarget(row);
+        };
+    }
+
+    private static OwnerTarget resolveDeliverableTarget(HistoryMetaRow row) {
+        String key = row.entityId();
+        if (key.startsWith("spec:")) {
+            return row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.SPEC, row.ownerKey());
+        }
+        if (key.startsWith("task:")) {
+            return row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.TASK, row.ownerKey());
+        }
+        if (key.startsWith("issue:")) {
+            return issueTarget(row.ownerKey() != null ? row.ownerKey() : afterPrefixBeforeAtText(key, 6));
+        }
+        return issueTarget(row.ownerKey() != null ? row.ownerKey() : beforeFirstSeparatorText(key));
+    }
+
+    private static OwnerTarget issueTarget(String issueId) {
+        return issueId.isEmpty() ? null : new OwnerTarget(HistoryEntity.ISSUE, issueId);
+    }
+
+    private static boolean isLegacyOwnerFallback(HistoryMetaRow row) {
+        if (row.ownerKey() != null) {
+            return false;
+        }
+        return switch (row.entity()) {
+            case SPEC_TASK, CRITERION_LINK -> true;
+            case DELIVERABLE -> row.entityId().startsWith("spec:") || row.entityId().startsWith("task:");
+            default -> false;
+        };
+    }
+
+    private static String beforeFirstSeparatorText(String key) {
+        int at = key.indexOf('@');
+        int bar = key.indexOf('|');
+        if (at < 0 && bar < 0) {
+            return "";
+        }
+        int end = (at >= 0 && bar >= 0) ? Math.min(at, bar) : Math.max(at, bar);
+        return key.substring(0, end);
+    }
+
+    private static String afterPrefixBeforeAtText(String key, int prefixLength) {
+        if (key.length() <= prefixLength) {
+            return "";
+        }
+        int at = key.indexOf('@', prefixLength);
+        return at < 0 ? "" : key.substring(prefixLength, at);
     }
 
     /** Narrows the project ownership predicate to the single requested entity branch when {@code entity} is fixed. */

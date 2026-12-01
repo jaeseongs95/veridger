@@ -67,6 +67,7 @@
       <thead>
         <tr>
           <th scope="col" th:text="#{col.id}">ID</th>
+          <th scope="col" th:text="#{common.project}">Project</th>
           <th scope="col" th:text="#{history.target}">Target</th>
           <th scope="col" class="version-col" th:title="#{history.version.help}" th:text="#{versions.column}">Version</th>
           <th scope="col" th:text="#{history.op}">Operation</th>
@@ -79,10 +80,15 @@
       </thead>
       <tbody>
         <th:block th:each="h : ${page.items()}">
-          <tr th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId())}">
+          <tr th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId())}, pid=${itemProjects[h.id()]}">
             <td class="num cell-nowrap">
               <a th:if="${targetHref != null}" th:href="@{${targetHref}}" th:text="${h.id()}">1</a>
               <span th:unless="${targetHref != null}" th:text="${h.id()}">1</span>
+            </td>
+            <td class="cell-project">
+              <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
+                 th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
+              <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
             <td>
               <span class="cell-target">

@@ -1164,12 +1164,17 @@ form.list-filters {
 .criteria-table th:nth-child(n+8) { width: 11%; }
 
 .history-table th:nth-child(1) { width: 4rem; }
-.history-table th:nth-child(2) { width: 15%; }
-.history-table th:nth-child(4) { width: 5rem; }
-.history-table th:nth-child(5) { width: 11rem; }
+.history-table th:nth-child(2) { width: 10%; }
+.history-table th:nth-child(3) { width: 11%; }
+.history-table th:nth-child(5) { width: 5rem; }
 .history-table th:nth-child(6) { width: 10rem; }
-.history-table th:nth-child(7) { width: 12%; }
-.history-table th:nth-child(9) { width: 8rem; }
+.history-table th:nth-child(7) { width: 9rem; }
+.history-table th:nth-child(8) { width: 10%; }
+.history-table th:nth-child(10) { width: 8rem; }
+
+.history-table .cell-project {
+  overflow-wrap: anywhere;
+}
 
 .history-table .cell-target {
   display: flex;
