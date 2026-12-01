@@ -3623,9 +3623,106 @@ main h1[tabindex="-1"]:focus {
 }
 
 .projects-table { table-layout: fixed; }
-.projects-table th:nth-child(1) { width: 18%; }
-.projects-table th:nth-child(2) { width: 25%; }
-.projects-table th:nth-child(4) { width: 10rem; }
+.projects-table th:nth-child(1) { width: 17%; }
+.projects-table th:nth-child(2) { width: 21%; }
+.projects-table th:nth-child(3) { width: 10.5rem; }
+.projects-table th:nth-child(5) { width: 10rem; }
+
+.toggle-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  user-select: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.toggle-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  margin: 0;
+}
+
+.toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 2.5rem;
+  height: 1.4rem;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--border-strong, var(--border-default));
+  border: 1px solid var(--border-default);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+  flex-shrink: 0;
+}
+
+.toggle-thumb {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transform: translateX(0);
+  transition: transform 0.18s ease;
+}
+
+.toggle-input:checked + .toggle-track,
+.toggle-track.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.toggle-input:checked + .toggle-track .toggle-thumb,
+.toggle-track.is-on .toggle-thumb {
+  transform: translateX(1.05rem);
+}
+
+.toggle-input:focus-visible + .toggle-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.toggle-track-sm {
+  width: 2rem;
+  height: 1.15rem;
+}
+
+.toggle-track-sm .toggle-thumb {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.toggle-track-sm.is-on .toggle-thumb {
+  transform: translateX(0.85rem);
+}
+
+.project-active-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.project-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.2rem 0.4rem;
+}
+
+.project-row-inactive {
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle-track,
+  .toggle-thumb {
+    transition: none;
+  }
+}
 
 .project-name-link,
 .project-description {
@@ -3701,7 +3798,7 @@ main h1[tabindex="-1"]:focus {
 
 @media (max-width: 540px) {
   .projects-table :is(th, td) { padding-inline: var(--space-2); }
-  .projects-table th:nth-child(4) { width: 5.5rem; }
+  .projects-table th:nth-child(5) { width: 5.5rem; }
 }
 
 .version-readiness-grid {

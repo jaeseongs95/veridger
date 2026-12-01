@@ -162,16 +162,46 @@ class ConsoleScreensTest {
 
         PageModel page = screens.page();
 
-        assertThat(page.attributes()).containsOnlyKeys("projects");
+        assertThat(page.attributes()).containsOnlyKeys("projects", "activeProjectCount", "inactiveProjectCount");
         assertThat(page.sessions()).isNull();
         assertThatThrownBy(() -> screens.add(addCommand, TestOwners.OWNER, add)).isInstanceOf(LedgerException.class);
         assertThatThrownBy(() -> screens.rename(renameCommand, TestOwners.OWNER, rename))
                 .isInstanceOf(LedgerException.class);
         assertThatThrownBy(() -> screens.edit(editCommand, TestOwners.OWNER, edit)).isInstanceOf(LedgerException.class);
+        Registered<PageModel> activeFailure = new Registered<>();
+        assertThatThrownBy(() -> screens.setActive(
+                new org.veridger.application.admin.ProjectService.ActiveCommand(s.projectId(), false, null),
+                TestOwners.OWNER, activeFailure)).isInstanceOf(LedgerException.class);
+        assertThat(activeFailure.shown()).isEqualTo(1);
+        assertThat(activeFailure.read().attributes()).containsKeys("projects", "activeProjectCount",
+                "inactiveProjectCount");
         assertThat(add.read().attributes()).containsKeys("projects").containsEntry("projectForm", addCommand);
         assertThat(edit.read().attributes()).containsKeys("projects").containsEntry("editForm", editCommand);
         assertThat(rename.read().attributes().get("editForm")).isEqualTo(new EditCommand(s.projectId(), "New name",
                 project.title(), null));
+    }
+
+    @Test
+    @DisplayName("ChoiceLists prefers active projects before inactive projects when choosing the default project")
+    void choiceListsPrefersActiveProject(Scenario s) {
+        ProjectService projectService = s.bean(ProjectService.class);
+        ChoiceLists choices = s.bean(ChoiceLists.class);
+        String unique = Long.toString(System.nanoTime());
+        String inactiveId = "aaa-inactive-" + unique;
+        String activeId = "zzz-active-" + unique;
+        var inactiveProj = projectService.add(
+                new ProjectCommand(inactiveId, "AAAA" + unique.substring(Math.max(0, unique.length() - 6)), "Inactive"),
+                TestOwners.OWNER);
+        projectService.add(
+                new ProjectCommand(activeId, "ZZZZ" + unique.substring(Math.max(0, unique.length() - 6)), "Active"),
+                TestOwners.OWNER);
+        projectService.setActive(new org.veridger.application.admin.ProjectService.ActiveCommand(
+                inactiveId, false, inactiveProj.version()), TestOwners.OWNER);
+
+        ChoiceLists.ProjectChoice selected = choices.project(null);
+        List<String> orderedIds = selected.projects().stream().map(ProjectView::id).toList();
+        assertThat(orderedIds.indexOf(activeId)).isLessThan(orderedIds.indexOf(inactiveId));
+        assertThat(selected.selected()).isNotEqualTo(inactiveId);
     }
 
     @Test

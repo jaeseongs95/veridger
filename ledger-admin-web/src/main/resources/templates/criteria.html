@@ -31,7 +31,9 @@
           <select id="project" name="project" data-version-source>
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
                     th:text="${choice.selected()}" selected>Project</option>
-            <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}" th:selected="${p.id() == choice.selected()}">p1</option>
+            <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
+                    th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
+                    th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
         <div th:replace="~{fragments :: versionFilter(${choice.selected()}, ${filter.projectVersion()})}"></div>

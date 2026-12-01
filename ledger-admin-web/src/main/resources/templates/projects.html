@@ -14,7 +14,7 @@
     </div>
   </div>
 
-  <!-- Search toolbar -->
+  <!-- Search & usage filter toolbar -->
   <div th:if="${!#lists.isEmpty(projects)}" class="list-toolbar" data-table-search-bar="project-rows">
     <div class="list-toolbar-main">
       <div class="search-box">
@@ -27,8 +27,15 @@
                th:placeholder="#{projects.search.placeholder}"
                placeholder="Search by project ID, name, or description...">
       </div>
+      <label class="toggle-switch project-active-filter" for="project-active-only">
+        <input id="project-active-only" class="toggle-input" type="checkbox" role="switch"
+               data-project-active-filter="project-rows" checked>
+        <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+        <span class="toggle-label" th:text="#{projects.filter.activeOnly}">Active only</span>
+      </label>
     </div>
     <div class="toolbar-meta">
+      <span class="muted" th:text="#{projects.usageSummary(${activeProjectCount}, ${inactiveProjectCount})}">Active 0 · Inactive 0</span>
       <span data-search-count="project-rows"
             th:attr="data-count-pattern=#{common.showingCount}"
             th:text="#{common.showingCount(${#lists.size(projects)}, ${#lists.size(projects)})}">Showing 0 of 0</span>
@@ -43,22 +50,39 @@
         <tr>
           <th scope="col" th:text="#{col.id}">ID</th>
           <th scope="col" th:text="#{projects.name}">Project name</th>
+          <th scope="col" th:text="#{projects.status}">Usage status</th>
           <th scope="col" th:text="#{projects.description}">Project description</th>
           <th scope="col" th:text="#{projects.open}">Quick links</th>
         </tr>
       </thead>
       <tbody id="project-rows">
         <tr th:each="p : ${projects}" data-search-item
-            th:attr="data-search-text=${p.id() + ' ' + p.displayName() + ' ' + p.code() + ' ' + p.title()}">
+            th:classappend="${!p.active()} ? 'project-row-inactive'"
+            th:attr="data-search-text=${p.id() + ' ' + p.displayName() + ' ' + p.code() + ' ' + p.title()},data-project-active=${p.active()}">
           <td class="code" th:text="${p.id()}">p1</td>
           <td>
             <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
+          </td>
+          <td class="project-status-cell">
+            <form method="post" th:action="@{/projects/active}" class="project-active-form">
+              <input type="hidden" name="id" th:value="${p.id()}">
+              <input type="hidden" name="version" th:value="${p.version()}">
+              <input type="hidden" name="active" th:value="${!p.active()}">
+              <button type="submit" class="ghost btn-sm project-toggle-btn"
+                      th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate},aria-label=${p.displayName()} + ' ' + (${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate})">
+                <span th:class="'toggle-track toggle-track-sm' + (${p.active()} ? ' is-on' : '')" aria-hidden="true">
+                  <span class="toggle-thumb"></span>
+                </span>
+                <span th:class="${p.active()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                      th:text="${p.active()} ? #{projects.active} : #{projects.inactive}">Active</span>
+              </button>
+            </form>
           </td>
           <td class="project-description" th:text="${p.title()}">Title</td>
           <td class="cell-actions">
             <div class="project-actions">
               <button type="button" class="secondary btn-sm" data-modal-open="modal-project-edit"
-                      th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-version=${p.version()}"
+                      th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()}"
                       th:text="#{projects.action.edit}">Edit</button>
               <details class="disclosure project-links">
                 <summary class="button secondary btn-sm" th:text="#{projects.open}">Quick links</summary>
@@ -198,6 +222,15 @@
                     th:text="${editForm != null ? editForm.title() : ''}"></textarea>
           <p th:if="${editErrors != null and editErrors.containsKey('title')}" id="edit-project-description-error"
              class="field-error" th:text="${editErrors.get('title')}">Not valid.</p>
+        </div>
+        <div class="form-field">
+          <label for="edit-project-active" th:text="#{projects.status}">Usage status</label>
+          <select id="edit-project-active" name="active">
+            <option value="true" th:selected="${editForm == null or editForm.active() == null or editForm.active()}"
+                    th:text="#{projects.active}">Active</option>
+            <option value="false" th:selected="${editForm != null and editForm.active() != null and !editForm.active()}"
+                    th:text="#{projects.inactive}">Inactive</option>
+          </select>
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">

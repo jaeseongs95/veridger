@@ -213,7 +213,9 @@ class SchemaMigratorTest {
                 succeeded(25, 1, "V25__attachment_manifest_limit.sql", resource("db/V25__attachment_manifest_limit.sql"), T0),
                 succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0),
                 succeeded(27, 1, "V27__upload_quota_counters.sql", resource("db/V27__upload_quota_counters.sql"), T0),
-                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0)));
+                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0),
+                succeeded(29, 1, "V29__project_active_and_history_index.sql",
+                        resource("db/V29__project_active_and_history_index.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("project_version")).isTrue();
