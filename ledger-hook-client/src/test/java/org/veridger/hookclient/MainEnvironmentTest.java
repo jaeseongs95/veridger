@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hookclient;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.files.ProcessAccount;
+
+/** Process-environment and CLI entry-point error contract tests for {@link Main}. */
+class MainEnvironmentTest {
+
+    @Test
+    @DisplayName("Main environment populates home, process account, java executable, temp folder, and client code location")
+    void environmentPopulatesExpectedFields() throws URISyntaxException {
+        ClientEnvironment env = Main.environment();
+
+        assertThat(env.userHome()).isNotBlank();
+        assertThat(Path.of(env.userHome())).isAbsolute();
+        assertThat(env.userName()).isEqualTo(ProcessAccount.name().orElse(""));
+        assertThat(env.java()).isAbsolute();
+        assertThat(env.temporary()).isAbsolute();
+        assertThat(env.clientJar()).isAbsolute();
+    }
+
+    @Test
+    @DisplayName("Main process exits with code 2 and writes availability error to stderr when resident jar is absent beside client location")
+    void mainSubprocessExitsTwoWhenResidentJarMissing() throws IOException, InterruptedException, URISyntaxException {
+        ClientEnvironment env = Main.environment();
+        Process child = new ProcessBuilder(
+                env.java().toString(),
+                "-XX:+UseSerialGC",
+                "-Xmx64m",
+                "-cp", System.getProperty("java.class.path"),
+                Main.class.getName(),
+                "stop")
+                .start();
+        try {
+            child.getOutputStream().close();
+            byte[] stdout = child.getInputStream().readAllBytes();
+            byte[] stderr = child.getErrorStream().readAllBytes();
+            assertThat(child.waitFor(20, TimeUnit.SECONDS)).isTrue();
+            assertThat(child.exitValue()).isEqualTo(2);
+            assertThat(stdout).isEmpty();
+            String errText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(stderr)).toString();
+            assertThat(errText).startsWith("ledger: the hook program is not available: ").endsWith("\n");
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+}

@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.read;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.read.AttentionService.BoundedCount;
+import org.veridger.application.read.AttentionService.HydratedItem;
+import org.veridger.application.read.ListService.CriteriaQuery;
+import org.veridger.application.read.ListService.CriterionItem;
+import org.veridger.application.read.ListService.CriterionLinkCounts;
+import org.veridger.application.read.ListService.IssueItem;
+import org.veridger.application.read.ListService.IssuesQuery;
+import org.veridger.application.read.ListService.MilestoneRollup;
+import org.veridger.application.read.ListService.SpecItem;
+import org.veridger.application.read.ListService.SpecsQuery;
+import org.veridger.application.read.ListService.TaskItem;
+import org.veridger.application.read.ListService.TasksQuery;
+import org.veridger.application.read.SearchService.Hit;
+import org.veridger.application.read.SearchService.SearchQuery;
+import org.veridger.application.read.StatsService.DayCount;
+import org.veridger.application.read.StatsService.Stats;
+import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.database.repository.AttentionQueryRepository;
+import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.CriterionQueryRepository;
+import org.veridger.database.repository.DateQuery;
+import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.EntityLookupRepository.AttentionDetailRow;
+import org.veridger.database.repository.IssueQueryRepository;
+import org.veridger.database.repository.IssueSummary;
+import org.veridger.database.repository.KeysetPage;
+import org.veridger.database.repository.KeywordMatch;
+import org.veridger.database.repository.ProjectVersionRepository;
+import org.veridger.database.repository.SearchQueryRepository;
+import org.veridger.database.repository.SpecQueryRepository;
+import org.veridger.database.repository.SpecSummary;
+import org.veridger.database.repository.StatsQueryRepository;
+import org.veridger.database.repository.TaskQueryRepository;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CodeCatalog;
+import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.CriterionId;
+import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.PageCursor;
+import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.SpecId;
+import org.veridger.domain.value.TaskId;
+
+/**
+ * Branch and boundary unit tests for {@link ListService}, {@link SearchService}, {@link StatsService},
+ * and {@link AttentionService}.
+ */
+class ReadServicesBranchTest {
+
+    private static final Instant T1 = Instant.parse("2026-11-05T10:00:00Z");
+    private static final Instant T2 = Instant.parse("2026-11-05T11:00:00Z");
+
+    @Test
+    @DisplayName("ListService covers version filters, countMatches, rollups, link counts, attention mismatches, and damaged cursors")
+    void listServiceBranches() {
+        IssueQueryRepository issueRepo = mock(IssueQueryRepository.class);
+        SpecQueryRepository specRepo = mock(SpecQueryRepository.class);
+        TaskQueryRepository taskRepo = mock(TaskQueryRepository.class);
+        CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
+        ProjectVersionRepository versionRepo = mock(ProjectVersionRepository.class);
+        Cursors cursors = new Cursors();
+        ListService service = new ListService(issueRepo, specRepo, taskRepo, criterionRepo, cursors, versionRepo);
+
+        // Value helpers: MilestoneRollup.metPercent and CriterionLinkCounts
+        assertThat(new MilestoneRollup("m0", 0L, 0L, 0L, 0L, 0L, 0L, 0L).metPercent()).isZero();
+        assertThat(new MilestoneRollup("m1", 3L, 2L, 0L, 1L, 0L, 0L, 0L).metPercent()).isEqualTo(67);
+        assertThat(CriterionLinkCounts.ZERO.total()).isZero();
+        assertThat(new CriterionLinkCounts(2L, 3L, 5L).total()).isEqualTo(10L);
+
+        // Blank project rejected
+        assertThatThrownBy(() -> service.issues(new IssuesQuery("  ", null, null, null, null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+
+        // Attention kind belonging to a different entity is rejected for issues, specs, and tasks
+        assertThatThrownBy(() -> service.issues(new IssuesQuery("p1", null, null, null, null, "TASK_UNKNOWN", null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
+        assertThatThrownBy(() -> service.specs(new SpecsQuery("p1", null, null, null, null, "OPEN_NO_OWNER", null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
+        assertThatThrownBy(() -> service.tasks(new TasksQuery("p1", null, null, "OPEN_NO_OWNER", null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
+
+        // Missing projectVersion returns empty pages with matchingCount = 0 or null
+        when(versionRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
+        assertThat(service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
+                null, null, "9.9.9"), DateQuery.NONE, true).matchingCount()).isZero();
+        assertThat(service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
+                null, null, "9.9.9"), DateQuery.NONE, false).matchingCount()).isNull();
+        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
+                DateQuery.NONE, true).matchingCount()).isZero();
+        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
+                DateQuery.NONE, false).matchingCount()).isNull();
+        assertThat(service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"),
+                DateQuery.NONE, true).matchingCount()).isZero();
+        assertThat(service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"),
+                DateQuery.NONE, false).matchingCount()).isNull();
+        assertThat(service.criteria(new CriteriaQuery("p1", null, null, null, null, "9.9.9", false),
+                DateQuery.NONE, true).matchingCount()).isZero();
+        assertThat(service.criteria(new CriteriaQuery("p1", null, null, null, null, "9.9.9", false),
+                DateQuery.NONE, false).matchingCount()).isNull();
+        assertThat(service.milestoneRollups("p1", false, "9.9.9")).isEmpty();
+
+        // Resolved projectVersion with countMatches = true and full filter fields
+        when(versionRepo.find("p1", "1.0.0"))
+                .thenReturn(Optional.of(new ProjectVersionRepository.Stored("ver-1", "1.0.0", "First")));
+        IssueSummary mergedIssue = new IssueSummary(IssueId.of("PRJ-I-0001"), "merged", CodeValue.of("ARC"),
+                CodeValue.of("P1"), IssueStatus.MERGED, IssueId.of("PRJ-I-0002"), "claude:a", 2L, T1, T2);
+        when(issueRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(IssueQueryRepository.Order.OLDEST_FIRST),
+                eq(DateQuery.NONE), isNull(), eq("ver-1")))
+                .thenReturn(new KeysetPage<>(List.of(mergedIssue), false));
+        when(versionRepo.namesForIssues("p1", List.of("PRJ-I-0001"))).thenReturn(Map.of("PRJ-I-0001", List.of("1.0.0")));
+        when(issueRepo.count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE), eq("ver-1"))).thenReturn(1L);
+
+        Page<IssueItem> issuePage = service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
+                "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
+                10, null, "1.0.0"), DateQuery.NONE, true);
+        assertThat(issuePage.matchingCount()).isEqualTo(1L);
+        assertThat(issuePage.items()).singleElement().satisfies(item -> {
+            assertThat(item.mergedInto()).isEqualTo("PRJ-I-0002");
+            assertThat(item.projectVersions()).containsExactly("1.0.0");
+        });
+        assertThat(service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
+                "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
+                10, null, "1.0.0"), DateQuery.NONE).matchingCount()).isNull();
+
+        // Specs with versionId and countMatches = true (parentId present vs null)
+        SpecSummary specWithParent = new SpecSummary(SpecId.of("PRJ-S-0002"), SpecId.of("PRJ-S-0001"), "child",
+                SpecStatus.PLANNED, "P1", "claude:a", 1L, T1, T2);
+        when(specRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(DateQuery.NONE), isNull(), eq("ver-1")))
+                .thenReturn(new KeysetPage<>(List.of(specWithParent), false));
+        when(specRepo.count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE), eq("ver-1"))).thenReturn(1L);
+        Page<SpecItem> specPage = service.specs(
+                new SpecsQuery("p1", "PLANNED", "PRJ-S-0001", "P1", "claude:a", null, 10, null, "1.0.0"),
+                DateQuery.NONE, true);
+        assertThat(specPage.matchingCount()).isEqualTo(1L);
+        assertThat(specPage.items().getFirst().parentId()).isEqualTo("PRJ-S-0001");
+        assertThat(service.specs(
+                new SpecsQuery("p1", "PLANNED", "PRJ-S-0001", "P1", "claude:a", null, 10, null, "1.0.0"),
+                DateQuery.NONE).matchingCount()).isNull();
+
+        // Tasks with versionId and countMatches = true
+        TaskQueryRepository.TaskSummary taskRow = new TaskQueryRepository.TaskSummary(TaskId.of("PRJ-T-0001"), "t1",
+                TaskState.ACTIVE, "claude:a", 1L, T1, T2);
+        when(taskRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(DateQuery.NONE), isNull(), eq("ver-1")))
+                .thenReturn(new KeysetPage<>(List.of(taskRow), false));
+        when(taskRepo.count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE), eq("ver-1"))).thenReturn(1L);
+        Page<TaskItem> taskPage = service.tasks(new TasksQuery("p1", "ACTIVE", "claude:a", null, 10, null, "1.0.0"),
+                DateQuery.NONE, true);
+        assertThat(taskPage.matchingCount()).isEqualTo(1L);
+        assertThat(service.tasks(new TasksQuery("p1", "ACTIVE", "claude:a", null, 10, null, "1.0.0"),
+                DateQuery.NONE).matchingCount()).isNull();
+
+        // Criteria with DateQuery sort (both non-null createdAt and null createdAt) and cursor positioning
+        DateQuery sortedByCreated = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);
+        CriterionQueryRepository.CriterionSummary critDated = new CriterionQueryRepository.CriterionSummary(
+                CriterionId.of("PRJ-C-1"), "m1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
+        CriterionQueryRepository.CriterionSummary critNullDate = new CriterionQueryRepository.CriterionSummary(
+                CriterionId.of("PRJ-C-2"), "m1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
+        when(criterionRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(sortedByCreated), any(), eq("ver-1")))
+                .thenReturn(new KeysetPage<>(List.of(critDated), true))
+                .thenReturn(new KeysetPage<>(List.of(critNullDate), true));
+        when(criterionRepo.count(eq(ProjectId.of("p1")), any(), eq(sortedByCreated), eq("ver-1"))).thenReturn(2L);
+        Page<CriterionItem> critPage1 = service.criteria(
+                new CriteriaQuery("p1", null, null, 1, null, "1.0.0", false), sortedByCreated, true);
+        assertThat(critPage1.matchingCount()).isEqualTo(2L);
+        assertThat(critPage1.nextCursor()).isNotNull();
+        Page<CriterionItem> critPage2 = service.criteria(
+                new CriteriaQuery("p1", null, null, 1, critPage1.nextCursor(), "1.0.0", false), sortedByCreated);
+        assertThat(critPage2.items().getFirst().criterionText()).isEmpty();
+        assertThat(critPage2.nextCursor()).isNotNull();
+
+        // Damaged cursors across issues, specs, tasks, and criteria
+        Object issueKey = List.of("p1", new IssueQueryRepository.Filter(null, null, null, null, null, null, null, null).toString(),
+                IssueQueryRepository.Order.NEWEST_FIRST.name());
+        String nullSortIssueCursor = cursors.encode(PageCursor.Kind.ISSUES, issueKey, null, "PRJ-I-0001");
+        String badTimeIssueCursor = cursors.encode(PageCursor.Kind.ISSUES, issueKey, "not-a-time", "PRJ-I-0001");
+        for (String bad : List.of(nullSortIssueCursor, badTimeIssueCursor)) {
+            assertThatThrownBy(() -> service.issues(new IssuesQuery("p1", null, null, null, null, null, null, bad)))
+                    .isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+        }
+
+        Object specKey = List.of("p1", new SpecQueryRepository.Filter(null, null, null, null, null).toString());
+        String nullSortSpecCursor = cursors.encode(PageCursor.Kind.SPECS, specKey, null, "PRJ-S-0001");
+        String badTimeSpecCursor = cursors.encode(PageCursor.Kind.SPECS, specKey, "not-a-time", "PRJ-S-0001");
+        for (String bad : List.of(nullSortSpecCursor, badTimeSpecCursor)) {
+            assertThatThrownBy(() -> service.specs(new SpecsQuery("p1", null, null, null, null, null, null, bad)))
+                    .isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+        }
+
+        Object taskKey = List.of("p1", new TaskQueryRepository.Filter(null, null, null).toString());
+        String nullSortTaskCursor = cursors.encode(PageCursor.Kind.TASKS, taskKey, null, "PRJ-T-0001");
+        String badTimeTaskCursor = cursors.encode(PageCursor.Kind.TASKS, taskKey, "not-a-time", "PRJ-T-0001");
+        for (String bad : List.of(nullSortTaskCursor, badTimeTaskCursor)) {
+            assertThatThrownBy(() -> service.tasks(new TasksQuery("p1", null, null, null, null, bad)))
+                    .isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+        }
+
+        Object critNoneKey = List.of("p1", new CriterionQueryRepository.Filter(null, null, false).toString());
+        String unexpectedSortCritCursor = cursors.encode(PageCursor.Kind.CRITERIA, critNoneKey, T1.toString(), "PRJ-C-1");
+        assertThatThrownBy(() -> service.criteria(new CriteriaQuery("p1", null, null, null, unexpectedSortCritCursor)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        Object critSortedKey = sortedByCreated.cursorCriteria(critNoneKey);
+        String badTimeCritCursor = cursors.encode(PageCursor.Kind.CRITERIA, critSortedKey, "bad-time", "PRJ-C-1");
+        assertThatThrownBy(() -> service.criteria(
+                new CriteriaQuery("p1", null, null, null, badTimeCritCursor), sortedByCreated))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+
+        // milestoneRollups (with version and without version) and criterionLinkCounts (null, empty, populated)
+        when(criterionRepo.milestoneRollups(ProjectId.of("p1"), false, null))
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r1", 2, 1, 0, 1, 0, 0, 0)));
+        when(criterionRepo.milestoneRollups(ProjectId.of("p1"), true, "ver-1"))
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r2", 1, 1, 0, 0, 0, 0, 0)));
+        assertThat(service.milestoneRollups("p1", false, null)).singleElement()
+                .satisfies(r -> assertThat(r.metPercent()).isEqualTo(50));
+        assertThat(service.milestoneRollups("p1", true, "1.0.0")).singleElement()
+                .satisfies(r -> assertThat(r.milestone()).isEqualTo("r2"));
+
+        assertThat(service.criterionLinkCounts(null)).isEmpty();
+        assertThat(service.criterionLinkCounts(List.of())).isEmpty();
+        when(criterionRepo.linkCounts(List.of("PRJ-C-1")))
+                .thenReturn(Map.of("PRJ-C-1", new CriterionQueryRepository.LinkCounts(1L, 2L, 3L)));
+        assertThat(service.criterionLinkCounts(List.of("PRJ-C-1")).get("PRJ-C-1").total()).isEqualTo(6L);
+    }
+
+    @Test
+    @DisplayName("SearchService validates version scoping, entity kinds, excluded states, null dates, and damaged cursors")
+    void searchServiceBranches() {
+        SearchQueryRepository searchRepo = mock(SearchQueryRepository.class);
+        ProjectVersionRepository versionRepo = mock(ProjectVersionRepository.class);
+        Cursors cursors = new Cursors();
+        SearchService service = new SearchService(searchRepo, cursors, versionRepo);
+
+        // projectVersion without project -> REQUIRED_WHEN_SET
+        assertThatThrownBy(() -> service.search(new SearchQuery(null, null, List.of("kw"), null, null, null, null,
+                null, null, "1.0.0")))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET));
+
+        // Missing keywords without version -> MUST_HOLD_ITEMS
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, null, null, null, null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of(), null, null, null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+
+        // Null keyword element -> MUST_NOT_BE_BLANK
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, Arrays.asList((String) null), null, null,
+                null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK));
+
+        // Unknown entity kind and unknown/null excluded state -> UNKNOWN_VALUE
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", List.of("spec", "task", "criterion", "bogus"),
+                List.of("kw"), null, null, null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", List.of(), List.of("kw"), null,
+                Arrays.asList((String) null), null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("kw"), null,
+                List.of("NOT_A_STATE"), null, null, null, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
+
+        // Version-scoped search allows empty/null keywords; unknown version returns empty page
+        when(versionRepo.find("p1", "missing-v")).thenReturn(Optional.empty());
+        Page<Hit> missingVersionPage = service.search(new SearchQuery("p1", List.of("criterion"), null, null,
+                List.of(), null, null, 10, null, "missing-v"));
+        assertThat(missingVersionPage.items()).isEmpty();
+        assertThat(missingVersionPage.truncated()).isFalse();
+
+        // Version-scoped search with known version and hit having null createdAt encodes EPOCH in cursor
+        when(versionRepo.find("p1", "1.0.0"))
+                .thenReturn(Optional.of(new ProjectVersionRepository.Stored("ver-1", "1.0.0", "d")));
+        SearchQueryRepository.Hit nullDateHit = new SearchQueryRepository.Hit(SearchQueryRepository.Kind.CRITERION,
+                "PRJ-C-1", "p1", "title", "MET", null);
+        when(searchRepo.page(any(), any(), isNull(), eq("ver-1")))
+                .thenReturn(new KeysetPage<>(List.of(nullDateHit), true));
+        Page<Hit> hitPage = service.search(new SearchQuery("p1", List.of("criterion"), List.of(), null,
+                List.of(), null, null, 1, null, "1.0.0"));
+        assertThat(hitPage.items()).singleElement().satisfies(h -> assertThat(h.entity()).isEqualTo("criterion"));
+        assertThat(hitPage.nextCursor()).isNotNull();
+
+        // Damaged search cursors: null sortKey, missing '|', leading '|', trailing '|', invalid date, invalid kind
+        SearchQueryRepository.Filter filter = new SearchQueryRepository.Filter(ProjectId.of("p1"),
+                Set.of(SearchQueryRepository.Kind.values()), List.of("kw"), KeywordMatch.ANY, Set.of(), null, null);
+        for (String badSortKey : Arrays.asList(null, "nobar", "|issue", "2026-11-05T10:00:00Z|",
+                "bad-date|issue", "2026-11-05T10:00:00Z|unknown")) {
+            String cursor = cursors.encode(PageCursor.Kind.SEARCH, filter, badSortKey, "PRJ-I-0001");
+            assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("kw"), null, null,
+                    null, null, 10, cursor)))
+                    .isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
+        }
+    }
+
+    @Test
+    @DisplayName("StatsService covers lightweight project counts, day buckets across entities, and extra severities")
+    void statsServiceBranches() {
+        StatsQueryRepository statsRepo = mock(StatsQueryRepository.class);
+        CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
+        StatsService service = new StatsService(statsRepo, codeRepo);
+
+        // Lightweight count methods with null, blank, and project scopes
+        when(statsRepo.countIssues(null)).thenReturn(10L);
+        when(statsRepo.countIssues(ProjectId.of("p1"))).thenReturn(3L);
+        when(statsRepo.countSpecs(null)).thenReturn(8L);
+        when(statsRepo.countSpecs(ProjectId.of("p1"))).thenReturn(2L);
+        when(statsRepo.countTasks(null)).thenReturn(6L);
+        when(statsRepo.countTasks(ProjectId.of("p1"))).thenReturn(1L);
+        when(statsRepo.countCriteria(null)).thenReturn(4L);
+        when(statsRepo.countCriteria(ProjectId.of("p1"))).thenReturn(5L);
+
+        assertThat(service.countIssues(null)).isEqualTo(10L);
+        assertThat(service.countIssues("  ")).isEqualTo(10L);
+        assertThat(service.countIssues("p1")).isEqualTo(3L);
+        assertThat(service.countSpecs(null)).isEqualTo(8L);
+        assertThat(service.countSpecs("p1")).isEqualTo(2L);
+        assertThat(service.countTasks("  ")).isEqualTo(6L);
+        assertThat(service.countTasks("p1")).isEqualTo(1L);
+        assertThat(service.countCriteria(null)).isEqualTo(4L);
+        assertThat(service.countCriteria("p1")).isEqualTo(5L);
+
+        // stats with day bucket merging disjoint days across issues, specs, and tasks + unknown severity in actual map
+        CodeCatalog severityCatalog = new CodeCatalog(CodeGroup.ISSUE_SEVERITY, List.of(
+                new CommonCode(CodeGroup.ISSUE_SEVERITY, CodeValue.of("P1"), "P1", "P1", null, null, 1,
+                        CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER)));
+        when(codeRepo.catalog(CodeGroup.ISSUE_SEVERITY)).thenReturn(severityCatalog);
+        when(statsRepo.issueBreakdown(null))
+                .thenReturn(new StatsQueryRepository.IssueBreakdown(Map.of("OPEN", 2L), Map.of("LEGACY_SEV", 2L)));
+        when(statsRepo.specsByStatus(null)).thenReturn(Map.of("PLANNED", 1L));
+        when(statsRepo.tasksByState(null)).thenReturn(Map.of("ACTIVE", 3L));
+        when(statsRepo.criteriaByState(null)).thenReturn(Map.of());
+        LocalDate d1 = LocalDate.of(2026, 11, 1);
+        LocalDate d2 = LocalDate.of(2026, 11, 2);
+        LocalDate d3 = LocalDate.of(2026, 11, 3);
+        when(statsRepo.issuesCreatedPerDay(null)).thenReturn(Map.of(d1, 2L));
+        when(statsRepo.specsCreatedPerDay(null)).thenReturn(Map.of(d2, 1L));
+        when(statsRepo.tasksCreatedPerDay(null)).thenReturn(Map.of(d3, 3L));
+
+        Stats stats = service.stats(new StatsQuery("  ", "day"));
+        assertThat(stats.issuesBySeverity()).containsEntry("P1", 0L).containsEntry("LEGACY_SEV", 2L);
+        assertThat(stats.createdPerDay()).containsExactly(
+                new DayCount(d1, 2L, 0L, 0L),
+                new DayCount(d2, 0L, 1L, 0L),
+                new DayCount(d3, 0L, 0L, 3L));
+    }
+
+    @Test
+    @DisplayName("AttentionService covers null lookup hydration, mixed entity details, missing details, and bounded counts")
+    void attentionServiceBranches() {
+        AttentionQueryRepository attentionRepo = mock(AttentionQueryRepository.class);
+        EntityLookupRepository lookupRepo = mock(EntityLookupRepository.class);
+        Cursors cursors = new Cursors();
+
+        // 2-arg constructor (entityLookup == null) hydrates to bare items and handles null/empty lists
+        AttentionService bareService = new AttentionService(attentionRepo, cursors);
+        assertThat(bareService.hydrate(null)).isEmpty();
+        assertThat(bareService.hydrate(List.of())).isEmpty();
+        AttentionService.Item issueItem = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
+        assertThat(bareService.hydrate(List.of(issueItem))).containsExactly(
+                new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", null, null, null));
+
+        // 3-arg constructor hydrates issue, spec, task, ignores unknown entity, and keeps nulls for missing details
+        AttentionService service = new AttentionService(attentionRepo, cursors, lookupRepo);
+        AttentionService.Item specItem = new AttentionService.Item("SPEC_COMPLETED_NOT_VERIFIED", "spec", "PRJ-S-0001", "p1");
+        AttentionService.Item taskItem = new AttentionService.Item("DONE_NOT_VERIFIED", "task", "PRJ-T-0001", "p1");
+        AttentionService.Item unknownItem = new AttentionService.Item("OPEN_NO_OWNER", "other", "OTH-1", "p1");
+
+        when(lookupRepo.attentionDetails(Set.of("PRJ-I-0001"), Set.of("PRJ-S-0001"), Set.of("PRJ-T-0001")))
+                .thenReturn(List.of(
+                        new AttentionDetailRow(HistoryEntity.ISSUE, "PRJ-I-0001", "Issue title", "claude:a", T1),
+                        new AttentionDetailRow(HistoryEntity.SPEC, "PRJ-S-0001", "Spec title", null, T2)));
+
+        List<HydratedItem> hydrated = service.hydrate(List.of(issueItem, specItem, taskItem, unknownItem));
+        assertThat(hydrated).hasSize(4);
+        assertThat(hydrated.get(0)).isEqualTo(
+                new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", "Issue title", "claude:a", T1));
+        assertThat(hydrated.get(1).title()).isEqualTo("Spec title");
+        assertThat(hydrated.get(2).title()).isNull();
+        assertThat(hydrated.get(3).title()).isNull();
+
+        // counts with blank/null project and explicit project
+        Map<AttentionKind, AttentionQueryRepository.BoundedCount> rawCounts = new EnumMap<>(AttentionKind.class);
+        rawCounts.put(AttentionKind.OPEN_NO_OWNER, new AttentionQueryRepository.BoundedCount(5, true));
+        when(attentionRepo.counts(null, 5)).thenReturn(rawCounts);
+        when(attentionRepo.counts(ProjectId.of("p1"), 5)).thenReturn(rawCounts);
+
+        assertThat(service.counts("  ", 5)).containsEntry(AttentionKind.OPEN_NO_OWNER, new BoundedCount(5, true));
+        assertThat(service.counts("p1", 5)).containsEntry(AttentionKind.OPEN_NO_OWNER, new BoundedCount(5, true));
+        verify(attentionRepo).counts(null, 5);
+        verify(attentionRepo).counts(ProjectId.of("p1"), 5);
+    }
+}

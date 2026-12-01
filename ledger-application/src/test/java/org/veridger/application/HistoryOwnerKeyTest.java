@@ -271,7 +271,7 @@ class HistoryOwnerKeyTest {
         String criterion = save(s, "criterion", s.code() + "-pm-cr", s.criterionFields("m", "cr"), s.projectId());
 
         String specOther = save(s, "spec", spec + "@code_change:prefix", s.specFields("sp2"), other);
-        String longRef = "x".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH + 40);
+        String longRef = "x".repeat(140);
 
         List<Long> projectARows = new ArrayList<>();
         projectARows.add(s.history(HistoryEntity.ISSUE, issue1).getFirst().id());
@@ -299,8 +299,10 @@ class HistoryOwnerKeyTest {
         HistoryService historyService = s.bean(HistoryService.class);
         assertThat(historyService.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
 
-        List<HistoryView> page = historyService.history(new HistoryQuery(null, null, null, null, null,
-                null, null, null, null, null, null, 1000, null)).items();
+        List<Long> allTargetIds = new ArrayList<>(projectARows);
+        allTargetIds.add(otherLongDeliverable);
+        List<HistoryView> page = historyService.history(new HistoryQuery(allTargetIds, null, null, null, null,
+                null, null, null, null, null, null, 200, null)).items();
         HistoryQueryRepository.PageMeta fastMeta = historyService.pageMeta(page);
 
         for (long id : projectARows) {
@@ -310,8 +312,9 @@ class HistoryOwnerKeyTest {
         assertThat(fastMeta.projects()).containsEntry(otherLongDeliverable, other);
         assertThat(fastMeta.versions().get(otherLongDeliverable)).containsExactly("9.0.0");
 
-        // Compare against legacy null owner_key path
-        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL").update();
+        // Compare against unkeyed null owner_key path for this test's rows only
+        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE id IN (:ids)")
+                .param("ids", allTargetIds).update();
         HistoryQueryRepository.PageMeta legacyMeta = historyService.pageMeta(page);
         assertThat(legacyMeta).isEqualTo(fastMeta);
     }

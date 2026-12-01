@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.resident;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.files.ProcessAccount;
+import org.veridger.hook.HookCli;
+import org.veridger.hook.HookExitCode;
+import org.veridger.hookclient.AddressFile;
+import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.ResidentClient;
+import org.veridger.hookclient.StateFolder;
+import org.veridger.hookclient.Wire;
+
+/** Command-line usage, error-handling, interruption, and stop-handler tests for {@link ResidentRunner}. */
+class ResidentRunnerTest {
+
+    private static ResidentServer newServer() {
+        HookCli cli = new HookCli(null, null, null);
+        return new ResidentServer(new HookService(cli), new ResidentAccountProperties(""));
+    }
+
+    private static ResidentAddress waitForAddress(AddressFile file) throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            var found = file.read();
+            if (found.isPresent()) {
+                return found.orElseThrow();
+            }
+            Thread.sleep(25L);
+        }
+        throw new AssertionError("resident address file was not written in time");
+    }
+
+    @Test
+    @DisplayName("ResidentRunner records exit code 2 on missing arguments, wrong count, or wrong command word")
+    void recordsExitTwoOnUsageErrors(@TempDir Path dir) {
+        ResidentServer server = newServer();
+
+        HookExitCode emptyArgs = new HookExitCode();
+        new ResidentRunner(server, emptyArgs).run(new DefaultApplicationArguments());
+        assertThat(emptyArgs.getExitCode()).isEqualTo(2);
+
+        HookExitCode tooFew = new HookExitCode();
+        new ResidentRunner(server, tooFew).run(new DefaultApplicationArguments("start", dir.toString()));
+        assertThat(tooFew.getExitCode()).isEqualTo(2);
+
+        HookExitCode wrongWord = new HookExitCode();
+        new ResidentRunner(server, wrongWord).run(new DefaultApplicationArguments("stop", dir.toString(), "build-1"));
+        assertThat(wrongWord.getExitCode()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("ResidentRunner records exit code 2 when state folder path is invalid or blocked by a regular file")
+    void recordsExitTwoOnInvalidPathAndIoFailure(@TempDir Path dir) throws IOException {
+        ResidentServer server = newServer();
+
+        HookExitCode invalidPath = new HookExitCode();
+        new ResidentRunner(server, invalidPath).run(new DefaultApplicationArguments("start", "\0bad-path", "build-1"));
+        assertThat(invalidPath.getExitCode()).isEqualTo(2);
+
+        Path blockingFile = Files.writeString(dir.resolve("state-file"), "x", StandardCharsets.UTF_8);
+        HookExitCode ioFailure = new HookExitCode();
+        new ResidentRunner(server, ioFailure).run(new DefaultApplicationArguments("start", blockingFile.toString(), "build-1"));
+        assertThat(ioFailure.getExitCode()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("ResidentRunner serves until POST /stop, rejects GET /stop with 405, and keeps exit code 0")
+    void servesUntilPostStopAndRejectsGetStop(@TempDir Path home) throws Exception {
+        StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
+        HookExitCode exitCode = new HookExitCode();
+        ResidentRunner runner = new ResidentRunner(newServer(), exitCode);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> running = pool.submit(() -> runner.run(new DefaultApplicationArguments(
+                    ResidentRunner.START, state.directory().toString(), "build-runner")));
+            try {
+                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()));
+                assertThat(address.build()).isEqualTo("build-runner");
+
+                String auth = "Basic " + Base64.getEncoder()
+                        .encodeToString(("hook:" + address.secret()).getBytes(StandardCharsets.UTF_8));
+                HttpURLConnection getStop = (HttpURLConnection) URI
+                        .create("http://127.0.0.1:" + address.port() + "/stop").toURL().openConnection();
+                try {
+                    getStop.setRequestMethod("GET");
+                    assertThat(getStop.getRequestMethod()).isEqualTo("GET");
+                    getStop.setRequestProperty("Authorization", auth);
+                    assertThat(getStop.getResponseCode()).isEqualTo(405);
+                } finally {
+                    getStop.disconnect();
+                }
+
+                assertThat(state.addressFile()).exists();
+                new ResidentClient(new Wire(), 2000).stop(address);
+                running.get(5, TimeUnit.SECONDS);
+                assertThat(exitCode.getExitCode()).isZero();
+                assertThat(state.addressFile()).doesNotExist();
+            } finally {
+                running.cancel(true);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ResidentRunner preserves the interrupt flag and records exit code 2 when interrupted while serving")
+    void preservesInterruptFlagAndRecordsExitTwoWhenInterrupted(@TempDir Path home) throws Exception {
+        StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
+        HookExitCode exitCode = new HookExitCode();
+        ResidentRunner runner = new ResidentRunner(newServer(), exitCode);
+        AtomicBoolean interruptedAfterRun = new AtomicBoolean();
+
+        Thread worker = new Thread(() -> {
+            runner.run(new DefaultApplicationArguments(
+                    ResidentRunner.START, state.directory().toString(), "build-interrupt"));
+            interruptedAfterRun.set(Thread.currentThread().isInterrupted());
+        }, "resident-runner-interrupt-test");
+        worker.start();
+        try {
+            waitForAddress(new AddressFile(state.addressFile()));
+            worker.interrupt();
+            worker.join(5_000L);
+
+            assertThat(worker.isAlive()).isFalse();
+            assertThat(interruptedAfterRun).isTrue();
+            assertThat(exitCode.getExitCode()).isEqualTo(2);
+            assertThat(state.addressFile()).doesNotExist();
+        } finally {
+            worker.interrupt();
+            worker.join(2_000L);
+        }
+    }
+
+    @Test
+    @DisplayName("ResidentAccountProperties returns explicit user name or falls back to process account when null or blank")
+    void residentAccountPropertiesResolvesExplicitAndFallbackUserNames() {
+        String expectedFallback = ProcessAccount.name().orElse("");
+        assertThat(new ResidentAccountProperties("custom-owner").userName()).isEqualTo("custom-owner");
+        assertThat(new ResidentAccountProperties(null).userName()).isEqualTo(expectedFallback);
+        assertThat(new ResidentAccountProperties("   ").userName()).isEqualTo(expectedFallback);
+    }
+}

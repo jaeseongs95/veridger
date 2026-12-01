@@ -503,28 +503,28 @@ public class HistoryQueryRepository {
 
     private record OwnerTarget(HistoryEntity kind, String itemId) {}
 
-    private static final String LEGACY_SPEC_TASK_PROJECT = "SELECT p.project_id FROM spec p WHERE "
+    private static final String UNKEYED_SPEC_TASK_PROJECT = "SELECT p.project_id FROM spec p WHERE "
             + childOf("p") + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
             + childOf("q") + ")";
-    private static final String LEGACY_CRITERION_LINK_PROJECT = "SELECT p.project_id FROM milestone_criterion p WHERE "
+    private static final String UNKEYED_CRITERION_LINK_PROJECT = "SELECT p.project_id FROM milestone_criterion p WHERE "
             + childOf("p")
             + " AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
             + childOf("q") + ")";
-    private static final String LEGACY_DELIVERABLE_SPEC_PROJECT = "SELECT p.project_id FROM spec p WHERE "
+    private static final String UNKEYED_DELIVERABLE_SPEC_PROJECT = "SELECT p.project_id FROM spec p WHERE "
             + deliverableKeyOf("p.id", "dvp", "'SPEC'", "'spec:'")
             + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
             + deliverableKeyOf("q.id", "dvq", "'SPEC'", "'spec:'") + ")";
-    private static final String LEGACY_DELIVERABLE_TASK_PROJECT = "SELECT p.project_id FROM task p WHERE "
+    private static final String UNKEYED_DELIVERABLE_TASK_PROJECT = "SELECT p.project_id FROM task p WHERE "
             + deliverableKeyOf("p.id", "dvp", "'TASK'", "'task:'")
             + " AND NOT EXISTS (SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
             + deliverableKeyOf("q.id", "dvq", "'TASK'", "'task:'") + ")";
-    private static final String LEGACY_PROJECTS = "SELECT h.id, CASE "
-            + "WHEN h.entity = 'SPEC_TASK' THEN (" + LEGACY_SPEC_TASK_PROJECT + ") "
-            + "WHEN h.entity = 'CRITERION_LINK' THEN (" + LEGACY_CRITERION_LINK_PROJECT + ") "
+    private static final String UNKEYED_PROJECTS = "SELECT h.id, CASE "
+            + "WHEN h.entity = 'SPEC_TASK' THEN (" + UNKEYED_SPEC_TASK_PROJECT + ") "
+            + "WHEN h.entity = 'CRITERION_LINK' THEN (" + UNKEYED_CRITERION_LINK_PROJECT + ") "
             + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' THEN ("
-            + LEGACY_DELIVERABLE_SPEC_PROJECT + ") "
+            + UNKEYED_DELIVERABLE_SPEC_PROJECT + ") "
             + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' THEN ("
-            + LEGACY_DELIVERABLE_TASK_PROJECT + ") "
+            + UNKEYED_DELIVERABLE_TASK_PROJECT + ") "
             + "END AS project_id FROM history h WHERE h.id IN (:ids)";
 
     /** Current versions of a page of history targets, including the owners of related records. */
@@ -534,7 +534,7 @@ public class HistoryQueryRepository {
 
     /**
      * Resolves both the owning project ID and current versions for a page of history rows via indexed primary-key and
-     * {@code ix_version_item_by_item} batch lookups, falling back to legacy prefix SQL only for rows without {@code owner_key}.
+     * {@code ix_version_item_by_item} batch lookups, falling back to prefix SQL only for rows without {@code owner_key}.
      */
     public PageMeta pageMeta(List<Long> historyIds) {
         if (historyIds == null || historyIds.isEmpty()) {
@@ -546,12 +546,12 @@ public class HistoryQueryRepository {
         }
         Map<HistoryMetaRow, OwnerTarget> directTargets = new HashMap<>();
         Map<HistoryEntity, Set<String>> idsByKind = new EnumMap<>(HistoryEntity.class);
-        List<Long> legacyIds = new ArrayList<>();
+        List<Long> unkeyedIds = new ArrayList<>();
         for (HistoryMetaRow row : rows) {
             OwnerTarget target = resolveOwnerTarget(row);
             if (target == null) {
-                if (isLegacyOwnerFallback(row)) {
-                    legacyIds.add(row.id());
+                if (needsUnkeyedOwnerFallback(row)) {
+                    unkeyedIds.add(row.id());
                 }
             } else {
                 directTargets.put(row, target);
@@ -561,7 +561,7 @@ public class HistoryQueryRepository {
         Map<Long, String> projects = new HashMap<>();
         Map<Long, List<String>> versions = new HashMap<>();
         resolveDirectMeta(directTargets, idsByKind, projects, versions);
-        resolveLegacyMeta(legacyIds, projects, versions);
+        resolveUnkeyedMeta(unkeyedIds, projects, versions);
         return new PageMeta(Map.copyOf(projects), versions.entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue()))));
     }
@@ -613,13 +613,13 @@ public class HistoryQueryRepository {
         }
     }
 
-    private void resolveLegacyMeta(List<Long> legacyIds, Map<Long, String> projectsOut,
+    private void resolveUnkeyedMeta(List<Long> unkeyedIds, Map<Long, String> projectsOut,
             Map<Long, List<String>> versionsOut) {
-        if (legacyIds.isEmpty()) {
+        if (unkeyedIds.isEmpty()) {
             return;
         }
-        for (List<Long> chunk : InLists.chunks(legacyIds)) {
-            jdbc.sql(LEGACY_PROJECTS).param("ids", chunk)
+        for (List<Long> chunk : InLists.chunks(unkeyedIds)) {
+            jdbc.sql(UNKEYED_PROJECTS).param("ids", chunk)
                     .query((rs, n) -> Map.entry(rs.getLong(1), Objects.requireNonNullElse(rs.getString(2), "")))
                     .list().forEach(e -> {
                         if (!e.getValue().isEmpty()) {
@@ -713,7 +713,7 @@ public class HistoryQueryRepository {
         return issueId.isEmpty() ? null : new OwnerTarget(HistoryEntity.ISSUE, issueId);
     }
 
-    private static boolean isLegacyOwnerFallback(HistoryMetaRow row) {
+    private static boolean needsUnkeyedOwnerFallback(HistoryMetaRow row) {
         if (row.ownerKey() != null) {
             return false;
         }
