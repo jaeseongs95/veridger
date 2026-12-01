@@ -55,7 +55,7 @@ class CiWorkflowTest {
                 "release-publish.yml")) {
             String workflow = Repository.read(".github/workflows/" + name);
             long checkouts = workflow.lines().filter(line -> line.contains("uses: actions/checkout@")).count();
-            long disabled = workflow.lines().filter(line -> line.strip().equals("persist-credentials: false")).count();
+            long disabled = workflow.lines().filter(line -> "persist-credentials: false".equals(line.strip())).count();
             assertThat(disabled).as("persist-credentials: false in %s", name).isEqualTo(checkouts);
         }
         assertThat(Repository.read(REPOSITORY_CHECKS))

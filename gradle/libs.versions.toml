@@ -22,6 +22,7 @@ sonarqube = "7.5.0.8588"
 pitestPlugin = "1.19.0"
 pitest = "1.30.2"
 pitestJunit5 = "1.2.3"
+jna = "5.19.1"
 
 [plugins]
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
@@ -41,3 +42,5 @@ spring-ai-bom = { module = "org.springframework.ai:spring-ai-bom", version.ref =
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 # MCP Java SDK umbrella (mcp-core + the Jackson 3 JSON mapper): the same SDK the server runs on, used by the CLI as a client.
 mcp-sdk = { module = "io.modelcontextprotocol.sdk:mcp", version.ref = "mcpSdk" }
+# Java Native Access 5.19.1 (Apache-2.0 OR LGPL-2.1-or-later): Win32 API calls without javac restricted-method annotations.
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }

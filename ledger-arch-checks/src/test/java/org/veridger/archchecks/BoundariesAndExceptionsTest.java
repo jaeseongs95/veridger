@@ -104,12 +104,15 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-07 (R9-D0095-B): the foreign function API is used only by the package-private boundary classes WindowsAccountNames and WindowsIsolatedProcess, reached only by WellKnownAccounts and ResidentLauncher respectively")
+    @DisplayName("ARC-BND-07 (R9-D0095-B): JNA is used only by the package-private boundary classes WindowsAccountNames and WindowsIsolatedProcess, reached only by WellKnownAccounts and ResidentLauncher respectively, and the foreign function API is absent")
     void theOperatingSystemIsCalledFromOneBoundaryClass() {
         String accountBoundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
         String processBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
-        noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(processBoundary)
+        noClasses()
                 .should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..")
+                .check(ALL_MAIN);
+        noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(processBoundary)
+                .should().dependOnClassesThat().resideInAPackage("com.sun.jna..")
                 .check(ALL_MAIN);
         noClasses().that().haveNameNotMatching(accountBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.files.WellKnownAccounts")
