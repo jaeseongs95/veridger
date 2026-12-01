@@ -2,10 +2,8 @@
 
 package org.veridger.database.schema;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
@@ -45,20 +43,6 @@ public final class HistoryProjectIdFill {
      *         statement
      */
     public static List<String> statementsOf(List<MigrationFile> files) {
-        List<String> found = new ArrayList<>();
-        for (MigrationFile file : files) {
-            if (file.fileName().endsWith(FILE_NAME_END)) {
-                for (String statement : SqlScriptSplitter.split(file.text())) {
-                    if (statement.contains(GUARD)) {
-                        found.add(statement);
-                    }
-                }
-            }
-        }
-        if (found.isEmpty()) {
-            throw new InfrastructureException(InfrastructureCode.SCHEMA_FILES_UNREADABLE,
-                    List.of(SchemaProperties.DEFAULT_LOCATION + "V*" + FILE_NAME_END));
-        }
-        return List.copyOf(found);
+        return HistoryOwnerKeyFill.statementsOf(files, FILE_NAME_END, GUARD);
     }
 }
