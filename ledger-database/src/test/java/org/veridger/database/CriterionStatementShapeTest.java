@@ -72,7 +72,7 @@ class CriterionStatementShapeTest {
                 org.veridger.domain.rule.CriterionState.ACTIVE, "v1", false),
                 new MaxRows(2), ranged, null, "ver-1");
         assertThat(lastStatement())
-                .contains("c.state = :state AND c.milestone_name = :milestone")
+                .contains("c.state = ? AND c.milestone_name = ?")
                 .contains("project_version_item");
     }
 }
