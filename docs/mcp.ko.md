@@ -103,7 +103,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ### 도구 설명 판본
 
-`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 12.4.0]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
+`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 12.4.1]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
 있습니다. 도구 설명의 판본이 지침의 판본과 다르면 낡은 정의입니다(서버를 갱신하기 전에 도구를 불러온 클라이언트). 다시 연결하거나 새 세션을 여세요.
 
 각 도구는 자기 설명의 판본을 `ledger-mcp-server/src/main/resources/messages/mcp.properties`에 선언합니다(키 `<tool>.descriptionVersion`.
