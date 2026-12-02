@@ -51,6 +51,20 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
+      - name: Check Public Commit Message Hygiene
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HYGIENE_BASELINE: 33db024081b991e46950180fc43dd46c23522dda
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
+            python3 -B .github/scripts/commit_hygiene.py --range "${PR_BASE_SHA}..${PR_HEAD_SHA}" --exclude-ancestors "$HYGIENE_BASELINE"
+          else
+            python3 -B .github/scripts/commit_hygiene.py --range "${HYGIENE_BASELINE}..HEAD"
+          fi
+
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
         with:

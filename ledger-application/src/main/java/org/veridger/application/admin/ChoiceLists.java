@@ -40,9 +40,24 @@ public class ChoiceLists {
     }
 
     /** The projects, and the one the page works on: the one asked for, else the first (absent when there is none). */
-    public record ProjectChoice(List<ProjectView> projects, String selected) {
+    public record ProjectChoice(List<ProjectView> projects, String selected, ProjectView selectedProject,
+            boolean hasInactiveProjects) {
+
+        /** Backward-compatible view over an already-filtered project list. */
+        public ProjectChoice(List<ProjectView> projects, String selected) {
+            this(projects, selected, findById(projects, selected), false);
+        }
+
         public boolean listed() {
             return projects.stream().anyMatch(project -> Objects.equals(project.id(), selected));
+        }
+
+        public boolean selectedInactive() {
+            return selectedProject != null && !selectedProject.active();
+        }
+
+        public String selectedLabel() {
+            return selectedProject != null ? selectedProject.displayName() : selected;
         }
     }
 
@@ -72,9 +87,23 @@ public class ChoiceLists {
     /** Builds a {@link ProjectChoice} of active projects from {@code projects}, keeping {@code requested} when non-blank. */
     public static ProjectChoice activeOf(List<ProjectView> projects, String requested) {
         List<ProjectView> active = projects.stream().filter(ProjectView::active).toList();
+        boolean hasInactive = active.size() < projects.size();
         String selected = requested != null && !requested.isBlank() ? requested
                 : active.isEmpty() ? null : active.getFirst().id();
-        return new ProjectChoice(active, selected);
+        ProjectView selectedProject = selected == null ? null : findById(projects, selected);
+        return new ProjectChoice(active, selected, selectedProject, hasInactive);
+    }
+
+    private static ProjectView findById(List<ProjectView> projects, String id) {
+        if (id == null) {
+            return null;
+        }
+        for (ProjectView project : projects) {
+            if (Objects.equals(project.id(), id)) {
+                return project;
+            }
+        }
+        return null;
     }
 
     /** Every project. */

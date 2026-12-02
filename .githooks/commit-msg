@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+ROOT=$(git rev-parse --show-toplevel)
+SCRIPT="$ROOT/.github/scripts/commit_hygiene.py"
+if command -v python3 >/dev/null 2>&1; then
+  exec python3 -B "$SCRIPT" --message-file "$1"
+elif command -v python >/dev/null 2>&1; then
+  exec python -B "$SCRIPT" --message-file "$1"
+else
+  echo "commit-msg: python3 or python is required to run $SCRIPT" >&2
+  exit 1
+fi

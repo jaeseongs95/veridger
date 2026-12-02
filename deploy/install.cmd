@@ -67,7 +67,7 @@ goto :run_install
 set "VI_VER=%~2"
 if "%VI_VER%"=="" set "VI_VER=v12.3.0"
 set "DL_GUID="
-for /f "usebackq delims=" %%G in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
+for /f "usebackq delims=" %%G in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
 if not defined DL_GUID (
   echo install.cmd: failed to generate temporary directory id
   exit /b 1
@@ -107,9 +107,9 @@ set "VI_NAME=%NAME%"
 set "VI_MORE=%MORE_ARG%"
 set "VI_MCP=%MCPPORT%"
 set "VI_ADMIN=%ADMINPORT%"
-powershell -NoProfile -Command ^
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "$n = $env:VI_NAME; if ($n -notmatch '^[a-z][a-z0-9-]{0,22}$' -or $n.EndsWith('-')) { exit 1 }" || (echo install.cmd: invalid instance name& exit /b 1)
-for /f "usebackq tokens=1,2 delims=:" %%A in (`powershell -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
+for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
 if errorlevel 1 (
   echo install.cmd: invalid port value
   exit /b 1
@@ -122,7 +122,7 @@ set JARCMD="%JAVA%" %JVMOPTS% -jar "%WHOME%\lib\ledger-cli.jar"
 set CLI=%JARCMD% --ledger.secrets.home=%HOME%/etc
 "%JAVA%" %JVMOPTS% -jar "%JARS_ARG%\ledger-cli.jar" --ledger.secrets.home=C:/nonexistent render-deploy --check %RENDER% || exit /b 1
 
-for %%S in (%SVC% %ADMIN%) do for /f "skip=2 tokens=3" %%A in (' sc.exe query %%S 2^>nul') do if "%%A"=="4" set "UP=1" & set "UP_%%S=1"
+for %%S in (%SVC% %ADMIN%) do for /f "skip=2 tokens=3" %%A in ('call "%SystemRoot%\System32\sc.exe" query %%S 2^>nul') do if "%%A"=="4" set "UP=1" & set "UP_%%S=1"
 for %%S in (%SVC% %ADMIN%) do if exist "%WHOME%\lib\%%S.exe" "%WHOME%\lib\%%S.exe" stop /stopwait >nul 2>&1
 call :steps || goto :fail
 if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%"
@@ -133,7 +133,7 @@ exit /b 0
 "%JAVA%" %JVMOPTS% -jar "%JARS_ARG%\ledger-cli.jar" --ledger.secrets.home=C:/nonexistent prepare-host "--jars=%JARS_ARG%" "--winsw=%WINSW_ARG%" "--driver-jar=%DRV_JAR_ARG%" %RENDER% || exit /b 1
 set "VI_LIB=%WHOME%\lib"
 set "VI_JAVA=%JAVA%"
-powershell -NoProfile -Command ^
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
   "[System.IO.File]::WriteAllText((Join-Path $env:VI_LIB '.updater-java'), $env:VI_JAVA);" ^
   "$jp = Join-Path $env:VI_LIB 'ledger-cli.jar';" ^
@@ -153,7 +153,7 @@ if defined VERIDGER_PG_DUMP (
 ) else (
   %CLI% setup "--owner-account=%OWNER_ARG%" "--app-account=%APP_ARG%" %STDIN% || exit /b 1
 )
-for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" uninstall >nul 2>&1 & "%WHOME%\lib\%%S.exe" install && sc.exe config %%S obj= "%ACCOUNT%" >nul || exit /b 1
+for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" uninstall >nul 2>&1 & "%WHOME%\lib\%%S.exe" install && "%SystemRoot%\System32\sc.exe" config %%S obj= "%ACCOUNT%" >nul || exit /b 1
 for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" start || exit /b 1
 set "UPD_SRC="
 if exist "%JARS_ARG%\veridger-updater.cmd" set "UPD_SRC=%JARS_ARG%\veridger-updater.cmd"
@@ -166,7 +166,7 @@ if defined UPD_SRC if exist "%JARS_ARG%\SHA256SUMS" (
 )
 if defined UPD_SRC (
   copy /y "%UPD_SRC%" "%WHOME%\lib\veridger-updater.cmd" >nul || exit /b 1
-  schtasks /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
+  "%SystemRoot%\System32\schtasks.exe" /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
   if defined VERIDGER_PG_DUMP type nul > "%WHOME%\lib\.schema-updates"
 ) else if defined VERIDGER_PG_DUMP (
   echo install.cmd: host updater script is required for automatic schema updates
@@ -175,7 +175,7 @@ if defined UPD_SRC (
 exit /b 0
 
 :fail
-(if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%") & for %%S in (%SVC% %ADMIN%) do if defined UP_%%S ("%WHOME%\lib\%%S.exe" install >nul 2>&1 & sc.exe config %%S obj= "%ACCOUNT%" >nul 2>&1 & "%WHOME%\lib\%%S.exe" start)
+(if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%") & for %%S in (%SVC% %ADMIN%) do if defined UP_%%S ("%WHOME%\lib\%%S.exe" install >nul 2>&1 & "%SystemRoot%\System32\sc.exe" config %%S obj= "%ACCOUNT%" >nul 2>&1 & "%WHOME%\lib\%%S.exe" start)
 exit /b 1
 
 :ask
@@ -195,7 +195,7 @@ for /f "delims=%~3" %%X in ("%VALUE%") do echo install.cmd: install-default %1 i
 exit /b 0
 
 :check_java_arg
-powershell -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
 set "VI_RC=%ERRORLEVEL%"
 if "%VI_RC%"=="0" exit /b 0
 if "%VI_RC%"=="3" (echo install.cmd: --java is not an existing file. Put a path with spaces in quotes& exit /b 1)
@@ -209,7 +209,7 @@ call :run_ps || exit /b 1
 exit /b 0
 
 :run_ps
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_INSTALL_PS__
 $ErrorActionPreference = 'Stop'

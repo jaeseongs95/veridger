@@ -141,7 +141,7 @@ echo install-hook.cmd: missing value for option
 exit /b 1
 
 :parsed
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VH_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_HOOK_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VH_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_HOOK_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_HOOK_PS__
 $ErrorActionPreference = 'Stop'

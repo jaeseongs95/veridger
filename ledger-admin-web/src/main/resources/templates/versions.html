@@ -10,7 +10,11 @@
     <span th:text="#{versions.title}">Project versions</span>
   </nav>
   <div class="page-header"><h1 th:text="#{versions.title}">Project versions</h1></div>
-  <p th:if="${choice.selected() == null}" class="empty-state" th:text="#{common.noProject}">Add a project first.</p>
+  <div th:if="${choice.selected() == null}" class="empty-state">
+    <p class="empty-state-title"
+       th:text="${choice.hasInactiveProjects()} ? #{common.noActiveProject} : #{common.noProject}">Add a project first.</p>
+    <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
+  </div>
   <th:block th:if="${choice.selected() != null}">
     <form method="get" th:action="@{/projects/versions}" class="filters list-filters version-project-filter">
       <div class="filter-grid">
@@ -18,7 +22,8 @@
           <label for="version-project" th:text="#{common.project}">Project</label>
           <select id="version-project" name="project">
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
-                    th:text="${choice.selected()}" selected>Project</option>
+                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                     th:text="${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">Project</option>

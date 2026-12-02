@@ -74,4 +74,20 @@ class CiWorkflowTest {
                 .contains("Get-FileHash")
                 .contains("pg_isready.exe");
     }
+
+    @Test
+    @DisplayName("Commit message hygiene script is wired into ubuntu repository checks via env inputs and RC Python coverage")
+    void commitHygieneCheckIsWiredSafely() {
+        String workflow = Repository.read(REPOSITORY_CHECKS);
+        long hygieneCount = workflow.lines()
+                .filter(line -> line.contains("name: Check Public Commit Message Hygiene")).count();
+        assertThat(hygieneCount).isEqualTo(1);
+        assertThat(workflow)
+                .contains(".github/scripts/commit_hygiene.py --range")
+                .contains("EVENT_NAME: ${{ github.event_name }}")
+                .contains("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}")
+                .contains("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");
+        String rcWorkflow = Repository.read(".github/workflows/release-candidate-verification.yml");
+        assertThat(rcWorkflow).contains(".github/scripts/commit_hygiene.py");
+    }
 }
