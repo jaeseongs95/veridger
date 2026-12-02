@@ -28,21 +28,38 @@ class Finding:
 
 
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b")),
+    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
-    ("internal tracking ID", re.compile(r"\b(?:I|S|T|D)-\d{4}\b")),
-    ("internal audit marker", re.compile(r"\b(?:SEC|AUD)-\d{2,}\b|\bWave\s+\d+\b")),
+    ("internal tracking ID", re.compile(r"\b(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
+    ("internal audit marker", re.compile(r"\b(?:SEC|AUD)-\d{2,}\b|\bWave\s+\d+\b", re.IGNORECASE)),
     (
         "test-catalogue ID",
         re.compile(
             r"\b(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
             r"-(?:[A-Z0-9]+-)?\d{2,3}\b"
-            r"|\bW\d+-[A-Z0-9]+-\d+\b"
+            r"|\bW\d+-(?:[A-Z0-9]+-)?\d+\b",
+            re.IGNORECASE,
         ),
     ),
-    ("static-analysis marker", re.compile(r"\bjava:S\d+\b|\b" + "NO" + r"SONAR\b|@SuppressWarnings")),
+    (
+        "static-analysis marker",
+        re.compile(
+            r"\b(?:java|python|kotlin|javascript|typescript|xml|web|css|docker|yaml|githubactions|plsql|secrets|shell):S\d+\b"
+            r"|\b" + "NO" + r"SONAR\b|@SuppressWarnings"
+            + r"|\bsonar\.(?:(?:global|coverage|cpd|test)\.)?exclusions\b"
+            + r"|\bsonar\.issue\.(?:ignore|enforce)\b"
+            + r"|\bsonar\.skip\b",
+            re.IGNORECASE,
+        ),
+    ),
     ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
-    ("workstation path", re.compile(r"[A-Za-z]:\\(?:Users|gemini)\\", re.IGNORECASE)),
+    (
+        "workstation path",
+        re.compile(
+            r"[A-Za-z]:[/\\](?:Users|gemini)[/\\]|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 

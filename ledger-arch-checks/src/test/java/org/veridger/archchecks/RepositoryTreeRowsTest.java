@@ -29,8 +29,8 @@ import org.veridger.domain.error.ConflictCode;
 class RepositoryTreeRowsTest {
 
     private static final Path ROOT = BuildScriptRulesTest.repoRoot();
-    private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv", "build",
-            "node_modules");
+    private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
+            "__pycache__", "build", "node_modules");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern CODE_SPAN = Pattern.compile("`([^`]+)`");
 
@@ -104,7 +104,7 @@ class RepositoryTreeRowsTest {
 
         List<String> problems = new ArrayList<>();
         for (String script : new LinkedHashSet<>(scripts)) {
-            if (script.endsWith(".py")) {
+            if (script.endsWith(".py") || script.endsWith(".pyc") || script.endsWith(".pyo")) {
                 continue;
             }
             Matcher matcher = RETIRED_RUNTIME.matcher(read(script));
@@ -456,5 +456,17 @@ class RepositoryTreeRowsTest {
         assertThat(korean).contains("구성 캐시, 빌드 캐시, 병렬 실행을 켭니다").contains("Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다")
                 .contains("매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다")
                 .contains("저장소 설정이 아니므로").contains("명령 인자로 줍니다");
+    }
+
+    @Test
+    @DisplayName("filesUnder skips __pycache__ directories containing binary .pyc bytecode files")
+    void filesUnderSkipsPycacheBytecodeDirectories(@org.junit.jupiter.api.io.TempDir Path dir) throws IOException {
+        Path pycache = Files.createDirectories(dir.resolve("__pycache__"));
+        Files.write(pycache.resolve("commit_hygiene.cpython-312.pyc"), new byte[] { (byte) 0xFF, (byte) 0xFE, 0x00 });
+        Path script = Files.writeString(dir.resolve("sample.sh"), "#!/bin/sh\necho ok\n");
+
+        List<Path> discovered = filesUnder(dir);
+        assertThat(discovered).containsExactly(script);
+        assertThat(read(discovered.getFirst())).contains("echo ok");
     }
 }

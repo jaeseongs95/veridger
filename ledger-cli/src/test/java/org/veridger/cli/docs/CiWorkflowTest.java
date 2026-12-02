@@ -24,7 +24,8 @@ class CiWorkflowTest {
         assertThat(triggers).isNotNegative();
         List<String> events = lines.subList(triggers + 1, lines.size()).stream().takeWhile(line -> !line.isBlank()).toList();
 
-        assertThat(events).containsSubsequence("  pull_request:", "    types: [opened, reopened, ready_for_review]",
+        assertThat(events).containsSubsequence("  pull_request:",
+                "    types: [opened, synchronize, reopened, ready_for_review]",
                 "  workflow_dispatch:", "  workflow_call:").doesNotContain("  push:");
         String workflow = String.join("\n", lines);
         assertThat(workflow).contains("  ubuntu:\n" + REVIEW_READY, "  windows:\n" + REVIEW_READY);
