@@ -101,7 +101,7 @@ public class ListScreens {
         Page<IssueItem> page = lists.issues(new IssuesQuery(project.selected(), request.status(), request.severity(),
                 request.category(), null, null, request.owner(), request.attention(), request.taskId(), null,
                 request.limit(), request.cursor(), request.projectVersion()), dates, true);
-        return new ListScreen<>(project, data, page, null);
+        return new ListScreen<>(project, data, page, pageSessions.of(page.items().stream().map(IssueItem::owner)));
     }
 
     public ListScreen<SpecItem> specs(SpecRequest request, DateQuery dates) {
@@ -116,7 +116,8 @@ public class ListScreens {
                 dates, true);
         data.put("itemVersions", choices.itemVersions(project.selected(), HistoryEntity.SPEC,
                 page.items().stream().map(SpecItem::id).toList()));
-        return new ListScreen<>(project, data, page, null);
+        return new ListScreen<>(project, data, page,
+                pageSessions.of(page.items().stream().map(SpecItem::ownerActorId)));
     }
 
     public ListScreen<TaskItem> tasks(TaskRequest request, DateQuery dates) {
@@ -130,7 +131,8 @@ public class ListScreens {
                 request.attention(), request.limit(), request.cursor(), request.projectVersion()), dates, true);
         data.put("itemVersions", choices.itemVersions(project.selected(), HistoryEntity.TASK,
                 page.items().stream().map(TaskItem::id).toList()));
-        return new ListScreen<>(project, data, page, null);
+        return new ListScreen<>(project, data, page,
+                pageSessions.of(page.items().stream().map(TaskItem::ownerActorId)));
     }
 
     public ListScreen<CriterionItem> criteria(CriterionRequest request, DateQuery dates) {

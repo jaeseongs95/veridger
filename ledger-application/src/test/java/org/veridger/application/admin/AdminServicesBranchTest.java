@@ -242,6 +242,54 @@ class AdminServicesBranchTest {
                 new GrantStateRepository.ScopeOverlap(Scope.ISSUE, Scope.ISSUE_CREATE, 1L),
                 new GrantStateRepository.ScopeOverlap(Scope.ISSUE, Scope.TASK_CREATE, 1L)));
         assertThat(service.activeScopeCount()).isEqualTo(5);
+
+        // activeScopeCount skips countLiveOverlaps when no bundle scope has total > 0
+        GrantStateRepository noBundleState = mock(GrantStateRepository.class);
+        GrantService noBundleService = new GrantService(noBundleState, grants, sessions, projects, pinner, ids, audit, CLOCK);
+        when(noBundleState.countLiveByScope(NOW)).thenReturn(List.of(
+                new GrantStateRepository.ScopeCount(Scope.ISSUE, 0L),
+                new GrantStateRepository.ScopeCount(Scope.ISSUE_CREATE, 2L),
+                new GrantStateRepository.ScopeCount(Scope.TASK_CREATE, 1L)));
+        assertThat(noBundleService.activeScopeCount()).isEqualTo(3);
+        verify(noBundleState, never()).countLiveOverlaps(NOW);
+    }
+
+    @Test
+    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages")
+    void grantScreensMatchingCountShortCircuit() {
+        GrantService grants = mock(GrantService.class);
+        SessionAliasService aliases = mock(SessionAliasService.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        PageSessions pageSessions = mock(PageSessions.class);
+        GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions);
+
+        LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
+        when(choices.project(null)).thenReturn(new ChoiceLists.ProjectChoice(List.of(), null));
+        when(pageSessions.of(any())).thenReturn(List.of(s1));
+        when(grants.liveOf(any())).thenReturn(List.of());
+        when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
+        when(grants.activeScopeCount()).thenReturn(1);
+
+        // Page 1 non-truncated (cursor null or blank, nextCursor == null) -> skips countSessions
+        when(grants.sessionPage(SessionFilter.ALL, null, 10)).thenReturn(new SessionPage(List.of(s1), null));
+        when(grants.sessionPage(SessionFilter.ALL, "  ", 10)).thenReturn(new SessionPage(List.of(s1), null));
+        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, null)).matchingCount())
+                .isEqualTo(1);
+        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "  ")).matchingCount())
+                .isEqualTo(1);
+        verify(grants, never()).countSessions(any());
+
+        // Truncated page 1 -> calls countSessions
+        when(grants.sessionPage(SessionFilter.ALL, null, 1)).thenReturn(new SessionPage(List.of(s1), "claude:a"));
+        when(grants.countSessions(SessionFilter.ALL)).thenReturn(3);
+        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 1, null)).matchingCount())
+                .isEqualTo(3);
+
+        // Page 2 (non-blank cursor, nextCursor == null) -> calls countSessions
+        when(grants.sessionPage(SessionFilter.ALL, "claude:a", 10)).thenReturn(new SessionPage(List.of(s1), null));
+        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "claude:a")).matchingCount())
+                .isEqualTo(3);
+        verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionFilter.ALL);
     }
 
     @Test

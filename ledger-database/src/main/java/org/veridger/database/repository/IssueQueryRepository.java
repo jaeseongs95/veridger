@@ -48,8 +48,10 @@ public class IssueQueryRepository {
 
     private static final String EFFECTIVE_OWNER = "COALESCE(owner_actor_id, " + LATEST_DELIVERABLE_OWNER + ")";
 
-    private static final String OWNER_EQUALS = "(owner_actor_id = :owner OR (owner_actor_id IS NULL AND "
-            + LATEST_DELIVERABLE_OWNER + " = :owner))";
+    private static final String OWNER_EQUALS = "(owner_actor_id = :owner OR (owner_actor_id IS NULL "
+            + "AND EXISTS (SELECT 1 FROM deliverable d3 WHERE d3.target_entity = 'ISSUE' "
+            + "AND d3.recorded_by = :owner AND d3.target_id = issue.id) "
+            + "AND " + LATEST_DELIVERABLE_OWNER + " = :owner))";
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;

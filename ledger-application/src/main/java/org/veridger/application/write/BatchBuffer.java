@@ -48,7 +48,8 @@ final class BatchBuffer {
     }
 
     private record PendingCase(WriteContext ctx, IssueId issueId, String observation, String evidence, String quote,
-            Instant observedAt, String attachment, ChangeSet changes, Instant now, int historyIndex) {
+            Instant observedAt, String attachment, ChangeSet changes, Instant now, int historyIndex,
+            String projectId) {
     }
 
     private static final class PendingHistory {
@@ -151,11 +152,16 @@ final class BatchBuffer {
 
     DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, String evidence, String quote,
             Instant observedAt, String attachment, ChangeSet changes, Instant now) {
+        return deferCase(ctx, issueId, observation, evidence, quote, observedAt, attachment, changes, now, null);
+    }
+
+    DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, String evidence, String quote,
+            Instant observedAt, String attachment, ChangeSet changes, Instant now, String projectId) {
         int historyIndex = pendingHistories.size();
         pendingHistories.add(new PendingHistory(ctx, null));
         int caseIndex = pendingCases.size();
         pendingCases.add(new PendingCase(ctx, issueId, observation, evidence, quote, observedAt, attachment, changes,
-                now, historyIndex));
+                now, historyIndex, projectId));
         return new DeferredCase(slot(caseIndex), slot(historyIndex));
     }
 
@@ -186,7 +192,8 @@ final class BatchBuffer {
                 pendingHistories.get(pc.historyIndex()).entry = HistoryWriter.Entry
                         .of(HistoryEntity.ISSUE_CASE, entityId, HistoryOp.CREATE, pc.changes())
                         .withAttachment(pc.attachment())
-                        .withOwner(pc.issueId().value());
+                        .withOwner(pc.issueId().value())
+                        .withProject(pc.projectId());
             }
         }
         List<HistoryWriter.BatchItem> historyItems = new ArrayList<>(pendingHistories.size());

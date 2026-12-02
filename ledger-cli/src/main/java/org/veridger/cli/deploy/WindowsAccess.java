@@ -11,6 +11,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -79,12 +80,13 @@ final class WindowsAccess {
     }
 
     /**
-     * Verifies that an existing path is neither a symbolic link nor owned by an untrusted account before an elevated run
-     * modifies its ACL or writes beneath it. Read-only: never changes ownership.
+     * Verifies that an existing path is neither a symbolic link or junction nor owned by an untrusted account before an elevated
+     * run modifies its ACL or writes beneath it. Read-only: never changes ownership.
      */
     void requireTrustedOwner(Path path, Set<UserPrincipal> trustedOwners) throws IOException {
-        if (Files.isSymbolicLink(path)) {
-            throw new FileSystemException(path.toString(), null, "symbolic link");
+        BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (attrs.isSymbolicLink() || attrs.isOther()) {
+            throw new FileSystemException(path.toString(), null, "symbolic link or junction");
         }
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
         if (!trustedOwners.contains(owner)) {

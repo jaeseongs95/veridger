@@ -61,4 +61,17 @@ class CiWorkflowTest {
         assertThat(Repository.read(REPOSITORY_CHECKS))
                 .containsPattern("image: postgres:18@sha256:[0-9a-f]{64}");
     }
+
+    @Test
+    @DisplayName("I0143: Windows PostgreSQL installer is SHA-256 verified rather than unpinned choco install")
+    void windowsPostgresInstallerIsSha256Verified() {
+        String workflow = Repository.read(REPOSITORY_CHECKS);
+        assertThat(workflow)
+                .doesNotContain("choco install")
+                .contains("postgresql-18.7-2-windows-x64.exe")
+                .contains("6931c6d04e57c2440bc551365958db91e79b2b041f4f221adc300a8069bb52d2")
+                .containsPattern("expectedSha256\\s*=\\s*'[0-9a-f]{64}'")
+                .contains("Get-FileHash")
+                .contains("pg_isready.exe");
+    }
 }

@@ -43,11 +43,15 @@ public final class HistoryOwnerKeyFill {
      * @throws InfrastructureException SCHEMA_FILES_UNREADABLE when none of the files is that file or it has no fill statement
      */
     public static List<String> statementsOf(List<MigrationFile> files) {
+        return statementsOf(files, FILE_NAME_END, GUARD);
+    }
+
+    static List<String> statementsOf(List<MigrationFile> files, String fileNameEnd, String guard) {
         List<String> found = new ArrayList<>();
         for (MigrationFile file : files) {
-            if (file.fileName().endsWith(FILE_NAME_END)) {
+            if (file.fileName().endsWith(fileNameEnd)) {
                 for (String statement : SqlScriptSplitter.split(file.text())) {
-                    if (statement.contains(GUARD)) {
+                    if (statement.contains(guard)) {
                         found.add(statement);
                     }
                 }
@@ -55,7 +59,7 @@ public final class HistoryOwnerKeyFill {
         }
         if (found.isEmpty()) {
             throw new InfrastructureException(InfrastructureCode.SCHEMA_FILES_UNREADABLE,
-                    List.of(SchemaProperties.DEFAULT_LOCATION + "V*" + FILE_NAME_END));
+                    List.of(SchemaProperties.DEFAULT_LOCATION + "V*" + fileNameEnd));
         }
         return List.copyOf(found);
     }

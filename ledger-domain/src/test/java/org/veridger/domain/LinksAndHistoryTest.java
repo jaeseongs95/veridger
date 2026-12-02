@@ -202,4 +202,26 @@ class LinksAndHistoryTest {
         assertThat(deliverableEntry("spec:S1@code_change:r").ownerKey()).isNull();
         assertThat(author(HistoryOp.CREATE, null, null, null).ownerKey()).isNull();
     }
+
+    private static HistoryEntry projectEntry(String projectId) {
+        return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.of("claude:me"), Channel.AUTHOR.login(),
+                ActorAssurance.DECLARED, HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.CREATE, null, null, null, null,
+                REASON, null, null, null, REQUEST, null, null, null, projectId);
+    }
+
+    @Test
+    @DisplayName("HistoryEntry projectId allows null or 1..64 code points and defaults to null on the 20-arg constructor")
+    void projectIdAllowsNullOrOneToSixtyFourCodePoints() {
+        assertThat(HistoryEntry.MAX_PROJECT_ID_LENGTH).isEqualTo(64);
+        assertThat(projectEntry("proj-1").projectId()).isEqualTo("proj-1");
+        assertThat(projectEntry(null).projectId()).isNull();
+        assertThat(projectEntry("p".repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH)).projectId())
+                .hasSize(HistoryEntry.MAX_PROJECT_ID_LENGTH);
+        String astral = Character.toString(0x1F600).repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH);
+        assertThat(projectEntry(astral).projectId()).isEqualTo(astral);
+        Expect.invalid(() -> projectEntry(""));
+        Expect.invalid(() -> projectEntry("  "));
+        Expect.invalid(() -> projectEntry("p".repeat(HistoryEntry.MAX_PROJECT_ID_LENGTH + 1)));
+        assertThat(ownedEntry("S1").projectId()).isNull();
+    }
 }

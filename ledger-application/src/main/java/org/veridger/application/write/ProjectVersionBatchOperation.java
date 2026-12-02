@@ -85,8 +85,10 @@ class ProjectVersionBatchOperation {
         var result = versions.applyAuthorizedChange(new ProjectVersionService.Change(change.projectId(), change.name(),
                 Boolean.TRUE.equals(change.create()), change.originalName(), change.description(), links.linked(),
                 links.unlinked()));
-        result.linked().forEach(item -> recordLink(context, item, HistoryOp.LINK, null, result.name()));
-        result.unlinked().forEach(item -> recordLink(context, item, HistoryOp.UNLINK, result.name(), null));
+        result.linked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.LINK, null,
+                result.name()));
+        result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.UNLINK,
+                result.name(), null));
         var response = new ProjectVersionResult(change.projectId(), result.id(), result.name(), result.created(),
                 result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
         batch.recordPendingReceipt(context.operationKey(), context.author(), response);
@@ -106,8 +108,9 @@ class ProjectVersionBatchOperation {
         }
     }
 
-    private void recordLink(WriteContext context, ItemRef item, HistoryOp op, String before, String after) {
+    private void recordLink(WriteContext context, String projectId, ItemRef item, HistoryOp op, String before,
+            String after) {
         context.appendHistory(history, HistoryWriter.Entry.of(item.entity(), item.id(), op,
-                ChangeSet.empty().with("project_version", before, after)));
+                ChangeSet.empty().with("project_version", before, after)).withProject(projectId));
     }
 }

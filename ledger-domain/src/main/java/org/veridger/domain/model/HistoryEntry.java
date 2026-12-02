@@ -34,10 +34,12 @@ import org.veridger.domain.value.Sha256;
 public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
         HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState, JsonDocument changes,
         JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256, Long correctsId,
-        OperationKey operationKey, String sourceRef, String attachmentId, String ownerKey) {
+        OperationKey operationKey, String sourceRef, String attachmentId, String ownerKey, String projectId) {
 
     /** The longest {@code entity_id}, in characters (code points): the length of the column {@code history.entity_id}. */
     public static final int MAX_ENTITY_ID_LENGTH = 300;
+    /** The longest {@code project_id}, in characters (code points): the length of the column {@code history.project_id}. */
+    public static final int MAX_PROJECT_ID_LENGTH = 64;
 
     private static final Set<HistoryOp> OPS_WITH_BEFORE_DATA = EnumSet.of(HistoryOp.EDIT, HistoryOp.TRANSITION,
             HistoryOp.UNLINK);
@@ -67,7 +69,16 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
             JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256,
             Long correctsId, OperationKey operationKey, String sourceRef, String attachmentId) {
         this(id, at, authorId, login, actorAssurance, entity, entityId, op, fromState, toState, changes, beforeData,
-                reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, attachmentId, null);
+                reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, attachmentId, null, null);
+    }
+
+    /** A row without {@code projectId} (existing callers and tests before V30). */
+    public HistoryEntry(Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
+            HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
+            JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256,
+            Long correctsId, OperationKey operationKey, String sourceRef, String attachmentId, String ownerKey) {
+        this(id, at, authorId, login, actorAssurance, entity, entityId, op, fromState, toState, changes, beforeData,
+                reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, attachmentId, ownerKey, null);
     }
 
     @PersistenceCreator
@@ -89,6 +100,9 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
         require(ownerKey == null || (!ownerKey.isBlank()
                 && ownerKey.codePointCount(0, ownerKey.length()) <= MAX_ENTITY_ID_LENGTH), "owner_key",
                 ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
+        require(projectId == null || (!projectId.isBlank()
+                && projectId.codePointCount(0, projectId.length()) <= MAX_PROJECT_ID_LENGTH), "project_id",
+                ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_PROJECT_ID_LENGTH));
         require(reason != null && !reason.isBlank(), "reason", ValidationReason.REQUIRED);
         if (sourceRef == null) {
             Reason.validated(reason);

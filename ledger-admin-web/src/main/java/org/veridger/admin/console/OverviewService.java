@@ -4,10 +4,14 @@ package org.veridger.admin.console;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
@@ -16,7 +20,9 @@ import org.veridger.application.read.Page;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -46,6 +52,11 @@ public class OverviewService {
         AttentionKind.TASK_UNKNOWN
     };
 
+    private static final Set<AttentionKind> ISSUE_ATTENTION_KINDS = EnumSet.of(
+            AttentionKind.OPEN_WITH_DELIVERABLE,
+            AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
+            AttentionKind.OPEN_NO_OWNER);
+
     /** The number of items of one attention kind; {@code atLeast} when the count stopped at the largest page. */
     public record AttentionCount(AttentionKind kind, int count, boolean atLeast) {
     }
@@ -74,29 +85,58 @@ public class OverviewService {
     private final ProjectVersionService versions;
     private final StatsService stats;
     private final AttentionService attention;
+    private final PageSessions pageSessions;
 
     public OverviewService(McpHealthClient mcp, ChoiceLists choices, ProjectVersionService versions, StatsService stats,
             AttentionService attention) {
+        this(mcp, choices, versions, stats, attention, null);
+    }
+
+    @Autowired
+    public OverviewService(McpHealthClient mcp, ChoiceLists choices, ProjectVersionService versions, StatsService stats,
+            AttentionService attention, PageSessions pageSessions) {
         this.mcp = mcp;
         this.choices = choices;
         this.versions = versions;
         this.stats = stats;
         this.attention = attention;
+        this.pageSessions = pageSessions;
     }
 
     /** The overview of a project, or of the whole ledger when {@code project} is blank. */
     public Overview overview(String project) {
         String scope = StringUtils.hasText(project) ? project : null;
-        Map<AttentionKind, AttentionService.BoundedCount> bounded = attention.counts(scope, COUNTED);
+        Stats currentStats = stats.stats(new StatsQuery(scope, null));
+        Map<AttentionKind, AttentionService.BoundedCount> issueCounts = attention.counts(scope, COUNTED,
+                ISSUE_ATTENTION_KINDS);
         List<AttentionCount> counts = new ArrayList<>(AttentionKind.values().length);
+        boolean anyAttention = false;
         for (AttentionKind kind : AttentionKind.values()) {
-            AttentionService.BoundedCount bc = bounded.get(kind);
-            counts.add(bc == null ? new AttentionCount(kind, 0, false)
-                    : new AttentionCount(kind, bc.count(), bc.atLeast()));
+            AttentionCount entry = switch (kind) {
+                case SPEC_COMPLETED_NOT_VERIFIED -> boundedCount(kind,
+                        countOf(currentStats.specsByStatus(), "COMPLETED"));
+                case TASK_UNKNOWN -> boundedCount(kind, countOf(currentStats.tasksByState(), "UNKNOWN"));
+                case DONE_NOT_VERIFIED -> boundedCount(kind, countOf(currentStats.tasksByState(), "COMPLETED"));
+                case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER -> {
+                    AttentionService.BoundedCount bc = issueCounts.get(kind);
+                    yield bc == null ? new AttentionCount(kind, 0, false)
+                            : new AttentionCount(kind, bc.count(), bc.atLeast());
+                }
+            };
+            if (entry.count() > 0) {
+                anyAttention = true;
+            }
+            counts.add(entry);
         }
-        Page<AttentionService.Item> first = attention.attention(new AttentionQuery(scope, null, SHOWN, null));
-        return new Overview(mcp.status(), choices.project(null).projects(), scope,
-                stats.stats(new StatsQuery(scope, null)), counts, first.items(), first.truncated());
+        Page<AttentionService.Item> first = anyAttention
+                ? attention.attention(new AttentionQuery(scope, null, SHOWN, null))
+                : new Page<>(List.of(), false, null);
+        return new Overview(mcp.status(), choices.project(null).projects(), scope, currentStats, counts,
+                first.items(), first.truncated());
+    }
+
+    private static AttentionCount boundedCount(AttentionKind kind, long exact) {
+        return new AttentionCount(kind, (int) Math.min(exact, COUNTED), exact > COUNTED);
     }
 
     /**
@@ -104,7 +144,22 @@ public class OverviewService {
      * readiness of its versions.
      */
     public Map<String, Object> pageModel(String project) {
+        return buildPageAttributes(consoleOverview(project));
+    }
+
+    /**
+     * The model and scoped page sessions of the overview page so {@link SessionNames} never loads every session in the
+     * ledger when rendering {@code overview.html}.
+     */
+    public PageModel page(String project) {
         ConsoleOverview console = consoleOverview(project);
+        Map<String, Object> model = buildPageAttributes(console);
+        List<LedgerSession> sessions = pageSessions == null ? null
+                : pageSessions.of(console.attentionItems().stream().map(AttentionService.HydratedItem::owner));
+        return new PageModel(model, sessions);
+    }
+
+    private Map<String, Object> buildPageAttributes(ConsoleOverview console) {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("console", console);
         model.put("overview", console.base());

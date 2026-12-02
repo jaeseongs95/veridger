@@ -28,6 +28,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.UtcInstant;
 import org.springframework.stereotype.Component;
@@ -94,7 +95,8 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
             throw new TransitionException(TransitionCode.MERGED_ISSUE,
                     List.of(issueId.value(), issue.mergedInto() == null ? "?" : issue.mergedInto().value()));
         }
-        ctx.authorize(gate, List.of(new Target(rows.issue(issueId).projectId(), Scope.ISSUE_UPDATE)));
+        ProjectId projectId = rows.issue(issueId).projectId();
+        ctx.authorize(gate, List.of(new Target(projectId, Scope.ISSUE_UPDATE)));
         if (evidence != null) {
             AttachmentLinks.requireId(attachment);
         }
@@ -102,7 +104,7 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
                 .with("source_quote", null, quote).with("observed_at", null, ChangeSet.text(observedAt));
         if (ctx.isBatched()) {
             BatchBuffer.DeferredCase deferred = ctx.batch().deferCase(ctx, issueId, observation, evidence, quote,
-                    observedAt, attachment, changes, clock.instant());
+                    observedAt, attachment, changes, clock.instant(), projectId.value());
             return new RecordCaseResult(WriteStatus.COMMITTED, HistoryEntity.ISSUE_CASE.token(),
                     issueId.value() + "|" + deferred.caseSlot(), deferred.caseSlot(), issueId.value(),
                     deferred.historySlot(), ctx.author().value(), ctx.login());
@@ -113,7 +115,8 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
         String entityId = issueId.value() + "|" + caseId;
         long historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE_CASE, entityId,
                 HistoryOp.CREATE, changes).withAttachment(attachment)
-                .withOwner(issueId.value()));
+                .withOwner(issueId.value())
+                .withProject(projectId.value()));
         return new RecordCaseResult(WriteStatus.COMMITTED, HistoryEntity.ISSUE_CASE.token(), entityId, caseId,
                 issueId.value(), historyId, ctx.author().value(), ctx.login());
     }

@@ -13,15 +13,18 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -34,6 +37,7 @@ import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.files.FileKind;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -184,25 +188,66 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @EnabledOnOs({OS.LINUX, OS.MAC})
-    @DisplayName("I0101-10 (POSIX; runs on CI Ubuntu): a locations folder that is a link out of the attachment directory, and a place that is a link, are UNAVAILABLE and nothing is recorded")
+    @DisplayName("I0101-10: a locations folder that is a link or junction out of the attachment directory, and a place that is a link or junction, are UNAVAILABLE and nothing is recorded")
     void i0101_10_linksAreRefused() throws IOException {
         Path outside = Files.createDirectory(work.resolve("outside"));
         Path locationsFolder = directory.resolve("locations");
-        Files.createSymbolicLink(locationsFolder, outside);
+        Path link = place("link");
+        createDirectoryLink(locationsFolder, outside);
+        try {
+            assertThat(service.create("x", OWNER)).isEqualTo(Change.UNAVAILABLE);
 
-        assertThat(service.create("x", OWNER)).isEqualTo(Change.UNAVAILABLE);
+            Files.delete(locationsFolder);
+            Files.createDirectory(locationsFolder);
+            createDirectoryLink(link, outside);
+            assertThat(service.create("link", OWNER)).isEqualTo(Change.UNAVAILABLE);
 
-        Files.delete(locationsFolder);
-        Files.createDirectory(locationsFolder);
-        Files.createSymbolicLink(place("link"), outside);
-        assertThat(service.create("link", OWNER)).isEqualTo(Change.UNAVAILABLE);
+            Path regular = place("file");
+            Files.writeString(regular, "a file where a folder belongs");
+            assertThat(service.create("file", OWNER)).isEqualTo(Change.UNAVAILABLE);
+            verify(repository, never()).select(anyString(), anyString());
+            verifyNoInteractions(audit);
+        } finally {
+            Files.deleteIfExists(link);
+            if (isReparseOrLink(locationsFolder)) {
+                Files.deleteIfExists(locationsFolder);
+            }
+        }
+    }
 
-        Path regular = place("file");
-        Files.writeString(regular, "a file where a folder belongs");
-        assertThat(service.create("file", OWNER)).isEqualTo(Change.UNAVAILABLE);
-        verify(repository, never()).select(anyString(), anyString());
-        verifyNoInteractions(audit);
+    private static void createDirectoryLink(Path link, Path target) throws IOException {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
+                throw unavailable;
+            }
+            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true).start();
+            try {
+                String output;
+                try (var reader = process.inputReader(StandardCharsets.UTF_8)) {
+                    output = reader.lines().collect(Collectors.joining("\n"));
+                }
+                int exit = process.waitFor();
+                if (exit != 0) {
+                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                process.destroyForcibly();
+                throw new IOException("Interrupted while creating directory junction", interrupted);
+            }
+        }
+    }
+
+    private static boolean isReparseOrLink(Path path) throws IOException {
+        try {
+            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return attrs.isSymbolicLink() || attrs.isOther();
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
     }
 
     @Test

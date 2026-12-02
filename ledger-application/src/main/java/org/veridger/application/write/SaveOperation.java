@@ -245,7 +245,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             versions.linkItem(project.id().value(), entity, id, versionRef.id());
             changes = changes.with("project_version", null, versionRef.name());
         }
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.CREATE, changes));
+        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.CREATE, changes)
+                .withProject(project.id().value()));
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());
     }
@@ -423,6 +424,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         Map<String, String> afterColumns;
         Snapshot before;
         long version;
+        ProjectId savedProject;
         switch (fields) {
             case IssueFields f -> {
                 IssueId issueId = IssueId.of(id);
@@ -439,6 +441,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 codeRules.checkIssue(row, after.category(), after.severity());
                 before = Snapshot.IssueRow.of(row);
                 version = rows.saveIssue(after).version();
+                savedProject = row.projectId();
                 ctx.authorize(gate, List.of(new Target(row.projectId(), HistoryEntity.ISSUE.updateScope())));
             }
             case SpecFields f -> {
@@ -478,6 +481,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 requireChange(mentioned, beforeColumns, afterColumns);
                 before = Snapshot.SpecRow.of(row);
                 version = rows.saveSpec(after).version();
+                savedProject = after.projectId();
             }
             case TaskFields f -> {
                 ProjectId currentProject = ctx.pinTask(rows, TaskId.of(id));
@@ -493,6 +497,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 requireChange(mentioned, beforeColumns, afterColumns);
                 before = Snapshot.TaskRow.of(row);
                 version = rows.saveTask(after).version();
+                savedProject = after.projectId();
             }
             case CriterionFields f -> {
                 ProjectId currentProject = ctx.pinCriterion(rows, CriterionId.of(id));
@@ -515,6 +520,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 }
                 before = Snapshot.CriterionRow.of(row);
                 version = rows.saveCriterion(after).version();
+                savedProject = after.projectId();
             }
         }
         ChangeSet changes = ChangeSet.empty();
@@ -522,7 +528,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             changes = changes.withIfChanged(key, beforeColumns.get(key), afterColumns.get(key));
         }
         long historyId = ctx.appendHistory(history,
-                HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before));
+                HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before)
+                        .withProject(savedProject.value()));
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());
     }

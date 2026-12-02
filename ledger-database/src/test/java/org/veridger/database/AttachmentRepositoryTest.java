@@ -6,11 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
+import org.veridger.database.repository.AttachmentStorageRepository.StoredKeyStatus;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.database.support.DatabaseTest;
@@ -230,5 +232,61 @@ class AttachmentRepositoryTest {
         assertThat(storages.currentsInRange(ids[2], ids[3])).extracting(AttachmentStorage::attachmentId)
                 .containsExactly(ids[3], ids[3]);
         assertThat(storages.currentsInRange(ids[3], ids[3])).isEmpty();
+    }
+
+    @Test
+    @DisplayName("batch storage key lookups resolve held keys, rows, current/replaced statuses, and staging keys")
+    void batchStorageKeyLookupsResolveHeldRowsAndStatuses(LedgerTestContext ctx) {
+        AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
+        UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
+        String attId = "eeeeeeee-0000-0000-0000-000000000001";
+        StorageKey rev0Key = StorageKey.of("a".repeat(32));
+        StorageKey rev1Key = StorageKey.of("b".repeat(32));
+        StorageKey gapRev0Key = StorageKey.of("c".repeat(32));
+        StorageKey gapRev2Key = StorageKey.of("d".repeat(32));
+        StorageKey stagingKey = StorageKey.of("e".repeat(32));
+        StorageKey missingKey = StorageKey.of("f".repeat(32));
+
+        AttachmentStorage rev0 = new AttachmentStorage(attId, 0, 0, rev0Key, "k1", T0);
+        AttachmentStorage rev1 = new AttachmentStorage(attId, 0, 1, rev1Key, "k2", T0.plusSeconds(45));
+        AttachmentStorage gapRev0 = new AttachmentStorage(attId, 1, 0, gapRev0Key, "k1", T0.plusSeconds(10));
+        AttachmentStorage gapRev2 = new AttachmentStorage(attId, 1, 2, gapRev2Key, "k2", T0.plusSeconds(90));
+        UploadStaging staged = staging("eeeeeeee-0000-0000-0000-000000000010",
+                "eeeeeeee-0000-0000-0000-000000000002", 0, "batch-op", stagingKey);
+
+        ctx.tx(() -> {
+            storages.insert(rev0);
+            storages.insert(rev1);
+            storages.insert(gapRev0);
+            storages.insert(gapRev2);
+            uploads.insert(staged);
+            return null;
+        });
+
+        assertThat(storages.heldStorageKeys(null)).isEmpty();
+        assertThat(storages.heldStorageKeys(List.of())).isEmpty();
+        assertThat(storages.byStorageKeys(null)).isEmpty();
+        assertThat(storages.keyStatuses(null)).isEmpty();
+        assertThat(uploads.heldStorageKeys(null)).isEmpty();
+        assertThat(uploads.heldStorageKeys(List.of())).isEmpty();
+
+        List<StorageKey> queryKeys = List.of(rev0Key, rev1Key, gapRev0Key, gapRev2Key, stagingKey, missingKey);
+        assertThat(storages.heldStorageKeys(queryKeys))
+                .containsExactlyInAnyOrder(rev0Key, rev1Key, gapRev0Key, gapRev2Key);
+        assertThat(uploads.heldStorageKeys(queryKeys)).containsExactly(stagingKey);
+        assertThat(storages.byStorageKeys(queryKeys))
+                .containsEntry(rev0Key, rev0)
+                .containsEntry(rev1Key, rev1)
+                .containsEntry(gapRev0Key, gapRev0)
+                .containsEntry(gapRev2Key, gapRev2)
+                .doesNotContainKey(stagingKey)
+                .doesNotContainKey(missingKey);
+        assertThat(storages.keyStatuses(queryKeys))
+                .containsEntry(rev0Key, new StoredKeyStatus(false, rev1.createdAt()))
+                .containsEntry(rev1Key, new StoredKeyStatus(true, null))
+                .containsEntry(gapRev0Key, new StoredKeyStatus(false, gapRev0.createdAt()))
+                .containsEntry(gapRev2Key, new StoredKeyStatus(true, null))
+                .doesNotContainKey(stagingKey)
+                .doesNotContainKey(missingKey);
     }
 }

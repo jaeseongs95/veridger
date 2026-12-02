@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.write;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.PageSessions;
+import org.veridger.application.admin.ProjectVersionService;
+import org.veridger.application.history.HistoryKey;
+import org.veridger.application.read.DetailService;
+import org.veridger.application.read.DetailService.CriterionDetail;
+import org.veridger.application.read.DetailService.DeliverableView;
+import org.veridger.application.read.DetailService.IssueDetail;
+import org.veridger.application.read.DetailService.SpecDetail;
+import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.HistoryQueryRepository;
+import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
+import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.model.Deliverable;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.model.IssueCase;
+import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.OperationKey;
+
+/**
+ * Unit and branch coverage for {@link ReviewReversals} (M-3 fast query path and legacy fallback),
+ * {@link ConsoleTransitionService#choicesForLoaded}, {@link ItemStatusService}, and {@link DetailScreens}.
+ */
+class ReviewReversalAndDetailScreensUnitTest {
+
+    private static final Instant T1 = Instant.parse("2026-11-10T10:00:00Z");
+    private static final String REVIEWER_LOGIN = Channel.REVIEWER.login();
+    private static final String AUTHOR_LOGIN = Channel.AUTHOR.login();
+
+    @Test
+    @DisplayName("ReviewReversals fast path uses lightweight queries and batched child checks without loading full blobs")
+    void reviewReversalsFastPathAndFallback() {
+        HistoryRepository history = mock(HistoryRepository.class);
+        DeliverableRepository deliverables = mock(DeliverableRepository.class);
+        IssueCaseRepository cases = mock(IssueCaseRepository.class);
+        HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
+        ReviewReversals fast = new ReviewReversals(history, deliverables, cases, historyQueries);
+
+        String issueId = "PRJ-I-0001";
+        // Missing transition -> empty
+        when(historyQueries.latestTransition(HistoryEntity.ISSUE, issueId)).thenReturn(Optional.empty());
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
+
+        // Non-reviewer login, imported sourceRef, non-return states, mismatched current state -> empty
+        for (TransitionMeta rejected : List.of(
+                new TransitionMeta(10L, "RESOLVED", "OPEN", AUTHOR_LOGIN, null),
+                new TransitionMeta(10L, "RESOLVED", "OPEN", REVIEWER_LOGIN, "import-1"),
+                new TransitionMeta(10L, "OPEN", "RESOLVED", REVIEWER_LOGIN, null),
+                new TransitionMeta(10L, "RESOLVED", "DISPUTED", REVIEWER_LOGIN, null))) {
+            when(historyQueries.latestTransition(HistoryEntity.ISSUE, issueId)).thenReturn(Optional.of(rejected));
+            assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
+        }
+
+        // Valid return transition, but non-reviewer changed entity row after return -> empty
+        TransitionMeta validIssueReturn = new TransitionMeta(10L, "RESOLVED", "OPEN", REVIEWER_LOGIN, null);
+        when(historyQueries.latestTransition(HistoryEntity.ISSUE, issueId)).thenReturn(Optional.of(validIssueReturn));
+        when(historyQueries.hasNonReviewerChangeAfter(HistoryEntity.ISSUE, issueId, 10L, REVIEWER_LOGIN))
+                .thenReturn(true);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
+
+        // Entity row clean, deliverable changed in one batched call -> empty
+        when(historyQueries.hasNonReviewerChangeAfter(HistoryEntity.ISSUE, issueId, 10L, REVIEWER_LOGIN))
+                .thenReturn(false);
+        Deliverable d1 = Deliverable.record(1L, DeliverableTarget.ISSUE, issueId, CodeValue.of("code_change"),
+                "ref-1", null, "summary", null, null, null, null, AuthorId.of("claude:a"), T1);
+        Deliverable d2 = Deliverable.record(2L, DeliverableTarget.ISSUE, issueId, CodeValue.of("code_change"),
+                "ref-2", null, "summary", null, null, null, null, AuthorId.of("claude:a"), T1);
+        List<String> delivKeys = List.of(
+                HistoryKey.deliverableEntityId("issue", issueId, "code_change", "ref-1"),
+                HistoryKey.deliverableEntityId("issue", issueId, "code_change", "ref-2"));
+        when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId))
+                .thenReturn(List.of(d1, d2));
+        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L,
+                REVIEWER_LOGIN)).thenReturn(true);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
+
+        // Deliverable clean, case recorded after return -> empty
+        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L,
+                REVIEWER_LOGIN)).thenReturn(false);
+        IssueCase c1 = IssueCase.observe(7L, IssueId.of(issueId), "observed again", null, null, null,
+                AuthorId.of("claude:a"), T1);
+        when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
+        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
+                10L, REVIEWER_LOGIN)).thenReturn(true);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
+
+        // Both deliverables and cases clean -> standing return!
+        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
+                10L, REVIEWER_LOGIN)).thenReturn(false);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
+        verify(history, never()).findByEntityAndEntityIdOrderById(any(), anyString());
+
+        // Spec and Task with empty deliverables -> standing return without child history query; Criterion -> default false
+        String specId = "PRJ-S-0001";
+        when(historyQueries.latestTransition(HistoryEntity.SPEC, specId))
+                .thenReturn(Optional.of(new TransitionMeta(20L, "COMPLETED", "ACTIVE", REVIEWER_LOGIN, null)));
+        when(historyQueries.hasNonReviewerChangeAfter(HistoryEntity.SPEC, specId, 20L, REVIEWER_LOGIN))
+                .thenReturn(false);
+        when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.SPEC, specId)).thenReturn(List.of());
+        assertThat(fast.standingReturn(HistoryEntity.SPEC, specId, SpecStatus.ACTIVE)).contains("COMPLETED");
+
+        String taskId = "PRJ-T-0001";
+        when(historyQueries.latestTransition(HistoryEntity.TASK, taskId))
+                .thenReturn(Optional.of(new TransitionMeta(30L, "COMPLETED", "ACTIVE", REVIEWER_LOGIN, null)));
+        when(historyQueries.hasNonReviewerChangeAfter(HistoryEntity.TASK, taskId, 30L, REVIEWER_LOGIN))
+                .thenReturn(false);
+        when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.TASK, taskId)).thenReturn(List.of());
+        assertThat(fast.standingReturn(HistoryEntity.TASK, taskId, TaskState.ACTIVE)).contains("COMPLETED");
+
+        // Legacy 3-arg constructor (historyQueries == null) falls back to HistoryRepository
+        ReviewReversals legacy = new ReviewReversals(history, deliverables, cases);
+        HistoryEntry returnRow = new HistoryEntry(10L, T1, AuthorId.OWNER, REVIEWER_LOGIN, ActorAssurance.DECLARED,
+                HistoryEntity.ISSUE, issueId, HistoryOp.TRANSITION, "RESOLVED", "OPEN", null, null,
+                "valid reason for return", null, null, null, OperationKey.parse("op-1"), null, null, null, "p1");
+        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE, issueId)).thenReturn(List.of(returnRow));
+        when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId))
+                .thenReturn(List.of(d1));
+        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.DELIVERABLE, delivKeys.getFirst()))
+                .thenReturn(List.of());
+        when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
+        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE_CASE, issueId + "|7")).thenReturn(List.of());
+        assertThat(legacy.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
+    }
+
+    @Test
+    @DisplayName("ConsoleTransitionService.choicesForLoaded and DetailScreens reuse already-loaded detail models")
+    void choicesForLoadedAndDetailScreensAvoidDuplicateEntityFetches() {
+        TransitionOperation op = mock(TransitionOperation.class);
+        Rows rows = mock(Rows.class);
+        DeliverableRepository deliverables = mock(DeliverableRepository.class);
+        ReviewReversals reversals = mock(ReviewReversals.class);
+        ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals);
+
+        when(reversals.standingReturn(eq(HistoryEntity.ISSUE), eq("PRJ-I-0001"), eq(IssueStatus.OPEN)))
+                .thenReturn(Optional.of("RESOLVED"));
+        var issueChoices = console.choicesForLoaded("issue", "PRJ-I-0001", "OPEN", 3L, true);
+        assertThat(issueChoices.targets()).contains("RESOLVED", "VERIFIED").doesNotContain("MERGED", "OPEN");
+        assertThat(issueChoices.reopen()).isNull();
+
+        var verifiedSpec = console.choicesForLoaded("spec", "PRJ-S-0001", "VERIFIED", 4L, false);
+        assertThat(verifiedSpec.reopen()).isEqualTo("ACTIVE");
+        assertThat(verifiedSpec.targets()).doesNotContain("VERIFIED");
+
+        var activeTask = console.choicesForLoaded("task", "PRJ-T-0001", "ACTIVE", 2L, false);
+        assertThat(activeTask.targets()).contains("COMPLETED").doesNotContain("UNKNOWN", "VERIFIED", "ACTIVE");
+
+        var metCriterion = console.choicesForLoaded("criterion", "PRJ-C-1", "MET", 2L, false);
+        assertThat(metCriterion.reopen()).isEqualTo("ACTIVE");
+        assertThat(metCriterion.targets()).doesNotContain("MET");
+
+        assertThatThrownBy(() -> console.choicesForLoaded("deliverable", "d1", "OPEN", 1L, false))
+                .isInstanceOf(ValidationException.class);
+        verify(rows, never()).findIssue(any());
+        verify(rows, never()).findSpec(any());
+        verify(rows, never()).findTask(any());
+        verify(rows, never()).findCriterion(any());
+        verify(deliverables, never()).findByTargetEntityAndTargetIdOrderById(any(), anyString());
+
+        // DetailScreens uses loaded details via ItemStatusService.choices(entity, id, state, version, delivered)
+        DetailService details = mock(DetailService.class);
+        ProjectVersionService versions = mock(ProjectVersionService.class);
+        ItemStatusService itemStatus = mock(ItemStatusService.class);
+        PageSessions pageSessions = mock(PageSessions.class);
+        DetailScreens screens = new DetailScreens(details, versions, itemStatus, pageSessions);
+
+        when(pageSessions.of(any())).thenReturn(List.of());
+        when(versions.list("p1")).thenReturn(List.of());
+
+        DeliverableView dv = new DeliverableView(1L, "code_change", "ref-1", null, "sum", null, null, null, null,
+                "claude:a", T1);
+        IssueDetail issueDetail = new IssueDetail("PRJ-I-0001", "p1", "Title", "ARC", "P1", "OPEN", null, "sym",
+                "root", "claude:a", 5L, T1, "claude:a", null, null, null, List.of(dv), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), T1);
+        SpecDetail specDetail = new SpecDetail("PRJ-S-0001", "p1", null, "Title", "sum", "acc", "P1", "COMPLETED",
+                "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of());
+        TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
+                "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
+        CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "g", "c", "text", "UNKNOWN", 1L,
+                "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of(), T1);
+
+        when(details.issue("PRJ-I-0001")).thenReturn(issueDetail);
+        when(details.spec("PRJ-S-0001")).thenReturn(specDetail);
+        when(details.task("PRJ-T-0001")).thenReturn(taskDetail);
+        when(details.criterion("PRJ-C-1")).thenReturn(critDetail);
+        ItemStatusService.Choices stubChoices = new ItemStatusService.Choices("issue", "PRJ-I-0001", "OPEN", 5L,
+                List.of("RESOLVED"), null);
+        when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
+        when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(false))).thenReturn(stubChoices);
+
+        PageModel issuePage = screens.issue("PRJ-I-0001");
+        assertThat(issuePage.attributes()).containsEntry("statusChoices", stubChoices);
+        screens.spec("PRJ-S-0001");
+        screens.task("PRJ-T-0001");
+        screens.criterion("PRJ-C-1");
+
+        verify(itemStatus).choices("issue", "PRJ-I-0001", "OPEN", 5L, true);
+        verify(itemStatus).choices("spec", "PRJ-S-0001", "COMPLETED", 2L, false);
+        verify(itemStatus).choices("task", "PRJ-T-0001", "ACTIVE", 3L, false);
+        verify(itemStatus).choices("criterion", "PRJ-C-1", "UNKNOWN", 1L, false);
+        verify(itemStatus, never()).choices(anyString(), anyString());
+    }
+}

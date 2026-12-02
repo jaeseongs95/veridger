@@ -510,10 +510,11 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             if (plan.resolution() instanceof Resolution.Unresolved u) {
                 throw u.failure();
             }
-            pinAndAuthorize(ctx, plan.endpoints());
+            String primaryProject = pinAndAuthorize(ctx, plan.endpoints());
+            String projectId = row.projectId() != null ? row.projectId() : primaryProject;
             long newId = ctx.appendHistory(history, HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, ChangeSet.empty()).correcting(id).withAttachment(c.attachmentId())
-                    .withOwner(row.ownerKey()));
+                    .withOwner(row.ownerKey()).withProject(projectId));
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
     }
@@ -523,24 +524,31 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
      * every pinned {@code (project, scope)} once in canonical {@code session_grant} order so concurrent project moves
      * cannot slip past authorization or deadlock on {@code session_grant}.
      */
-    private void pinAndAuthorize(WriteContext ctx, List<Endpoint> endpoints) {
+    private String pinAndAuthorize(WriteContext ctx, List<Endpoint> endpoints) {
+        Endpoint primary = endpoints.isEmpty() ? null : endpoints.getFirst();
         List<Endpoint> ordered = new ArrayList<>(endpoints);
         ordered.sort(Comparator.comparingInt(CorrectOperation::orderRank)
                 .thenComparing(CorrectOperation::entityId)
                 .thenComparing(CorrectOperation::endpointScope, LockOrder.SCOPE));
         List<Target> targets = new ArrayList<>(ordered.size());
+        String primaryProject = null;
         for (Endpoint endpoint : ordered) {
-            switch (endpoint) {
+            ProjectId project = switch (endpoint) {
                 case Endpoint.IssueEnd e -> {
                     ctx.requirePinnedIssue(e.id());
-                    targets.add(new Target(rows.issue(e.id()).projectId(), e.scope()));
+                    yield rows.issue(e.id()).projectId();
                 }
-                case Endpoint.SpecEnd e -> targets.add(new Target(ctx.pinSpec(rows, e.id()), e.scope()));
-                case Endpoint.TaskEnd e -> targets.add(new Target(ctx.pinTask(rows, e.id()), e.scope()));
-                case Endpoint.CriterionEnd e -> targets.add(new Target(ctx.pinCriterion(rows, e.id()), e.scope()));
+                case Endpoint.SpecEnd e -> ctx.pinSpec(rows, e.id());
+                case Endpoint.TaskEnd e -> ctx.pinTask(rows, e.id());
+                case Endpoint.CriterionEnd e -> ctx.pinCriterion(rows, e.id());
+            };
+            targets.add(new Target(project, endpointScope(endpoint)));
+            if (endpoint == primary) {
+                primaryProject = project.value();
             }
         }
         ctx.authorize(gate, targets);
+        return primaryProject;
     }
 
     private static int orderRank(Endpoint endpoint) {

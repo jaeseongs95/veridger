@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -217,6 +218,38 @@ public class AttachmentMaintenanceService {
                 .map(AttachmentStorage::createdAt)
                 .orElse(row.createdAt());
         return new KeyUse(KeyState.REPLACED, replacedAt);
+    }
+
+    /**
+     * Resolves {@link KeyUse} for a batch of disk storage keys in bulk ({@code attachment_storage} and
+     * {@code upload_staging}) instead of querying one key at a time.
+     */
+    @Transactional(readOnly = true)
+    public Map<StorageKey, KeyUse> keyUses(Collection<StorageKey> storageKeys) {
+        if (storageKeys == null || storageKeys.isEmpty()) {
+            return Map.of();
+        }
+        List<StorageKey> unique = storageKeys.stream().distinct().toList();
+        Map<StorageKey, AttachmentStorageRepository.StoredKeyStatus> statuses = storages.keyStatuses(unique);
+        List<StorageKey> missing = new ArrayList<>();
+        Map<StorageKey, KeyUse> result = new HashMap<>(unique.size());
+        for (StorageKey key : unique) {
+            AttachmentStorageRepository.StoredKeyStatus status = statuses.get(key);
+            if (status == null) {
+                missing.add(key);
+            } else if (status.current()) {
+                result.put(key, new KeyUse(KeyState.IN_USE, null));
+            } else {
+                result.put(key, new KeyUse(KeyState.REPLACED, status.replacedAt()));
+            }
+        }
+        if (!missing.isEmpty()) {
+            Set<StorageKey> held = uploads.heldStorageKeys(missing);
+            for (StorageKey key : missing) {
+                result.put(key, new KeyUse(held.contains(key) ? KeyState.IN_USE : KeyState.UNREFERENCED, null));
+            }
+        }
+        return Map.copyOf(result);
     }
 
     /**
