@@ -17,8 +17,10 @@
         <div class="filter-field">
           <label for="version-project" th:text="#{common.project}">Project</label>
           <select id="version-project" name="project">
+            <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
+                    th:text="${choice.selected()}" selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
+                    th:text="${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">Project</option>
           </select>
         </div>

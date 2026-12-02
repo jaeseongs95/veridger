@@ -33,6 +33,7 @@ import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.admin.ProjectVersionService.Change;
+import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.admin.ProjectVersionService.ItemForm;
 import org.veridger.application.admin.ProjectVersionService.ItemRef;
 import org.veridger.application.admin.ProjectVersionService.Outcome;
@@ -264,7 +265,10 @@ class AdminServicesBranchTest {
         GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions);
 
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
-        when(choices.project(null)).thenReturn(new ChoiceLists.ProjectChoice(List.of(), null));
+        List<ProjectView> mixedProjects = List.of(
+                new ProjectView("p1", "P1", "Active", "Active", true, 1L),
+                new ProjectView("p2", "P2", "Inactive", "Inactive", false, 1L));
+        when(choices.orderedProjects()).thenReturn(mixedProjects);
         when(pageSessions.of(any())).thenReturn(List.of(s1));
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
@@ -273,8 +277,11 @@ class AdminServicesBranchTest {
         // Page 1 non-truncated (cursor null or blank, nextCursor == null) -> skips countSessions
         when(grants.sessionPage(SessionFilter.ALL, null, 10)).thenReturn(new SessionPage(List.of(s1), null));
         when(grants.sessionPage(SessionFilter.ALL, "  ", 10)).thenReturn(new SessionPage(List.of(s1), null));
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, null)).matchingCount())
-                .isEqualTo(1);
+        GrantScreens.Access firstAccess = screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, null));
+        assertThat(firstAccess.matchingCount()).isEqualTo(1);
+        assertThat(firstAccess.choice().projects()).extracting(ProjectView::id).containsExactly("p1");
+        assertThat(firstAccess.allProjects()).extracting(ProjectView::id).containsExactly("p1", "p2");
+        assertThat(firstAccess.projectNames()).containsEntry("p1", "Active").containsEntry("p2", "Inactive");
         assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "  ")).matchingCount())
                 .isEqualTo(1);
         verify(grants, never()).countSessions(any());

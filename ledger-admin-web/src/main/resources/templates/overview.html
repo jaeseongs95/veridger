@@ -20,7 +20,9 @@
         <label for="project" th:text="#{common.project}">Project</label>
         <select id="project" name="project">
           <option value="" th:text="#{common.allProjects}">All projects</option>
-          <option th:each="p : ${overview.projects()}" th:value="${p.id()}"
+          <option th:each="p : ${overview.projects()}"
+                  th:if="${p.active() or p.id() == overview.project()}"
+                  th:value="${p.id()}"
                   th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
                   th:selected="${p.id() == overview.project()}">p1</option>
         </select>

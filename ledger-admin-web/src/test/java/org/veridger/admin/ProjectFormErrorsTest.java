@@ -225,4 +225,70 @@ class ProjectFormErrorsTest {
         assertThat(jdbc.sql("SELECT active FROM project WHERE id = :id").param("id", project.project())
                 .query(Integer.class).single()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("Inactive projects are excluded from console filter, version, and grant-add dropdowns while kept for direct URLs, revocation, and /projects")
+    void inactiveProjectsExcludedFromFilterAndGrantAddDropdowns() throws Exception {
+        Seeded activeSeed = seeds.project();
+        Seeded inactiveSeed = seeds.project();
+        Browser browser = Browser.signedIn(mvc);
+        String activeName = "ActiveFilterDisplay-" + activeSeed.code();
+        String inactiveName = "InactiveFilterDisplay-" + inactiveSeed.code();
+
+        Long activeVersion = jdbc.sql("SELECT version FROM project WHERE id = :id")
+                .param("id", activeSeed.project()).query(Long.class).single();
+        browser.perform(browser.form("/projects/edit", Form.of("id", activeSeed.project(), "displayName", activeName,
+                "title", "Active", "active", "true", "version", Long.toString(activeVersion)),
+                browser.csrfOf("/projects"))).andExpect(redirectedUrl("/projects"));
+
+        Long inactiveVersion = jdbc.sql("SELECT version FROM project WHERE id = :id")
+                .param("id", inactiveSeed.project()).query(Long.class).single();
+        browser.perform(browser.form("/projects/edit", Form.of("id", inactiveSeed.project(), "displayName", inactiveName,
+                "title", "Inactive", "active", "false", "version", Long.toString(inactiveVersion)),
+                browser.csrfOf("/projects"))).andExpect(redirectedUrl("/projects"));
+
+        // 1. Filter & version selectors exclude the inactive project
+        for (String path : java.util.List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/",
+                "/projects/versions")) {
+            String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String selectBlock = selectBlockFor(html, "/".equals(path) || "/history".equals(path)
+                    || "/issues".equals(path) || "/specs".equals(path) || "/tasks".equals(path)
+                    || "/criteria".equals(path) ? "project" : "version-project");
+            assertThat(selectBlock).as("selector on %s includes active project", path).contains(activeName);
+            assertThat(selectBlock).as("selector on %s excludes inactive project", path)
+                    .doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
+        }
+
+        // 2. Direct URL access to an inactive project keeps rendering cleanly
+        for (String path : java.util.List.of("/issues?project=" + inactiveSeed.project(),
+                "/history?project=" + inactiveSeed.project(),
+                "/?project=" + inactiveSeed.project(),
+                "/projects/versions?project=" + inactiveSeed.project())) {
+            String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(html).as("direct URL %s preserves selected value", path).contains(inactiveSeed.project());
+        }
+
+        // 3. Grants page excludes inactive from enrolled-project & availableProjects, preserves in revoke-project and session cards
+        String grantsHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String enrolledSelect = selectBlockFor(grantsHtml, "enrolled-project");
+        String revokeSelect = selectBlockFor(grantsHtml, "revoke-project");
+        assertThat(enrolledSelect).contains(activeName).doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
+        assertThat(revokeSelect).contains(activeName).contains(inactiveSeed.project()).contains(inactiveName + " (미사용)");
+        assertThat(grantsHtml).contains(inactiveName);
+
+        // 4. Projects management page still shows both
+        String projectsHtml = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(projectsHtml).contains(activeName).contains(inactiveName);
+    }
+
+    private static String selectBlockFor(String html, String id) {
+        Matcher matcher = Pattern.compile("<select\\b[^>]*\\bid=\"" + Pattern.quote(id) + "\"[^>]*>.*?</select>",
+                Pattern.DOTALL).matcher(html);
+        assertThat(matcher.find()).as("select element #" + id + " exists").isTrue();
+        return matcher.group();
+    }
 }

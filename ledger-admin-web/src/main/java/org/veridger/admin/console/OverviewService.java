@@ -131,7 +131,7 @@ public class OverviewService {
         Page<AttentionService.Item> first = anyAttention
                 ? attention.attention(new AttentionQuery(scope, null, SHOWN, null))
                 : new Page<>(List.of(), false, null);
-        return new Overview(mcp.status(), choices.project(null).projects(), scope, currentStats, counts,
+        return new Overview(mcp.status(), choices.orderedProjects(), scope, currentStats, counts,
                 first.items(), first.truncated());
     }
 

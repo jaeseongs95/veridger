@@ -183,10 +183,11 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("ChoiceLists prefers active projects before inactive projects when choosing the default project")
+    @DisplayName("ChoiceLists excludes inactive projects from active selectors while preserving ordered list, direct URL fallback, and history display names")
     void choiceListsPrefersActiveProject(Scenario s) {
         ProjectService projectService = s.bean(ProjectService.class);
         ChoiceLists choices = s.bean(ChoiceLists.class);
+        ListScreens listScreens = s.bean(ListScreens.class);
         String unique = Long.toString(System.nanoTime());
         String inactiveId = "aaa-inactive-" + unique;
         String activeId = "zzz-active-" + unique;
@@ -200,9 +201,30 @@ class ConsoleScreensTest {
                 inactiveId, false, inactiveProj.version()), TestOwners.OWNER);
 
         ChoiceLists.ProjectChoice selected = choices.project(null);
-        List<String> orderedIds = selected.projects().stream().map(ProjectView::id).toList();
-        assertThat(orderedIds.indexOf(activeId)).isLessThan(orderedIds.indexOf(inactiveId));
+        List<String> activeIds = selected.projects().stream().map(ProjectView::id).toList();
+        assertThat(activeIds).contains(activeId).doesNotContain(inactiveId);
         assertThat(selected.selected()).isNotEqualTo(inactiveId);
+
+        ChoiceLists.ProjectChoice directInactive = choices.project(inactiveId);
+        assertThat(directInactive.selected()).isEqualTo(inactiveId);
+        assertThat(directInactive.listed()).isFalse();
+
+        List<String> orderedIds = choices.orderedProjects().stream().map(ProjectView::id).toList();
+        assertThat(orderedIds.indexOf(activeId)).isLessThan(orderedIds.indexOf(inactiveId));
+
+        ChoiceLists.ProjectChoice onlyInactive = ChoiceLists.activeOf(
+                List.of(new ProjectView(inactiveId, "AAAA", "Inactive", "Inactive", false, 1L)), null);
+        assertThat(onlyInactive.projects()).isEmpty();
+        assertThat(onlyInactive.selected()).isNull();
+
+        ListScreen<?> historyPage = listScreens.history(new HistoryRequest(inactiveId, null, null, null, null, null,
+                10, null), org.veridger.database.repository.DateQuery.NONE);
+        assertThat(historyPage.choice().projects()).extracting(ProjectView::id).contains(activeId)
+                .doesNotContain(inactiveId);
+        assertThat(historyPage.choice().selected()).isEqualTo(inactiveId);
+        assertThat(historyPage.choice().listed()).isFalse();
+        assertThat(historyPage.data().get("projectNames")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsKey(inactiveId);
     }
 
     @Test

@@ -55,14 +55,26 @@ public class ChoiceLists {
     public record VersionFilter(List<String> options, boolean listed) {
     }
 
+    /** Active projects only, with the requested project (even if inactive for direct links) or the first active selected. */
     public ProjectChoice project(String requested) {
-        List<ProjectView> projects = projects();
-        List<ProjectView> ordered = new ArrayList<>(projects.size());
-        projects.stream().filter(ProjectView::active).forEach(ordered::add);
-        projects.stream().filter(project -> !project.active()).forEach(ordered::add);
+        return activeOf(projects(), requested);
+    }
+
+    /** Every project, active first then inactive, preserving catalog order within each group. */
+    public List<ProjectView> orderedProjects() {
+        List<ProjectView> all = projects();
+        List<ProjectView> ordered = new ArrayList<>(all.size());
+        all.stream().filter(ProjectView::active).forEach(ordered::add);
+        all.stream().filter(project -> !project.active()).forEach(ordered::add);
+        return List.copyOf(ordered);
+    }
+
+    /** Builds a {@link ProjectChoice} of active projects from {@code projects}, keeping {@code requested} when non-blank. */
+    public static ProjectChoice activeOf(List<ProjectView> projects, String requested) {
+        List<ProjectView> active = projects.stream().filter(ProjectView::active).toList();
         String selected = requested != null && !requested.isBlank() ? requested
-                : ordered.isEmpty() ? null : ordered.getFirst().id();
-        return new ProjectChoice(ordered, selected);
+                : active.isEmpty() ? null : active.getFirst().id();
+        return new ProjectChoice(active, selected);
     }
 
     /** Every project. */
