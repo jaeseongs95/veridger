@@ -20,12 +20,13 @@
 - 새 동작을 추가하거나 기존 동작을 변경하기 전에 필요한 테스트를 정한다. 정상 흐름과 영향받는 경계·실패 조건의 테스트를 구현과 함께 추가한다. 결함 수정에는 기존 코드에서 실패하고 수정 후 통과하는 회귀 테스트를 넣는다.
 - 개발 SonarQube 분석은 로컬 `develop`의 병합 커밋에서 기존 `veridger` 프로젝트로 실행한다. 전체 코드와 신규 코드 커버리지는 각각 90% 이상이어야 한다. 미해결 보안·신뢰성·유지관리성 이슈는 각 0건을 목표로 한다. 분석 커밋과 두 범위의 커버리지를 함께 기록한다.
 - 개발 분석은 분석할 커밋을 체크아웃하고 로컬 PostgreSQL 테스트 설정과 `SONAR_HOST_URL` 환경 변수를 준비한 뒤 실행한다. 로컬 SonarQube 인증은 `SONAR_TOKEN` 환경 변수 또는 저장소 밖 토큰 파일을 지정하는 Gradle 속성 `sonar.token-file`을 사용한다.
+- 공개 저장소 커밋 메시지와 브랜치 이름에는 내부 장부·감사·시험 카탈로그 추적 ID나 로컬 경로를 넣지 않는다. 로컬 커밋 시 `.github/scripts/commit_hygiene.py`를 자동 실행하려면 `git config core.hooksPath .githooks`를 설정한다.
 - `.python-version`에 지정한 버전으로 Python 가상 환경을 만들고 `python -m pip install --require-hashes -r .github/scripts/coverage-requirements.txt`를 한 번 실행한다. 분석 전에 Java와 Python 테스트 보고서를 함께 만든다.
 
   ```powershell
   .\gradlew.bat --no-daemon --continue clean check jacocoAggregateReport
   if ($LASTEXITCODE -ne 0) { throw '테스트 또는 JaCoCo 보고서 생성 실패' }
-  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py -m unittest discover -s .github/scripts
+  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py -m unittest discover -s .github/scripts
   if ($LASTEXITCODE -ne 0) { throw '배지 테스트 실패' }
   python -B -m coverage xml --data-file=build/.coverage-badges --fail-under=90 -o build/reports/coverage/sonar-badges.xml
   if ($LASTEXITCODE -ne 0) { throw 'Python 커버리지 보고서 생성 실패' }
