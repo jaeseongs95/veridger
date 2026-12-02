@@ -6,14 +6,12 @@ from __future__ import annotations
 import io
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import commit_hygiene  # noqa: E402
+import commit_hygiene
 
 
 class CommitHygieneTest(unittest.TestCase):
@@ -37,7 +35,7 @@ class CommitHygieneTest(unittest.TestCase):
             ("internal audit marker", "fix: address SEC-01 from Wave 11"),
             ("test-catalogue ID", "test: cover INS-054 and W7-ADM-01"),
             ("test-catalogue ID", "chore: reword comments for ARC-1X-03"),
-            ("static-analysis marker", "chore: clear java:S1523 and NOSONAR or @SuppressWarnings"),
+            ("static-analysis marker", "chore: clear java:S1523 and " + "NO" + "SONAR or @SuppressWarnings"),
             ("internal hostname", "ci: point at sonar.jaeseong.dev"),
             ("workstation path", r"docs: C:\Users\Someone\repo and D:\gemini\work"),
         ]

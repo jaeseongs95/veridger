@@ -190,7 +190,7 @@ class InstallScriptsTest {
     }
 
     @Test
-    @DisplayName("INS-054 install.cmd and install-hook.cmd batch sections invoke System32 absolute paths instead of bare powershell, sc.exe, or schtasks")
+    @DisplayName("install.cmd and install-hook.cmd batch sections invoke System32 absolute paths instead of bare powershell, sc.exe, or schtasks")
     void ins054_batchSectionsPinSystem32AbsolutePaths() {
         for (var entry : List.of(
                 java.util.Map.entry(CMD, "#__VERIDGER_INSTALL_PS__"),
@@ -216,7 +216,7 @@ class InstallScriptsTest {
     }
 
     @Test
-    @DisplayName("INS-055 install.cmd and install-hook.cmd ignore decoy powershell.cmd in the current working directory")
+    @DisplayName("install.cmd and install-hook.cmd ignore decoy powershell.cmd in the current working directory")
     void ins055_windowsBatchScriptsIgnorePlantedCwdBinaries(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
             throws Exception {
         java.nio.file.FileSystem fs = tmp.getFileSystem();

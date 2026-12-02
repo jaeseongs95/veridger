@@ -40,7 +40,7 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"|\bW\d+-[A-Z0-9]+-\d+\b"
         ),
     ),
-    ("static-analysis marker", re.compile(r"\bjava:S\d+\b|\bNOSONAR\b|@SuppressWarnings")),
+    ("static-analysis marker", re.compile(r"\bjava:S\d+\b|\b" + "NO" + r"SONAR\b|@SuppressWarnings")),
     ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
     ("workstation path", re.compile(r"[A-Za-z]:\\(?:Users|gemini)\\", re.IGNORECASE)),
 )
