@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{sessions.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('sessions')}"></th:block>
+<main id="main">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{sessions.title}">Admin sessions</h1>
+      <p class="hint" th:text="#{sessions.intro}">Configure how long signed-in administrator sessions remain valid across restarts and manage active devices.</p>
+    </div>
+    <div class="page-header-actions">
+      <form method="post" th:action="@{/sessions/revoke-all}" class="form-inline">
+        <button type="submit" class="secondary danger-outline"
+                th:attr="title=#{sessions.active.revokeAllHelp}"
+                th:text="#{sessions.active.revokeAll}">Sign out all devices</button>
+      </form>
+    </div>
+  </div>
+
+  <p class="alert alert-info" role="status" th:text="#{sessions.security.note}">
+    Each browser sign-in issues an HttpOnly, SameSite=Strict cookie backed by SHA-256 hashed single-use rotating tokens and client binding.
+  </p>
+
+  <section class="card" aria-labelledby="sessions-policy-heading">
+    <div class="card-header">
+      <h2 id="sessions-policy-heading" th:text="#{sessions.policy.title}">Session expiration policy</h2>
+    </div>
+    <p class="hint"
+       th:text="#{sessions.policy.current(${ttlDisplayValue}, #{${ttlDisplayUnitKey}})}">Current absolute lifetime: 1 days</p>
+    <p th:if="${policy.updatedAt() != null}" class="hint">
+      <span th:text="#{sessions.policy.updatedBy(${policy.updatedBy()})}">Last updated by owner</span>
+      <span> · </span>
+      <th:block th:replace="~{fragments :: time(${policy.updatedAt()})}"></th:block>
+    </p>
+    <form method="post" th:action="@{/sessions/policy}" class="form-inline" id="session-policy-form">
+      <div class="form-field">
+        <label for="session-ttl-value" th:text="#{sessions.policy.value}">Duration</label>
+        <input id="session-ttl-value" name="ttlValue" type="number" min="1" max="43200" step="1" required
+               th:value="${policyForm.ttlValue()}"
+               th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('ttlValue')} ? 'true'"
+               th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('ttlValue')} ? 'session-ttl-hint session-ttl-error' : 'session-ttl-hint'">
+        <p th:if="${fieldErrors != null and fieldErrors.containsKey('ttlValue')}" id="session-ttl-error"
+           class="field-error" th:text="${fieldErrors.get('ttlValue')}">Enter a valid lifetime.</p>
+      </div>
+      <div class="form-field">
+        <label for="session-ttl-unit" th:text="#{sessions.policy.unit}">Unit</label>
+        <select id="session-ttl-unit" name="ttlUnit"
+                th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('ttlUnit')} ? 'true'"
+                th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('ttlUnit')} ? 'session-unit-error'">
+          <option value="minutes" th:selected="${policyForm.ttlUnit() == 'minutes'}" th:text="#{sessions.unit.minutes}">minutes</option>
+          <option value="hours" th:selected="${policyForm.ttlUnit() == 'hours'}" th:text="#{sessions.unit.hours}">hours</option>
+          <option value="days" th:selected="${policyForm.ttlUnit() == 'days'}" th:text="#{sessions.unit.days}">days</option>
+        </select>
+        <p th:if="${fieldErrors != null and fieldErrors.containsKey('ttlUnit')}" id="session-unit-error"
+           class="field-error" th:text="${fieldErrors.get('ttlUnit')}">Choose a valid unit.</p>
+      </div>
+      <button type="submit" th:text="#{sessions.policy.save}">Save policy</button>
+    </form>
+    <p id="session-ttl-hint" class="hint" th:text="#{sessions.policy.hint}">Allowed range: 15 minutes to 30 days.</p>
+  </section>
+
+  <section class="card" aria-labelledby="sessions-active-heading">
+    <div class="card-header">
+      <h2 id="sessions-active-heading" th:text="#{sessions.active.title}">Active sessions</h2>
+    </div>
+    <p th:if="${#lists.isEmpty(activeSessions)}" class="hint" th:text="#{sessions.active.none}">No active sessions.</p>
+    <p th:if="${!#lists.isEmpty(activeSessions)}" class="results-count"
+       th:text="#{sessions.active.count(${activeSessions.size()})}">0 active session(s)</p>
+    <div th:if="${!#lists.isEmpty(activeSessions)}" class="table-wrap" role="region" tabindex="0"
+         th:attr="aria-label=#{sessions.active.title}">
+      <table>
+        <caption class="sr-only" th:text="#{sessions.active.title}">Active sessions</caption>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{sessions.active.id}">Session</th>
+            <th scope="col" th:text="#{sessions.active.method}">Sign-in method</th>
+            <th scope="col" th:text="#{sessions.active.client}">Client</th>
+            <th scope="col" th:text="#{sessions.active.created}">Signed in</th>
+            <th scope="col" th:text="#{sessions.active.lastSeen}">Last seen</th>
+            <th scope="col" th:text="#{sessions.active.expires}">Expires at</th>
+            <th scope="col" th:text="#{common.actions}">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="s : ${activeSessions}">
+            <td class="cell-nowrap">
+              <code th:text="${s.shortId()}">00000000</code>
+              <span th:if="${s.current()}" class="badge badge-ACTIVE" th:text="#{sessions.active.currentBadge}">Current</span>
+            </td>
+            <td th:text="#{${'sessions.method.' + s.signInMethod()}}">Passkey</td>
+            <td th:text="${s.clientFamily()}">Chrome / Windows</td>
+            <td class="num"><th:block th:replace="~{fragments :: time(${s.createdAt()})}"></th:block></td>
+            <td class="num"><th:block th:replace="~{fragments :: time(${s.lastSeenAt()})}"></th:block></td>
+            <td class="num"><th:block th:replace="~{fragments :: time(${s.effectiveExpiresAt()})}"></th:block></td>
+            <td class="cell-actions">
+              <form method="post" th:action="@{/sessions/revoke}" class="form-inline">
+                <input type="hidden" name="familyId" th:value="${s.familyId()}">
+                <button type="submit" class="secondary btn-sm" th:text="#{sessions.active.revoke}">Revoke</button>
+              </form>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

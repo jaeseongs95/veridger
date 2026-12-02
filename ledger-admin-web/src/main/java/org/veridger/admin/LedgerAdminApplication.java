@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import;
  * registered driver (console mode) and must not be guessed in setup mode.
  */
 @SpringBootApplication(scanBasePackages = {"org.veridger.admin.app", "org.veridger.admin.security",
-    "org.veridger.admin.web", "org.veridger.admin.setup"}, exclude = DataSourceAutoConfiguration.class)
+    "org.veridger.admin.session", "org.veridger.admin.web", "org.veridger.admin.setup"}, exclude = DataSourceAutoConfiguration.class)
 @ConfigurationPropertiesScan("org.veridger.admin")
 @Import(ConsoleConfiguration.class)
 public class LedgerAdminApplication {

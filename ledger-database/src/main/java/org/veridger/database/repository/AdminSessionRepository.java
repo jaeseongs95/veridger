@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.veridger.database.time.UtcTime;
+
+/**
+ * Plain ANSI SQL persistence for admin-web persistent session policy, active/revoked session families, and single-use
+ * hashed refresh tokens.
+ */
+@Repository
+public class AdminSessionRepository {
+
+    public record PolicyRow(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    }
+
+    public record FamilyRow(String familyId, String ownerIdentity, String principalName, String signInMethod,
+            String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt, Instant expiresAt,
+            Instant revokedAt, String revokedBy, String revocationReason) {
+    }
+
+    public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
+    }
+
+    private static final String FAMILY_COLUMNS = "family_id, owner_identity, principal_name, sign_in_method, "
+            + "client_family, client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by, "
+            + "revocation_reason";
+
+    private final JdbcClient jdbc;
+
+    public AdminSessionRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public PolicyRow readPolicy() {
+        return jdbc.sql("SELECT ttl_minutes, updated_by, updated_at FROM admin_session_policy WHERE id = 1")
+                .query((rs, n) -> new PolicyRow(rs.getInt("ttl_minutes"), rs.getString("updated_by"),
+                        UtcTime.read(rs, "updated_at")))
+                .single();
+    }
+
+    public void updatePolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+        jdbc.sql("UPDATE admin_session_policy SET ttl_minutes = :ttl, updated_by = :by, updated_at = :at WHERE id = 1")
+                .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt)).update();
+    }
+
+    public void insertFamily(FamilyRow family) {
+        jdbc.sql("INSERT INTO admin_session_family (" + FAMILY_COLUMNS + ") VALUES (:familyId, :ownerIdentity, "
+                + ":principalName, :signInMethod, :clientFamily, :clientHash, :createdAt, :lastSeenAt, :expiresAt, "
+                + ":revokedAt, :revokedBy, :reason)")
+                .param("familyId", family.familyId()).param("ownerIdentity", family.ownerIdentity())
+                .param("principalName", family.principalName()).param("signInMethod", family.signInMethod())
+                .param("clientFamily", family.clientFamily()).param("clientHash", family.clientHash())
+                .param("createdAt", UtcTime.toDb(family.createdAt()))
+                .param("lastSeenAt", UtcTime.toDb(family.lastSeenAt()))
+                .param("expiresAt", UtcTime.toDb(family.expiresAt()))
+                .param("revokedAt", UtcTime.toDb(family.revokedAt())).param("revokedBy", family.revokedBy())
+                .param("reason", family.revocationReason()).update();
+    }
+
+    public void insertToken(TokenRow token) {
+        jdbc.sql("INSERT INTO admin_session_token (token_hash, family_id, issued_at, rotated_at) "
+                + "VALUES (:tokenHash, :familyId, :issuedAt, :rotatedAt)")
+                .param("tokenHash", token.tokenHash()).param("familyId", token.familyId())
+                .param("issuedAt", UtcTime.toDb(token.issuedAt())).param("rotatedAt", UtcTime.toDb(token.rotatedAt()))
+                .update();
+    }
+
+    public Optional<FamilyRow> findFamily(String familyId) {
+        return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family WHERE family_id = :id")
+                .param("id", familyId).query((rs, n) -> readFamily(rs)).list().stream()
+                .filter(found -> Objects.equals(familyId, found.familyId())).findFirst();
+    }
+
+    public Optional<TokenRow> findToken(String tokenHash) {
+        return jdbc.sql("SELECT token_hash, family_id, issued_at, rotated_at FROM admin_session_token "
+                + "WHERE token_hash = :hash")
+                .param("hash", tokenHash).query((rs, n) -> readToken(rs)).list().stream()
+                .filter(found -> Objects.equals(tokenHash, found.tokenHash())).findFirst();
+    }
+
+    /** Atomically marks an unrotated token as rotated; returns true only for the single winner. */
+    public boolean markTokenRotated(String tokenHash, Instant rotatedAt) {
+        return jdbc.sql("UPDATE admin_session_token SET rotated_at = :at "
+                + "WHERE token_hash = :hash AND rotated_at IS NULL")
+                .param("at", UtcTime.toDb(rotatedAt)).param("hash", tokenHash).update() == 1;
+    }
+
+    public void touchFamily(String familyId, Instant lastSeenAt) {
+        jdbc.sql("UPDATE admin_session_family SET last_seen_at = :at WHERE family_id = :id AND revoked_at IS NULL")
+                .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update();
+    }
+
+    public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, String reason) {
+        return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
+                + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
+                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason)
+                .param("id", familyId).update() == 1;
+    }
+
+    public int revokeAllLive(Instant revokedAt, String revokedBy, String reason) {
+        return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
+                + "revocation_reason = :reason WHERE revoked_at IS NULL AND expires_at > :at")
+                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason).update();
+    }
+
+    public int revokeLiveByMethod(String signInMethod, Instant revokedAt, String revokedBy, String reason) {
+        return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
+                + "revocation_reason = :reason WHERE sign_in_method = :method AND revoked_at IS NULL "
+                + "AND expires_at > :at")
+                .param("method", signInMethod).param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy)
+                .param("reason", reason).update();
+    }
+
+    public List<FamilyRow> findLiveFamilies(Instant now) {
+        return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family "
+                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY last_seen_at DESC, family_id DESC")
+                .param("now", UtcTime.toDb(now)).query((rs, n) -> readFamily(rs)).list();
+    }
+
+    private static FamilyRow readFamily(ResultSet rs) throws SQLException {
+        return new FamilyRow(rs.getString("family_id"), rs.getString("owner_identity"),
+                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("client_family"),
+                rs.getString("client_hash"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "last_seen_at"),
+                UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
+                rs.getString("revocation_reason"));
+    }
+
+    private static TokenRow readToken(ResultSet rs) throws SQLException {
+        return new TokenRow(rs.getString("token_hash"), rs.getString("family_id"), UtcTime.read(rs, "issued_at"),
+                UtcTime.read(rs, "rotated_at"));
+    }
+}

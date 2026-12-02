@@ -3,6 +3,7 @@
 package org.veridger.admin.security;
 
 import java.util.List;
+import org.veridger.admin.session.RestoredOwnerAuthentication;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.value.OwnerIdentity;
@@ -52,6 +53,7 @@ public final class OwnerActorResolver implements HandlerMethodArgumentResolver {
      */
     public OwnerIdentity of(Authentication authentication) {
         String identity = switch (authentication) {
+            case RestoredOwnerAuthentication restored -> restored.ownerIdentity().value();
             case OneTimeTokenAuthentication code -> "code:" + code.getName();
             case WebAuthnAuthentication passkey -> "passkey:" + passkey.getName();
             default -> switch (authentication.getPrincipal()) {

@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.domain.error.AdminCode;
@@ -93,13 +94,16 @@ public class PasskeyService {
 
     private final PasskeyRepository passkeys;
     private final PasskeyCodeRepository codes;
+    private final AdminSessionRepository adminSessions;
     private final OwnerAuditWriter audit;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
-    public PasskeyService(PasskeyRepository passkeys, PasskeyCodeRepository codes, OwnerAuditWriter audit, Clock clock) {
+    public PasskeyService(PasskeyRepository passkeys, PasskeyCodeRepository codes,
+            AdminSessionRepository adminSessions, OwnerAuditWriter audit, Clock clock) {
         this.passkeys = passkeys;
         this.codes = codes;
+        this.adminSessions = adminSessions;
         this.audit = audit;
         this.clock = clock;
     }
@@ -125,6 +129,7 @@ public class PasskeyService {
         String code = newCode();
         codes.insert(hash(code), actor.value(), now, expiresAt);
         if (removeExisting) {
+            adminSessions.revokeLiveByMethod("PASSKEY", now, actor.value(), "PASSKEY_CHANGED");
             audit.record(actor, OwnerAction.PASSKEY_RESET, PASSKEY_SUBJECT, "closed=" + closed);
         }
         return new IssuedCode(code, expiresAt, closed);
@@ -201,7 +206,9 @@ public class PasskeyService {
         if (passkeys.countLive() <= 1) {
             throw new AdminException(AdminCode.PASSKEY_LAST_KEY, List.of());
         }
-        passkeys.revoke(credentialId, actor.value(), clock.instant());
+        Instant now = clock.instant();
+        passkeys.revoke(credentialId, actor.value(), now);
+        adminSessions.revokeLiveByMethod("PASSKEY", now, actor.value(), "PASSKEY_CHANGED");
     }
 
     /** The live passkey with this id. */
