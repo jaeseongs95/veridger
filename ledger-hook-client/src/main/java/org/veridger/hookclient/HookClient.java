@@ -86,13 +86,7 @@ public final class HookClient {
             case ResidentFinder.Lookup.Nothing nothing -> null;
         };
         if (address != null) {
-            try {
-                client.stop(address);
-            } catch (ResidentUnreachableException alreadyEnding) {
-                // it does not take requests (it is ending, or hung): the process is ended
-                processes.destroy(address);
-            }
-            launcher.awaitGone(address);
+            launcher.retire(address);
         }
     }
 

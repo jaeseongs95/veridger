@@ -34,16 +34,30 @@ public final class ResidentLauncher {
     private static final long POLL_MILLIS = 20;
     private static final long GONE_WAIT_MILLIS = 5_000;
 
+    /** Process liveness and forced termination abstraction for lifecycle control and deterministic testing. */
+    interface ProcessControl {
+
+        boolean isLive(ResidentAddress address);
+
+        void destroy(ResidentAddress address);
+    }
+
     private final StateFolder state;
     private final ClientEnvironment environment;
     private final ResidentJar jar;
     private final ResidentFinder finder;
     private final ResidentClient client;
-    private final ResidentProcess processes;
+    private final ProcessControl processes;
     private final AddressFile addressFile;
+    private final long goneWaitMillis;
 
     public ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ResidentProcess processes, AddressFile addressFile) {
+        this(state, environment, jar, finder, client, (ProcessControl) processes, addressFile, GONE_WAIT_MILLIS);
+    }
+
+    ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
+            ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis) {
         this.state = state;
         this.environment = environment;
         this.jar = jar;
@@ -51,6 +65,7 @@ public final class ResidentLauncher {
         this.client = client;
         this.processes = processes;
         this.addressFile = addressFile;
+        this.goneWaitMillis = goneWaitMillis;
     }
 
     /**
@@ -90,7 +105,7 @@ public final class ResidentLauncher {
 
     /** Waits until the program of this address is gone (it was refused because it is ending); gives up after five seconds. */
     public void awaitGone(ResidentAddress address) throws ResidentException {
-        long end = System.nanoTime() + GONE_WAIT_MILLIS * 1_000_000L;
+        long end = System.nanoTime() + goneWaitMillis * 1_000_000L;
         while (processes.isLive(address) && System.nanoTime() < end) {
             pause();
         }
@@ -124,18 +139,22 @@ public final class ResidentLauncher {
         }
     }
 
-    /** Replaces a program of another build: it is asked to end, and ended if it does not. */
-    private void retire(ResidentAddress old) throws IOException, ResidentException {
+    /** Replaces or stops a resident program: asks it to stop, forcibly terminates if still alive, and removes its address file. */
+    void retire(ResidentAddress old) throws IOException, ResidentException {
         try {
             client.stop(old);
         } catch (ResidentException refused) {
-            // it did not take the request (it is ending, or hung): the process itself is ended below
+            // it did not take the request (it is ending, hung, or returned an error): the process itself is ended below
             processes.destroy(old);
         }
         awaitGone(old);
         if (processes.isLive(old)) {
             processes.destroy(old);
             awaitGone(old);
+        }
+        if (processes.isLive(old)) {
+            throw new ResidentException(
+                    "the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
         }
         addressFile.remove();
     }

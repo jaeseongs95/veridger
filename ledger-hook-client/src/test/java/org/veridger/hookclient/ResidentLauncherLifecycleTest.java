@@ -193,10 +193,21 @@ class ResidentLauncherLifecycleTest {
                     .isInstanceOf(ResidentException.class)
                     .hasMessageContaining("did not get ready in time");
         } finally {
+            String markerDir = state.directory().toString();
+            long selfPid = ProcessHandle.current().pid();
+            boolean terminatedByCmdLine = false;
+            for (ProcessHandle candidate : ProcessHandle.allProcesses().toList()) {
+                if (candidate.pid() != selfPid && matchesStateDirectory(candidate, markerDir)) {
+                    terminateHandle(candidate);
+                    terminatedByCmdLine = true;
+                }
+            }
             Path pidMarker = state.directory().resolve("slow.pid");
-            long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (!Files.isRegularFile(pidMarker) && System.nanoTime() < waitDeadline) {
-                Thread.sleep(25L);
+            if (!terminatedByCmdLine) {
+                long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+                while (!Files.isRegularFile(pidMarker) && System.nanoTime() < waitDeadline) {
+                    Thread.sleep(25L);
+                }
             }
             if (Files.isRegularFile(pidMarker)) {
                 String text = Files.readString(pidMarker, StandardCharsets.UTF_8).strip();
@@ -205,6 +216,23 @@ class ResidentLauncherLifecycleTest {
                 }
             }
         }
+    }
+
+    private static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
+        var info = handle.info();
+        if (info.arguments().isPresent()) {
+            for (String arg : info.arguments().get()) {
+                if (stateDir.equals(arg)) {
+                    return true;
+                }
+            }
+        }
+        return info.commandLine().map(line -> line.contains(stateDir)).orElse(false);
+    }
+
+    private static void terminateHandle(ProcessHandle handle) {
+        handle.destroyForcibly();
+        handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
     }
 
     @Test
