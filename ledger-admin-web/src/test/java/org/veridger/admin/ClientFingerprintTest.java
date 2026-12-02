@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.servlet.http.Cookie;
 import java.util.List;
@@ -12,8 +13,11 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.admin.console.ApiController;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
+import org.veridger.admin.session.RestoredOwnerAuthentication;
+import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Unit tests for coarse {@link ClientFingerprint} classification and hardened {@link AdminSessionCookies} attributes.
@@ -51,7 +55,39 @@ class ClientFingerprintTest {
                 .isEqualTo("Safari / macOS");
         assertThat(ClientFingerprint.classifyUserAgent("Java-http-client/25.0.2")).isEqualTo("Java-HttpClient / Other");
         assertThat(ClientFingerprint.classifyUserAgent("curl/8.10.1")).isEqualTo("Curl / Other");
+        assertThat(ClientFingerprint.classifyUserAgent("Opera/9.80 (Macintosh; Intel Mac OS X) Presto/2.12"))
+                .isEqualTo("Opera / macOS");
+        assertThat(ClientFingerprint.classifyUserAgent("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/605.1"))
+                .isEqualTo("Safari / iOS");
+        assertThat(ClientFingerprint.classifyUserAgent("Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0) Chrome/100"))
+                .isEqualTo("Chrome / iOS");
         assertThat(ClientFingerprint.classifyUserAgent("CustomClient/" + "x".repeat(700))).isEqualTo("Other / Other");
+    }
+
+    @Test
+    @DisplayName("RestoredOwnerAuthentication preserves immutable authorities, sign-in method, and owner identity")
+    void restoredOwnerAuthenticationPreservesIdentityAndImmutability() {
+        RestoredOwnerAuthentication oidc = new RestoredOwnerAuthentication(
+                OwnerIdentity.of("oidc:https://idp.example#sub-1"), "  ", "oidc");
+        assertThat(oidc.ownerIdentity()).isEqualTo(OwnerIdentity.of("oidc:https://idp.example#sub-1"));
+        assertThat(oidc.signIn()).isEqualTo(ApiController.SignIn.OIDC);
+        assertThat(oidc.getName()).isEqualTo("owner");
+        assertThat(oidc.getPrincipal()).isEqualTo("owner");
+        assertThat(oidc.getCredentials()).isNull();
+        assertThat(oidc.getDetails()).isNull();
+        assertThat(oidc.isAuthenticated()).isTrue();
+        oidc.setAuthenticated(false);
+        assertThatThrownBy(() -> oidc.setAuthenticated(true)).isInstanceOf(IllegalArgumentException.class);
+
+        RestoredOwnerAuthentication token = new RestoredOwnerAuthentication(
+                OwnerIdentity.of("token:owner"), "alice", "TOKEN");
+        assertThat(token.signIn()).isEqualTo(ApiController.SignIn.TOKEN);
+        assertThat(token.getName()).isEqualTo("alice");
+
+        RestoredOwnerAuthentication fallback = new RestoredOwnerAuthentication(
+                OwnerIdentity.of("passkey:owner"), null, null);
+        assertThat(fallback.signIn()).isEqualTo(ApiController.SignIn.PASSKEY);
+        assertThat(fallback.getName()).isEqualTo("owner");
     }
 
     @Test

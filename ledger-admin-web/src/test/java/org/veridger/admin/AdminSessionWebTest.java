@@ -143,6 +143,15 @@ class AdminSessionWebTest {
                 AdminSessionCookies.COOKIE_NAME);
         assertThat(secondToken).isNotBlank().isNotEqualTo(firstToken);
 
+        // Restored session preserves /api/session signIn=PASSKEY and OwnerActorResolver attribution on writes
+        restarted.perform(withUa(restarted.get("/api/session").accept(MediaType.APPLICATION_JSON), CHROME_WIN))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true))
+                .andExpect(jsonPath("$.signIn").value("PASSKEY"));
+        String restoredCsrf = csrfOf(restarted, "/sessions", CHROME_WIN);
+        restarted.perform(withUa(restarted.form("/sessions/policy", Form.of("ttlValue", "1", "ttlUnit", "days"),
+                restoredCsrf), CHROME_WIN)).andExpect(status().is3xxRedirection());
+        assertThat(sessionService.currentPolicy().updatedBy()).isEqualTo("passkey:owner");
+
         // Using restored session's GET /login also redirects cleanly to /
         restarted.perform(withUa(restarted.get("/login"), CHROME_WIN))
                 .andExpect(status().is3xxRedirection()).andExpect(header().string(HttpHeaders.LOCATION, endsWith("/")));
@@ -156,6 +165,13 @@ class AdminSessionWebTest {
         String thirdToken = extractCookieValue(loginRedirect.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
                 AdminSessionCookies.COOKIE_NAME);
         assertThat(thirdToken).isNotBlank().isNotEqualTo(secondToken);
+
+        // Blank cookie or nonexistent 43-char token does not restore a session
+        Browser blankCookie = new Browser(mvc);
+        blankCookie.perform(withUa(blankCookie.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, "   ")))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
 
         // State-changing POST without HttpSession must NOT restore or rotate single-use cookie
         Browser postWithoutSession = new Browser(mvc);
@@ -174,15 +190,39 @@ class AdminSessionWebTest {
         Integer rotatedThird = jdbc.sql("SELECT COUNT(*) FROM admin_session_token WHERE token_hash = :hash AND rotated_at IS NOT NULL")
                 .param("hash", Sha256.ofText(thirdToken).hex()).query(Integer.class).single();
         assertThat(rotatedThird).isZero();
+
+        // Re-signing in while sending an existing LEDGER_ADMIN_AUTH revokes that stale token family in DB
+        Browser reLoginBrowser = new Browser(mvc);
+        String reLoginHtml = reLoginBrowser.perform(withUa(reLoginBrowser.get("/login"), CHROME_WIN))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String reLoginCsrf = extractCsrf(reLoginHtml);
+        MvcResult optRes = reLoginBrowser.perform(withUa(post(reLoginBrowser, "/webauthn/authenticate/options",
+                reLoginCsrf, null), CHROME_WIN)).andExpect(status().isOk()).andReturn();
+        String ch = JsonPath.read(optRes.getResponse().getContentAsString(), "$.challenge");
+        reLoginBrowser.perform(withUa(post(reLoginBrowser, "/login/webauthn", reLoginCsrf,
+                loginBody(TestPasskeys.OWNER.assertion(ch, TestPasskeys.RP_ID, TestPasskeys.ORIGIN))), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, thirdToken)))
+                .andExpect(status().isOk());
+        Browser afterStaleLogin = new Browser(mvc);
+        afterStaleLogin.perform(withUa(afterStaleLogin.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, thirdToken)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
     @Test
     @DisplayName("Enrolment one-time code never receives a persistent auth cookie or restores a cookie")
     void enrolmentSessionNeverReceivesPersistentCookie() throws Exception {
+        SignedInState owner = signInWithPasskey(CHROME_WIN);
         Browser enroll = new Browser(mvc);
         MvcResult result = enroll.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection()).andReturn();
         assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
                 .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
+
+        // Even if browser holds an owner LEDGER_ADMIN_AUTH cookie during an enrolment session, filter never escalates it
+        enroll.perform(withUa(enroll.get("/api/session").accept(MediaType.APPLICATION_JSON), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, owner.authToken())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.signIn").value("CODE"));
     }
 
     @Test

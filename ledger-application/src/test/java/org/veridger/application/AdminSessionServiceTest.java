@@ -212,5 +212,20 @@ class AdminSessionServiceTest {
         assertThat(service.verifyAndTouch(tokenSess.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
         assertThat(service.restoreAndRotate("not-a-valid-token", CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(service.restoreAndRotate("A".repeat(43), CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(service.restoreAndRotate("!".repeat(43), CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(service.restoreAndRotate(null, CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(service.verifyAndTouch(null, CHROME_WIN).status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(service.verifyAndTouch(" ", CHROME_WIN).status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(service.verifyAndTouch(UUID.randomUUID().toString(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        service.revokeFamily(UUID.randomUUID().toString(), OWNER);
+
+        IssuedSession fallbackClient = service.createSession(OWNER, "owner", "OIDC", "   ");
+        assertThat(service.verifyAndTouch(fallbackClient.familyId(), null).status()).isEqualTo(VerifyStatus.VALID);
+        service.revokeOnLogout(fallbackClient.familyId(), null);
+        assertThat(service.verifyAndTouch(fallbackClient.familyId(), null).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        service.revokeOnLogout(null, "invalid-token");
     }
 }
