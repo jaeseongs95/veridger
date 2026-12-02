@@ -17,10 +17,10 @@ rem or PowerShell when Git Bash is not installed; Antigravity: cmd.exe), so a st
 rem installation here.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v12.2.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
+rem   deploy\install-hook.cmd [--version=latest|v12.3.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
-set "VH_VER=v12.2.0"
+set "VH_VER=v12.3.0"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="

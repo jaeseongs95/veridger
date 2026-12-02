@@ -57,7 +57,8 @@ public class GrantScreens {
     /**
      * One page of the access screen.
      *
-     * @param choice the projects
+     * @param choice the active projects (grant targets and active project count)
+     * @param allProjects every project, active first then inactive (for revocation and display labels)
      * @param projectNames the display name of each project by its id
      * @param page the sessions of the page and the cursor of the next
      * @param live the live grants of the sessions of the page
@@ -66,9 +67,9 @@ public class GrantScreens {
      * @param activeScopeCount the scopes the live grants hold in all
      * @param sessions the generations of the sessions of the page and of the form that is shown again, for their names
      */
-    public record Access(ProjectChoice choice, Map<String, String> projectNames, SessionPage page,
-            List<SessionGrant> live, Map<String, Integer> hostCounts, int matchingCount, int activeScopeCount,
-            List<LedgerSession> sessions) {
+    public record Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
+            SessionPage page, List<SessionGrant> live, Map<String, Integer> hostCounts, int matchingCount,
+            int activeScopeCount, List<LedgerSession> sessions) {
     }
 
     private final GrantService grants;
@@ -125,16 +126,17 @@ public class GrantScreens {
      * again names (null when there is none), read for its display name too.
      */
     private Access access(Narrowing narrowing, String formAuthor) {
-        ProjectChoice choice = choices.project(null);
-        Map<String, String> projectNames = projectNames(choice.projects());
+        List<ProjectView> allProjects = choices.orderedProjects();
+        ProjectChoice choice = ChoiceLists.activeOf(allProjects, null);
+        Map<String, String> projectNames = projectNames(allProjects);
         SessionFilter query = query(narrowing, projectNames);
         SessionPage page = grants.sessionPage(query, narrowing.cursor(), narrowing.limit());
         List<String> authors = page.sessions().stream().map(LedgerSession::author).toList();
         List<LedgerSession> sessions = pageSessions.of(Stream.concat(authors.stream(), Stream.ofNullable(formAuthor)));
         int matchingCount = (narrowing.cursor() == null || narrowing.cursor().isBlank()) && page.nextCursor() == null
                 ? page.sessions().size() : grants.countSessions(query);
-        return new Access(choice, projectNames, page, grants.liveOf(authors), grants.sessionCountsByHost(),
-                matchingCount, grants.activeScopeCount(), sessions);
+        return new Access(choice, allProjects, projectNames, page, grants.liveOf(authors),
+                grants.sessionCountsByHost(), matchingCount, grants.activeScopeCount(), sessions);
     }
 
     private static Map<String, String> projectNames(List<ProjectView> projects) {

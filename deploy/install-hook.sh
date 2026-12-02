@@ -15,13 +15,13 @@
 # that its host cannot run fails the installation here.
 #
 # Usage:
-#   sh install-hook.sh [--version=latest|v12.2.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
+#   sh install-hook.sh [--version=latest|v12.3.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger] [--no-autostart] [--cli-bin=<dir>]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
 umask 077
 
-VERSION=v12.2.0
+VERSION=v12.3.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
@@ -45,7 +45,7 @@ for arg in "$@"; do
     --no-autostart) AUTOSTART=0 ;;
     --cli-bin=*) CLI_BIN=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v12.2.0] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
+      echo "Usage: sh install-hook.sh [--version=latest|v12.3.0] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac

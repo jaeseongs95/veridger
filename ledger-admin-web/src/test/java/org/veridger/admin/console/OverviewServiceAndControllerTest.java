@@ -18,7 +18,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ui.ExtendedModelMap;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.ProjectVersionService;
@@ -59,8 +58,8 @@ class OverviewServiceAndControllerTest {
         OverviewService service = new OverviewService(mcp, choices, versions, stats, attention);
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
-        when(choices.project(null)).thenReturn(new ProjectChoice(
-                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)), "p1"));
+        when(choices.orderedProjects()).thenReturn(
+                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
 
         // Case 1: all 6 attention counts are 0 -> attention.attention(...) is NOT called
         Stats zeroStats = new Stats(1, 1, 1, 0, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
@@ -118,8 +117,8 @@ class OverviewServiceAndControllerTest {
         SessionAliasService aliasService = mock(SessionAliasService.class);
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
-        when(choices.project(null)).thenReturn(new ProjectChoice(
-                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)), "p1"));
+        when(choices.orderedProjects()).thenReturn(
+                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
         when(versions.readiness("p1")).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
