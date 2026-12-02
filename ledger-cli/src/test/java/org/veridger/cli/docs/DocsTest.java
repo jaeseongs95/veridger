@@ -1070,4 +1070,25 @@ class DocsTest {
 
         assertThat(readme).contains("-Duser.timezone=UTC");
     }
+
+    @Test
+    @DisplayName("SECURITY.md and SECURITY.ko.md exist, cross-link each other, prohibit public issue reports, point to GitHub PVR, and are linked from READMEs")
+    void securityPolicyExistsAndIsLinkedInBothLanguages() {
+        String en = Repository.read("SECURITY.md");
+        String ko = Repository.read("SECURITY.ko.md");
+
+        assertThat(en).contains("[한국어](SECURITY.ko.md)")
+                .contains("`12.4.x`")
+                .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
+                .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
+        assertThat(ko).contains("[English](SECURITY.md)")
+                .contains("`12.4.x`")
+                .contains("공개 GitHub Issue")
+                .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
+
+        String licenseHeadingEn = Language.EN.readme().part("License").text();
+        String licenseHeadingKo = Language.KO.readme().part("라이선스").text();
+        assertThat(licenseHeadingEn).contains("](SECURITY.md)");
+        assertThat(licenseHeadingKo).contains("](SECURITY.ko.md)");
+    }
 }
