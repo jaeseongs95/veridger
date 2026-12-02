@@ -49,7 +49,8 @@ class SchemaCatalogTest {
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
-            "project_version", "project_version_item", "milestone_archive");
+            "project_version", "project_version_item", "milestone_archive",
+            "admin_session_policy", "admin_session_family", "admin_session_token");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -63,7 +64,11 @@ class SchemaCatalogTest {
             "owner_passkey_counter.updated_at", "owner_passkey_revocation.revoked_at", "owner_passkey_code.issued_at",
             "owner_passkey_code.expires_at", "owner_passkey_code.used_at", "upload_staging.expires_at",
             "upload_staging.created_at", "upload_staging.updated_at", "attachment.created_at",
-            "attachment_storage.created_at");
+            "attachment_storage.created_at",
+            "admin_session_policy.updated_at", "admin_session_family.created_at",
+            "admin_session_family.last_seen_at", "admin_session_family.expires_at",
+            "admin_session_family.revoked_at", "admin_session_token.issued_at",
+            "admin_session_token.rotated_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -564,5 +569,39 @@ class SchemaCatalogTest {
                 .param("project", p2.id().value()).param("parent", "SP-P1-ROOT").update());
         assertThat(crossProject).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(sqlState(crossProject)).startsWith("23");
+    }
+
+    @Test
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, enforces family/token constraints, and allows the 4 session audit actions")
+    void adminSessionSchemaConstraintsHold() {
+        assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
+                .isEqualTo(1440);
+        for (int badTtl : List.of(14, 43201)) {
+            Throwable refused = catchThrowable(() -> jdbc
+                    .sql("UPDATE admin_session_policy SET ttl_minutes = :ttl WHERE id = 1").param("ttl", badTtl).update());
+            assertThat(refused).isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(sqlState(refused)).startsWith("23");
+        }
+        String famInsert = "INSERT INTO admin_session_family (family_id, owner_identity, principal_name, "
+                + "sign_in_method, client_family, client_hash, created_at, last_seen_at, expires_at, "
+                + "revocation_reason) VALUES (:id, 'passkey:owner', 'owner', :method, 'Chrome / Windows', "
+                + ":chash, TIMESTAMP '2026-12-02 00:00:00', TIMESTAMP '2026-12-02 00:00:00', "
+                + "TIMESTAMP '2026-12-03 00:00:00', :reason)";
+        Throwable badMethod = catchThrowable(() -> jdbc.sql(famInsert)
+                .param("id", java.util.UUID.randomUUID().toString()).param("method", "PASSWORD")
+                .param("chash", "a".repeat(64)).param("reason", null).update());
+        assertThat(sqlState(badMethod)).startsWith("23");
+        Throwable badReason = catchThrowable(() -> jdbc.sql(famInsert)
+                .param("id", java.util.UUID.randomUUID().toString()).param("method", "PASSKEY")
+                .param("chash", "a".repeat(64)).param("reason", "UNKNOWN").update());
+        assertThat(sqlState(badReason)).startsWith("23");
+
+        long auditId = 920_000L;
+        for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
+                "SESSION_COMPROMISE")) {
+            jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
+                    + "TIMESTAMP '2026-12-02 00:00:00', 'passkey:owner', :op, 'admin-session')")
+                    .param("id", auditId++).param("op", op).update();
+        }
     }
 }

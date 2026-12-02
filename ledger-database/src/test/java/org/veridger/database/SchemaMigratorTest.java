@@ -177,7 +177,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -217,7 +217,8 @@ class SchemaMigratorTest {
                 succeeded(29, 1, "V29__project_active_and_history_index.sql",
                         resource("db/V29__project_active_and_history_index.sql"), T0),
                 succeeded(30, 1, "V30__query_tuning_indexes_and_history_project.sql",
-                        resource("db/V30__query_tuning_indexes_and_history_project.sql"), T0)));
+                        resource("db/V30__query_tuning_indexes_and_history_project.sql"), T0),
+                succeeded(31, 1, "V31__admin_sessions.sql", resource("db/V31__admin_sessions.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("project_version")).isTrue();
@@ -267,7 +268,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")

@@ -6,6 +6,7 @@ import org.springframework.security.authentication.ott.OneTimeTokenAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.web.webauthn.authentication.WebAuthnAuthentication;
+import org.veridger.admin.session.RestoredOwnerAuthentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +28,7 @@ public class ApiController {
         /** Who is signed in and how: the token is the way of a client that sent no session. */
         static SessionView of(Authentication authentication) {
             SignIn signIn = switch (authentication) {
+                case RestoredOwnerAuthentication restored -> restored.signIn();
                 case OAuth2AuthenticationToken oidc -> SignIn.OIDC;
                 case WebAuthnAuthentication passkey -> SignIn.PASSKEY;
                 case OneTimeTokenAuthentication code -> SignIn.CODE;

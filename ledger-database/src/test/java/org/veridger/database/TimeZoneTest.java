@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
@@ -239,6 +240,13 @@ class TimeZoneTest {
             expected.put("upload_staging.updated_at", I.plusSeconds(10));
             expected.put("attachment.created_at", I);
             expected.put("attachment_storage.created_at", I.plusSeconds(11));
+            expected.put("admin_session_policy.updated_at", I.plusSeconds(14));
+            expected.put("admin_session_family.created_at", I);
+            expected.put("admin_session_family.last_seen_at", I.plusSeconds(15));
+            expected.put("admin_session_family.expires_at", I.plusSeconds(86400));
+            expected.put("admin_session_family.revoked_at", I.plusSeconds(16));
+            expected.put("admin_session_token.issued_at", I);
+            expected.put("admin_session_token.rotated_at", I.plusSeconds(17));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -333,6 +341,19 @@ class TimeZoneTest {
                     1, sha));
             ctx.bean(AttachmentStorageRepository.class).insert(new AttachmentStorage(attachmentId, 0, 0, fileKey, "k1",
                     I.plusSeconds(11)));
+            return null;
+        });
+        AdminSessionRepository adminSessions = ctx.bean(AdminSessionRepository.class);
+        String familyId = UUID.randomUUID().toString();
+        String tokenHash = "e".repeat(64);
+        ctx.tx(() -> {
+            adminSessions.updatePolicy(1440, "passkey:owner", I.plusSeconds(14));
+            adminSessions.insertFamily(new AdminSessionRepository.FamilyRow(familyId, "passkey:owner", "owner",
+                    "PASSKEY", "Chrome / Windows", "f".repeat(64), I, I, I.plusSeconds(86400), null, null, null));
+            adminSessions.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId, I, null));
+            adminSessions.touchFamily(familyId, I.plusSeconds(15));
+            adminSessions.markTokenRotated(tokenHash, I.plusSeconds(17));
+            adminSessions.revokeFamily(familyId, I.plusSeconds(16), "passkey:owner", "REVOKED");
             return null;
         });
         assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())

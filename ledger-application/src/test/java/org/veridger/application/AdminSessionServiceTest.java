@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.Base64;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.AdminSessionService;
+import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.application.admin.AdminSessionService.RestoreResult;
+import org.veridger.application.admin.AdminSessionService.RestoreStatus;
+import org.veridger.application.admin.AdminSessionService.SessionsOverview;
+import org.veridger.application.admin.AdminSessionService.VerifyResult;
+import org.veridger.application.admin.AdminSessionService.VerifyStatus;
+import org.veridger.application.admin.PasskeyService;
+import org.veridger.application.admin.PasskeyService.IssuedCode;
+import org.veridger.application.admin.PasskeyService.NewPasskey;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LegacyPasskeys;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestClock;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.value.OwnerIdentity;
+
+@LedgerServiceTest
+class AdminSessionServiceTest {
+
+    private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
+    private static final String CHROME_WIN = "Chrome / Windows";
+    private static final String CURL_OTHER = "Curl / Other";
+
+    @AfterEach
+    void resetPolicyAndSessions(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        service.revokeAll(OWNER);
+        service.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+    }
+
+    @Test
+    @DisplayName("session policy defaults to 1440 minutes (1 day), accepts valid bounds, and rejects invalid ranges/units")
+    void policyBoundsAndAudit(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(1440);
+
+        service.updatePolicy(15, "minutes", OWNER);
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(15);
+
+        service.updatePolicy(24, "hours", OWNER);
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(1440);
+
+        service.updatePolicy(30, "days", OWNER);
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
+
+        assertThatThrownBy(() -> service.updatePolicy(14, "minutes", OWNER)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.updatePolicy(31, "days", OWNER)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.updatePolicy(0, "hours", OWNER)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.updatePolicy(1, "weeks", OWNER)).isInstanceOf(ValidationException.class);
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
+    }
+
+    @Test
+    @DisplayName("single-use token rotation permits 5s same-client grace and kills entire family + records audit on reuse beyond grace")
+    void tokenRotationAndReuseDetectionKillSwitch(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        IssuedSession issued = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        assertThat(issued.maxAgeSeconds()).isEqualTo(86_400L);
+        assertThat(issued.rawToken()).hasSize(43);
+
+        // Concurrent request with T1 rotates T1 -> T2
+        clock.set(clock.instant().plus(Duration.ofSeconds(10)));
+        RestoreResult first = service.restoreAndRotate(issued.rawToken(), CHROME_WIN);
+        assertThat(first.status()).isEqualTo(RestoreStatus.RESTORED);
+        assertThat(first.newRawToken()).isNotBlank().isNotEqualTo(issued.rawToken());
+
+        // Within 5s grace window from same client family -> RESTORED_GRACE (no kill, no new token)
+        clock.set(clock.instant().plus(Duration.ofSeconds(3)));
+        RestoreResult grace = service.restoreAndRotate(issued.rawToken(), CHROME_WIN);
+        assertThat(grace.status()).isEqualTo(RestoreStatus.RESTORED_GRACE);
+        assertThat(grace.newRawToken()).isNull();
+
+        // Replay of old T1 beyond 5s grace -> COMPROMISED and kills the entire family (T2 and active session both die)
+        clock.set(clock.instant().plus(Duration.ofSeconds(4)));
+        RestoreResult replay = service.restoreAndRotate(issued.rawToken(), CHROME_WIN);
+        assertThat(replay.status()).isEqualTo(RestoreStatus.COMPROMISED);
+
+        RestoreResult victimCookie = service.restoreAndRotate(first.newRawToken(), CHROME_WIN);
+        assertThat(victimCookie.status()).isEqualTo(RestoreStatus.REJECTED);
+
+        VerifyResult victimActive = service.verifyAndTouch(issued.familyId(), CHROME_WIN);
+        assertThat(victimActive.status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        long compromiseAudits = scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'SESSION_COMPROMISE' AND detail LIKE '%REUSE_DETECTED%'")
+                .query(Long.class).single();
+        assertThat(compromiseAudits).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("client fingerprint mismatch on restore or active session verify immediately revokes family and logs compromise")
+    void clientFingerprintMismatchRevokesFamily(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+
+        IssuedSession s1 = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        RestoreResult stolenCookie = service.restoreAndRotate(s1.rawToken(), CURL_OTHER);
+        assertThat(stolenCookie.status()).isEqualTo(RestoreStatus.COMPROMISED);
+        assertThat(service.verifyAndTouch(s1.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        IssuedSession s2 = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        VerifyResult hijackedActive = service.verifyAndTouch(s2.familyId(), CURL_OTHER);
+        assertThat(hijackedActive.status()).isEqualTo(VerifyStatus.COMPROMISED);
+        assertThat(service.restoreAndRotate(s2.rawToken(), CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+    }
+
+    @Test
+    @DisplayName("absolute expiration never slides on rotation, downward policy change expires older sessions immediately, and upward change never extends issued sessions")
+    void absoluteExpirationAndRetroactiveDownwardPolicy(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        service.updatePolicy(60, "minutes", OWNER);
+        IssuedSession session = service.createSession(OWNER, "owner", "OIDC", CHROME_WIN);
+
+        // Rotate after 30 minutes -> expiry stays at t0 + 60m
+        clock.set(clock.instant().plus(Duration.ofMinutes(30)));
+        RestoreResult rotated = service.restoreAndRotate(session.rawToken(), CHROME_WIN);
+        assertThat(rotated.status()).isEqualTo(RestoreStatus.RESTORED);
+        assertThat(rotated.maxAgeSeconds()).isEqualTo(1800L);
+
+        // Raising policy to 7 days never extends the already-issued 60m session
+        service.updatePolicy(7, "days", OWNER);
+        assertThat(service.verifyAndTouch(session.familyId(), CHROME_WIN).effectiveExpiresAt())
+                .isEqualTo(session.expiresAt());
+
+        // Lowering policy to 20 minutes immediately expires a 30-minute-old session
+        service.updatePolicy(20, "minutes", OWNER);
+        assertThat(service.verifyAndTouch(session.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(service.restoreAndRotate(rotated.newRawToken(), CHROME_WIN).status())
+                .isEqualTo(RestoreStatus.REJECTED);
+        assertThat(service.overview(null).activeSessions()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("logout, targeted revoke, revoke-all, malformed token rejection, and passkey revoke/reset immediately revoke live sessions")
+    void revocationPathsAndPasskeyCoupling(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        PasskeyService passkeys = scenario.bean(PasskeyService.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        // Two live passkeys allow testing PasskeyService.revoke(...) directly
+        passkeys.issueCode(OwnerIdentity.of("cli:owner"), true);
+        String userId = "dXNlci1oYW5kbGU";
+        String id1 = UUID.randomUUID().toString().replace("-", "");
+        String id2 = UUID.randomUUID().toString().replace("-", "");
+        LegacyPasskeys.insert(scenario, new NewPasskey(id1, userId, Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("pk-" + id1).getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0, 1, 0, 0,
+                "internal", Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(("att-" + id1).getBytes(java.nio.charset.StandardCharsets.UTF_8)), "k1"));
+        LegacyPasskeys.insert(scenario, new NewPasskey(id2, userId, Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(("pk-" + id2).getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0, 1, 0, 0,
+                "internal", Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(("att-" + id2).getBytes(java.nio.charset.StandardCharsets.UTF_8)), "k2"));
+
+        // Create PASSKEY + TOKEN sessions and test targeted revoke + overview
+        IssuedSession passkeySess = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        IssuedSession tokenSess = service.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN", CHROME_WIN);
+        IssuedSession logoutSess = service.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN", CHROME_WIN);
+
+        clock.set(clock.instant().plus(Duration.ofSeconds(65)));
+        assertThat(service.verifyAndTouch(passkeySess.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+
+        SessionsOverview view = service.overview(tokenSess.familyId());
+        assertThat(view.activeSessions()).hasSize(3);
+        assertThat(view.activeSessions()).filteredOn(AdminSessionService.ActiveSessionView::current)
+                .extracting(AdminSessionService.ActiveSessionView::familyId).containsExactly(tokenSess.familyId());
+
+        // Logout by token revokes logoutSess immediately
+        service.revokeOnLogout(null, logoutSess.rawToken());
+        assertThat(service.verifyAndTouch(logoutSess.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        // Revoking one passkey immediately revokes PASSKEY admin sessions
+        passkeys.revoke(id1, OWNER);
+        assertThat(service.verifyAndTouch(passkeySess.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(service.verifyAndTouch(tokenSess.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+
+        // Resetting passkeys via issueCode(removeExisting=true) revokes any new PASSKEY session
+        IssuedSession passkeySess2 = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        IssuedCode resetCode = passkeys.issueCode(OwnerIdentity.of("cli:owner"), true);
+        assertThat(resetCode.closedPasskeys()).isEqualTo(1);
+        assertThat(service.verifyAndTouch(passkeySess2.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        // Targeted revokeFamily + revokeAll
+        IssuedSession extraSess = service.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN", CHROME_WIN);
+        service.revokeFamily(extraSess.familyId(), OWNER);
+        assertThat(service.verifyAndTouch(extraSess.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThatThrownBy(() -> service.revokeFamily(" ", OWNER)).isInstanceOf(ValidationException.class);
+
+        assertThat(service.revokeAll(OWNER)).isEqualTo(1);
+        assertThat(service.verifyAndTouch(tokenSess.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(service.restoreAndRotate("not-a-valid-token", CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+    }
+}

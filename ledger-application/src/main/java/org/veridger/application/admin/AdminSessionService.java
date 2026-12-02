@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.admin;
+
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
+import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
+import org.veridger.database.repository.AdminSessionRepository.TokenRow;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Sha256;
+
+/**
+ * Manages configurable absolute expiration policies, server-revocable admin session families, and single-use rotating
+ * persistent tokens with reuse-detection and coarse client-fingerprint binding.
+ */
+@Service
+@Transactional
+public class AdminSessionService {
+
+    /** Default session lifetime: 1 day (1440 minutes). */
+    public static final int DEFAULT_TTL_MINUTES = 1440;
+    /** Minimum allowed session lifetime: 15 minutes. */
+    public static final int MIN_TTL_MINUTES = 15;
+    /** Maximum allowed session lifetime: 30 days (43200 minutes). */
+    public static final int MAX_TTL_MINUTES = 43_200;
+    /** Short grace period for concurrent same-client requests hitting a just-rotated token. */
+    public static final Duration ROTATION_GRACE = Duration.ofSeconds(5);
+    /** Minimum interval between persisting {@code last_seen_at} updates on active sessions. */
+    static final Duration LAST_SEEN_TOUCH_INTERVAL = Duration.ofSeconds(60);
+
+    private static final int TOKEN_BYTES = 32;
+    private static final int TOKEN_TEXT_LENGTH = 43;
+    private static final int SHORT_ID_LENGTH = 8;
+
+    public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    }
+
+    public record IssuedSession(String familyId, String rawToken, Instant expiresAt, long maxAgeSeconds) {
+    }
+
+    public record ActiveSessionView(String familyId, String shortId, String signInMethod, String clientFamily,
+            Instant createdAt, Instant lastSeenAt, Instant effectiveExpiresAt, boolean current) {
+    }
+
+    public record SessionsOverview(SessionPolicy policy, List<ActiveSessionView> activeSessions) {
+    }
+
+    public enum VerifyStatus {
+        VALID,
+        EXPIRED_OR_REVOKED,
+        COMPROMISED
+    }
+
+    public record VerifyResult(VerifyStatus status, Instant effectiveExpiresAt) {
+    }
+
+    public enum RestoreStatus {
+        RESTORED,
+        RESTORED_GRACE,
+        REJECTED,
+        COMPROMISED
+    }
+
+    public record RestoreResult(RestoreStatus status, String familyId, OwnerIdentity ownerIdentity,
+            String principalName, String signInMethod, String newRawToken, long maxAgeSeconds) {
+    }
+
+    private final AdminSessionRepository repository;
+    private final OwnerAuditWriter audit;
+    private final Clock clock;
+    private final SecureRandom random = new SecureRandom();
+
+    public AdminSessionService(AdminSessionRepository repository, OwnerAuditWriter audit, Clock clock) {
+        this.repository = repository;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public SessionPolicy currentPolicy() {
+        return toPolicy(repository.readPolicy());
+    }
+
+    public SessionPolicy updatePolicy(int value, String unit, OwnerIdentity actor) {
+        int multiplier = unitMultiplier(unit);
+        if (value < 1) {
+            throw invalidRange("ttlValue");
+        }
+        long computed = (long) value * multiplier;
+        if (computed < MIN_TTL_MINUTES || computed > MAX_TTL_MINUTES) {
+            throw invalidRange("ttlValue");
+        }
+        int totalMinutes = Math.toIntExact(computed);
+        Instant now = clock.instant();
+        repository.updatePolicy(totalMinutes, actor.value(), now);
+        audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
+        return new SessionPolicy(totalMinutes, actor.value(), now);
+    }
+
+    public IssuedSession createSession(OwnerIdentity owner, String principalName, String signInMethod,
+            String clientFamily) {
+        Instant now = clock.instant();
+        int ttlMinutes = repository.readPolicy().ttlMinutes();
+        Duration ttl = Duration.ofMinutes(ttlMinutes);
+        Instant expiresAt = now.plus(ttl);
+        String familyId = UUID.randomUUID().toString();
+        String rawToken = newRawToken();
+        String normalizedClient = normalizeClientFamily(clientFamily);
+        repository.insertFamily(new FamilyRow(familyId, owner.value(), principalName, signInMethod, normalizedClient,
+                hashText(normalizedClient), now, now, expiresAt, null, null, null));
+        repository.insertToken(new TokenRow(hashText(rawToken), familyId, now, null));
+        return new IssuedSession(familyId, rawToken, expiresAt, ttl.getSeconds());
+    }
+
+    public VerifyResult verifyAndTouch(String familyId, String clientFamily) {
+        if (familyId == null || familyId.isBlank()) {
+            return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, null);
+        }
+        Optional<FamilyRow> found = repository.findFamily(familyId);
+        if (found.isEmpty()) {
+            return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, null);
+        }
+        FamilyRow family = found.orElseThrow();
+        Instant now = clock.instant();
+        Instant effectiveExpires = effectiveExpiresAt(family, repository.readPolicy());
+        if (family.revokedAt() != null || !now.isBefore(effectiveExpires)) {
+            return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, effectiveExpires);
+        }
+        if (!clientMatches(family, clientFamily)) {
+            revokeCompromised(family, "CLIENT_MISMATCH", now);
+            return new VerifyResult(VerifyStatus.COMPROMISED, effectiveExpires);
+        }
+        if (!now.isBefore(family.lastSeenAt().plus(LAST_SEEN_TOUCH_INTERVAL))) {
+            repository.touchFamily(familyId, now);
+        }
+        return new VerifyResult(VerifyStatus.VALID, effectiveExpires);
+    }
+
+    public RestoreResult restoreAndRotate(String rawToken, String clientFamily) {
+        if (!isWellFormedToken(rawToken)) {
+            return rejected();
+        }
+        String tokenHash = hashText(rawToken);
+        Optional<TokenRow> foundToken = repository.findToken(tokenHash);
+        if (foundToken.isEmpty()) {
+            return rejected();
+        }
+        TokenRow token = foundToken.orElseThrow();
+        Optional<FamilyRow> foundFamily = repository.findFamily(token.familyId());
+        if (foundFamily.isEmpty()) {
+            return rejected();
+        }
+        FamilyRow family = foundFamily.orElseThrow();
+        Instant now = clock.instant();
+        Instant effectiveExpires = effectiveExpiresAt(family, repository.readPolicy());
+        if (family.revokedAt() != null || !now.isBefore(effectiveExpires)) {
+            return rejected();
+        }
+        if (!clientMatches(family, clientFamily)) {
+            revokeCompromised(family, "CLIENT_MISMATCH", now);
+            return compromised();
+        }
+        if (token.rotatedAt() != null) {
+            return handleAlreadyRotated(token, family, now, effectiveExpires);
+        }
+        if (!repository.markTokenRotated(tokenHash, now)) {
+            TokenRow reloaded = repository.findToken(tokenHash).orElse(token);
+            return handleAlreadyRotated(reloaded, family, now, effectiveExpires);
+        }
+        String nextToken = newRawToken();
+        repository.insertToken(new TokenRow(hashText(nextToken), family.familyId(), now, null));
+        repository.touchFamily(family.familyId(), now);
+        long maxAgeSeconds = Math.max(1L, Duration.between(now, effectiveExpires).getSeconds());
+        return new RestoreResult(RestoreStatus.RESTORED, family.familyId(), OwnerIdentity.of(family.ownerIdentity()),
+                family.principalName(), family.signInMethod(), nextToken, maxAgeSeconds);
+    }
+
+    public void revokeOnLogout(String familyId, String rawToken) {
+        Instant now = clock.instant();
+        if (familyId != null && !familyId.isBlank()) {
+            repository.revokeFamily(familyId, now, "self", "LOGOUT");
+            return;
+        }
+        if (!isWellFormedToken(rawToken)) {
+            return;
+        }
+        repository.findToken(hashText(rawToken))
+                .ifPresent(token -> repository.revokeFamily(token.familyId(), now, "self", "LOGOUT"));
+    }
+
+    public void revokeFamily(String familyId, OwnerIdentity actor) {
+        if (familyId == null || familyId.isBlank()) {
+            throw ValidationException.invalid("familyId", ValidationReason.REQUIRED);
+        }
+        String trimmed = familyId.strip();
+        Instant now = clock.instant();
+        if (repository.revokeFamily(trimmed, now, actor.value(), "REVOKED")) {
+            audit.record(actor, OwnerAction.SESSION_REVOKED, shortId(trimmed), "familyId=" + trimmed);
+        }
+    }
+
+    public int revokeAll(OwnerIdentity actor) {
+        Instant now = clock.instant();
+        int count = repository.revokeAllLive(now, actor.value(), "REVOKED_ALL");
+        audit.record(actor, OwnerAction.SESSION_REVOKED_ALL, "all", "revoked=" + count);
+        return count;
+    }
+
+    @Transactional(readOnly = true)
+    public SessionsOverview overview(String currentFamilyId) {
+        PolicyRow policyRow = repository.readPolicy();
+        Instant now = clock.instant();
+        List<ActiveSessionView> active = repository.findLiveFamilies(now).stream()
+                .map(row -> toActiveView(row, effectiveExpiresAt(row, policyRow), currentFamilyId))
+                .filter(view -> now.isBefore(view.effectiveExpiresAt()))
+                .toList();
+        return new SessionsOverview(toPolicy(policyRow), active);
+    }
+
+    private RestoreResult handleAlreadyRotated(TokenRow token, FamilyRow family, Instant now, Instant effectiveExpires) {
+        if (token.rotatedAt() != null && !now.isAfter(token.rotatedAt().plus(ROTATION_GRACE))) {
+            if (!now.isBefore(family.lastSeenAt().plus(LAST_SEEN_TOUCH_INTERVAL))) {
+                repository.touchFamily(family.familyId(), now);
+            }
+            long maxAgeSeconds = Math.max(1L, Duration.between(now, effectiveExpires).getSeconds());
+            return new RestoreResult(RestoreStatus.RESTORED_GRACE, family.familyId(),
+                    OwnerIdentity.of(family.ownerIdentity()), family.principalName(), family.signInMethod(), null,
+                    maxAgeSeconds);
+        }
+        revokeCompromised(family, "REUSE_DETECTED", now);
+        return compromised();
+    }
+
+    private void revokeCompromised(FamilyRow family, String reason, Instant now) {
+        if (repository.revokeFamily(family.familyId(), now, family.ownerIdentity(), reason)) {
+            audit.record(OwnerIdentity.of(family.ownerIdentity()), OwnerAction.SESSION_COMPROMISE,
+                    shortId(family.familyId()), "reason=" + reason);
+        }
+    }
+
+    private static Instant effectiveExpiresAt(FamilyRow family, PolicyRow policy) {
+        Instant policyCap = family.createdAt().plus(Duration.ofMinutes(policy.ttlMinutes()));
+        return family.expiresAt().isBefore(policyCap) ? family.expiresAt() : policyCap;
+    }
+
+    private static ActiveSessionView toActiveView(FamilyRow row, Instant effectiveExpires, String currentFamilyId) {
+        return new ActiveSessionView(row.familyId(), shortId(row.familyId()), row.signInMethod(), row.clientFamily(),
+                row.createdAt(), row.lastSeenAt(), effectiveExpires, Objects.equals(row.familyId(), currentFamilyId));
+    }
+
+    private static SessionPolicy toPolicy(PolicyRow row) {
+        return new SessionPolicy(row.ttlMinutes(), row.updatedBy(), row.updatedAt());
+    }
+
+    private static boolean clientMatches(FamilyRow family, String clientFamily) {
+        byte[] expected = HexFormat.of().parseHex(family.clientHash());
+        byte[] presented = HexFormat.of().parseHex(hashText(normalizeClientFamily(clientFamily)));
+        return MessageDigest.isEqual(expected, presented);
+    }
+
+    private static int unitMultiplier(String unit) {
+        String normalized = unit == null ? "" : unit.strip().toLowerCase(Locale.ROOT);
+        if ("minutes".equals(normalized)) {
+            return 1;
+        }
+        if ("hours".equals(normalized)) {
+            return 60;
+        }
+        if ("days".equals(normalized)) {
+            return 1440;
+        }
+        throw ValidationException.invalid("ttlUnit", ValidationReason.UNKNOWN_VALUE,
+                List.of("minutes", "hours", "days"), String.valueOf(unit));
+    }
+
+    private static ValidationException invalidRange(String path) {
+        return ValidationException.invalid(path, ValidationReason.OUT_OF_RANGE, String.valueOf(MIN_TTL_MINUTES),
+                String.valueOf(MAX_TTL_MINUTES));
+    }
+
+    private static String normalizeClientFamily(String clientFamily) {
+        return clientFamily == null || clientFamily.isBlank() ? "Other / Other" : clientFamily.strip();
+    }
+
+    private static String shortId(String familyId) {
+        return familyId.length() <= SHORT_ID_LENGTH ? familyId : familyId.substring(0, SHORT_ID_LENGTH);
+    }
+
+    private static RestoreResult rejected() {
+        return new RestoreResult(RestoreStatus.REJECTED, null, null, null, null, null, 0L);
+    }
+
+    private static RestoreResult compromised() {
+        return new RestoreResult(RestoreStatus.COMPROMISED, null, null, null, null, null, 0L);
+    }
+
+    private String newRawToken() {
+        byte[] bytes = new byte[TOKEN_BYTES];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String hashText(String text) {
+        return Sha256.ofText(text).hex();
+    }
+
+    static boolean isWellFormedToken(String token) {
+        if (token == null || token.length() != TOKEN_TEXT_LENGTH) {
+            return false;
+        }
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c == '-' || c == '_';
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
+    }
+}

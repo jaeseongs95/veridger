@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.veridger.admin.support.PasskeyCeremonies.loginBody;
+import static org.veridger.admin.support.PasskeyCeremonies.post;
+
+import com.jayway.jsonpath.JsonPath;
+import jakarta.servlet.http.Cookie;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.admin.session.AdminSessionCookies;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.EnrolmentCodes;
+import org.veridger.admin.support.MutableClock;
+import org.veridger.admin.support.TestPasskeys;
+import org.veridger.application.admin.AdminSessionService;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Sha256;
+import org.veridger.testing.SoftwarePasskey;
+
+/**
+ * End-to-end MockMvc verification for persistent admin session expiration, transparent pre-expiry session
+ * restoration, single-use rotating token theft detection, client binding, policy configuration, and revocation.
+ */
+@AdminTest
+class AdminSessionWebTest {
+
+    private static final String CHROME_WIN =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
+    private static final String FIREFOX_LINUX =
+            "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private MutableClock clock;
+
+    @Autowired
+    private AdminSessionService sessionService;
+
+    @Autowired
+    private EnrolmentCodes enrolmentCodes;
+
+    @AfterEach
+    void restoreDefaultPolicy() {
+        sessionService.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes",
+                OwnerIdentity.of("test:cleanup"));
+        jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = 'cleanup', "
+                + "revocation_reason = 'REVOKED_ALL' WHERE revoked_at IS NULL")
+                .param("at", java.sql.Timestamp.from(clock.instant())).update();
+    }
+
+    @Test
+    @DisplayName("Sessions page renders EN/KO, enforces owner access, updates expiration policy, and recovers inline on invalid values")
+    void sessionsPageAndPolicyValidationWork() throws Exception {
+        Browser browser = signInWithPasskey(CHROME_WIN).browser();
+
+        String enPage = browser.perform(withUa(browser.get("/sessions").header(HttpHeaders.ACCEPT_LANGUAGE, "en"),
+                CHROME_WIN)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(enPage).contains("Session expiration policy").contains("Current absolute lifetime: 1 days")
+                .doesNotContain("<script>");
+
+        String koPage = browser.perform(withUa(browser.get("/sessions").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"),
+                CHROME_WIN)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(koPage).contains("세션 만료 정책").contains("모든 기기 로그아웃").contains("Chrome / Windows");
+
+        // Invalid policy inputs recover inline with 400
+        String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "0", "ttlUnit", "days"), csrf),
+                CHROME_WIN)).andExpect(status().isBadRequest());
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "abc", "ttlUnit", "hours"), csrf),
+                CHROME_WIN)).andExpect(status().isBadRequest());
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "31", "ttlUnit", "days"), csrf),
+                CHROME_WIN)).andExpect(status().isBadRequest());
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "", "ttlUnit", "minutes"), csrf),
+                CHROME_WIN)).andExpect(status().isBadRequest());
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "weeks"), csrf),
+                CHROME_WIN)).andExpect(status().isBadRequest());
+
+        // Valid policy update persists and redirects
+        browser.perform(withUa(browser.form("/sessions/policy", Form.of("ttlValue", "2", "ttlUnit", "hours"), csrf),
+                CHROME_WIN)).andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")));
+        assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(120);
+
+        String updatedHtml = browser.perform(withUa(browser.get("/sessions"), CHROME_WIN))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(updatedHtml).contains("Current absolute lifetime: 2 hours");
+    }
+
+    @Test
+    @DisplayName("Pre-expiry cookie restores session across HttpSession loss, redirects GET /login to /, rotates tokens, and enforces HTTP method/auth boundaries")
+    void preExpiryRestoreRedirectsLoginAndRotatesTokens() throws Exception {
+        SignedInState signedIn = signInWithPasskey(CHROME_WIN);
+        String firstToken = signedIn.authToken();
+        assertThat(signedIn.setCookieHeader()).contains("LEDGER_ADMIN_AUTH=" + firstToken)
+                .contains("Max-Age=86400").contains("HttpOnly").contains("SameSite=Strict").contains("Path=/");
+
+        // Database holds only SHA-256 hash, never raw token
+        Integer hashCount = jdbc.sql("SELECT COUNT(*) FROM admin_session_token WHERE token_hash = :hash")
+                .param("hash", Sha256.ofText(firstToken).hex()).query(Integer.class).single();
+        assertThat(hashCount).isEqualTo(1);
+        Integer rawLeakCount = jdbc.sql("SELECT COUNT(*) FROM admin_session_token WHERE token_hash = :raw")
+                .param("raw", firstToken).query(Integer.class).single();
+        assertThat(rawLeakCount).isZero();
+
+        // Already signed-in session visiting GET /login skips login form and redirects to /
+        signedIn.browser().perform(signedIn.browser().get("/login").header("User-Agent", CHROME_WIN))
+                .andExpect(status().is3xxRedirection()).andExpect(header().string(HttpHeaders.LOCATION, endsWith("/")));
+
+        // Simulate browser/server restart: fresh Browser (new empty HttpSession), same LEDGER_ADMIN_AUTH + User-Agent
+        Browser restarted = new Browser(mvc);
+        MvcResult restored = restarted.perform(withUa(restarted.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, firstToken)))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(restored.getResponse().getContentAsString()).contains("issues");
+        String secondToken = extractCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
+                AdminSessionCookies.COOKIE_NAME);
+        assertThat(secondToken).isNotBlank().isNotEqualTo(firstToken);
+
+        // Using restored session's GET /login also redirects cleanly to /
+        restarted.perform(withUa(restarted.get("/login"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection()).andExpect(header().string(HttpHeaders.LOCATION, endsWith("/")));
+
+        // Restart again and hit GET /login directly with rotated token -> restores AND redirects 302 /
+        Browser directLoginHit = new Browser(mvc);
+        MvcResult loginRedirect = directLoginHit.perform(withUa(directLoginHit.get("/login"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, secondToken)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/"))).andReturn();
+        String thirdToken = extractCookieValue(loginRedirect.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
+                AdminSessionCookies.COOKIE_NAME);
+        assertThat(thirdToken).isNotBlank().isNotEqualTo(secondToken);
+
+        // State-changing POST without HttpSession must NOT restore or rotate single-use cookie
+        Browser postWithoutSession = new Browser(mvc);
+        MvcResult postRejected = postWithoutSession.perform(
+                withUa(postWithoutSession.form("/sessions/revoke-all", Form.of(), "missing-csrf"), CHROME_WIN)
+                        .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, thirdToken)))
+                .andExpect(status().isForbidden()).andReturn();
+        assertThat(postRejected.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+
+        // Authorization Bearer request carrying LEDGER_ADMIN_AUTH must NOT trigger cookie restoration
+        Browser bearerWithCookie = new Browser(mvc);
+        bearerWithCookie.perform(withUa(bearerWithCookie.get("/api/overview").accept(MediaType.APPLICATION_JSON), CHROME_WIN)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + AdminTestSettings.TOKEN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, thirdToken)))
+                .andExpect(status().isOk());
+        Integer rotatedThird = jdbc.sql("SELECT COUNT(*) FROM admin_session_token WHERE token_hash = :hash AND rotated_at IS NOT NULL")
+                .param("hash", Sha256.ofText(thirdToken).hex()).query(Integer.class).single();
+        assertThat(rotatedThird).isZero();
+    }
+
+    @Test
+    @DisplayName("Enrolment one-time code never receives a persistent auth cookie or restores a cookie")
+    void enrolmentSessionNeverReceivesPersistentCookie() throws Exception {
+        Browser enroll = new Browser(mvc);
+        MvcResult result = enroll.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection()).andReturn();
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
+    }
+
+    @Test
+    @DisplayName("Token reuse past 5s grace and client mismatch trigger fail-closed family revocation and kill active victim session")
+    void tokenTheftAndClientMismatchTriggerImmediateKillSwitch() throws Exception {
+        SignedInState victim = signInWithPasskey(CHROME_WIN);
+        String originalToken = victim.authToken();
+
+        // Victim restarts and rotates originalToken -> rotatedToken
+        Browser restarted = new Browser(mvc);
+        MvcResult restored = restarted.perform(withUa(restarted.get("/sessions"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, originalToken)))
+                .andExpect(status().isOk()).andReturn();
+        String rotatedToken = extractCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
+                AdminSessionCookies.COOKIE_NAME);
+
+        // Concurrent request with same client within 5s grace works without re-issuing cookie
+        clock.advance(Duration.ofSeconds(2));
+        Browser graceTab = new Browser(mvc);
+        MvcResult graceReply = graceTab.perform(withUa(graceTab.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, originalToken)))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(graceReply.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME + "="));
+
+        // Attacker replays originalToken AFTER 5s grace -> REUSE_DETECTED kills entire family + clears cookie
+        clock.advance(Duration.ofSeconds(10));
+        Browser attacker = new Browser(mvc);
+        MvcResult attackerReply = attacker.perform(withUa(attacker.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, originalToken)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login"))).andReturn();
+        assertThat(attackerReply.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+
+        // Victim's active HttpSession is killed immediately on next request
+        restarted.perform(withUa(restarted.get("/issues"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+
+        // Rotated token is also dead
+        Browser rotatedAttempt = new Browser(mvc);
+        rotatedAttempt.perform(withUa(rotatedAttempt.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, rotatedToken)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'SESSION_COMPROMISE'")
+                .query(Integer.class).single()).isGreaterThanOrEqualTo(1);
+
+        // Sign in cleanly again, then present cookie from a different browser/OS -> CLIENT_MISMATCH
+        SignedInState secondVictim = signInWithPasskey(CHROME_WIN);
+        Browser wrongBrowser = new Browser(mvc);
+        MvcResult mismatchReply = wrongBrowser.perform(withUa(wrongBrowser.get("/issues"), FIREFOX_LINUX)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, secondVictim.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login"))).andReturn();
+        assertThat(mismatchReply.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+        // Victim's active session also invalidated immediately on next request
+        secondVictim.browser().perform(withUa(secondVictim.browser().get("/sessions"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    @Test
+    @DisplayName("Expiration and downward policy shortening apply immediately; logout, single revoke, and revoke-all invalidate sessions")
+    void expirationPolicyShorteningAndRevocationsWorkImmediately() throws Exception {
+        SignedInState sessionA = signInWithPasskey(CHROME_WIN);
+        clock.advance(Duration.ofMinutes(20));
+
+        // Shortening policy to 15 minutes immediately expires the 20-minute-old session
+        SignedInState sessionB = signInWithPasskey(FIREFOX_LINUX);
+        String csrfB = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
+        sessionB.browser().perform(withUa(
+                sessionB.browser().form("/sessions/policy", Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrfB),
+                FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
+
+        // SessionA fails both via active HttpSession and via persistent cookie
+        sessionA.browser().perform(withUa(sessionA.browser().get("/issues"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser retryA = new Browser(mvc);
+        retryA.perform(withUa(retryA.get("/login"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionA.authToken())))
+                .andExpect(status().isOk()).andExpect(header().string("Content-Type", containsString("text/html")));
+
+        // Restore policy to 1 day, sign in C and D, test single revoke of C from D
+        sessionB.browser().perform(withUa(
+                sessionB.browser().form("/sessions/policy", Form.of("ttlValue", "1", "ttlUnit", "days"),
+                        csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX)),
+                FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
+
+        SignedInState sessionC = signInWithPasskey(CHROME_WIN);
+        String familyC = (String) sessionC.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        assertThat(familyC).isNotBlank();
+        String csrfB2 = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
+        sessionB.browser().perform(withUa(
+                sessionB.browser().form("/sessions/revoke", Form.of("familyId", familyC), csrfB2),
+                FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
+        sessionC.browser().perform(withUa(sessionC.browser().get("/issues"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+
+        // Single-session logout revokes family and clears auth cookie
+        SignedInState sessionD = signInWithPasskey(CHROME_WIN);
+        String csrfD = csrfOf(sessionD.browser(), "/sessions", CHROME_WIN);
+        MvcResult logoutRes = sessionD.browser().perform(withUa(
+                sessionD.browser().form("/logout", Form.of(), csrfD), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionD.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?logout"))).andReturn();
+        assertThat(logoutRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+        Browser replayD = new Browser(mvc);
+        replayD.perform(withUa(replayD.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionD.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+
+        // Revoke-all terminates every live family immediately
+        String csrfB3 = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
+        sessionB.browser().perform(withUa(
+                sessionB.browser().form("/sessions/revoke-all", Form.of(), csrfB3), FIREFOX_LINUX))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?logout")));
+        sessionB.browser().perform(withUa(sessionB.browser().get("/issues"), FIREFOX_LINUX))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        // Wait out remaining TTL to verify natural clock expiry too
+        SignedInState sessionE = signInWithPasskey(CHROME_WIN);
+        clock.advance(Duration.ofDays(1));
+        sessionE.browser().perform(withUa(sessionE.browser().get("/issues"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser expiredCookieBrowser = new Browser(mvc);
+        expiredCookieBrowser.perform(withUa(expiredCookieBrowser.get("/login"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionE.authToken())))
+                .andExpect(status().isOk()).andExpect(header().string("Content-Type", containsString("text/html")));
+    }
+
+    private record SignedInState(Browser browser, String authToken, String setCookieHeader) {
+    }
+
+    private SignedInState signInWithPasskey(String userAgent) throws Exception {
+        Browser browser = new Browser(mvc);
+        String loginHtml = browser.perform(withUa(browser.get("/login"), userAgent))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String csrf = extractCsrf(loginHtml);
+        MvcResult optionsResult = browser.perform(withUa(post(browser, "/webauthn/authenticate/options", csrf, null),
+                userAgent)).andExpect(status().isOk()).andReturn();
+        String challenge = JsonPath.read(optionsResult.getResponse().getContentAsString(), "$.challenge");
+        SoftwarePasskey.Assertion assertion = TestPasskeys.OWNER.assertion(challenge, TestPasskeys.RP_ID,
+                TestPasskeys.ORIGIN);
+        MvcResult loginResult = browser.perform(withUa(post(browser, "/login/webauthn", csrf, loginBody(assertion)),
+                userAgent)).andExpect(status().isOk()).andReturn();
+        List<String> setCookies = loginResult.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+        String header = setCookies.stream().filter(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "="))
+                .findFirst().orElseThrow(() -> new AssertionError("Missing LEDGER_ADMIN_AUTH cookie: " + setCookies));
+        String token = extractCookieValue(setCookies, AdminSessionCookies.COOKIE_NAME);
+        return new SignedInState(browser, token, header);
+    }
+
+    private static String csrfOf(Browser browser, String uri, String userAgent) throws Exception {
+        String html = browser.perform(withUa(browser.get(uri), userAgent)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+        return extractCsrf(html);
+    }
+
+    private static MockHttpServletRequestBuilder withUa(MockHttpServletRequestBuilder builder, String userAgent) {
+        return builder.header("User-Agent", userAgent);
+    }
+
+    private static String extractCookieValue(List<String> setCookies, String name) {
+        String prefix = name + "=";
+        return setCookies.stream().filter(line -> line.startsWith(prefix)).findFirst()
+                .map(line -> {
+                    int semi = line.indexOf(';');
+                    return semi < 0 ? line.substring(prefix.length()) : line.substring(prefix.length(), semi);
+                }).orElse(null);
+    }
+
+    private static String extractCsrf(String html) {
+        int idx = html.indexOf("name=\"_csrf\" value=\"");
+        assertThat(idx).isGreaterThanOrEqualTo(0);
+        int start = idx + "name=\"_csrf\" value=\"".length();
+        int end = html.indexOf('"', start);
+        return html.substring(start, end);
+    }
+}

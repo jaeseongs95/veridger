@@ -63,7 +63,7 @@ class LedgerUserCredentialRepositoryTest {
     @Test
     @DisplayName("Credential repository refuses delete and requires attestation object on save")
     void deleteIsRefusedAndNullAttestationIsRejected() {
-        PasskeyService unused = new PasskeyService(null, null, null, null);
+        PasskeyService unused = new PasskeyService(null, null, null, null, null);
         LedgerUserCredentialRepository repository = new LedgerUserCredentialRepository(unused, new OwnerActorResolver());
 
         assertThatThrownBy(() -> repository.delete(Bytes.fromBase64("AQID")))
@@ -84,7 +84,7 @@ class LedgerUserCredentialRepositoryTest {
         AtomicReference<OwnerIdentity> capturedActor = new AtomicReference<>();
         AtomicReference<RuntimeException> failure = new AtomicReference<>();
 
-        PasskeyService stub = new PasskeyService(null, null, null, null) {
+        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
             @Override
             public void save(NewPasskey passkey, OwnerIdentity actor) {
                 RuntimeException toThrow = failure.get();
@@ -142,7 +142,7 @@ class LedgerUserCredentialRepositoryTest {
         OwnerPasskey blankTransportsOtherUser = new OwnerPasskey("ERIT", "FRYX", "BAUG", 3L, 0, 0, 0,
                 "   ", "CgsM", "Other user", "5555-6666-7777-8888", "code:enroll", REGISTERED_AT);
 
-        PasskeyService stub = new PasskeyService(null, null, null, null) {
+        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
             @Override
             public Optional<OwnerPasskey> findLive(String credentialId) {
                 if ("AQID".equals(credentialId)) {
