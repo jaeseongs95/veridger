@@ -18,7 +18,8 @@
           <option value="" th:text="#{common.allProjects}">All projects</option>
           <option th:if="${filter.project() != null and !filter.project().isBlank() and !choice.listed()}"
                   th:value="${filter.project()}"
-                  th:text="${projectNames.getOrDefault(filter.project(), filter.project())}" selected>p1</option>
+                  th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
+                  selected>p1</option>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                   th:text="${p.displayName()}"
                   th:selected="${p.id() == filter.project()}">p1</option>

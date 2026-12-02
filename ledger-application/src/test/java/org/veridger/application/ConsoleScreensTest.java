@@ -204,10 +204,20 @@ class ConsoleScreensTest {
         List<String> activeIds = selected.projects().stream().map(ProjectView::id).toList();
         assertThat(activeIds).contains(activeId).doesNotContain(inactiveId);
         assertThat(selected.selected()).isNotEqualTo(inactiveId);
+        assertThat(selected.hasInactiveProjects()).isTrue();
+        assertThat(selected.selectedInactive()).isFalse();
 
         ChoiceLists.ProjectChoice directInactive = choices.project(inactiveId);
         assertThat(directInactive.selected()).isEqualTo(inactiveId);
         assertThat(directInactive.listed()).isFalse();
+        assertThat(directInactive.selectedInactive()).isTrue();
+        assertThat(directInactive.selectedLabel()).isEqualTo(inactiveProj.displayName());
+        assertThat(directInactive.hasInactiveProjects()).isTrue();
+
+        ChoiceLists.ProjectChoice unknownProject = choices.project("unknown-project-id");
+        assertThat(unknownProject.listed()).isFalse();
+        assertThat(unknownProject.selectedInactive()).isFalse();
+        assertThat(unknownProject.selectedLabel()).isEqualTo("unknown-project-id");
 
         List<String> orderedIds = choices.orderedProjects().stream().map(ProjectView::id).toList();
         assertThat(orderedIds.indexOf(activeId)).isLessThan(orderedIds.indexOf(inactiveId));
@@ -216,6 +226,12 @@ class ConsoleScreensTest {
                 List.of(new ProjectView(inactiveId, "AAAA", "Inactive", "Inactive", false, 1L)), null);
         assertThat(onlyInactive.projects()).isEmpty();
         assertThat(onlyInactive.selected()).isNull();
+        assertThat(onlyInactive.hasInactiveProjects()).isTrue();
+        assertThat(onlyInactive.selectedInactive()).isFalse();
+
+        ChoiceLists.ProjectChoice legacyEmpty = new ChoiceLists.ProjectChoice(List.of(), null);
+        assertThat(legacyEmpty.hasInactiveProjects()).isFalse();
+        assertThat(legacyEmpty.selectedInactive()).isFalse();
 
         ListScreen<?> historyPage = listScreens.history(new HistoryRequest(inactiveId, null, null, null, null, null,
                 10, null), org.veridger.database.repository.DateQuery.NONE);
@@ -223,6 +239,8 @@ class ConsoleScreensTest {
                 .doesNotContain(inactiveId);
         assertThat(historyPage.choice().selected()).isEqualTo(inactiveId);
         assertThat(historyPage.choice().listed()).isFalse();
+        assertThat(historyPage.choice().selectedInactive()).isTrue();
+        assertThat(historyPage.choice().selectedLabel()).isEqualTo(inactiveProj.displayName());
         assertThat(historyPage.data().get("projectNames")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsKey(inactiveId);
     }

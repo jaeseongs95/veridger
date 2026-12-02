@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -15,14 +17,19 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * I-0125: a failed project form names the input that is wrong, with a sentence for a person: no internal field name and
@@ -36,6 +43,9 @@ class ProjectFormErrorsTest {
 
     @Autowired
     private Seeds seeds;
+
+    @Autowired
+    private GrantService grants;
 
     @Autowired
     private JdbcClient jdbc;
@@ -230,9 +240,11 @@ class ProjectFormErrorsTest {
     @DisplayName("Inactive projects are excluded from console filter, version, and grant-add dropdowns while kept for direct URLs, revocation, and /projects")
     void inactiveProjectsExcludedFromFilterAndGrantAddDropdowns() throws Exception {
         Seeded activeSeed = seeds.project();
+        Seeded otherActiveSeed = seeds.project();
         Seeded inactiveSeed = seeds.project();
         Browser browser = Browser.signedIn(mvc);
         String activeName = "ActiveFilterDisplay-" + activeSeed.code();
+        String otherActiveName = "OtherActiveDisplay-" + otherActiveSeed.code();
         String inactiveName = "InactiveFilterDisplay-" + inactiveSeed.code();
 
         Long activeVersion = jdbc.sql("SELECT version FROM project WHERE id = :id")
@@ -241,48 +253,142 @@ class ProjectFormErrorsTest {
                 "title", "Active", "active", "true", "version", Long.toString(activeVersion)),
                 browser.csrfOf("/projects"))).andExpect(redirectedUrl("/projects"));
 
+        Long otherActiveVersion = jdbc.sql("SELECT version FROM project WHERE id = :id")
+                .param("id", otherActiveSeed.project()).query(Long.class).single();
+        browser.perform(browser.form("/projects/edit", Form.of("id", otherActiveSeed.project(),
+                "displayName", otherActiveName, "title", "Other Active", "active", "true",
+                "version", Long.toString(otherActiveVersion)), browser.csrfOf("/projects")))
+                .andExpect(redirectedUrl("/projects"));
+
         Long inactiveVersion = jdbc.sql("SELECT version FROM project WHERE id = :id")
                 .param("id", inactiveSeed.project()).query(Long.class).single();
         browser.perform(browser.form("/projects/edit", Form.of("id", inactiveSeed.project(), "displayName", inactiveName,
                 "title", "Inactive", "active", "false", "version", Long.toString(inactiveVersion)),
                 browser.csrfOf("/projects"))).andExpect(redirectedUrl("/projects"));
 
+        // Grant a dedicated session ONLY activeSeed so its card's "+ Add project permissions" button offers
+        // otherActiveSeed while excluding inactiveSeed.
+        String limitedAuthor = "codex:active-filter-" + activeSeed.code().toLowerCase(Locale.ROOT);
+        grants.grant(new GrantCommand(limitedAuthor, activeSeed.project(), List.of("issue"), null, null),
+                TestOwners.OWNER);
+
         // 1. Filter & version selectors exclude the inactive project
-        for (String path : java.util.List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/",
+        for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/",
                 "/projects/versions")) {
             String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            String selectBlock = selectBlockFor(html, "/".equals(path) || "/history".equals(path)
-                    || "/issues".equals(path) || "/specs".equals(path) || "/tasks".equals(path)
-                    || "/criteria".equals(path) ? "project" : "version-project");
-            assertThat(selectBlock).as("selector on %s includes active project", path).contains(activeName);
+            String selectBlock = selectBlockFor(html, "/projects/versions".equals(path) ? "version-project" : "project");
+            assertThat(selectBlock).as("selector on %s includes active projects", path)
+                    .contains(activeName).contains(otherActiveName);
             assertThat(selectBlock).as("selector on %s excludes inactive project", path)
                     .doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
         }
 
-        // 2. Direct URL access to an inactive project keeps rendering cleanly
-        for (String path : java.util.List.of("/issues?project=" + inactiveSeed.project(),
+        // 2. Direct URL access to an inactive project renders "<displayName> (미사용/Inactive)" across all 7 routes
+        for (String path : List.of("/issues?project=" + inactiveSeed.project(),
+                "/specs?project=" + inactiveSeed.project(),
+                "/tasks?project=" + inactiveSeed.project(),
+                "/criteria?project=" + inactiveSeed.project(),
+                "/projects/versions?project=" + inactiveSeed.project(),
                 "/history?project=" + inactiveSeed.project(),
-                "/?project=" + inactiveSeed.project(),
-                "/projects/versions?project=" + inactiveSeed.project())) {
-            String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                "/?project=" + inactiveSeed.project())) {
+            String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(html).as("direct URL %s preserves selected value", path).contains(inactiveSeed.project());
+            String selectBlock = selectBlockFor(koHtml, path.startsWith("/projects/versions") ? "version-project" : "project");
+            assertThat(selectBlock).as("direct URL %s preserves selected value and inactive label (KO)", path)
+                    .contains("value=\"" + inactiveSeed.project() + "\"")
+                    .contains(inactiveName + " (미사용)");
         }
+        String enIssueHtml = browser.perform(browser.get("/issues?project=" + inactiveSeed.project())
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(selectBlockFor(enIssueHtml, "project")).contains(inactiveName + " (Inactive)");
 
-        // 3. Grants page excludes inactive from enrolled-project & availableProjects, preserves in revoke-project and session cards
+        String unknownIssueHtml = browser.perform(browser.get("/issues?project=no-such-project")
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(selectBlockFor(unknownIssueHtml, "project"))
+                .contains(">no-such-project</option>")
+                .doesNotContain("no-such-project (미사용)");
+
+        // 3. Grants page excludes inactive from #enrolled-project, session availableProjects, and active-project KPI
         String grantsHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String enrolledSelect = selectBlockFor(grantsHtml, "enrolled-project");
         String revokeSelect = selectBlockFor(grantsHtml, "revoke-project");
-        assertThat(enrolledSelect).contains(activeName).doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
+        assertThat(enrolledSelect).contains(activeName).contains(otherActiveName)
+                .doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
         assertThat(revokeSelect).contains(activeName).contains(inactiveSeed.project()).contains(inactiveName + " (미사용)");
-        assertThat(grantsHtml).contains(inactiveName);
 
-        // 4. Projects management page still shows both
+        String limitedCard = sessionCardFor(grantsHtml, limitedAuthor);
+        assertThat(limitedCard).contains("data-available-projects=\"");
+        String availableCsv = attrValue(limitedCard, "data-available-projects");
+        assertThat(availableCsv.split(",")).contains(otherActiveSeed.project())
+                .doesNotContain(inactiveSeed.project());
+
+        String authorCard = sessionCardFor(grantsHtml, Seeds.AUTHOR);
+        assertThat(authorCard).contains("data-project-name=\"" + inactiveName + "\"")
+                .contains("title=\"" + inactiveSeed.project() + "\"");
+
+        long totalProjects = jdbc.sql("SELECT COUNT(*) FROM project").query(Long.class).single();
+        long activeProjects = jdbc.sql("SELECT COUNT(*) FROM project WHERE active = 1").query(Long.class).single();
+        assertThat(activeProjects).isLessThan(totalProjects);
+        assertThat(kpiValueFor(grantsHtml, "프로젝트")).isEqualTo(Long.toString(activeProjects));
+
+        // 4. /api/overview JSON preserves all projects (active and inactive)
+        String overviewJson = browser.perform(browser.get("/api/overview").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode root = new ObjectMapper().readTree(overviewJson);
+        JsonNode projectsNode = root.get("projects");
+        assertThat(projectsNode.isArray()).isTrue();
+        int activeIndex = -1;
+        int inactiveIndex = -1;
+        for (int i = 0; i < projectsNode.size(); i++) {
+            JsonNode node = projectsNode.get(i);
+            String id = node.get("id").stringValue();
+            if (activeSeed.project().equals(id)) {
+                assertThat(node.get("code").stringValue()).isEqualTo(activeSeed.code());
+                activeIndex = i;
+            } else if (inactiveSeed.project().equals(id)) {
+                assertThat(node.get("code").stringValue()).isEqualTo(inactiveSeed.code());
+                inactiveIndex = i;
+            }
+        }
+        assertThat(activeIndex).isNotNegative();
+        assertThat(inactiveIndex).isGreaterThan(activeIndex);
+
+        // 5. Projects management page still shows both
         String projectsHtml = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(projectsHtml).contains(activeName).contains(inactiveName);
+    }
+
+    @Test
+    @DisplayName("Console pages show all-inactive guidance instead of no-projects guidance when only inactive projects exist")
+    void allInactiveProjectsShowEnableGuidance() throws Exception {
+        seeds.project();
+        List<String> previouslyActive = jdbc.sql("SELECT id FROM project WHERE active = 1").query(String.class).list();
+        assertThat(previouslyActive).isNotEmpty();
+        Browser browser = Browser.signedIn(mvc);
+        jdbc.sql("UPDATE project SET active = 0 WHERE active = 1").update();
+        try {
+            for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/projects/versions")) {
+                String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                assertThat(koHtml).as("KO all-inactive guidance on %s", path)
+                        .contains("사용 중인 프로젝트가 없습니다. 프로젝트 화면에서 사용으로 전환하거나 새 프로젝트를 추가하세요.")
+                        .doesNotContain("아직 프로젝트가 없습니다.");
+                String enHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+                assertThat(enHtml).as("EN all-inactive guidance on %s", path)
+                        .contains("There are no active projects. Enable or add one on the Projects page.")
+                        .doesNotContain("There is no project yet.");
+            }
+        } finally {
+            for (String id : previouslyActive) {
+                jdbc.sql("UPDATE project SET active = 1 WHERE id = :id").param("id", id).update();
+            }
+        }
     }
 
     private static String selectBlockFor(String html, String id) {
@@ -290,5 +396,25 @@ class ProjectFormErrorsTest {
                 Pattern.DOTALL).matcher(html);
         assertThat(matcher.find()).as("select element #" + id + " exists").isTrue();
         return matcher.group();
+    }
+
+    private static String sessionCardFor(String html, String author) {
+        Matcher matcher = Pattern.compile("<article\\b[^>]*\\bdata-session-id=\"" + Pattern.quote(author)
+                + "\"[^>]*>.*?</article>", Pattern.DOTALL).matcher(html);
+        assertThat(matcher.find()).as("session card for " + author + " exists").isTrue();
+        return matcher.group();
+    }
+
+    private static String attrValue(String tagOrHtml, String attr) {
+        Matcher matcher = Pattern.compile("\\b" + Pattern.quote(attr) + "=\"([^\"]*)\"").matcher(tagOrHtml);
+        assertThat(matcher.find()).as("attribute " + attr + " exists").isTrue();
+        return matcher.group(1);
+    }
+
+    private static String kpiValueFor(String html, String label) {
+        Matcher matcher = Pattern.compile("<span\\s+class=\"kpi-label\">" + Pattern.quote(label)
+                + "</span>\\s*<span\\s+class=\"kpi-value\">([^<]+)</span>", Pattern.DOTALL).matcher(html);
+        assertThat(matcher.find()).as("KPI card for " + label + " exists").isTrue();
+        return matcher.group(1).strip();
     }
 }
