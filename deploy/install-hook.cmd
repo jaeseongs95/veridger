@@ -359,7 +359,7 @@ try {
         foreach ($h in @($_.hooks)) {
           if ($h -and $h.PSObject.Properties['command']) {
             $oldCommand = [string]$h.command
-            if ($oldCommand -match '^powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') {
+            if ($oldCommand -match '^(?:[A-Za-z]:\\[^\s"]+?\\)?powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') {
               try { $oldCommand = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) } catch { }
             }
             if ($oldCommand -like '*ledger-client-hook.jar*') { $keep = $false }
@@ -375,15 +375,17 @@ try {
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
-  # A command that works in any shell: an explicit PowerShell invocation of the Java call (no quoted path in front for PowerShell to
-  # read as a string). cmd.exe, PowerShell and Git Bash all run it. Codex runs a hook command in the shell of the session, which
-  # on Windows is PowerShell (pwsh, else powershell) and cmd.exe only when it finds no PowerShell
+  # A command that works in any shell: an explicit System32 Windows PowerShell invocation of the Java call (no quoted path in
+  # front for PowerShell to read as a string, and an absolute %SystemRoot%\System32 path so cmd.exe never resolves powershell.exe
+  # from an untrusted working directory). cmd.exe, PowerShell and Git Bash all run it. Codex runs a hook command in the shell of
+  # the session, which on Windows is PowerShell (pwsh, else powershell) and cmd.exe only when it finds no PowerShell
   # (openai/codex@ae78265f08244e7543e783f217a8b07102653208, codex-rs/shell-command/src/shell_detect.rs, default_user_shell_from_path,
   # and codex-rs/hooks/src/engine/command_runner.rs, build_command; read 2026-12-01); Claude Code runs a command in PowerShell
   # when Git Bash is not installed (the hooks reference of Claude Code, field "shell").
   function New-PowerShellHookCommand($client) {
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $script = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' " + $client + "; exit `$LASTEXITCODE"
-    return 'powershell.exe -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    return $psExe + ' -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
   }
   # A word for bash: in double quotes, the form that is read everywhere, unless the path has a character that bash reads inside
   # double quotes ($ ` \ "), and then in single quotes.
@@ -468,8 +470,8 @@ try {
   & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath start
   if ($LASTEXITCODE -ne 0) { throw ('The resident hook program could not be started (exit code ' + $LASTEXITCODE + '; see the message above, and resident.log in the state folder under .veridger\resident of your user folder).') }
 
-  # The resident program does not survive a restart of the PC. A Scheduled Task of the current user starts it at every logon
-  # (I-0124): the least privilege of the user, no window, no time limit, one instance. The task runs 'start', which returns when
+  # The resident program does not survive a restart of the PC. A Scheduled Task of the current user starts it at every logon:
+  # the least privilege of the user, no window, no time limit, one instance. The task runs 'start', which returns when
   # the program is ready (and does nothing when it runs already). A task that cannot be registered is a warning, not a failure:
   # without it the first call of a host after a restart starts the program, as before. It names the jar of this installation, so
   # every installation or update registers it again; --no-autostart removes it.
@@ -517,7 +519,7 @@ try {
   }
   if ($autostart) { Register-HookAutostart } else { Unregister-HookAutostart }
 
-  # I-0134: the ledger-cli command. The files of an attachment travel with ledger-cli attachments-upload and attachments-download (the
+  # The ledger-cli command: the files of an attachment travel with ledger-cli attachments-upload and attachments-download (the
   # instructions of the server say so), and a client PC has no other way to get that command: the jar is installed beside the hook, in
   # the folder of its own version, and the command is a small batch file that runs it with the Java of this installation. It is written
   # into Microsoft\WindowsApps of the user (on the PATH of every user, so no PATH is edited) or into the folder of --cli-bin, in the
@@ -556,7 +558,7 @@ try {
   }
   Install-CliCommand
 
-  # I-0119: the smoke test runs the command that is STORED in the configuration of the host, in the shell in which that host runs
+  # The smoke test runs the command that is STORED in the configuration of the host, in the shell in which that host runs
   # it, not Java directly: a stored command that its host cannot run (a quoted path in front of PowerShell, for one) fails here
   # and not at the first write of the user. cmd.exe runs it as 'cmd.exe /d /s /c "<command>"' (Codex gets to cmd.exe only when it
   # finds no PowerShell, as 'cmd.exe /c "<command>"', or when it has no session shell, as '%COMSPEC% /C "<command>"'),
@@ -577,7 +579,7 @@ try {
         if ($h -and $h.PSObject.Properties['command']) {
           $text = [string]$h.command
           $decoded = $text
-          if ($text -match '^powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') { $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) }
+          if ($text -match '^(?:[A-Za-z]:\\[^\s"]+?\\)?powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') { $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) }
           if ($decoded -like '*ledger-client-hook.jar*') { return $text }
         }
       }

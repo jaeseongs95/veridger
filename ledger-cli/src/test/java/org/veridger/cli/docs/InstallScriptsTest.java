@@ -396,12 +396,14 @@ class InstallScriptsTest {
         String powershellResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(powershellHook.exitValue()).as(powershellResult).isZero();
         assertThat(powershellResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+        String systemPowerShellPrefix = java.nio.file.Path.of(System.getenv("SystemRoot"),
+                "System32", "WindowsPowerShell", "v1.0", "powershell.exe") + " -NoProfile -NonInteractive -EncodedCommand ";
         String claude = java.nio.file.Files.readString(homeDir.resolve(".claude/settings.json"), StandardCharsets.UTF_8);
         // no Git Bash in this run (isolateHookInstaller): Claude Code runs a command in PowerShell then, so it is the explicit
-        // PowerShell invocation and not a quoted path in front (I-0119)
+        // System32 PowerShell invocation and not a quoted path in front
         assertThat(claude).contains("\"theme\":");
         assertThat(new tools.jackson.databind.ObjectMapper().readTree(claude).at("/hooks/PreToolUse/0/hooks/0/command")
-                .stringValue()).startsWith("powershell.exe -NoProfile -NonInteractive -EncodedCommand ");
+                .stringValue()).startsWithIgnoringCase(systemPowerShellPrefix);
         String agy = java.nio.file.Files.readString(homeDir.resolve(".gemini/config/hooks.json"), StandardCharsets.UTF_8);
         assertThat(agy).contains("keep-me", "veridger-host-attestation", "ledger-client-hook.jar\\\" antigravity");
 
@@ -447,8 +449,8 @@ class InstallScriptsTest {
         String oddCommand = new tools.jackson.databind.ObjectMapper()
                 .readTree(java.nio.file.Files.readString(oddHome.resolve(".codex/hooks.json"), StandardCharsets.UTF_8))
                 .at("/hooks/PreToolUse/0/hooks/0/command").stringValue();
-        assertThat(oddCommand).as("an explicit PowerShell invocation: no quoted path in front for PowerShell to read as a string")
-                .startsWith("powershell.exe ").doesNotStartWith("\"");
+        assertThat(oddCommand).as("an explicit System32 PowerShell invocation: no quoted path in front for PowerShell to read as a string")
+                .startsWithIgnoringCase(systemPowerShellPrefix).doesNotStartWith("\"");
         for (List<String> shell : List.of(List.of("cmd.exe", "/d", "/s", "/c", oddCommand),
                 List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", oddCommand),
                 List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
@@ -561,6 +563,21 @@ class InstallScriptsTest {
         Matcher option = Pattern.compile("--([a-z][a-z-]*)(?![a-z.-])").matcher(line);
         while (option.find()) {
             assertThat(text).as("--%s in the usage of %s", option.group(1), command).contains("--" + option.group(1));
+        }
+    }
+
+    @Test
+    @DisplayName("Deploy scripts contain zero internal ledger or audit tracking identifiers")
+    void deployScriptsContainNoInternalTrackingIds() {
+        Pattern internalId = Pattern.compile(
+                "(?i)\\b(?:[A-Z][A-Z0-9_]{1,31}-)?(?:I|S|T|D)-\\d{4}\\b|\\b(?:SEC|AUD)-\\d{2,}\\b|\\bWave\\s+\\d+\\b");
+        assertThat(internalId.matcher("UTF-8 SHA-256 V31").find()).isFalse();
+        assertThat(internalId.matcher("note (I-01" + "24)").find()).isTrue();
+        for (String name : Repository.filesDirectlyIn("deploy")) {
+            String content = text("deploy/" + name);
+            Matcher matcher = internalId.matcher(content);
+            assertThat(matcher.find()).as("internal tracking id in deploy/%s: %s", name,
+                    matcher.hasMatch() ? matcher.group() : "").isFalse();
         }
     }
 }

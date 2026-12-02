@@ -280,7 +280,7 @@ PY
 "$JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "$DEST/ledger-client-hook.jar" start \
   || die "the resident hook program could not be started (see the message above, and resident.log in the state folder under ~/.veridger/resident)"
 
-# The resident program does not survive a restart of the PC (I-0124). It is registered to start at login: a systemd user
+# The resident program does not survive a restart of the PC. It is registered to start at login: a systemd user
 # service on Linux, a launchd agent on macOS. The service runs "start", which returns when the program is ready and does nothing
 # when it runs already. A registration that fails is a warning, not a failure: without it the first call of a host after a
 # restart starts the program, as before. It names the jar of this installation, so every installation or update writes it again.
@@ -393,7 +393,7 @@ unregister_autostart() {
 
 if [ "$AUTOSTART" = 1 ]; then register_autostart; else unregister_autostart; fi
 
-# I-0134: the ledger-cli command. The files of an attachment travel with ledger-cli attachments-upload and attachments-download
+# The ledger-cli command: the files of an attachment travel with ledger-cli attachments-upload and attachments-download
 # (the instructions of the server say so), and a client PC has no other way to get that command: the jar is installed beside the
 # hook, in the folder of its own version, and the command is a small script that runs it with the Java of this installation. It is
 # written into ~/.local/bin (a folder that the PATH of the user has on most systems) or into the folder of --cli-bin. A file of that
@@ -433,7 +433,7 @@ install_cli_command() {
 
 install_cli_command
 
-# I-0119: the command that is STORED in the configuration of a host
+# The command that is STORED in the configuration of a host
 stored_command() {
   python3 - "$1" "$2" <<'PY'
 import json, sys

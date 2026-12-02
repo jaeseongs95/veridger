@@ -63,6 +63,11 @@ class InstallHookCmdTest {
         return Path.of(System.getProperty("java.home"), "bin", "java.exe");
     }
 
+    private static String systemPowerShellPrefix() {
+        return Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+                + " -NoProfile -NonInteractive -EncodedCommand ";
+    }
+
     /** The variables of a run: the home folders of the test and the Git Bash that is named (the PATH and the schtasks are the sandbox's). */
     private static Map<String, String> environment(Path tmp, Path home, Path local, String gitBash) {
         Map<String, String> env = new java.util.HashMap<>();
@@ -158,8 +163,8 @@ class InstallHookCmdTest {
 
         assertThat(run.exit()).as(run.output()).isZero();
         String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
-        assertThat(command).as("not a quoted path in front: PowerShell would read it as a string").startsWith("powershell.exe ")
-                .doesNotStartWith("\"");
+        assertThat(command).as("absolute System32 PowerShell path without leading quote")
+                .startsWithIgnoringCase(systemPowerShellPrefix()).doesNotStartWith("\"");
         for (Run shell : List.of(inPowerShell(tmp, command, WHOAMI), inCmd(tmp, command, WHOAMI))) {
             assertThat(shell.exit()).as(shell.output()).isZero();
             assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CLAUDE + ".");
@@ -182,7 +187,7 @@ class InstallHookCmdTest {
 
         assertThat(run.exit()).as(run.output()).isZero();
         String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
-        assertThat(command).contains("ledger-client-hook.jar").doesNotStartWith("powershell.exe");
+        assertThat(command).contains("ledger-client-hook.jar").doesNotContain("-EncodedCommand");
         Run shell = inBash(tmp, bash, command, WHOAMI);
         assertThat(shell.exit()).as(shell.output() + " the command: " + command).isZero();
         assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CLAUDE + ".");
@@ -464,7 +469,7 @@ class InstallHookCmdTest {
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(run.output()).contains("CLAUDE_CODE_GIT_BASH_PATH", "verified");
         String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
-        assertThat(command).startsWith("powershell.exe ");
+        assertThat(command).startsWithIgnoringCase(systemPowerShellPrefix());
     }
 
     @Test
@@ -486,5 +491,54 @@ class InstallHookCmdTest {
         Run shell = runStored(tmp, List.of("powershell.exe", "-NoProfile", "-Command", script), codex, WHOAMI);
         assertThat(shell.exit()).as(shell.output()).isZero();
         assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
+    }
+
+    @Test
+    @DisplayName("Stored PowerShell hook command resists CWD powershell.exe planting and upgrades legacy bare entries without duplication")
+    void storedCommandResistsCwdPlantingAndUpgradesLegacyBareEntries(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+
+        // Pre-populate legacy bare powershell.exe Veridger entry and an unrelated user hook entry
+        Path codexDir = Files.createDirectories(home.resolve(".codex"));
+        String legacyPayload = "& 'C:/java.exe' -jar 'C:/old/ledger-client-hook.jar' codex; exit $LASTEXITCODE";
+        String legacyCommand = "powershell.exe -NoProfile -NonInteractive -EncodedCommand "
+                + Base64.getEncoder().encodeToString(legacyPayload.getBytes(StandardCharsets.UTF_16LE));
+        String preExisting = "{\"hooks\":{\"PreToolUse\":["
+                + "{\"matcher\":\"echo\",\"hooks\":[{\"type\":\"command\",\"command\":\"echo keep-unrelated\"}]},"
+                + "{\"matcher\":\"mcp__veridger__.*\",\"hooks\":[{\"type\":\"command\",\"command\":\""
+                + legacyCommand + "\",\"timeout\":10}]}"
+                + "]}}\n";
+        Files.writeString(codexDir.resolve("hooks.json"), preExisting, StandardCharsets.UTF_8);
+
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=codex");
+        assertThat(run.exit()).as(run.output()).isZero();
+
+        JsonNode entries = json(home.resolve(".codex/hooks.json")).at("/hooks/PreToolUse");
+        assertThat(entries.size()).isEqualTo(2);
+        assertThat(entries.get(0).at("/hooks/0/command").stringValue()).isEqualTo("echo keep-unrelated");
+        String stored = entries.get(1).at("/hooks/0/command").stringValue();
+        assertThat(stored).startsWithIgnoringCase(systemPowerShellPrefix());
+
+        // Plant a decoy powershell.exe (harmless System32 where.exe) inside an untrusted CWD
+        Path decoyCwd = Files.createDirectories(tmp.resolve("untrusted-cwd"));
+        Files.copy(Path.of(System.getenv("SystemRoot"), "System32", "where.exe"), decoyCwd.resolve("powershell.exe"));
+
+        Path inFile = Files.writeString(tmp.resolve("decoy-in.json"), WHOAMI, StandardCharsets.UTF_8);
+        String bareCommand = stored.replaceFirst("(?i)^[A-Za-z]:\\\\[^\\s\"]+?\\\\powershell\\.exe", "powershell.exe");
+        Process hijacked = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", bareCommand)
+                .directory(decoyCwd.toFile()).redirectInput(inFile.toFile()).redirectErrorStream(true).start();
+        String hijackedOut = hijacked.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        assertThat(hijacked.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(hijackedOut).doesNotContain("\"_hostAttestation\"");
+
+        Process hardened = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", stored)
+                .directory(decoyCwd.toFile()).redirectInput(inFile.toFile()).redirectErrorStream(true).start();
+        String hardenedOut = hardened.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        assertThat(hardened.waitFor(30, TimeUnit.SECONDS)).as(hardenedOut).isTrue();
+        assertThat(hardened.exitValue()).as(hardenedOut).isZero();
+        assertThat(hardenedOut).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
     }
 }
