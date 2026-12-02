@@ -7,6 +7,8 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -45,6 +47,12 @@ public final class DriverRegistrar {
 
     /** Control characters of user input are not written to the log as they are (they would forge log lines). */
     private static final Pattern CONTROL_CHARACTER = Pattern.compile("\\p{Cntrl}");
+
+    /** Windows DOS reserved device names that must be rejected before any filesystem resolution. */
+    private static final Set<String> RESERVED_DEVICE_NAMES = Set.of(
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
 
     private final DriverLoader loader;
     private final String jdbcUrl;
@@ -98,9 +106,13 @@ public final class DriverRegistrar {
      * @throws InfrastructureException DRIVER_INVALID with {@link #REFUSED_REASON} otherwise
      */
     private Path insideTheAllowedDirectory(String jar) {
-        if (jar.contains(PLACEHOLDER_START)) {
-            LOG.warn("the driver registration of {} was refused: the jar path contains a placeholder",
+        if (jar.contains(PLACEHOLDER_START) || jar.indexOf('\0') >= 0) {
+            LOG.warn("the driver registration of {} was refused: the jar path contains a placeholder or NUL byte",
                     printable(jar));
+            throw refused();
+        }
+        if (isUncOrDevicePrefix(jar)) {
+            LOG.warn("the driver registration of {} was refused: UNC or device paths are forbidden", printable(jar));
             throw refused();
         }
         try {
@@ -109,8 +121,20 @@ public final class DriverRegistrar {
                 LOG.warn("the driver registration of {} was refused: the jar path is not absolute", printable(jar));
                 throw refused();
             }
-            Path real = path.toRealPath();
+            Path normalized = path.normalize();
+            if (containsReservedDeviceName(normalized)) {
+                LOG.warn("the driver registration of {} was refused: reserved Windows device name",
+                        printable(jar));
+                throw refused();
+            }
             Path allowed = allowedDirectory.toRealPath();
+            Path allowedNormalized = allowedDirectory.toAbsolutePath().normalize();
+            if (!normalized.startsWith(allowed) && !normalized.startsWith(allowedNormalized)) {
+                LOG.warn("the driver registration of {} was refused: the jar is not inside the allowed directory {}",
+                        printable(normalized.toString()), printable(allowed.toString()));
+                throw refused();
+            }
+            Path real = path.toRealPath();
             if (!real.startsWith(allowed)) {
                 LOG.warn("the driver registration of {} was refused: the jar is not inside the allowed directory {}",
                         printable(real.toString()), printable(allowed.toString()));
@@ -127,6 +151,26 @@ public final class DriverRegistrar {
                     printable(jar), e);
             throw refused();
         }
+    }
+
+    private static boolean isUncOrDevicePrefix(String rawPath) {
+        return rawPath.length() >= 2 && isSlash(rawPath.charAt(0)) && isSlash(rawPath.charAt(1));
+    }
+
+    private static boolean isSlash(char ch) {
+        return ch == '\\' || ch == '/';
+    }
+
+    private static boolean containsReservedDeviceName(Path normalized) {
+        for (Path segment : normalized) {
+            String name = segment.toString();
+            int dot = name.indexOf('.');
+            String base = (dot >= 0 ? name.substring(0, dot) : name).toUpperCase(Locale.ROOT);
+            if (RESERVED_DEVICE_NAMES.contains(base)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static InfrastructureException refused() {
