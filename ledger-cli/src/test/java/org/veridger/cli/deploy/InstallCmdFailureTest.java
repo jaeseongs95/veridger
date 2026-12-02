@@ -54,7 +54,7 @@ class InstallCmdFailureTest {
     @DisplayName("WSEC-13 install.cmd notes which of the two services run before it stops them (STATE 4 of sc.exe query, whatever the language), runs every step after the stop in one routine whose failure goes to :fail, and :fail gives the service account its access again and starts only the services that ran, then exits 1")
     void wsec13_aFailedUpgradeStartsTheServicesThatRan() throws IOException {
         List<String> code = code();
-        int note = index(code, "sc.exe query");
+        int note = index(code, "\"%SystemRoot%\\System32\\sc.exe\" query");
         int stop = index(code, "stop /stopwait");
         int steps = code.indexOf(":steps");
         int fail = code.indexOf(":fail");
@@ -67,7 +67,7 @@ class InstallCmdFailureTest {
 
         // every command that can fail after the stop is a step of the routine (an exit of the script itself would skip :fail)
         for (String step : List.of("prepare-host", "secret-set", "token-generate ledger.admin.token", "token-generate ledger.mcp.token",
-                "driver-register", " setup ", "sc.exe config", "\" start ")) {
+                "driver-register", " setup ", "\"%SystemRoot%\\System32\\sc.exe\" config", "\" start ")) {
             assertThat(index(code, step)).as(step).isGreaterThan(steps).isLessThan(fail);
         }
         assertThat(code.subList(stop + 1, steps)).as("no exit of the script between the stop and the routine, but its end")
@@ -87,13 +87,14 @@ class InstallCmdFailureTest {
         String line = routine(code, ":fail").get(0);
 
         int install = line.indexOf("\"%WHOME%\\lib\\%%S.exe\" install");
-        int config = line.indexOf("sc.exe config %%S obj= \"%ACCOUNT%\"");
+        int config = line.indexOf("\"%SystemRoot%\\System32\\sc.exe\" config %%S obj= \"%ACCOUNT%\"");
         int start = line.indexOf("\"%WHOME%\\lib\\%%S.exe\" start");
         assertThat(install).as("registered again").isNotNegative();
         assertThat(config).as("with the one service account, as the main path does").isGreaterThan(install);
         assertThat(start).as("and then started").isGreaterThan(config);
         // the same two commands as in :steps, so that the account is the one of the main path
-        assertThat(code.get(index(code, "\" install &&"))).contains("sc.exe config %%S obj= \"%ACCOUNT%\"");
+        assertThat(code.get(index(code, "\" install &&")))
+                .contains("\"%SystemRoot%\\System32\\sc.exe\" config %%S obj= \"%ACCOUNT%\"");
         // an install of a service that exists fails and must not end the recovery: its answer is not shown and not tested
         assertThat(line.substring(install, config)).contains(">nul 2>&1").doesNotContain("||");
     }
@@ -110,7 +111,7 @@ class InstallCmdFailureTest {
         java.nio.file.FileSystem files = tmp.getFileSystem();
         org.junit.jupiter.api.Assumptions.assumeTrue(files.supportedFileAttributeViews().contains("acl")
                 && !files.supportedFileAttributeViews().contains("posix"), "needs cmd.exe and the service manager of Windows");
-        String note = code().get(index(code(), "sc.exe query"));
+        String note = code().get(index(code(), "\"%SystemRoot%\\System32\\sc.exe\" query"));
         Path script = tmp.resolve("note.cmd");
         Files.writeString(script, String.join("\r\n", "@echo off", "setlocal EnableExtensions",
                 "set \"SVC=RpcSs\" & set \"ADMIN=NoSuchServiceOfR9D0095\"", note,

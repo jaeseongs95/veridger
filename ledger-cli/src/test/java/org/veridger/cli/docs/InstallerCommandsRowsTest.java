@@ -87,8 +87,8 @@ class InstallerCommandsRowsTest {
                 "takeown", "mkdir", "md", "cloudflared", "cloudflare");
         List<String> code = words("deploy/install.cmd", "rem ");
 
-        assertThat(code).as("the commands that the installer starts").contains("sc.exe", "powershell", "schtasks", "copy",
-                "rmdir");
+        assertThat(code).as("the commands that the installer starts").contains("sc.exe", "powershell.exe", "schtasks.exe",
+                "copy", "rmdir");
         assertThat(code.stream().filter(forbidden::contains)).isEmpty();
         for (int i = 0; i + 1 < code.size(); i++) {
             if ("sc.exe".equals(code.get(i))) {
