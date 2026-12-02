@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Validate public Git commit messages for repository security hygiene.
+
+Public commit messages must never expose internal ledger or audit tracking identifiers, test-catalogue row IDs,
+static-analysis suppression markers, internal hostnames, or developer workstation paths. Run this script either on a
+commit-msg hook file (``--message-file``) or on a Git revision range in CI (``--range``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_RANGE = "HEAD"
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One prohibited token match in a commit message."""
+
+    category: str
+    token: str
+
+
+_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b")),
+    ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
+    ("internal tracking ID", re.compile(r"\b(?:I|S|T|D)-\d{4}\b")),
+    ("internal audit marker", re.compile(r"\b(?:SEC|AUD)-\d{2,}\b|\bWave\s+\d+\b")),
+    (
+        "test-catalogue ID",
+        re.compile(
+            r"\b(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
+            r"-(?:[A-Z0-9]+-)?\d{2,3}\b"
+            r"|\bW\d+-[A-Z0-9]+-\d+\b"
+        ),
+    ),
+    ("static-analysis marker", re.compile(r"\bjava:S\d+\b|\b" + "NO" + r"SONAR\b|@SuppressWarnings")),
+    ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
+    ("workstation path", re.compile(r"[A-Za-z]:\\(?:Users|gemini)\\", re.IGNORECASE)),
+)
+
+
+def strip_commit_comments(text: str) -> str:
+    """Strip Git commit-msg comment lines (starting with '#') and stop before scissors if present."""
+    kept: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("# ------------------------ >8 ------------------------"):
+            break
+        if line.lstrip().startswith("#"):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def check_message(message: str, *, strip_comments: bool = False) -> list[Finding]:
+    """Return unique hygiene findings present in ``message`` in rule order."""
+    body = strip_commit_comments(message) if strip_comments else message
+    findings: list[Finding] = []
+    seen: set[tuple[str, str]] = set()
+    for category, pattern in _RULES:
+        for match in pattern.finditer(body):
+            key = (category, match.group(0))
+            if key not in seen:
+                seen.add(key)
+                findings.append(Finding(category=category, token=match.group(0)))
+    return findings
+
+
+def _git_output(args: Sequence[str], cwd: Path | None = None) -> str:
+    completed = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd) if cwd else None,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return completed.stdout
+
+
+def _commit_exists(rev: str, cwd: Path | None = None) -> bool:
+    result = subprocess.run(
+        ["git", "cat-file", "-e", f"{rev}^{{commit}}"],
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
+
+
+def check_git_range(
+    rev_range: str,
+    exclude_ancestors: str | None = None,
+    *,
+    cwd: Path | None = None,
+) -> list[tuple[str, list[Finding]]]:
+    """Check all commit messages in ``rev_range`` (optionally excluding ancestors of ``exclude_ancestors``)."""
+    rev_args = ["rev-list", rev_range]
+    if exclude_ancestors and _commit_exists(exclude_ancestors, cwd=cwd):
+        rev_args.append(f"^{exclude_ancestors}")
+    shas = [line.strip() for line in _git_output(rev_args, cwd=cwd).splitlines() if line.strip()]
+    violations: list[tuple[str, list[Finding]]] = []
+    for sha in shas:
+        msg = _git_output(["log", "-1", "--format=%B", sha], cwd=cwd)
+        findings = check_message(msg, strip_comments=False)
+        if findings:
+            violations.append((sha, findings))
+    return violations
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Check public Git commit messages for hygiene compliance.")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--message-file", help="Path to a commit message file (comments ignored).")
+    group.add_argument("--range", help="Git revision range to inspect with git rev-list.")
+    parser.add_argument(
+        "--exclude-ancestors",
+        default=None,
+        help="Optional commit SHA whose reachable ancestors are excluded when checking --range.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point returning 0 on clean input and 1 on hygiene violation or error."""
+    args = _build_parser().parse_args(argv)
+    if args.message_file is not None:
+        path = Path(args.message_file)
+        if not path.is_file():
+            print(f"commit-hygiene: message file not found: {path}", file=sys.stderr)
+            return 1
+        findings = check_message(path.read_text(encoding="utf-8", errors="replace"), strip_comments=True)
+        if not findings:
+            return 0
+        print("commit-hygiene: prohibited internal identifier or workstation path in commit message:", file=sys.stderr)
+        for item in findings:
+            print(f"  - [{item.category}] {item.token}", file=sys.stderr)
+        return 1
+
+    try:
+        violations = check_git_range(args.range, args.exclude_ancestors)
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr.strip() or exc.stdout.strip() or str(exc)
+        print(f"commit-hygiene: git failed: {detail}", file=sys.stderr)
+        return 1
+
+    if not violations:
+        return 0
+    print(f"commit-hygiene: {len(violations)} commit(s) violate public commit message hygiene:", file=sys.stderr)
+    for sha, findings in violations:
+        summary = ", ".join(f"{f.token} ({f.category})" for f in findings)
+        print(f"  - {sha[:8]}: {summary}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

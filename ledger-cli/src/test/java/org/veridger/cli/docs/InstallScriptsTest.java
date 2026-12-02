@@ -181,12 +181,75 @@ class InstallScriptsTest {
                 "set \"ACCOUNT=" + DeployLayout.WINDOWS_SERVICE_ACCOUNT + "\"",
                 "--platform=" + Platform.WINDOWS.name().toLowerCase(Locale.ROOT),
                 "SHA256SUMS", "Get-FileHash",
-                "prepare-host", "driver-register", "setup ", "sc.exe config %%S obj= \"%ACCOUNT%\"",
+                "prepare-host", "driver-register", "setup ", "\"%SystemRoot%\\System32\\sc.exe\" config %%S obj= \"%ACCOUNT%\"",
                 "veridger-updater.cmd", "VeridgerUpdater-%NAME%",
                 "mcp-check --url=http://127.0.0.1:%MCPPORT%/mcp");
         assertThat(firstIndex(code, "render-deploy --check")).isLessThan(firstIndex(code, "stop /stopwait"));
         assertThat(firstIndex(code, "driver-register")).isLessThan(firstIndex(code, "setup "));
-        assertThat(firstIndex(code, "setup ")).isLessThan(firstIndex(code, "sc.exe config"));
+        assertThat(firstIndex(code, "setup ")).isLessThan(firstIndex(code, "\"%SystemRoot%\\System32\\sc.exe\" config"));
+    }
+
+    @Test
+    @DisplayName("install.cmd and install-hook.cmd batch sections invoke System32 absolute paths instead of bare powershell, sc.exe, or schtasks")
+    void ins054_batchSectionsPinSystem32AbsolutePaths() {
+        for (var entry : List.of(
+                java.util.Map.entry(CMD, "#__VERIDGER_INSTALL_PS__"),
+                java.util.Map.entry(HOOK_CMD, "#__VERIDGER_HOOK_PS__"))) {
+            String full = text(entry.getKey());
+            int marker = full.indexOf(entry.getValue());
+            assertThat(marker).as(entry.getKey()).isPositive();
+            List<String> batchCode = full.substring(0, marker).lines()
+                    .filter(line -> !line.isBlank()
+                            && !line.strip().toLowerCase(Locale.ROOT).startsWith("rem ")
+                            && !"@echo off".equalsIgnoreCase(line.strip()))
+                    .toList();
+            for (String line : batchCode) {
+                String withoutSystem32 = line
+                        .replace("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"", "")
+                        .replace("\"%SystemRoot%\\System32\\sc.exe\"", "")
+                        .replace("\"%SystemRoot%\\System32\\schtasks.exe\"", "");
+                assertThat(withoutSystem32)
+                        .as("no bare System32 binary invocation in %s: %s", entry.getKey(), line)
+                        .doesNotContainPattern("(?i)(?<![A-Za-z0-9_.-])(powershell(\\.exe)?|sc\\.exe|schtasks(\\.exe)?)(?![A-Za-z0-9_.-])");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("install.cmd and install-hook.cmd ignore decoy powershell.cmd in the current working directory")
+    void ins055_windowsBatchScriptsIgnorePlantedCwdBinaries(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
+            throws Exception {
+        java.nio.file.FileSystem fs = tmp.getFileSystem();
+        org.junit.jupiter.api.Assumptions.assumeTrue(fs.supportedFileAttributeViews().contains("acl")
+                && !fs.supportedFileAttributeViews().contains("posix"), "needs Windows cmd.exe and PowerShell");
+
+        java.nio.file.Path root = java.nio.file.Path.of(java.util.Objects.requireNonNull(
+                System.getProperty("ledger.docs.root"), "ledger.docs.root is set by the test task"));
+        java.nio.file.Path decoyDir = tmp.resolve("cwd");
+        java.nio.file.Files.createDirectories(decoyDir);
+        java.nio.file.Files.writeString(decoyDir.resolve("powershell.cmd"),
+                "@echo off\r\necho PLANTED_CWD_POWERSHELL\r\nexit /b 99\r\n", StandardCharsets.US_ASCII);
+        java.nio.file.Files.writeString(decoyDir.resolve("powershell.bat"),
+                "@echo off\r\necho PLANTED_CWD_POWERSHELL\r\nexit /b 99\r\n", StandardCharsets.US_ASCII);
+
+        Process installProc = new ProcessBuilder("cmd.exe", "/d", "/c",
+                "\"" + root.resolve(CMD) + "\" --java \"" + tmp.resolve("missing\\java.exe") + "\"")
+                .directory(decoyDir.toFile()).redirectErrorStream(true).start();
+        String installOut = installProc.inputReader(StandardCharsets.UTF_8).lines()
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(installProc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).as(installOut).isTrue();
+        assertThat(installProc.exitValue()).as(installOut).isEqualTo(1);
+        assertThat(installOut).doesNotContain("PLANTED_CWD_POWERSHELL");
+
+        Process hookProc = new ProcessBuilder("cmd.exe", "/d", "/c",
+                "\"" + root.resolve(HOOK_CMD) + "\" --version=invalid-tag")
+                .directory(decoyDir.toFile()).redirectErrorStream(true).start();
+        String hookOut = hookProc.inputReader(StandardCharsets.UTF_8).lines()
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(hookProc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).as(hookOut).isTrue();
+        assertThat(hookProc.exitValue()).as(hookOut).isEqualTo(1);
+        assertThat(hookOut).doesNotContain("PLANTED_CWD_POWERSHELL")
+                .contains("Invalid --version tag");
     }
 
     @ParameterizedTest

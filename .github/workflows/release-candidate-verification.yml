@@ -75,7 +75,7 @@ jobs:
           python="$RUNNER_TEMP/badge-coverage/bin/python"
           "$python" -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/coverage-requirements.txt
           "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
-            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py \
+            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py \
             -m unittest discover -s .github/scripts
           "$python" -B -m coverage xml --data-file=build/.coverage-badges \
             --fail-under=90 -o build/reports/coverage/sonar-badges.xml

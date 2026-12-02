@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for ``commit_hygiene.py``."""
+
+from __future__ import annotations
+
+import io
+import os
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+
+import commit_hygiene
+
+
+class CommitHygieneTest(unittest.TestCase):
+    def test_clean_conventional_commits_pass(self) -> None:
+        clean_messages = [
+            "fix(deploy): invoke System32 absolute paths in Windows installer batch scripts\n\nUse absolute paths.",
+            "feat(admin-web): exclude inactive projects from filter, version, and grant-add selectors",
+            "chore(docs): refresh SonarQube quality badges",
+            "Merge branch 'fix/hardening' into develop",
+            "release: prepare Veridger v12.3.0\n\nSchema V30, CVE-2026-0001 verified.",
+        ]
+        for msg in clean_messages:
+            self.assertEqual([], commit_hygiene.check_message(msg), msg)
+
+    def test_detects_prohibited_categories(self) -> None:
+        samples = [
+            ("internal ledger item ID", "fix: resolve PG_LEDGER_MCP-I-0148"),
+            ("internal ledger item ID", "feat: finish AGS3-T-0012"),
+            ("internal ledger trailer", "Ledger-Issue: something"),
+            ("internal tracking ID", "fix: track I-0149 and S-0008"),
+            ("internal audit marker", "fix: address SEC-01 from Wave 11"),
+            ("test-catalogue ID", "test: cover INS-054 and W7-ADM-01"),
+            ("test-catalogue ID", "chore: reword comments for ARC-1X-03"),
+            ("static-analysis marker", "chore: clear java:S1523 and " + "NO" + "SONAR or @SuppressWarnings"),
+            ("internal hostname", "ci: point at sonar.jaeseong.dev"),
+            ("workstation path", r"docs: C:\Users\Someone\repo and D:\gemini\work"),
+        ]
+        for expected_category, message in samples:
+            findings = commit_hygiene.check_message(message)
+            self.assertTrue(
+                any(f.category == expected_category for f in findings),
+                f"Expected category {expected_category!r} in {findings!r} for {message!r}",
+            )
+
+    def test_strip_commit_comments_and_scissors(self) -> None:
+        raw = (
+            "fix(ui): show inactive display label\n"
+            "# PG_LEDGER_MCP-I-0151\n"
+            "# ------------------------ >8 ------------------------\n"
+            "Diff line mentioning I-0151 below scissors\n"
+        )
+        self.assertEqual([], commit_hygiene.check_message(raw, strip_comments=True))
+        self.assertTrue(commit_hygiene.check_message(raw, strip_comments=False))
+
+    def test_message_file_cli_and_missing_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / "good.txt"
+            good.write_text("fix(cli): validate option values\n# I-0146\n", encoding="utf-8")
+            bad = root / "bad.txt"
+            bad.write_text("fix(cli): solve PG_LEDGER_MCP-I-0146\n", encoding="utf-8")
+
+            self.assertEqual(0, commit_hygiene.main(["--message-file", str(good)]))
+
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                rc = commit_hygiene.main(["--message-file", str(bad)])
+            self.assertEqual(1, rc)
+            self.assertIn("PG_LEDGER_MCP-I-0146", stderr.getvalue())
+
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                rc_missing = commit_hygiene.main(["--message-file", str(root / "missing.txt")])
+            self.assertEqual(1, rc_missing)
+            self.assertIn("not found", stderr.getvalue())
+
+    def test_git_range_and_exclude_ancestors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test Author",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test Author",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init"], cwd=repo, env=env, check=True, capture_output=True)
+            (repo / "a.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=repo, env=env, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "-m", "chore: historical PG_LEDGER_MCP-I-0148 baseline"],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+            )
+            baseline = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+            (repo / "a.txt").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=repo, env=env, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "-m", "fix(deploy): harden script invocation"],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+            )
+
+            self.assertEqual([], commit_hygiene.check_git_range(f"{baseline}..HEAD", exclude_ancestors=baseline, cwd=repo))
+            # Even if range starts earlier, exclude_ancestors suppresses historical baseline commits.
+            self.assertEqual([], commit_hygiene.check_git_range("HEAD", exclude_ancestors=baseline, cwd=repo))
+
+            (repo / "a.txt").write_text("3\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=repo, env=env, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "-m", "fix(ui): address T-0065 feedback"],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+            )
+            violations = commit_hygiene.check_git_range("HEAD", exclude_ancestors=baseline, cwd=repo)
+            self.assertEqual(1, len(violations))
+            self.assertEqual("T-0065", violations[0][1][0].token)
+
+            old_cwd = Path.cwd()
+            try:
+                os.chdir(repo)
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    self.assertEqual(1, commit_hygiene.main(["--range", f"{baseline}..HEAD"]))
+                self.assertIn("T-0065", stderr.getvalue())
+                self.assertEqual(0, commit_hygiene.main(["--range", f"{baseline}..{baseline}~0"]))
+
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    self.assertEqual(1, commit_hygiene.main(["--range", "nonexistent-ref..HEAD"]))
+                self.assertIn("git failed", stderr.getvalue())
+            finally:
+                os.chdir(old_cwd)
+
+
+if __name__ == "__main__":
+    unittest.main()

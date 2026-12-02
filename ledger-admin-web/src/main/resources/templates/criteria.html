@@ -12,7 +12,8 @@
   </div>
 
   <div th:if="${choice.selected() == null}" class="empty-state">
-    <p class="empty-state-title" th:text="#{common.noProject}">Add a project first.</p>
+    <p class="empty-state-title"
+       th:text="${choice.hasInactiveProjects()} ? #{common.noActiveProject} : #{common.noProject}">Add a project first.</p>
     <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
   </div>
 
@@ -30,7 +31,8 @@
           <label for="project" th:text="#{common.project}">Project</label>
           <select id="project" name="project" data-version-source>
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
-                    th:text="${choice.selected()}" selected>Project</option>
+                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                     th:text="${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>

@@ -88,7 +88,7 @@ class InstallScriptsRowsTest {
         // the check by Java comes before the first step that changes the host
         assertThat(first(sh, "render-deploy --check")).isNotNegative().isLessThan(first(sh, "systemctl stop"))
                 .isLessThan(first(sh, "useradd")).isLessThan(first(sh, "prepare-host"));
-        assertThat(first(cmd, "render-deploy --check")).isNotNegative().isLessThan(first(cmd, "sc.exe query"))
+        assertThat(first(cmd, "render-deploy --check")).isNotNegative().isLessThan(first(cmd, "\"%SystemRoot%\\System32\\sc.exe\" query"))
                 .isLessThan(first(cmd, "stop /stopwait")).isLessThan(first(cmd, "call :steps"));
         // no path or name of an instance is written into the code: the name is the option, the default comes from Java
         for (String line : List.of(String.join("\n", sh), String.join("\n", cmd))) {
@@ -105,7 +105,7 @@ class InstallScriptsRowsTest {
         List<String> cmd = cmdCode();
         List<String> order = List.of("render-deploy --check", "stop /stopwait", ":steps", "prepare-host",
                 "secret-set ledger.jdbc.password", "token-generate ledger.admin.token", "token-generate ledger.mcp.token",
-                "driver-register", " setup ", "sc.exe config", "\" start || exit /b 1");
+                "driver-register", " setup ", "\"%SystemRoot%\\System32\\sc.exe\" config", "\" start || exit /b 1");
         int from = 0;
         for (String fragment : order) {
             int found = first(cmd.subList(from, cmd.size()), fragment);
@@ -158,7 +158,7 @@ class InstallScriptsRowsTest {
         assertThat(containing(code, "%CLI% setup ")).isNotEmpty()
                 .allSatisfy(line -> assertThat(line).contains("\"--owner-account=%OWNER_ARG%\" \"--app-account=%APP_ARG%\""));
         assertThat(first(code, "driver-register")).isLessThan(first(code, "%CLI% setup "));
-        assertThat(first(code, "%CLI% setup ")).isLessThan(first(code, "\" install && sc.exe config"));
+        assertThat(first(code, "%CLI% setup ")).isLessThan(first(code, "\" install && \"%SystemRoot%\\System32\\sc.exe\" config"));
         assertThat(code).noneMatch(line -> Pattern.compile("(?<![\\w-])migrate(?![\\w-])").matcher(line).find());
     }
 
