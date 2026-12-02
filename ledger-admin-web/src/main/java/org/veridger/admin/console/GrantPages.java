@@ -8,6 +8,7 @@ import java.util.Map;
 import org.veridger.admin.console.GrantsController.GrantsFilter;
 import org.veridger.application.admin.GrantScreens.Access;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.Scope;
 import org.springframework.stereotype.Component;
@@ -40,8 +41,9 @@ public class GrantPages {
 
     private Map<String, Object> model(GrantsFilter filter, Access access) {
         List<String> authors = access.page().sessions().stream().map(LedgerSession::author).toList();
+        List<String> activeProjectIds = access.choice().projects().stream().map(ProjectView::id).toList();
         List<SessionAccessView.SessionCard> sessions = SessionAccessView.build(access.live(),
-                List.copyOf(access.projectNames().keySet()), authors);
+                activeProjectIds, authors);
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("filter", filter);
         model.put("paging", Paging.of("/grants", filter.parameters(), filter.limit(), filter.cursor(), filter.back(),
@@ -55,6 +57,7 @@ public class GrantPages {
         model.put("filterHosts", List.copyOf(access.hostCounts().keySet()));
         model.put("projectNames", access.projectNames());
         model.put("choice", access.choice());
+        model.put("revokeProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
         model.put("scopeGroups", List.of("issue", "spec", "task", "criterion", "deliverable", "version"));
         return model;

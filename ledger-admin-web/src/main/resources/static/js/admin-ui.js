@@ -298,6 +298,9 @@ function initializeAdminPage() {
   const enrolledProjectSelect = document.getElementById("enrolled-project");
   const enrolledProjects = new Map(Array.from(enrolledProjectSelect?.options ?? [],
     (option) => [option.value, option.label]));
+  const revokeProjectSelect = document.getElementById("revoke-project");
+  const allProjectLabels = new Map(Array.from(revokeProjectSelect?.options ?? [],
+    (option) => [option.value, option.label]).filter(([value]) => value));
 
   // Split host + session ID helpers (Grants add/revoke modals)
   function hostOptionsOf(selectEl) {
@@ -451,7 +454,7 @@ function initializeAdminPage() {
       setField("edit-scopes-author", author);
       setField("edit-scopes-project", project);
       setText("edit-scopes-author-label", trigger.dataset.authorLabel || author);
-      setText("edit-scopes-project-label", enrolledProjects.get(project) ?? project);
+      setText("edit-scopes-project-label", allProjectLabels.get(project) ?? enrolledProjects.get(project) ?? project);
       setField("edit-scopes-expires", trigger.dataset.expires || "");
       setField("edit-scopes-note", trigger.dataset.note || "");
       if (form) {
@@ -517,7 +520,7 @@ function initializeAdminPage() {
         setText("revoke-summary-author", trigger.dataset.authorLabel || author);
         const projLabel = document.getElementById("revoke-summary-project");
         if (projLabel) {
-          projLabel.textContent = mode === "project" ? (enrolledProjects.get(project) ?? project)
+          projLabel.textContent = mode === "project" ? (allProjectLabels.get(project) ?? enrolledProjects.get(project) ?? project)
             : (projLabel.dataset.allLabel || "All projects");
         }
       }

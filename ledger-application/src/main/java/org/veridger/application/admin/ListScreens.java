@@ -161,7 +161,7 @@ public class ListScreens {
         return new ListScreen<>(project, data, page, null);
     }
 
-    /** The history page (the projects are listed whole; the version filter follows the project asked for, if any). */
+    /** The history page (active projects in the selector, all display names preserved for history rows). */
     public ListScreen<HistoryView> history(HistoryRequest request, DateQuery dates) {
         Page<HistoryView> page = history.history(new HistoryQuery(null, null, null, request.entity(),
                 request.entityId(), request.project(), request.op(), request.authorId(), null, null, null,
@@ -169,9 +169,10 @@ public class ListScreens {
         Map<String, Object> data = new LinkedHashMap<>();
         putVersionFilter(data, choices.versionFilter(request.project(), request.projectVersion()));
         var meta = history.pageMeta(page.items());
-        var projectChoice = choices.project(null);
+        var allProjects = choices.projects();
+        var projectChoice = ChoiceLists.activeOf(allProjects, request.project());
         Map<String, String> projectNames = new LinkedHashMap<>();
-        projectChoice.projects().forEach(p -> projectNames.put(p.id(), p.displayName()));
+        allProjects.forEach(p -> projectNames.put(p.id(), p.displayName()));
         data.put("itemVersions", meta.versions());
         data.put("itemProjects", meta.projects());
         data.put("projectNames", projectNames);
