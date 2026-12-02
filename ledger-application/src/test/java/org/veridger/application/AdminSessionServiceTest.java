@@ -7,7 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -227,5 +232,24 @@ class AdminSessionServiceTest {
         assertThat(service.verifyAndTouch(fallbackClient.familyId(), null).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
         service.revokeOnLogout(null, "invalid-token");
+
+        // Concurrent restore race on the same single-use token: one caller rotates (RESTORED) and the second hits grace
+        IssuedSession concurrent = service.createSession(OWNER, "owner", "OIDC", CHROME_WIN);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            CyclicBarrier barrier = new CyclicBarrier(2);
+            Callable<RestoreResult> attempt = () -> {
+                barrier.await();
+                return service.restoreAndRotate(concurrent.rawToken(), CHROME_WIN);
+            };
+            Future<RestoreResult> f1 = executor.submit(attempt);
+            Future<RestoreResult> f2 = executor.submit(attempt);
+            List<RestoreStatus> statuses = List.of(f1.get().status(), f2.get().status());
+            assertThat(statuses).containsExactlyInAnyOrder(RestoreStatus.RESTORED, RestoreStatus.RESTORED_GRACE);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+        } catch (java.util.concurrent.ExecutionException failed) {
+            throw new AssertionError(failed);
+        }
     }
 }

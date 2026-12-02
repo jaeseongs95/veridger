@@ -5,18 +5,32 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.veridger.admin.console.ApiController;
+import org.veridger.admin.security.OwnerActorResolver;
+import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionCookies;
+import org.veridger.admin.session.AdminSessionFilter;
+import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
+import org.veridger.application.admin.AdminSessionService;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -124,5 +138,52 @@ class ClientFingerprintTest {
         insecure.clearSessionCookie(insecureResp);
         assertThat(insecureResp.getHeader(HttpHeaders.SET_COOKIE)).startsWith("CUSTOM_SESS=")
                 .doesNotContain("; Secure");
+    }
+
+    @Test
+    @DisplayName("Filter, logout handler, and context repository enforce setup-mode and context-path isolation cleanly")
+    void setupModeAndContextPathBoundariesHold() throws Exception {
+        StaticListableBeanFactory emptyFactory = new StaticListableBeanFactory();
+        var emptyProvider = emptyFactory.getBeanProvider(AdminSessionService.class);
+        AdminSessionCookies cookies = new AdminSessionCookies(new ServerProperties());
+
+        // Logout handler with unavailable service still clears auth cookie safely without throwing
+        AdminSessionLogoutHandler logout = new AdminSessionLogoutHandler(emptyProvider, cookies);
+        MockHttpServletResponse logoutResp = new MockHttpServletResponse();
+        logout.logout(new MockHttpServletRequest(), logoutResp, null);
+        assertThat(logoutResp.getHeader(HttpHeaders.SET_COOKIE)).contains("LEDGER_ADMIN_AUTH=").contains("Max-Age=0");
+
+        // Context repository with unavailable service saves nothing persistent
+        AdminSessionContextRepository repo = new AdminSessionContextRepository(emptyProvider, new OwnerActorResolver(),
+                cookies);
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        repo.saveContext(new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER")))), req, res);
+        assertThat(res.getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
+
+        // OIDC principal shape checks (verify issuer#subject format compatibility)
+        var oidcUser = new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")),
+                OidcIdToken.withTokenValue("id-tok").issuer("https://idp.example").subject("sub-42")
+                        .claim("sub", "sub-42").build());
+        var oidcAuth = new OAuth2AuthenticationToken(oidcUser, oidcUser.getAuthorities(), "oidc");
+        assertThat(new OwnerActorResolver().of(oidcAuth).value()).isEqualTo("oidc:https://idp.example#sub-42");
+
+        // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
+        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies);
+        AtomicInteger chainCalls = new AtomicInteger();
+        FilterChain chain = (r, s) -> chainCalls.incrementAndGet();
+        for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" },
+                { "GET", "/admin/css/admin.css" }, { "GET", "/admin/js/admin-ui.js" },
+                { "GET", "/admin/oauth2/authorization/idp" }, { "GET", "/admin/login/oauth2/code/idp" },
+                { "POST", "/admin/login" } }) {
+            MockHttpServletRequest assetReq = new MockHttpServletRequest(pair[0], pair[1]);
+            assetReq.setContextPath("/admin");
+            MockHttpServletResponse assetRes = new MockHttpServletResponse();
+            filter.doFilter(assetReq, assetRes, chain);
+            assertThat(assetRes.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+        }
+        assertThat(chainCalls.get()).isEqualTo(7);
     }
 }

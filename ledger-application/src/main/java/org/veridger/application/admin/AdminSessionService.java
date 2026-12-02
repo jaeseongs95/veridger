@@ -236,9 +236,6 @@ public class AdminSessionService {
 
     private RestoreResult handleAlreadyRotated(TokenRow token, FamilyRow family, Instant now, Instant effectiveExpires) {
         if (token.rotatedAt() != null && !now.isAfter(token.rotatedAt().plus(ROTATION_GRACE))) {
-            if (!now.isBefore(family.lastSeenAt().plus(LAST_SEEN_TOUCH_INTERVAL))) {
-                repository.touchFamily(family.familyId(), now);
-            }
             long maxAgeSeconds = Math.max(1L, Duration.between(now, effectiveExpires).getSeconds());
             return new RestoreResult(RestoreStatus.RESTORED_GRACE, family.familyId(),
                     OwnerIdentity.of(family.ownerIdentity()), family.principalName(), family.signInMethod(), null,
