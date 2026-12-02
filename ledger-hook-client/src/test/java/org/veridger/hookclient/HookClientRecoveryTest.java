@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -263,9 +266,106 @@ class HookClientRecoveryTest {
             hookClient.stop();
             assertThat(unreachableChild.waitFor(5, TimeUnit.SECONDS)).isTrue();
             assertThat(unreachableChild.isAlive()).isFalse();
+            assertThat(state.addressFile()).doesNotExist();
         } finally {
             unreachableChild.destroyForcibly();
             unreachableChild.waitFor(5, TimeUnit.SECONDS);
         }
+
+        // Case 4: Live resident that acknowledges HTTP 200 to /stop without exiting is forcibly destroyed and cleaned up
+        Process stubbornChild = startSleeper(30_000L);
+        AtomicBoolean stubbornStopCalled = new AtomicBoolean();
+        HttpServer stubbornServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        stubbornServer.createContext("/stop", exchange -> {
+            try (exchange) {
+                stubbornStopCalled.set(true);
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        stubbornServer.start();
+        try {
+            addressFile.write(new ResidentAddress(stubbornServer.getAddress().getPort(),
+                    stubbornChild.pid(), startMillisOf(stubbornChild), jar.build(), SECRET), files);
+            hookClient.stop();
+            assertThat(stubbornStopCalled).isTrue();
+            assertThat(stubbornChild.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(stubbornChild.isAlive()).isFalse();
+            assertThat(state.addressFile()).doesNotExist();
+        } finally {
+            stubbornServer.stop(0);
+            stubbornChild.destroyForcibly();
+            stubbornChild.waitFor(5, TimeUnit.SECONDS);
+        }
+
+        // Case 5: Live resident returning HTTP 500 on /stop is forcibly destroyed and cleaned up
+        Process errorChild = startSleeper(30_000L);
+        HttpServer errorServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        errorServer.createContext("/stop", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(500, -1);
+            }
+        });
+        errorServer.start();
+        try {
+            addressFile.write(new ResidentAddress(errorServer.getAddress().getPort(),
+                    errorChild.pid(), startMillisOf(errorChild), jar.build(), SECRET), files);
+            hookClient.stop();
+            assertThat(errorChild.waitFor(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(errorChild.isAlive()).isFalse();
+            assertThat(state.addressFile()).doesNotExist();
+        } finally {
+            errorServer.stop(0);
+            errorChild.destroyForcibly();
+            errorChild.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("HookClient stop throws ResidentException and ClientCommand exits non-zero if a live resident survives destroy")
+    void stopFailsNonZeroWhenResidentSurvivesForcedDestroy(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = createJars(dir);
+
+        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        files.createDirectories(state.directory());
+
+        long currentPid = ProcessHandle.current().pid();
+        long currentStart = new ResidentProcess().startOfCurrent();
+        addressFile.write(new ResidentAddress(unusedLoopbackPort(), currentPid, currentStart, jar.build(), SECRET), files);
+
+        AtomicInteger destroyCalls = new AtomicInteger();
+        ResidentLauncher.ProcessControl unkillable = new ResidentLauncher.ProcessControl() {
+            @Override
+            public boolean isLive(ResidentAddress address) {
+                return true;
+            }
+
+            @Override
+            public void destroy(ResidentAddress address) {
+                destroyCalls.incrementAndGet();
+            }
+        };
+        ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
+        ResidentClient client = new ResidentClient(new Wire(), 1000);
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, unkillable, addressFile, 40L);
+        HookClient unkillableClient = new HookClient(jar, finder, client, launcher, new ResidentProcess());
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int exit = new ClientCommand(unkillableClient).run(new String[] { "stop" },
+                new ByteArrayInputStream(new byte[0]),
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertThat(exit).isEqualTo(2);
+        assertThat(destroyCalls.get()).isGreaterThanOrEqualTo(1);
+        assertThat(err.toString(StandardCharsets.UTF_8)).contains("did not exit");
+        assertThat(state.addressFile()).exists();
     }
 }

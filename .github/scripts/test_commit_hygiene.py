@@ -21,7 +21,8 @@ class CommitHygieneTest(unittest.TestCase):
             "feat(admin-web): exclude inactive projects from filter, version, and grant-add selectors",
             "chore(docs): refresh SonarQube quality badges",
             "Merge branch 'fix/hardening' into develop",
-            "release: prepare Veridger v12.3.0\n\nSchema V30, CVE-2026-0001 verified.",
+            "release: prepare Veridger v12.3.0\n\nSchema V30, V31, CVE-2026-0001 verified; SHA-256 and UTF-8 checked.",
+            "docs: document https://example.com/home/docs and /etc/veridger defaults",
         ]
         for msg in clean_messages:
             self.assertEqual([], commit_hygiene.check_message(msg), msg)
@@ -29,15 +30,23 @@ class CommitHygieneTest(unittest.TestCase):
     def test_detects_prohibited_categories(self) -> None:
         samples = [
             ("internal ledger item ID", "fix: resolve PG_LEDGER_MCP-I-0148"),
+            ("internal ledger item ID", "fix: resolve pg_ledger_mcp-i-0148"),
             ("internal ledger item ID", "feat: finish AGS3-T-0012"),
             ("internal ledger trailer", "Ledger-Issue: something"),
             ("internal tracking ID", "fix: track I-0149 and S-0008"),
+            ("internal tracking ID", "fix: track i-0149 and t-0012"),
             ("internal audit marker", "fix: address SEC-01 from Wave 11"),
+            ("internal audit marker", "fix: address sec-01 from wave 11"),
             ("test-catalogue ID", "test: cover INS-054 and W7-ADM-01"),
+            ("test-catalogue ID", "test: cover W11-01 and w11-01"),
             ("test-catalogue ID", "chore: reword comments for ARC-1X-03"),
             ("static-analysis marker", "chore: clear java:S1523 and " + "NO" + "SONAR or @SuppressWarnings"),
+            ("static-analysis marker", "ci: clear python:S1234 and kotlin:S100"),
+            ("static-analysis marker", "ci: drop " + "sonar." + "exclusions and " + "sonar.issue." + "ignore"),
             ("internal hostname", "ci: point at sonar.jaeseong.dev"),
             ("workstation path", r"docs: C:\Users\Someone\repo and D:\gemini\work"),
+            ("workstation path", "docs: C:/Users/Alice/repo and D:/gemini/work"),
+            ("workstation path", "docs: /Users/alice/repo and /home/bob/work"),
         ]
         for expected_category, message in samples:
             findings = commit_hygiene.check_message(message)

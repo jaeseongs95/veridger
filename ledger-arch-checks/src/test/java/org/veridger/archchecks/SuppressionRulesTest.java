@@ -29,8 +29,8 @@ import org.junit.jupiter.api.Test;
  */
 class SuppressionRulesTest {
 
-    private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv", "build",
-            "node_modules", "out");
+    private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
+            "__pycache__", "build", "node_modules", "out");
     private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "kts", "gradle", "properties", "yml", "yaml", "py",
             "js", "html", "sh", "cmd", "ps1", "sql", "xml", "toml");
 
