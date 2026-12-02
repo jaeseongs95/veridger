@@ -45,10 +45,7 @@ public class ChoiceLists {
 
         /** Backward-compatible view over an already-filtered project list. */
         public ProjectChoice(List<ProjectView> projects, String selected) {
-            this(projects, selected,
-                    projects.stream().filter(project -> Objects.equals(project.id(), selected)).findFirst()
-                            .orElse(null),
-                    false);
+            this(projects, selected, findById(projects, selected), false);
         }
 
         public boolean listed() {
@@ -93,9 +90,20 @@ public class ChoiceLists {
         boolean hasInactive = active.size() < projects.size();
         String selected = requested != null && !requested.isBlank() ? requested
                 : active.isEmpty() ? null : active.getFirst().id();
-        ProjectView selectedProject = selected == null ? null
-                : projects.stream().filter(project -> Objects.equals(project.id(), selected)).findFirst().orElse(null);
+        ProjectView selectedProject = selected == null ? null : findById(projects, selected);
         return new ProjectChoice(active, selected, selectedProject, hasInactive);
+    }
+
+    private static ProjectView findById(List<ProjectView> projects, String id) {
+        if (id == null) {
+            return null;
+        }
+        for (ProjectView project : projects) {
+            if (Objects.equals(project.id(), id)) {
+                return project;
+            }
+        }
+        return null;
     }
 
     /** Every project. */
