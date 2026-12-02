@@ -13,6 +13,9 @@ import org.veridger.admin.passkey.PasskeyEndpointGate;
 import org.veridger.admin.passkey.OwnerAccounts;
 import org.veridger.admin.passkey.PasskeyLoginGuard;
 import org.veridger.admin.passkey.PasskeyRelyingParty;
+import org.veridger.admin.session.AdminSessionContextRepository;
+import org.veridger.admin.session.AdminSessionFilter;
+import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -28,8 +31,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
@@ -38,6 +43,7 @@ import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
@@ -109,7 +115,8 @@ public class AdminSecurityConfiguration {
             AdminTokenProvider tokens, SecurityFailures failures, ObjectProvider<ClientRegistrationRepository> clients,
             OwnerOidcUserService owners, ServerProperties server, ObjectProvider<PasskeyRelyingParty> parties,
             ObjectProvider<PasskeyLoginGuard> guards, ObjectProvider<PasskeyEndpointGate> gates,
-            ObjectProvider<EnrollmentTokenService> codes) throws Exception {
+            ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
+            AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler) throws Exception {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         boolean oidc = properties.effectiveSignIn() == SignInMethod.OIDC;
@@ -153,7 +160,9 @@ public class AdminSecurityConfiguration {
                     if (cookie != null) {
                         logout.deleteCookies(cookie);
                     }
+                    logout.addLogoutHandler(sessionLogoutHandler);
                 })
+                .securityContext(context -> context.securityContextRepository(sessionContextRepository))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(failures)
                         .defaultAuthenticationEntryPointFor(failures,
@@ -168,7 +177,9 @@ public class AdminSecurityConfiguration {
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
                         .permissionsPolicyHeader(policy -> policy.policy("camera=(), microphone=(), geolocation=()")));
         if (console) {
-            passkeys(http, failures, parties.getObject(), guards.getObject(), gates.getObject(), codes.getObject());
+            http.addFilterAfter(sessionFilter, SecurityContextHolderFilter.class);
+            passkeys(http, failures, parties.getObject(), guards.getObject(), gates.getObject(), codes.getObject(),
+                    sessionContextRepository);
         }
         if (console && properties.effectiveSignIn() == SignInMethod.TOKEN) {
             // the admin token as the password of the application's own page (the personal edition): the budget of checks
@@ -213,12 +224,20 @@ public class AdminSecurityConfiguration {
      * nothing but register a passkey).
      */
     private static void passkeys(HttpSecurity http, SecurityFailures failures, PasskeyRelyingParty party,
-            PasskeyLoginGuard guard, PasskeyEndpointGate gate, EnrollmentTokenService codes) throws Exception {
+            PasskeyLoginGuard guard, PasskeyEndpointGate gate, EnrollmentTokenService codes,
+            AdminSessionContextRepository sessionContextRepository) throws Exception {
         RedirectStrategy redirects = new DefaultRedirectStrategy();
         // the gate stands in front of the guard: a refused sign-in is not a check that counts against the budget
         http.addFilterBefore(guard, LogoutFilter.class).addFilterBefore(gate, PasskeyLoginGuard.class)
                 .webAuthn(web -> web.rpName(party.rpName()).rpId(party.rpId()).allowedOrigins(party.origins())
-                        .disableDefaultRegistrationPage(true))
+                        .disableDefaultRegistrationPage(true)
+                        .withObjectPostProcessor(new ObjectPostProcessor<WebAuthnAuthenticationFilter>() {
+                            @Override
+                            public <O extends WebAuthnAuthenticationFilter> O postProcess(O filter) {
+                                filter.setSecurityContextRepository(sessionContextRepository);
+                                return filter;
+                            }
+                        }))
                 // loginPage: the application's own page, so Spring Security generates no default login page (which would also
                 // take over GET /login and add its own passkey script, forbidden by the content security policy)
                 .oneTimeTokenLogin(ott -> ott.tokenService(codes).loginPage("/login").loginProcessingUrl("/login/ott")

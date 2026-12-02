@@ -4,6 +4,7 @@ package org.veridger.admin.web;
 
 import java.util.List;
 import org.veridger.admin.security.OwnerActorResolver;
+import org.veridger.admin.session.AdminSessionFilter;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -41,6 +42,14 @@ public class AdminWebConfiguration implements WebMvcConfigurer {
         FilterRegistrationBean<RequestSizeFilter> registration = new FilterRegistrationBean<>(filter);
         registration.addUrlPatterns("/*");
         registration.setOrder(SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1);
+        return registration;
+    }
+
+    /** Runs {@link AdminSessionFilter} inside the Spring Security filter chain only, never twice in the servlet container. */
+    @Bean
+    FilterRegistrationBean<AdminSessionFilter> adminSessionFilterRegistration(AdminSessionFilter filter) {
+        FilterRegistrationBean<AdminSessionFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
         return registration;
     }
 }
