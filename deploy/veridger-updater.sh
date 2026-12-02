@@ -395,9 +395,9 @@ fi
 
 systemctl restart "$SVC" "$ADMIN" || rollback "systemctl restart failed"
 
-# --- begin service start wait (I-0127): the services get the time their start really takes ------------------------------
+# --- begin service start wait: the services get the time their start really takes --------------------------------------
 # A start is not judged by a fixed number of seconds: how long a JVM takes depends on the host (on two vCPUs the two
-# services that start together took 30 to 40 seconds, I-0127). The updater waits for /healthz to return UP for as long as
+# services that start together took 30 to 40 seconds). The updater waits for /healthz to return UP for as long as
 # systemd says the unit is starting or running, and gives up at once when the unit is not (it failed, it stopped, or it
 # crashed and waits for its restart). Only a service that keeps running without ever answering is given up on, at the
 # ceiling: the ceiling keeps the updater from waiting for ever, it is not the time a start may take. 600 seconds is some
