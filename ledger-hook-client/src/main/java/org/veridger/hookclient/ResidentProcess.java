@@ -9,7 +9,7 @@ import java.time.Instant;
  * reused after a process ends, so the address file also holds the start time of the process, and a process that has that pid
  * and another start time is a stranger. Both come from {@link ProcessHandle}, which every supported platform answers.
  */
-public final class ResidentProcess {
+public final class ResidentProcess implements ResidentLauncher.ProcessControl {
 
     /** The start time of this process in epoch milliseconds, 0 where the platform does not tell it. */
     public long startOfCurrent() {
@@ -17,11 +17,13 @@ public final class ResidentProcess {
     }
 
     /** Whether the process of this address is alive and is the one that started at the time the address names. */
+    @Override
     public boolean isLive(ResidentAddress address) {
         return ProcessHandle.of(address.pid()).map(handle -> sameProcess(handle, address.processStart())).orElse(false);
     }
 
     /** Ends the process of this address if it is live (it is the program that was started, see {@link #isLive}). */
+    @Override
     public void destroy(ResidentAddress address) {
         ProcessHandle.of(address.pid()).filter(handle -> sameProcess(handle, address.processStart()))
                 .ifPresent(ProcessHandle::destroyForcibly);
