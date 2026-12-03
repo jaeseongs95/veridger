@@ -19,6 +19,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
@@ -196,7 +197,8 @@ class ReviewReversalAndDetailScreensUnitTest {
         ProjectVersionService versions = mock(ProjectVersionService.class);
         ItemStatusService itemStatus = mock(ItemStatusService.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        DetailScreens screens = new DetailScreens(details, versions, itemStatus, pageSessions);
+        AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
+        DetailScreens screens = new DetailScreens(details, versions, itemStatus, pageSessions, attachmentPanels);
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(versions.list("p1")).thenReturn(List.of());

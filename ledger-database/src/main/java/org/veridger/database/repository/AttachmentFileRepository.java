@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -80,7 +81,7 @@ public class AttachmentFileRepository {
         }
         Map<String, List<AttachmentFile>> immutable = new LinkedHashMap<>(grouped.size());
         grouped.forEach((id, rows) -> immutable.put(id, List.copyOf(rows)));
-        return Map.copyOf(immutable);
+        return Collections.unmodifiableMap(immutable);
     }
 
     public Optional<AttachmentFile> at(String attachmentId, int seq) {
