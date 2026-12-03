@@ -213,6 +213,11 @@ class InstallScriptsTest {
                         .doesNotContainPattern("(?i)(?<![A-Za-z0-9_.-])(powershell(\\.exe)?|sc\\.exe|schtasks(\\.exe)?)(?![A-Za-z0-9_.-])");
             }
         }
+        String hookPs = text(HOOK_CMD).substring(text(HOOK_CMD).indexOf("#__VERIDGER_HOOK_PS__"));
+        assertThat(hookPs)
+                .contains("$schtasksExe = Join-Path $env:SystemRoot 'System32\\schtasks.exe'")
+                .contains("& $schtasksExe @schtasksArguments")
+                .doesNotContain("& schtasks @schtasksArguments");
     }
 
     @Test
