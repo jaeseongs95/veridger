@@ -122,6 +122,11 @@ public class EntityLookupRepository {
 
     public List<AttentionDetailRow> attentionDetails(Collection<String> issueIds, Collection<String> specIds,
             Collection<String> taskIds) {
+        return attentionDetails(issueIds, specIds, taskIds, List.of());
+    }
+
+    public List<AttentionDetailRow> attentionDetails(Collection<String> issueIds, Collection<String> specIds,
+            Collection<String> taskIds, Collection<String> criterionIds) {
         List<AttentionDetailRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
             Set<String> asked = new HashSet<>(issueIds);
@@ -157,6 +162,25 @@ public class EntityLookupRepository {
                         .param("ids", chunk)
                         .query((rs, n) -> new AttentionDetailRow(HistoryEntity.TASK, rs.getString("id"),
                                 rs.getString("title"), rs.getString("owner_actor_id"), UtcTime.read(rs, "updated_at")))
+                        .list()
+                        .stream()
+                        .filter(row -> asked.contains(row.id()))
+                        .forEach(out::add);
+            }
+        }
+        if (criterionIds != null && !criterionIds.isEmpty()) {
+            Set<String> asked = new HashSet<>(criterionIds);
+            for (List<String> chunk : chunks(criterionIds)) {
+                jdbc.sql("SELECT id, code, criterion_text, created_by FROM milestone_criterion WHERE id IN (:ids)")
+                        .param("ids", chunk)
+                        .query((rs, n) -> {
+                            String code = rs.getString("code");
+                            String text = rs.getString("criterion_text");
+                            String safeText = text == null ? "" : text;
+                            String title = (code != null && !code.isBlank()) ? code + ": " + safeText : safeText;
+                            return new AttentionDetailRow(HistoryEntity.CRITERION, rs.getString("id"), title,
+                                    rs.getString("created_by"), null);
+                        })
                         .list()
                         .stream()
                         .filter(row -> asked.contains(row.id()))

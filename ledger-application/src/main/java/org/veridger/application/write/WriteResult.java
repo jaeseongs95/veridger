@@ -42,7 +42,7 @@ public sealed interface WriteResult {
             implements WriteResult {
     }
 
-    record ProjectVersionResult(String projectId, String versionId, String name, boolean created, int linked,
+    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, int linked,
             int unlinked, String author, String reason) implements WriteResult {
     }
 }

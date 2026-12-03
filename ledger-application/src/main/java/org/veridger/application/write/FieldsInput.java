@@ -29,7 +29,7 @@ public record FieldsInput(
         @JsonProperty("success_condition") @JsonDeserialize(using = PatchText.class) Patch<String> successCondition,
         @JsonProperty("origin_ref") @JsonDeserialize(using = PatchText.class) Patch<String> originRef,
         @JsonProperty("origin_quote") @JsonDeserialize(using = PatchText.class) Patch<String> originQuote,
-        @JsonProperty("milestone_name") @JsonDeserialize(using = PatchText.class) Patch<String> milestoneName,
+        @JsonProperty("milestone") @JsonDeserialize(using = PatchText.class) Patch<String> milestone,
         @JsonProperty("goal_label") @JsonDeserialize(using = PatchText.class) Patch<String> goalLabel,
         @JsonProperty("code") @JsonDeserialize(using = PatchText.class) Patch<String> code,
         @JsonProperty("criterion_text") @JsonDeserialize(using = PatchText.class) Patch<String> criterionText) {
@@ -50,7 +50,7 @@ public record FieldsInput(
         successCondition = orAbsent(successCondition);
         originRef = orAbsent(originRef);
         originQuote = orAbsent(originQuote);
-        milestoneName = orAbsent(milestoneName);
+        milestone = orAbsent(milestone);
         goalLabel = orAbsent(goalLabel);
         code = orAbsent(code);
         criterionText = orAbsent(criterionText);
@@ -65,17 +65,14 @@ public record FieldsInput(
         return value == null ? Patch.absent() : Patch.set(value);
     }
 
-    /**
-     * The fields of {@code ledger_issue_save}: each text that is given is set (an empty text clears an optional field), the
-     * others are not mentioned, and so are the keys that an issue has no use for.
-     */
+    /** The fields of {@code ledger_issue_save}. */
     public static FieldsInput issue(String projectId, String title, String category, String severity, String symptom,
             String rootCause, String ownerActorId) {
         return new FieldsInput(text(projectId), null, text(title), text(category), text(severity), text(symptom),
                 text(rootCause), null, null, null, text(ownerActorId), null, null, null, null, null, null, null, null);
     }
 
-    /** The fields of {@code ledger_spec_save}, as {@link #issue} reads the texts of an issue. */
+    /** The fields of {@code ledger_spec_save}. */
     public static FieldsInput spec(String projectId, String parentId, String title, String summary,
             String acceptanceCriteria, String priority, String ownerActorId, String originRef, String originQuote) {
         return new FieldsInput(text(projectId), text(parentId), text(title), null, null, null, null, text(summary),
@@ -83,7 +80,7 @@ public record FieldsInput(
                 text(originQuote), null, null, null, null);
     }
 
-    /** The fields of {@code ledger_task_save}, as {@link #issue} reads the texts of an issue. */
+    /** The fields of {@code ledger_task_save}. */
     public static FieldsInput task(String projectId, String title, String purpose, String successCondition,
             String ownerActorId, String originRef, String originQuote) {
         return new FieldsInput(text(projectId), null, text(title), null, null, null, null, null, null, null,
@@ -91,11 +88,11 @@ public record FieldsInput(
                 null, null, null);
     }
 
-    /** The fields of {@code ledger_criterion_save}, as {@link #issue} reads the texts of an issue. */
-    public static FieldsInput criterion(String projectId, String milestoneName, String goalLabel, String code,
+    /** The fields of {@code ledger_criterion_save}. */
+    public static FieldsInput criterion(String projectId, String milestone, String goalLabel, String code,
             String criterionText) {
         return new FieldsInput(text(projectId), null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, text(milestoneName), text(goalLabel), text(code), text(criterionText));
+                null, null, text(milestone), text(goalLabel), text(code), text(criterionText));
     }
 
     /** Mentioned keys in contract order. */
@@ -116,7 +113,7 @@ public record FieldsInput(
         put(keys, "success_condition", successCondition);
         put(keys, "origin_ref", originRef);
         put(keys, "origin_quote", originQuote);
-        put(keys, "milestone_name", milestoneName);
+        put(keys, "milestone", milestone);
         put(keys, "goal_label", goalLabel);
         put(keys, "code", code);
         put(keys, "criterion_text", criterionText);

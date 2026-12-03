@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.history.ChangeSet;
@@ -26,6 +27,7 @@ import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.model.Criterion;
@@ -149,7 +151,7 @@ public final class Scenario {
     public Map<String, String> criterionFields(String milestone, String criterionCode) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", projectId);
-        fields.put("milestone_name", milestone);
+        fields.put("milestone", milestone);
         fields.put("code", criterionCode);
         fields.put("criterion_text", "criterion " + criterionCode);
         return fields;
@@ -223,7 +225,14 @@ public final class Scenario {
         return bean(SaveService.class).save(AUTHOR, create("task", null, taskFields(title)));
     }
 
+    public void ensureMilestone(String milestone) {
+        if (bean(MilestoneRepository.class).find(projectId, milestone).isEmpty()) {
+            bean(MilestoneService.class).add(projectId, milestone, null);
+        }
+    }
+
     public SaveResult newCriterion(String suffix, String milestone, String criterionCode) {
+        ensureMilestone(milestone);
         return bean(SaveService.class).save(AUTHOR,
                 create("criterion", criterionId(suffix), criterionFields(milestone, criterionCode)));
     }

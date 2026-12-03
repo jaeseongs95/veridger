@@ -14,14 +14,15 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.ChangeSummary;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.domain.model.AttachmentFile;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The detail screens of the console: the page of one issue, specification, task or milestone criterion with the panel that moves
- * it to another state (S-0008), the change of that state, and the attaching of an issue to a version. A refusal shows the page
- * again with the reason and, for a change of the state, the form as it was sent.
+ * it to another state (S-0008), the change of that state, and the attaching of an issue, specification or task to a milestone.
+ * A refusal shows the page again with the reason and, for a change of the state, the form as it was sent.
  */
 @Service
 @Transactional
@@ -38,15 +39,15 @@ public class DetailScreens {
     }
 
     private final DetailService details;
-    private final ProjectVersionService versions;
+    private final MilestoneService milestones;
     private final ItemStatusService transitions;
     private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
 
-    public DetailScreens(DetailService details, ProjectVersionService versions, ItemStatusService transitions,
+    public DetailScreens(DetailService details, MilestoneService milestones, ItemStatusService transitions,
             PageSessions pageSessions, AttachmentPanels attachmentPanels) {
         this.details = details;
-        this.versions = versions;
+        this.milestones = milestones;
         this.transitions = transitions;
         this.pageSessions = pageSessions;
         this.attachmentPanels = attachmentPanels;
@@ -72,10 +73,22 @@ public class DetailScreens {
         return withStatusPanel(criterionModel(id), CRITERION, id, null);
     }
 
-    /** Attaches the issue to the version of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */
-    public void changeIssueVersion(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> issueModel(id));
-        versions.changeIssueLink(id, name, !remove);
+    /** Attaches the issue to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */
+    public void changeIssueMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
+        failure.show(() -> withStatusPanel(issueModel(id), ISSUE, id, null));
+        milestones.changeItemMilestone(HistoryEntity.ISSUE, id, name, !remove);
+    }
+
+    /** Attaches the spec to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the spec page. */
+    public void changeSpecMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
+        failure.show(() -> withStatusPanel(specModel(id), SPEC, id, null));
+        milestones.changeItemMilestone(HistoryEntity.SPEC, id, name, !remove);
+    }
+
+    /** Attaches the task to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the task page. */
+    public void changeTaskMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
+        failure.show(() -> withStatusPanel(taskModel(id), TASK, id, null));
+        milestones.changeItemMilestone(HistoryEntity.TASK, id, name, !remove);
     }
 
     /** Moves the issue to another state as the owner. */
@@ -139,13 +152,9 @@ public class DetailScreens {
                 issue.deliverables().stream().map(DeliverableView::by),
                 issue.cases().stream().map(DetailService.CaseView::by),
                 issue.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
-        List<ProjectVersionService.Version> projectVersions = versions.list(issue.projectId());
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
-        model.put("linkedVersions",
-                projectVersions.stream().filter(v -> issue.projectVersions().contains(v.name())).toList());
-        model.put("availableVersions",
-                projectVersions.stream().filter(v -> !issue.projectVersions().contains(v.name())).toList());
+        putMilestones(model, issue.projectId(), issue.milestones());
         model.put("attachedFiles", attachedFiles(Stream.concat(
                 issue.deliverables().stream().map(DeliverableView::attachmentId),
                 issue.cases().stream().map(DetailService.CaseView::attachmentId))));
@@ -159,7 +168,7 @@ public class DetailScreens {
                 spec.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
-        model.put("relatedVersions", spec.relatedVersions());
+        putMilestones(model, spec.projectId(), spec.milestones());
         model.put("attachedFiles", attachedFiles(spec.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
     }
@@ -170,9 +179,16 @@ public class DetailScreens {
                 task.deliverables().stream().map(DeliverableView::by)));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("task", task);
-        model.put("relatedVersions", task.relatedVersions());
+        putMilestones(model, task.projectId(), task.milestones());
         model.put("attachedFiles", attachedFiles(task.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
+    }
+
+    private void putMilestones(Map<String, Object> model, String projectId, List<String> linkedNames) {
+        List<MilestoneService.Milestone> all = milestones.list(projectId, true);
+        model.put("linkedMilestones", all.stream().filter(m -> linkedNames.contains(m.name())).toList());
+        model.put("availableMilestones",
+                all.stream().filter(m -> m.status().acceptsWork() && !linkedNames.contains(m.name())).toList());
     }
 
     private Map<String, List<AttachmentFile>> attachedFiles(Stream<String> attachmentIds) {
@@ -186,7 +202,6 @@ public class DetailScreens {
                 criterion.recentChanges().stream().map(ChangeSummary::author)));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("criterion", criterion);
-        model.put("relatedVersions", criterion.relatedVersions());
         return new PageModel(model, sessions);
     }
 }

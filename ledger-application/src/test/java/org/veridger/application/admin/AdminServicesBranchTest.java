@@ -28,26 +28,25 @@ import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SessionPage;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.MilestoneService.Change;
+import org.veridger.application.admin.MilestoneService.ItemForm;
+import org.veridger.application.admin.MilestoneService.ItemRef;
+import org.veridger.application.admin.MilestoneService.MilestoneItems;
+import org.veridger.application.admin.MilestoneService.Outcome;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
-import org.veridger.application.admin.ProjectVersionService.Change;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.application.admin.ProjectVersionService.ItemForm;
-import org.veridger.application.admin.ProjectVersionService.ItemRef;
-import org.veridger.application.admin.ProjectVersionService.Outcome;
-import org.veridger.application.admin.ProjectVersionService.VersionItems;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.LedgerSessionRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.ProjectVersionRepository;
 import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -57,12 +56,11 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -300,40 +298,43 @@ class AdminServicesBranchTest {
     }
 
     @Test
-    @DisplayName("ProjectVersionService covers version CRUD, paging, pin conflicts, item links, and authorized changes")
-    void projectVersionServiceBranches() {
+    @DisplayName("MilestoneService covers CRUD, lifecycle transitions, paging, pin conflicts, item links, and authorized changes")
+    void milestoneServiceBranches() {
         ProjectRepository projects = mock(ProjectRepository.class);
-        IssueRepository issues = mock(IssueRepository.class);
-        ProjectVersionRepository versions = mock(ProjectVersionRepository.class);
+        MilestoneRepository milestones = mock(MilestoneRepository.class);
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         SaveService saves = mock(SaveService.class);
-        ProjectVersionService service = new ProjectVersionService(projects, issues, versions, lookup, saves);
+        OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
+        MilestoneService service = new MilestoneService(projects, milestones, lookup, saves, audit);
 
         Project project = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "PRJ", 0L, 0L, 0L, 1, 1L, AuthorId.OWNER);
-        ProjectVersionRepository.Stored v1 = new ProjectVersionRepository.Stored("vid-1", "1.0.0", "First");
+        MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
 
         // Read queries: list, namesForItems, readiness, items (truncated, non-truncated, missing)
-        when(versions.list(List.of("p1"))).thenReturn(List.of(new ProjectVersionRepository.Entry("p1", "vid-1", "1.0.0", "First")));
-        when(versions.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001"))).thenReturn(Map.of("PRJ-I-0001", List.of("1.0.0")));
-        when(versions.readiness("p1")).thenReturn(List.of(new ProjectVersionRepository.Readiness("vid-1", "1.0.0", 1, 0, 0, 0, 0)));
+        when(milestones.list(List.of("p1"), false))
+                .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
+        when(milestones.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001")))
+                .thenReturn(Map.of("PRJ-I-0001", List.of("1.0.0")));
+        when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
         assertThat(service.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001"))).containsKey("PRJ-I-0001");
-        assertThat(service.readiness("p1")).hasSize(1);
+        assertThat(service.readiness("p1", false)).hasSize(1);
 
-        when(versions.findById("p1", "vid-1")).thenReturn(Optional.of(v1));
-        when(versions.findById("p1", "missing")).thenReturn(Optional.empty());
+        when(milestones.findById("p1", "mid-1")).thenReturn(Optional.of(m1));
+        when(milestones.findById("p1", "missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.items("p1", "missing", HistoryEntity.ISSUE, null, 10))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
-        ProjectVersionRepository.Item itemA = new ProjectVersionRepository.Item("PRJ-I-0001", "a");
-        ProjectVersionRepository.Item itemB = new ProjectVersionRepository.Item("PRJ-I-0002", "b");
-        when(versions.items("p1", "vid-1", HistoryEntity.ISSUE, null, 2)).thenReturn(List.of(itemA, itemB));
-        VersionItems page1 = service.items("p1", "vid-1", HistoryEntity.ISSUE, null, 1);
+        MilestoneRepository.Item itemA = new MilestoneRepository.Item("PRJ-I-0001", "a", "OPEN");
+        MilestoneRepository.Item itemB = new MilestoneRepository.Item("PRJ-I-0002", "b", "OPEN");
+        when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, null, 2)).thenReturn(List.of(itemA, itemB));
+        MilestoneItems page1 = service.items("p1", "mid-1", HistoryEntity.ISSUE, null, 1);
         assertThat(page1.items()).containsExactly(itemA);
         assertThat(page1.next()).isEqualTo("PRJ-I-0001");
 
-        when(versions.items("p1", "vid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 2)).thenReturn(List.of(itemB));
-        VersionItems page2 = service.items("p1", "vid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 1);
+        when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 2)).thenReturn(List.of(itemB));
+        MilestoneItems page2 = service.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 1);
         assertThat(page2.next()).isNull();
 
         // lockProject: missing project and pinVersion returning false -> NOT_FOUND and CONCURRENT_MODIFICATION
@@ -349,59 +350,63 @@ class AdminServicesBranchTest {
 
         // add, update (same name vs rename conflict vs rename ok)
         when(projects.pinVersion(PROJECT, 1L)).thenReturn(true);
-        when(versions.find("p1", "1.0.0")).thenReturn(Optional.empty());
+        when(milestones.find("p1", "1.0.0")).thenReturn(Optional.empty());
         service.add("p1", "1.0.0", "First");
-        verify(versions).insert(eq("p1"), anyString(), eq("1.0.0"), eq("First"));
+        verify(milestones).insert(eq("p1"), anyString(), eq("1.0.0"), eq("First"));
 
-        when(versions.find("p1", "1.0.0")).thenReturn(Optional.of(v1));
+        when(milestones.find("p1", "1.0.0")).thenReturn(Optional.of(m1));
         assertThatThrownBy(() -> service.add("p1", "1.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
         service.update("p1", "1.0.0", "1.0.0", "Updated");
-        verify(versions).update("p1", "vid-1", "1.0.0", "Updated");
+        verify(milestones).update("p1", "mid-1", "1.0.0", "Updated");
 
-        when(versions.find("p1", "2.0.0")).thenReturn(Optional.of(new ProjectVersionRepository.Stored("vid-2", "2.0.0", null)));
+        when(milestones.find("p1", "2.0.0"))
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("mid-2", "2.0.0", null, MilestoneStatus.ACTIVE)));
         assertThatThrownBy(() -> service.update("p1", "1.0.0", "2.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
-        when(versions.find("p1", "1.1.0")).thenReturn(Optional.empty());
+        when(milestones.find("p1", "1.1.0")).thenReturn(Optional.empty());
         service.update("p1", "1.0.0", "1.1.0", "Renamed");
-        verify(versions).update("p1", "vid-1", "1.1.0", "Renamed");
+        verify(milestones).update("p1", "mid-1", "1.1.0", "Renamed");
+
+        // Lifecycle transitions: changeStatus
+        when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
+        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.CLOSED, OWNER)).isTrue();
+        verify(audit).record(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", "1.0.0");
+        when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.ACTIVE)).thenReturn(false);
+        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.ACTIVE, OWNER)).isFalse();
 
         // changeItemLink validation, missing target, attach and detach
-        assertThatThrownBy(() -> service.changeItemLink("p1", "vid-1", HistoryEntity.ISSUE, "  ", true))
+        assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "  ", true))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
         when(lookup.findAny(Set.of("PRJ-I-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "other-proj", "OPEN", 1L, null))));
-        assertThatThrownBy(() -> service.changeItemLink("p1", "vid-1", HistoryEntity.ISSUE, "PRJ-I-0001", true))
+        assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", true))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         when(lookup.findAny(Set.of("PRJ-I-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "p1", "OPEN", 1L, null))));
-        service.changeItemLink("p1", "vid-1", HistoryEntity.ISSUE, "PRJ-I-0001", true);
-        service.changeItemLink("p1", "vid-1", HistoryEntity.ISSUE, "PRJ-I-0001", false);
-        verify(versions).linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "vid-1");
-        verify(versions).unlinkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "vid-1");
+        service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", true);
+        service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", false);
+        verify(milestones).linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
+        verify(milestones).unlinkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
 
         // createItem delegates with ItemForm fields
-        service.createItem(OWNER, "p1", "vid-1", HistoryEntity.ISSUE, new ItemForm("op-1", null, "Title", "ARC", "P2",
-                "sym", "cause", null, null, null, null, null, null, null, null, "reason long enough"));
-        verify(saves).createForVersion(eq(OWNER), any());
+        service.createItem(OWNER, "p1", "mid-1", HistoryEntity.ISSUE, new ItemForm("op-1", null, "Title", "ARC", "P2",
+                "sym", "cause", null, null, null, null, null, null, null, "reason long enough"));
+        verify(saves).createForMilestone(eq(OWNER), any(), eq("1.0.0"));
 
-        // changeIssueLink: missing issue, attach, detach
-        IssueId issueId = IssueId.of("PRJ-I-0001");
-        when(issues.findById(issueId)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.changeIssueLink("PRJ-I-0001", "1.0.0", true))
+        // changeItemMilestone: missing item, attach, detach
+        when(lookup.findAny(Set.of("PRJ-I-9999"))).thenReturn(List.of());
+        assertThatThrownBy(() -> service.changeItemMilestone(HistoryEntity.ISSUE, "PRJ-I-9999", "1.0.0", true))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
-        Issue issue = new Issue(issueId, PROJECT, "Title", CodeValue.of("ARC"), CodeValue.of("P2"), IssueStatus.OPEN,
-                null, "s", "r", null, 0L, 1L, NOW, NOW, AuthorId.OWNER);
-        when(issues.findById(issueId)).thenReturn(Optional.of(issue));
-        service.changeIssueLink("PRJ-I-0001", "1.0.0", true);
-        service.changeIssueLink("PRJ-I-0001", "1.0.0", false);
-        verify(versions).link("p1", "PRJ-I-0001", "vid-1");
-        verify(versions).unlink("p1", "PRJ-I-0001", "vid-1");
+        service.changeItemMilestone(HistoryEntity.ISSUE, "PRJ-I-0001", "1.0.0", true);
+        service.changeItemMilestone(HistoryEntity.ISSUE, "PRJ-I-0001", "1.0.0", false);
+        verify(milestones, org.mockito.Mockito.times(2)).linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
+        verify(milestones, org.mockito.Mockito.times(2)).unlinkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
 
         // applyAuthorizedChange: create with originalName rejected; edit with no change skips update; edit rename preserves description
         ItemRef ref = new ItemRef(HistoryEntity.ISSUE, "PRJ-I-0001");
@@ -413,17 +418,17 @@ class AdminServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
 
-        when(versions.linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "vid-1")).thenReturn(true);
+        when(milestones.linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1")).thenReturn(true);
         Outcome unchangedEdit = service.applyAuthorizedChange(
                 new Change("p1", "1.0.0", false, null, null, Set.of(ref), Set.of()));
         assertThat(unchangedEdit.linked()).containsExactly(ref);
-        verify(versions, never()).update("p1", "vid-1", "1.0.0", "First");
+        verify(milestones, never()).update("p1", "mid-1", "1.0.0", "First");
 
-        when(versions.find("p1", "1.2.0")).thenReturn(Optional.empty());
+        when(milestones.find("p1", "1.2.0")).thenReturn(Optional.empty());
         Outcome renamedEdit = service.applyAuthorizedChange(
                 new Change("p1", "1.2.0", false, "1.0.0", null, Set.of(), Set.of()));
         assertThat(renamedEdit.name()).isEqualTo("1.2.0");
-        verify(versions).update("p1", "vid-1", "1.2.0", "First");
+        verify(milestones).update("p1", "mid-1", "1.2.0", "First");
 
         // validateSelection rejects unknown item
         when(lookup.findAny(List.of("PRJ-I-9999"))).thenReturn(List.of());

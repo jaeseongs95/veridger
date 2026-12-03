@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.ProjectVersionRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
@@ -45,7 +45,14 @@ public class HistoryService {
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
     public record HistoryQuery(@Size(max = MAX_IDS, message = "{reason.MUST_HOLD_ITEMS}") List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
             String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
-            Number maxRows, String cursor) {
+            Number maxRows, String cursor, String milestone) {
+
+        public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
+                String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
+                Number maxRows, String cursor) {
+            this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
+                    cursor, null);
+        }
 
         public HistoryQuery {
             entity = Texts.nullIfBlank(entity);
@@ -55,6 +62,7 @@ public class HistoryService {
             authorId = Texts.nullIfBlank(authorId);
             atFrom = Texts.nullIfBlank(atFrom);
             atTo = Texts.nullIfBlank(atTo);
+            milestone = TextRule.MILESTONE_NAME.optional(milestone);
         }
     }
 
@@ -73,14 +81,14 @@ public class HistoryService {
     private final HistoryQueryRepository queries;
     private final HistoryRepository rows;
     private final Cursors cursors;
-    private final ProjectVersionRepository versions;
+    private final MilestoneRepository milestones;
 
     public HistoryService(HistoryQueryRepository queries, HistoryRepository rows, Cursors cursors,
-            ProjectVersionRepository versions) {
+            MilestoneRepository milestones) {
         this.queries = queries;
         this.rows = rows;
         this.cursors = cursors;
-        this.versions = versions;
+        this.milestones = milestones;
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q) {
@@ -91,7 +99,7 @@ public class HistoryService {
         return history(q, dates, false, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateQuery dates, boolean countMatches, String projectVersion) {
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateQuery dates, boolean countMatches, String milestoneOverride) {
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
         if (q.ids() != null && q.ids().stream().anyMatch(Objects::isNull)) {
@@ -106,27 +114,28 @@ public class HistoryService {
                 q.atFrom() == null ? null : UtcInstant.parse("at_from", q.atFrom()).value(),
                 q.atTo() == null ? null : UtcInstant.parse("at_to", q.atTo()).value());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        String name = TextRule.PROJECT_VERSION_NAME.optional(projectVersion);
+        String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
+        String name = TextRule.MILESTONE_NAME.optional(rawMilestone);
         if (name != null && filter.project() == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED);
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
         }
         Object criteriaKey = dates.cursorCriteria(name == null ? filter : List.of(filter, name));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> historyPosition(pos, dates));
-        String versionId = null;
+        String milestoneId = null;
         if (name != null) {
-            var found = versions.find(filter.project().value(), name);
+            var found = milestones.find(filter.project().value(), name);
             if (found.isEmpty()) {
                 return new Page<>(List.of(), false, null, countMatches ? 0L : null);
             }
-            versionId = found.orElseThrow().id();
+            milestoneId = found.orElseThrow().id();
         }
-        String selectedVersionId = versionId;
-        var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, selectedVersionId))
-                .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedVersionId));
+        String selectedMilestoneId = milestoneId;
+        var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, selectedMilestoneId))
+                .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedMilestoneId));
         Long matchingCount = null;
         if (countMatches) {
             matchingCount = after.isEmpty() && !positions.truncated() ? Long.valueOf(positions.rows().size())
-                    : queries.count(filter, dates, versionId);
+                    : queries.count(filter, dates, milestoneId);
         }
         if (positions.rows().isEmpty()) {
             return new Page<>(List.of(), false, null, matchingCount);
@@ -145,11 +154,11 @@ public class HistoryService {
         return new Page<>(views, positions.truncated(), next, matchingCount);
     }
 
-    public Map<Long, List<String>> projectVersions(List<HistoryView> page) {
-        return queries.projectVersions(page.stream().map(HistoryView::id).toList());
+    public Map<Long, List<String>> milestones(List<HistoryView> page) {
+        return queries.milestones(page.stream().map(HistoryView::id).toList());
     }
 
-    /** Resolved owning project IDs and version names for a page of history rows. */
+    /** Resolved owning project IDs and milestone names for a page of history rows. */
     public HistoryQueryRepository.PageMeta pageMeta(List<HistoryView> page) {
         return queries.pageMeta(page.stream().map(HistoryView::id).toList());
     }

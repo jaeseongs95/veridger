@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.support.Fields;
@@ -73,7 +74,7 @@ class SaveDigestTest {
                         "acceptance_criteria", "the acceptance", "priority", "P1", "owner_actor_id", Scenario.AUTHOR)));
         PINNED.put(CREATE_TASK, "6f915f51f1678dea88c8011c116466de8cf1550c9623978ce8642cce22dc836a");
         PINNED.put(CREATE_CRITERION, expectedSave("criterion", CODE + "-C-1", 0L,
-                fields("project_id", PROJECT, "milestone_name", "r1", "goal_label", "goal", "code", "c1",
+                fields("project_id", PROJECT, "milestone", "r1", "goal_label", "goal", "code", "c1",
                         "criterion_text", "the criterion")));
         PINNED.put(EDIT_ISSUE, expectedSave("issue", CODE + "-I-0001", 1L,
                 fields("title", "edited title", "symptom", "edited symptom")));
@@ -107,6 +108,7 @@ class SaveDigestTest {
     @DisplayName("SVC-DIG-01: the receipt digest of a save matches its canonical specification across all entities")
     void theDigestOfASaveIsPinned(Scenario s) {
         s.bean(ProjectService.class).add(new ProjectCommand(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
+        s.bean(MilestoneService.class).add(PROJECT, "r1", null);
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, PROJECT,
                 List.of("issue", "spec", "task"), null, null), TestOwners.OWNER);
         SaveService saves = s.bean(SaveService.class);
@@ -123,7 +125,7 @@ class SaveDigestTest {
                         "the success", "owner_actor_id", Scenario.AUTHOR, "origin_ref", "ref-1", "origin_quote",
                         "the words")));
         saves.save(Scenario.AUTHOR, save(CREATE_CRITERION, "criterion", CODE + "-C-1", 0L,
-                fields("project_id", PROJECT, "milestone_name", "r1", "goal_label", "goal", "code", "c1",
+                fields("project_id", PROJECT, "milestone", "r1", "goal_label", "goal", "code", "c1",
                         "criterion_text", "the criterion")));
         saves.save(Scenario.AUTHOR, save(EDIT_ISSUE, "issue", CODE + "-I-0001", 1L,
                 fields("title", "edited title", "symptom", "edited symptom")));

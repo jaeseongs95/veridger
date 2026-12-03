@@ -121,28 +121,32 @@ class ReadToolServicesTest {
     }
 
     @Test
-    @DisplayName("I0132-04: a project listing has the versions of each project when asked (a project without one has an empty list) and null versions when not (false, null); the paging is that of the project list")
-    void i0132_04_projectListingWithAndWithoutVersions(Scenario s) {
-        String creator = s.actorWith("version_create");
-        s.bean(BatchService.class).batch(creator, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(
-                s.projectId(), "1.0.0", Scenario.REASON, true, null, "First version", null, null, null, null)));
+    @DisplayName("I0132-04: a project listing has the active milestones of each project when asked (a project without one has an empty list) and null milestones when not (false, null); the paging is that of the project list")
+    void i0132_04_projectListingWithAndWithoutMilestones(Scenario s) {
+        String creator = s.actorWith("milestone_create");
+        s.bean(BatchService.class).batch(creator, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+                s.projectId(), "1.0.0", Scenario.REASON, true, null, "First milestone", null, null)));
         CatalogService catalog = s.bean(CatalogService.class);
         ProjectsQuery mine = new ProjectsQuery(1000, null, s.projectId(), null);
         CatalogService.ProjectView project = catalog.projects(mine).items().getFirst();
 
         assertThat(catalog.projectListing(mine, true).items()).singleElement().satisfies(listing -> {
             assertThat(listing.project()).isEqualTo(project);
-            assertThat(listing.versions()).containsExactly(new CatalogService.VersionView("1.0.0", "First version"));
+            assertThat(listing.milestones()).singleElement().satisfies(m -> {
+                assertThat(m.name()).isEqualTo("1.0.0");
+                assertThat(m.description()).isEqualTo("First milestone");
+                assertThat(m.status()).isEqualTo("ACTIVE");
+            });
         });
-        for (Boolean includeVersions : Arrays.asList(false, null)) {
-            assertThat(catalog.projectListing(mine, includeVersions).items()).singleElement().satisfies(listing -> {
+        for (Boolean includeMilestones : Arrays.asList(false, null)) {
+            assertThat(catalog.projectListing(mine, includeMilestones).items()).singleElement().satisfies(listing -> {
                 assertThat(listing.project()).isEqualTo(project);
-                assertThat(listing.versions()).isNull();
+                assertThat(listing.milestones()).isNull();
             });
         }
-        ProjectsQuery withoutVersions = new ProjectsQuery(1000, null, s.otherProject(), null);
-        assertThat(catalog.projectListing(withoutVersions, true).items()).singleElement()
-                .satisfies(listing -> assertThat(listing.versions()).isEmpty());
+        ProjectsQuery withoutMilestones = new ProjectsQuery(1000, null, s.otherProject(), null);
+        assertThat(catalog.projectListing(withoutMilestones, true).items()).singleElement()
+                .satisfies(listing -> assertThat(listing.milestones()).isEmpty());
 
         ProjectsQuery onePerPage = new ProjectsQuery(1, null);
         Page<CatalogService.ProjectView> plain = catalog.projects(onePerPage);

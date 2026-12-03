@@ -32,10 +32,10 @@ class BatchWireTest {
                     "attachment");
             case LINK -> new BatchOpInput.Link("kind", "a", "b", "reason", false);
             case CORRECT -> new BatchOpInput.Correct(1L, "reason", "attachment");
-            case PROJECT_VERSION -> new BatchOpInput.ProjectVersion("project", "new", "reason", false, "old",
-                    "description", List.of("P-I-0001"), List.of("P-I-0002"),
-                    new BatchOpInput.VersionItems(null, List.of("P-S-0001"), null, null),
-                    new BatchOpInput.VersionItems(null, null, List.of("P-T-0001"), null));
+            case MILESTONE -> new BatchOpInput.Milestone("project", "new", "reason", false, "old",
+                    "description",
+                    new BatchOpInput.MilestoneItems(List.of("P-I-0001"), List.of("P-S-0001"), null),
+                    new BatchOpInput.MilestoneItems(List.of("P-I-0002"), null, List.of("P-T-0001")));
         };
     }
 

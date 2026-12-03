@@ -82,6 +82,7 @@ class NormTest {
                 }, "SELECT COUNT(*) FROM task WHERE project_id = ? AND owner_actor_id IS NULL "
                         + "AND origin_ref IS NULL AND origin_quote IS NULL"),
                 new Blank("criterion goal_label", s -> {
+                    s.ensureMilestone("r");
                     var fields = s.criterionFields("r", "c");
                     fields.put("goal_label", " ");
                     s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", s.criterionId("1"), fields));
@@ -158,9 +159,9 @@ class NormTest {
                 new Required("spec title", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("spec", null, with(s.specFields("sp"), "title", "  "))),
                         ValidationCode.VALIDATION_FAILED, "title"),
-                new Required("criterion milestone_name", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+                new Required("criterion milestone", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("criterion", s.criterionId("1"),
-                                with(s.criterionFields("r", "c"), "milestone_name", ""))),
+                                with(s.criterionFields("r", "c"), "milestone", ""))),
                         ValidationCode.VALIDATION_FAILED, "milestone_name"),
                 new Required("criterion code", s -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         s.create("criterion", s.criterionId("1"), with(s.criterionFields("r", "c"), "code", " "))),

@@ -40,7 +40,7 @@ public class EntityEditors {
             "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
     private static final List<String> TASK_KEYS = List.of("project_id", "title", "purpose", "success_condition",
             "owner_actor_id", "origin_ref", "origin_quote");
-    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone_name", "goal_label", "code",
+    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone", "goal_label", "code",
             "criterion_text");
 
     /** Entity kinds writable via save operations. */
@@ -79,7 +79,7 @@ public class EntityEditors {
                     input.originQuote());
             case TASK -> TaskFields.of(input.projectId(), input.title(), input.purpose(), input.successCondition(),
                     input.ownerActorId(), input.originRef(), input.originQuote());
-            case CRITERION -> CriterionFields.of(input.projectId(), input.milestoneName(), input.goalLabel(),
+            case CRITERION -> CriterionFields.of(input.projectId(), input.milestone(), input.goalLabel(),
                     input.code(), input.criterionText());
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
                 throw new IllegalStateException("keys() refused it");
@@ -120,7 +120,7 @@ public class EntityEditors {
             }
             case CriterionFields f -> {
                 put(out, "project_id", f.projectId(), ProjectId::value);
-                put(out, "milestone_name", f.milestone(), Function.identity());
+                put(out, "milestone", f.milestone(), Function.identity());
                 put(out, "goal_label", f.goalLabel(), Function.identity());
                 put(out, "code", f.code(), Function.identity());
                 put(out, "criterion_text", f.criterionText(), Function.identity());
@@ -177,7 +177,7 @@ public class EntityEditors {
     public Map<String, String> columns(Criterion c) {
         Map<String, String> out = new LinkedHashMap<>();
         out.put("project_id", c.projectId().value());
-        out.put("milestone_name", c.milestone());
+        out.put("milestone", c.milestone());
         out.put("goal_label", c.goalLabel());
         out.put("code", c.code());
         out.put("criterion_text", c.criterionText());

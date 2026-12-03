@@ -13,8 +13,8 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.ProjectVersionRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
@@ -53,10 +53,12 @@ public class CatalogService {
         }
     }
 
-    public record VersionView(String name, String description) {}
+    public record MilestoneView(String name, String description, String status, long openIssues, long openSpecs,
+            long openTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
+            long criteriaAwaitingVerification) {}
 
-    /** A project as listed with its versions; {@code versions} is {@code null} when the list was asked without them. */
-    public record ProjectListing(ProjectView project, List<VersionView> versions) {
+    /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
+    public record ProjectListing(ProjectView project, List<MilestoneView> milestones) {
     }
 
     /** A code as listed; {@code direction} is how a relation of the code keeps its two ends (CANONICAL outside RELATION_KIND). */
@@ -67,30 +69,38 @@ public class CatalogService {
     private final ProjectRepository projects;
     private final CommonCodeRepository codes;
     private final Cursors cursors;
-    private final ProjectVersionRepository versions;
+    private final MilestoneRepository milestones;
 
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            ProjectVersionRepository versions) {
+            MilestoneRepository milestones) {
         this.projects = projects;
         this.codes = codes;
         this.cursors = cursors;
-        this.versions = versions;
+        this.milestones = milestones;
     }
 
-    public Map<String, List<VersionView>> versionsByProject(List<ProjectView> projects) {
-        return versions.list(projects.stream().map(ProjectView::id).toList()).stream()
-                .collect(Collectors.groupingBy(ProjectVersionRepository.Entry::projectId,
-                        Collectors.mapping(v -> new VersionView(v.name(), v.description()), Collectors.toList())));
+    public Map<String, List<MilestoneView>> milestonesByProject(List<ProjectView> projects, boolean includeInactive) {
+        return milestones.readinessForProjects(projects.stream().map(ProjectView::id).toList(), includeInactive)
+                .entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey,
+                        e -> e.getValue().stream()
+                                .map(r -> new MilestoneView(r.name(), r.description(), r.status().name(),
+                                        r.openIssues(), r.openSpecs(), r.openTasks(), r.criteriaTotal(),
+                                        r.criteriaMet(), r.criteriaNotMet(), r.criteriaAwaitingVerification()))
+                                .toList()));
+    }
+
+    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones) {
+        return projectListing(q, includeMilestones, false);
     }
 
     /**
-     * One page of projects, each with its versions when {@code includeVersions} is true (a project without a version has an
-     * empty list) and with {@code null} versions otherwise, also when it is {@code null}.
+     * One page of projects, each with its milestones and readiness summary when {@code includeMilestones} is true.
      */
-    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeVersions) {
+    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive) {
         Page<ProjectView> page = projects(q);
-        Map<String, List<VersionView>> byProject = Boolean.TRUE.equals(includeVersions)
-                ? versionsByProject(page.items()) : null;
+        Map<String, List<MilestoneView>> byProject = Boolean.TRUE.equals(includeMilestones)
+                ? milestonesByProject(page.items(), Boolean.TRUE.equals(includeInactive)) : null;
         List<ProjectListing> listed = page.items().stream()
                 .map(p -> new ProjectListing(p, byProject == null ? null : byProject.getOrDefault(p.id(), List.of())))
                 .toList();

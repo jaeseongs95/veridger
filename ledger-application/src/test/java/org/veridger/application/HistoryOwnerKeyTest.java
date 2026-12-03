@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -28,6 +29,7 @@ import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 
@@ -42,6 +44,12 @@ class HistoryOwnerKeyTest {
 
     private static String save(Scenario s, String entity, String id, Map<String, String> fields, String project) {
         fields.put("project_id", project);
+        if ("criterion".equals(entity)) {
+            String ms = fields.get("milestone");
+            if (ms != null && s.bean(MilestoneRepository.class).find(project, ms).isEmpty()) {
+                s.bean(MilestoneService.class).add(project, ms, null);
+            }
+        }
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
     }
 
@@ -165,41 +173,40 @@ class HistoryOwnerKeyTest {
                 .toList();
     }
 
-    /** The rows of the project whose list of versions (the page list of the history) names the version. */
+    /** The rows of the project whose list of milestones (the page list of the history) names the milestone. */
     private static List<Long> namedVersion(Scenario s, String project, String version) {
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
                 project, null, null, null, null, null, 1000, null)).items();
-        Map<Long, List<String>> versions = s.bean(HistoryService.class).projectVersions(all);
-        return all.stream().map(HistoryView::id).filter(id -> versions.getOrDefault(id, List.of()).contains(version))
+        Map<Long, List<String>> milestones = s.bean(HistoryService.class).milestones(all);
+        return all.stream().map(HistoryView::id).filter(id -> milestones.getOrDefault(id, List.of()).contains(version))
                 .toList();
     }
 
-    /** What the filter by project and by version returns for the two projects: four lists, then the two lists of the page list. */
+    /** What the filter by project and by milestone returns for the two projects: four lists, then the two lists of the page list. */
     private static List<List<Long>> readAll(Scenario s, String a, String b, String versionOfA, String versionOfB) {
         return List.of(historyIds(s, a, null), historyIds(s, b, null), historyIds(s, a, versionOfA),
                 historyIds(s, b, versionOfB), namedVersion(s, a, versionOfA), namedVersion(s, b, versionOfB));
     }
 
-    private static BatchOpInput.VersionItems items(List<String> issue, List<String> spec, List<String> task,
-            List<String> criterion) {
-        return new BatchOpInput.VersionItems(issue, spec, task, criterion);
+    private static BatchOpInput.MilestoneItems items(List<String> issue, List<String> spec, List<String> task) {
+        return new BatchOpInput.MilestoneItems(issue, spec, task);
     }
 
     @Test
-    @DisplayName("T0013B-07: the filter by project and by version returns the same rows when every row stores its owner, when half of them do, and when none does (the rule of the key); ids of the other project that continue an id of this one keep their rows")
+    @DisplayName("T0013B-07: the filter by project and by milestone returns the same rows when every row stores its owner, when half of them do, and when none does (the rule of the key); ids of the other project that continue an id of this one keep their rows")
     void theFilterIsTheSameWhicheverRowsStoreTheirOwner(Scenario s) {
         String other = otherProject(s);
-        String scopes = "version_create";
-        String actor = s.actorWith(scopes, "issue_update", "spec_update", "task_update", "criterion_update");
-        s.grant(actor, other, scopes, "issue_update", "spec_update", "task_update", "criterion_update");
+        String scopes = "milestone_create";
+        String actor = s.actorWith(scopes, "issue_update", "spec_update", "task_update");
+        s.grant(actor, other, scopes, "issue_update", "spec_update", "task_update");
         // ids of the other project that continue an id of this project with | or @: the key of a row of this project also
         // starts with the shorter id
         String specA = save(s, "spec", s.code() + "-sp", s.specFields("a"), s.projectId());
         String specB = save(s, "spec", specA + "|x", s.specFields("b"), other);
         String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
         String taskB = save(s, "task", null, s.taskFields("b"), other);
-        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("m", "a"), s.projectId());
-        String criterionB = save(s, "criterion", criterionA + "|x", s.criterionFields("m", "b"), other);
+        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("6.0.0", "a"), s.projectId());
+        String criterionB = save(s, "criterion", criterionA + "|x", s.criterionFields("7.0.0", "b"), other);
         String plainSpec = s.code() + "-dp";
         String longSpec = plainSpec + "@code_change:abc";
         save(s, "spec", plainSpec, s.specFields("plain"), s.projectId());
@@ -222,13 +229,13 @@ class HistoryOwnerKeyTest {
         rowsA.add(amend(s, "spec", plainSpec, "abc@def"));
         rowsB.add(amend(s, "task", longTask, "zzz"));
         BatchService batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "6.0.0",
-                Scenario.REASON, true, null, null, null, null,
-                items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask), List.of(criterionA)),
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "6.0.0",
+                Scenario.REASON, false, null, null,
+                items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask)),
                 null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "7.0.0", Scenario.REASON,
-                true, null, null, null, null,
-                items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask), List.of(criterionB)),
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "7.0.0", Scenario.REASON,
+                false, null, null,
+                items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask)),
                 null)));
 
         List<List<Long>> stored = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
@@ -258,17 +265,17 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("T0060-01: pageMeta resolves owning projects and versions across all 11 entity types, long deliverable keys, and legacy null owner_key rows")
+    @DisplayName("T0060-01: pageMeta resolves owning projects and milestones across all 11 entity types, long deliverable keys, and legacy null owner_key rows")
     void pageMetaResolvesProjectsAndVersionsAcrossAllEntitiesAndLegacyFallback(Scenario s) {
         String other = otherProject(s);
-        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update");
-        s.grant(actor, other, "version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
+        s.grant(actor, other, "milestone_create", "issue_update", "spec_update", "task_update");
 
         String issue1 = save(s, "issue", null, s.issueFields("i1"), s.projectId());
         String issue2 = save(s, "issue", null, s.issueFields("i2"), s.projectId());
         String spec = save(s, "spec", s.code() + "-pm-sp", s.specFields("sp"), s.projectId());
         String task = save(s, "task", null, s.taskFields("tk"), s.projectId());
-        String criterion = save(s, "criterion", s.code() + "-pm-cr", s.criterionFields("m", "cr"), s.projectId());
+        String criterion = save(s, "criterion", s.code() + "-pm-cr", s.criterionFields("8.0.0", "cr"), s.projectId());
 
         String specOther = save(s, "spec", spec + "@code_change:prefix", s.specFields("sp2"), other);
         String longRef = "x".repeat(140);
@@ -291,10 +298,10 @@ class HistoryOwnerKeyTest {
         long otherLongDeliverable = deliver(s, "spec", specOther, "zzz");
 
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
-                new BatchOpInput.ProjectVersion(s.projectId(), "8.0.0", Scenario.REASON, true, null, null, null, null,
-                        items(List.of(issue1), List.of(spec), List.of(task), List.of(criterion)), null),
-                new BatchOpInput.ProjectVersion(other, "9.0.0", Scenario.REASON, true, null, null, null, null,
-                        items(null, List.of(specOther), null, null), null)));
+                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, false, null, null,
+                        items(List.of(issue1), List.of(spec), List.of(task)), null),
+                new BatchOpInput.Milestone(other, "9.0.0", Scenario.REASON, true, null, null,
+                        items(null, List.of(specOther), null), null)));
 
         HistoryService historyService = s.bean(HistoryService.class);
         assertThat(historyService.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
@@ -307,10 +314,10 @@ class HistoryOwnerKeyTest {
 
         for (long id : projectARows) {
             assertThat(fastMeta.projects()).containsEntry(id, s.projectId());
-            assertThat(fastMeta.versions().get(id)).containsExactly("8.0.0");
+            assertThat(fastMeta.milestones().get(id)).containsExactly("8.0.0");
         }
         assertThat(fastMeta.projects()).containsEntry(otherLongDeliverable, other);
-        assertThat(fastMeta.versions().get(otherLongDeliverable)).containsExactly("9.0.0");
+        assertThat(fastMeta.milestones().get(otherLongDeliverable)).containsExactly("9.0.0");
 
         // Compare against unkeyed null owner_key path for this test's rows only
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE id IN (:ids)")
@@ -323,9 +330,9 @@ class HistoryOwnerKeyTest {
     @DisplayName("Writes populate history.project_id directly across moves, cross-project links, batches, and corrections")
     void everyWritePopulatesProjectId(Scenario s) {
         String other = otherProject(s);
-        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update",
+        String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update", "criterion_update",
                 "criterion_create", "verify");
-        s.grant(actor, other, "version_create", "issue_update", "spec_update", "task_update", "criterion_update",
+        s.grant(actor, other, "milestone_create", "issue_update", "spec_update", "task_update", "criterion_update",
                 "criterion_create", "verify");
 
         String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
@@ -365,11 +372,11 @@ class HistoryOwnerKeyTest {
         long relLink = link(s, "same_family", firstArg, secondArg);
         assertThat(s.historyRow(relLink).projectId()).isEqualTo(expectedOwnerProject);
 
-        // Batch: deferred RecordCase + ProjectVersion link/unlink
+        // Batch: deferred RecordCase + Milestone link/unlink
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
                 new BatchOpInput.RecordCase(issue, "batched case", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.ProjectVersion(s.projectId(), "10.0.0", Scenario.REASON, true, null, null, null, null,
-                        items(List.of(issue), null, null, null), null)));
+                new BatchOpInput.Milestone(s.projectId(), "10.0.0", Scenario.REASON, true, null, null,
+                        items(List.of(issue), null, null), null)));
         assertThat(s.ctx().jdbc().sql("SELECT project_id FROM history WHERE entity = 'ISSUE_CASE' AND entity_id LIKE :key")
                 .param("key", issue + "|%").query(String.class).list()).containsOnly(s.projectId());
         assertThat(s.history(HistoryEntity.ISSUE, issue)).extracting(HistoryEntry::projectId).containsOnly(s.projectId());
