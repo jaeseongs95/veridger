@@ -145,6 +145,7 @@ public class LegacyImportService {
             refuse(validate(source, rules, counters));
             Map<LegacyTable, TableDigest> legacySide = pass(source, rules, counters, true, TableDigest::new);
             target.fillHistoryOwners();
+            target.fillImportedMilestones();
             for (Counter counter : COPIED_COUNTERS) {
                 ids.raise(counter, counters.highest(counter));
             }
