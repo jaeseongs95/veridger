@@ -23,6 +23,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -34,6 +35,7 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -107,10 +109,38 @@ class ResidentLauncherLifecycleTest {
     }
 
     private static void terminatePid(long pid) {
-        ProcessHandle.of(pid).ifPresent(handle -> {
-            handle.destroyForcibly();
-            handle.onExit().join();
-        });
+        ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::terminateHandle);
+    }
+
+    /**
+     * On Windows, {@code TerminateProcess} can return before the kernel releases the memory-mapped handle on the copied
+     * {@code ledger-hook-resident.jar}; wait briefly until the staged runtime tree is removable before JUnit tears down
+     * {@code @TempDir}.
+     */
+    private static void awaitRuntimeCleanup(Path home) throws InterruptedException {
+        Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (Files.exists(runtimeDir) && System.nanoTime() < deadline) {
+            if (tryDeleteTree(runtimeDir)) {
+                return;
+            }
+            Thread.sleep(50L);
+        }
+        tryDeleteTree(runtimeDir);
+    }
+
+    private static boolean tryDeleteTree(Path root) {
+        if (!Files.exists(root)) {
+            return true;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+            return !Files.exists(root);
+        } catch (IOException busy) {
+            return false;
+        }
     }
 
     @Test
@@ -169,6 +199,7 @@ class ResidentLauncherLifecycleTest {
             assertThat(processes.isLive(started)).isTrue();
         } finally {
             terminatePid(started.pid());
+            awaitRuntimeCleanup(home);
         }
     }
 
@@ -215,6 +246,7 @@ class ResidentLauncherLifecycleTest {
                     terminatePid(Long.parseLong(text));
                 }
             }
+            awaitRuntimeCleanup(home);
         }
     }
 
@@ -284,6 +316,14 @@ class ResidentLauncherLifecycleTest {
             if (replacement != null) {
                 terminatePid(replacement.pid());
             }
+            String markerDir = state.directory().toString();
+            long selfPid = ProcessHandle.current().pid();
+            for (ProcessHandle candidate : ProcessHandle.allProcesses().toList()) {
+                if (candidate.pid() != selfPid && matchesStateDirectory(candidate, markerDir)) {
+                    terminateHandle(candidate);
+                }
+            }
+            awaitRuntimeCleanup(home);
         }
     }
 
