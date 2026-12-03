@@ -5,11 +5,14 @@ package org.veridger.admin.session;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * Reads, writes, and clears the hardened {@code HttpOnly; SameSite=Strict} persistent admin authentication cookie
@@ -76,5 +79,33 @@ public class AdminSessionCookies {
                 .maxAge(0)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    /** Immediately invalidates any active {@link HttpSession}, clears security context, and expires both auth cookies. */
+    public void invalidateCurrent(HttpServletRequest request, HttpServletResponse response) {
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
+        SecurityContextHolder.clearContext();
+        clearSessionCookie(response);
+        clearAuthCookie(response);
+    }
+
+    /** Finalizes single-session revocation, expiring local cookies and session state immediately on self-revocation. */
+    public String completeRevoke(boolean selfRevoked, HttpServletRequest request, HttpServletResponse response,
+            RedirectAttributes flash) {
+        if (selfRevoked) {
+            invalidateCurrent(request, response);
+            return "redirect:/login?logout";
+        }
+        flash.addFlashAttribute("flashKey", "flash.sessionRevoked");
+        return "redirect:/sessions";
+    }
+
+    /** Finalizes global revocation by invalidating the caller's own session and expiring both cookies on the response. */
+    public String completeRevokeAll(HttpServletRequest request, HttpServletResponse response) {
+        invalidateCurrent(request, response);
+        return "redirect:/login?logout";
     }
 }

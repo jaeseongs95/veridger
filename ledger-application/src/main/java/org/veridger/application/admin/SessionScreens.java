@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.AdminSessionService.SessionsOverview;
@@ -48,10 +49,11 @@ public class SessionScreens {
         sessions.updatePolicy(parsed, form.ttlUnit(), actor);
     }
 
-    public void revokeFamily(String familyId, String currentFamilyId, OwnerIdentity actor,
+    public boolean revokeFamily(String familyId, String currentFamilyId, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(currentFamilyId, null)));
         sessions.revokeFamily(familyId, actor);
+        return currentFamilyId != null && familyId != null && Objects.equals(currentFamilyId, familyId.strip());
     }
 
     public int revokeAll(OwnerIdentity actor) {

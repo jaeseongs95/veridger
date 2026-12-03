@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -30,7 +31,8 @@ import org.springframework.web.client.RestClient;
  */
 @Configuration(proxyBeanMethods = false)
 @Conditional(DriverRegisteredCondition.class)
-@EnableConfigurationProperties(GrantsUiProperties.class)
+@EnableScheduling
+@EnableConfigurationProperties({GrantsUiProperties.class, AdminSessionProperties.class})
 @Import({LedgerApplicationConfiguration.class, PasskeyConfiguration.class})
 @ComponentScan(basePackageClasses = {ConsoleConfiguration.class, UpdateController.class}, excludeFilters = @ComponentScan.Filter(
         type = FilterType.CUSTOM, classes = TypeExcludeFilter.class))

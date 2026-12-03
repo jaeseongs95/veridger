@@ -11,8 +11,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,12 +29,18 @@ import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.LegacyPasskeys;
+import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
+import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Sha256;
+import org.veridger.testing.database.LockWaits;
 
 @LedgerServiceTest
 class AdminSessionServiceTest {
@@ -251,5 +260,144 @@ class AdminSessionServiceTest {
         } catch (java.util.concurrent.ExecutionException failed) {
             throw new AssertionError(failed);
         }
+    }
+
+    @Test
+    @DisplayName("concurrent revocation serializes against restoreAndRotate, RESTORED_GRACE, and verifyAndTouch without committing new tokens")
+    void concurrentRevocationBlocksRestoreGraceAndTouch(Scenario scenario)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        // (a) restoreAndRotate blocked behind held revocation -> REJECTED with no rotation or new token committed
+        IssuedSession s1 = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofSeconds(10)));
+        HeldTransaction<Boolean> revokeRestore = HeldTransaction.start(scenario.ctx(),
+                () -> repo.revokeFamily(s1.familyId(), clock.instant(), OWNER.value(), "REVOKED"));
+        int holder1 = revokeRestore.awaitHeld();
+        Future<RestoreResult> restoreWaiter = Parallel.start(() -> service.restoreAndRotate(s1.rawToken(), CHROME_WIN));
+        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder1);
+        assertThat(revokeRestore.release()).isTrue();
+        assertThat(restoreWaiter.get(30, TimeUnit.SECONDS).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_token WHERE family_id = :id")
+                .param("id", s1.familyId()).query(Long.class).single()).isEqualTo(1L);
+        assertThat(repo.findToken(Sha256.ofText(s1.rawToken()).hex()).orElseThrow().rotatedAt()).isNull();
+
+        // (b) RESTORED_GRACE blocked behind held revocation -> REJECTED instead of issuing grace
+        IssuedSession s2 = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofSeconds(10)));
+        RestoreResult firstRotate = service.restoreAndRotate(s2.rawToken(), CHROME_WIN);
+        assertThat(firstRotate.status()).isEqualTo(RestoreStatus.RESTORED);
+        clock.set(clock.instant().plus(Duration.ofSeconds(2)));
+        HeldTransaction<Boolean> revokeGrace = HeldTransaction.start(scenario.ctx(),
+                () -> repo.revokeFamily(s2.familyId(), clock.instant(), OWNER.value(), "REVOKED"));
+        int holder2 = revokeGrace.awaitHeld();
+        Future<RestoreResult> graceWaiter = Parallel.start(() -> service.restoreAndRotate(s2.rawToken(), CHROME_WIN));
+        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder2);
+        assertThat(revokeGrace.release()).isTrue();
+        assertThat(graceWaiter.get(30, TimeUnit.SECONDS).status()).isEqualTo(RestoreStatus.REJECTED);
+
+        // (c) verifyAndTouch past touch interval blocked behind held revocation -> EXPIRED_OR_REVOKED
+        IssuedSession s3 = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofSeconds(65)));
+        HeldTransaction<Boolean> revokeVerify = HeldTransaction.start(scenario.ctx(),
+                () -> repo.revokeFamily(s3.familyId(), clock.instant(), OWNER.value(), "REVOKED"));
+        int holder3 = revokeVerify.awaitHeld();
+        Future<VerifyResult> verifyWaiter = Parallel.start(() -> service.verifyAndTouch(s3.familyId(), CHROME_WIN));
+        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder3);
+        assertThat(revokeVerify.release()).isTrue();
+        assertThat(verifyWaiter.get(30, TimeUnit.SECONDS).status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        // (d) Concurrent restoreAndRotate vs revokeAll across multiple rounds never leaves a usable unrevoked session
+        for (int i = 0; i < 6; i++) {
+            IssuedSession raced = service.createSession(OWNER, "owner", "OIDC", CHROME_WIN);
+            clock.set(clock.instant().plus(Duration.ofSeconds(5)));
+            List<Parallel.Outcome<Object>> outcomes = Parallel.all(List.of(
+                    () -> service.restoreAndRotate(raced.rawToken(), CHROME_WIN),
+                    () -> service.revokeAll(OWNER)));
+            assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
+            RestoreResult raceResult = (RestoreResult) outcomes.getFirst().value();
+            assertThat(service.verifyAndTouch(raced.familyId(), CHROME_WIN).status())
+                    .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+            if (raceResult.status() == RestoreStatus.RESTORED) {
+                assertThat(service.restoreAndRotate(raceResult.newRawToken(), CHROME_WIN).status())
+                        .isEqualTo(RestoreStatus.REJECTED);
+            } else {
+                assertThat(raceResult.status()).isEqualTo(RestoreStatus.REJECTED);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("pruneExpiredAndRevoked removes only sessions past retention grace while preserving active, unexpired, and recent reuse-detection sessions")
+    void pruneRemovesOnlyStaleSessionsPastRetention(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(Duration.ofHours(23)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(AdminSessionService.DEFAULT_RETENTION, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Old expired session (1d TTL -> expires at t+1d) and old compromised session (revoked at t0)
+        IssuedSession staleExpired = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        IssuedSession staleCompromised = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        assertThat(service.restoreAndRotate(staleCompromised.rawToken(), CURL_OTHER).status())
+                .isEqualTo(RestoreStatus.COMPROMISED);
+
+        // Long-lived unexpired session (30d TTL -> expires at t0 + 30d; rotated at t0 + 1h)
+        service.updatePolicy(30, "days", OWNER);
+        clock.set(clock.instant().plus(Duration.ofHours(1)));
+        IssuedSession longLived = service.createSession(OWNER, "owner", "OIDC", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofHours(1)));
+        RestoreResult longRotated = service.restoreAndRotate(longLived.rawToken(), CHROME_WIN);
+        assertThat(longRotated.status()).isEqualTo(RestoreStatus.RESTORED);
+
+        // Advance to t0 + 29d: neither stale session has passed 30d post-expiry/revocation retention yet
+        clock.set(clock.instant().plus(Duration.ofDays(29)));
+        IssuedSession recentRevoked = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
+        service.revokeFamily(recentRevoked.familyId(), OWNER);
+        assertThat(service.pruneExpiredAndRevoked().deletedFamilies()).isZero();
+
+        // Advance another 3d (now >32d after staleCompromised revocation and >31d after staleExpired expiry)
+        // Wait: keep longLived alive by creating a fresh active session at t+32d (longLived itself also expired at t+30d+1h,
+        // within 30d retention!). Verify BOTH longLived (expired < 30d ago) and fresh active stay intact.
+        clock.set(clock.instant().plus(Duration.ofDays(3)));
+        IssuedSession freshActive = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+
+        PruneResult pruned = service.pruneExpiredAndRevoked();
+        assertThat(pruned.deletedFamilies()).isGreaterThanOrEqualTo(2);
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
+                .param("ids", List.of(staleExpired.familyId(), staleCompromised.familyId()))
+                .query(Long.class).single()).isZero();
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_token WHERE family_id IN (:ids)")
+                .param("ids", List.of(staleExpired.familyId(), staleCompromised.familyId()))
+                .query(Long.class).single()).isZero();
+
+        // Preserved: longLived (expired within retention + its rotated tokens), recentRevoked, and freshActive
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
+                .param("ids", List.of(longLived.familyId(), recentRevoked.familyId(), freshActive.familyId()))
+                .query(Long.class).single()).isEqualTo(3L);
+        assertThat(service.verifyAndTouch(freshActive.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+
+        // Verify multi-batch pruning loop with small batchSize=1 across 2 eligible sessions (1d TTL)
+        service.updatePolicy(1, "days", OWNER);
+        IssuedSession extraStale1 = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
+        IssuedSession extraStale2 = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofDays(32)));
+        PruneResult batched = service.pruneExpiredAndRevoked(AdminSessionService.DEFAULT_RETENTION, 1);
+        assertThat(batched.deletedFamilies()).isGreaterThanOrEqualTo(2);
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
+                .param("ids", List.of(extraStale1.familyId(), extraStale2.familyId()))
+                .query(Long.class).single()).isZero();
+        service.updatePolicy(1440, "minutes", OWNER);
     }
 }

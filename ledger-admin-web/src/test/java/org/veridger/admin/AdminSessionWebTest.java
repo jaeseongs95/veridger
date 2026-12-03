@@ -320,10 +320,36 @@ class AdminSessionWebTest {
         String familyC = (String) sessionC.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
         assertThat(familyC).isNotBlank();
         String csrfB2 = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
-        sessionB.browser().perform(withUa(
+        MvcResult revokeOtherRes = sessionB.browser().perform(withUa(
                 sessionB.browser().form("/sessions/revoke", Form.of("familyId", familyC), csrfB2),
-                FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
+                FIREFOX_LINUX))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")))
+                .andReturn();
+        assertThat(revokeOtherRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(line -> line.contains("Max-Age=0"));
+        assertThat(sessionB.browser().session().isInvalid()).isFalse();
         sessionC.browser().perform(withUa(sessionC.browser().get("/issues"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+
+        // Self-session revoke invalidates HttpSession and expires both session and persistent cookies immediately
+        SignedInState selfRevoke = signInWithPasskey(CHROME_WIN);
+        String selfFamily = (String) selfRevoke.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String csrfSelf = csrfOf(selfRevoke.browser(), "/sessions", CHROME_WIN);
+        MvcResult selfRevokeRes = selfRevoke.browser().perform(withUa(
+                selfRevoke.browser().form("/sessions/revoke", Form.of("familyId", selfFamily), csrfSelf),
+                CHROME_WIN).cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, selfRevoke.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")))
+                .andReturn();
+        assertThat(selfRevokeRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.startsWith("LEDGER_ADMIN_SESSION=") && line.contains("Max-Age=0"))
+                .anyMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+        assertThat(selfRevoke.browser().session().isInvalid()).isTrue();
+        Browser replaySelf = new Browser(mvc);
+        replaySelf.perform(withUa(replaySelf.get("/issues"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, selfRevoke.authToken())))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
 
@@ -343,13 +369,21 @@ class AdminSessionWebTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
 
-        // Revoke-all terminates every live family immediately
+        // Revoke-all terminates every live family, invalidates caller HttpSession, and expires both cookies immediately
         String csrfB3 = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
-        sessionB.browser().perform(withUa(
-                sessionB.browser().form("/sessions/revoke-all", Form.of(), csrfB3), FIREFOX_LINUX))
+        MvcResult revokeAllRes = sessionB.browser().perform(withUa(
+                sessionB.browser().form("/sessions/revoke-all", Form.of(), csrfB3), FIREFOX_LINUX)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionB.authToken())))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?logout")));
-        sessionB.browser().perform(withUa(sessionB.browser().get("/issues"), FIREFOX_LINUX))
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?logout")))
+                .andReturn();
+        assertThat(revokeAllRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.startsWith("LEDGER_ADMIN_SESSION=") && line.contains("Max-Age=0"))
+                .anyMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+        assertThat(sessionB.browser().session().isInvalid()).isTrue();
+        Browser replayAll = new Browser(mvc);
+        replayAll.perform(withUa(replayAll.get("/issues"), FIREFOX_LINUX)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionB.authToken())))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
         // Wait out remaining TTL to verify natural clock expiry too

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
+import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -78,16 +79,16 @@ class AdminSessionRepositoryTest {
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
         assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
 
-        ctx.tx(() -> {
-            repo.touchFamily(fam1, START.plusSeconds(120));
-            return null;
-        });
+        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(120)))).isTrue();
+        assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
+        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(86400)))).isFalse();
         assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
         assertThat(repo.findLiveFamilies(START.plusSeconds(121))).extracting(FamilyRow::familyId)
                 .containsSubsequence(fam1, fam2);
 
         assertThat(ctx.tx(() -> repo.revokeLiveByMethod("PASSKEY", START.plusSeconds(200), "passkey:owner",
                 "PASSKEY_CHANGED"))).isEqualTo(1);
+        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(205)))).isFalse();
         assertThat(repo.findFamily(fam1).orElseThrow().revocationReason()).isEqualTo("PASSKEY_CHANGED");
         assertThat(ctx.tx(() -> repo.revokeFamily(fam1, START.plusSeconds(205), "passkey:owner", "REVOKED")))
                 .isFalse();
@@ -95,5 +96,79 @@ class AdminSessionRepositoryTest {
         assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner", "REVOKED_ALL")))
                 .isEqualTo(1);
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("pruneExpiredAndRevoked deletes only families past cutoff and preserves active or within-retention rows")
+    void pruneRespectsRetentionCutoffAndBatchLimit() {
+        Instant pruneStart = Instant.parse("2020-01-01T00:00:00Z");
+        Instant cutoff = pruneStart.plus(java.time.Duration.ofDays(30));
+        String oldExpired = UUID.randomUUID().toString();
+        String oldRevoked = UUID.randomUUID().toString();
+        String oldExpiredRecentRevoke = UUID.randomUUID().toString();
+        String exactCutoff = UUID.randomUUID().toString();
+        String liveWithOldToken = UUID.randomUUID().toString();
+
+        ctx.tx(() -> {
+            // Eligible: expired 1 second before cutoff
+            repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff.minusSeconds(1), null,
+                    null, null));
+            repo.insertToken(new TokenRow(Sha256.ofText("t-exp-1-" + oldExpired).hex(), oldExpired, pruneStart,
+                    pruneStart.plusSeconds(5)));
+            repo.insertToken(new TokenRow(Sha256.ofText("t-exp-2-" + oldExpired).hex(), oldExpired,
+                    pruneStart.plusSeconds(5), null));
+
+            // Eligible: revoked 1 second before cutoff
+            repo.insertFamily(new FamilyRow(oldRevoked, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff.plusSeconds(100),
+                    cutoff.minusSeconds(1), "passkey:owner", "REVOKED"));
+            repo.insertToken(
+                    new TokenRow(Sha256.ofText("t-rev-" + oldRevoked).hex(), oldRevoked, pruneStart, null));
+
+            // Preserved: expired before cutoff, but revoked within retention (keeps recent reuse-detection history)
+            repo.insertFamily(new FamilyRow(oldExpiredRecentRevoke, "passkey:owner", "owner", "PASSKEY",
+                    "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart,
+                    cutoff.minusSeconds(100), cutoff.plusSeconds(1), "passkey:owner", "REUSE_DETECTED"));
+            repo.insertToken(new TokenRow(Sha256.ofText("t-rrev-" + oldExpiredRecentRevoke).hex(),
+                    oldExpiredRecentRevoke, pruneStart, null));
+
+            // Preserved: expiresAt equals cutoff exactly (requires strictly < cutoff)
+            repo.insertFamily(new FamilyRow(exactCutoff, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff, null, null, null));
+            repo.insertToken(new TokenRow(Sha256.ofText("t-cut-" + exactCutoff).hex(), exactCutoff, pruneStart, null));
+
+            // Preserved: live family created early with an old rotated token
+            repo.insertFamily(new FamilyRow(liveWithOldToken, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), pruneStart.minusSeconds(1000), pruneStart,
+                    cutoff.plusSeconds(86400), null, null, null));
+            repo.insertToken(new TokenRow(Sha256.ofText("t-live-old-" + liveWithOldToken).hex(), liveWithOldToken,
+                    pruneStart.minusSeconds(1000), pruneStart.minusSeconds(500)));
+            repo.insertToken(new TokenRow(Sha256.ofText("t-live-cur-" + liveWithOldToken).hex(), liveWithOldToken,
+                    pruneStart.minusSeconds(500), null));
+            return null;
+        });
+
+        assertThat(ctx.tx(() -> repo.pruneExpiredAndRevoked(cutoff, 0))).isEqualTo(new PruneResult(0, 0));
+
+        // Batch size 1 deletes one eligible family and its tokens, leaving the second eligible family for next batch
+        PruneResult first = ctx.tx(() -> repo.pruneExpiredAndRevoked(cutoff, 1));
+        assertThat(first.deletedFamilies()).isEqualTo(1);
+        assertThat(first.deletedTokens()).isBetween(1, 2);
+
+        PruneResult second = ctx.tx(() -> repo.pruneExpiredAndRevoked(cutoff, 10));
+        assertThat(second.deletedFamilies()).isEqualTo(1);
+        assertThat(first.deletedTokens() + second.deletedTokens()).isEqualTo(3);
+
+        PruneResult empty = ctx.tx(() -> repo.pruneExpiredAndRevoked(cutoff, 10));
+        assertThat(empty).isEqualTo(new PruneResult(0, 0));
+
+        assertThat(repo.findFamily(oldExpired)).isEmpty();
+        assertThat(repo.findFamily(oldRevoked)).isEmpty();
+        assertThat(repo.findFamily(oldExpiredRecentRevoke)).isPresent();
+        assertThat(repo.findFamily(exactCutoff)).isPresent();
+        assertThat(repo.findFamily(liveWithOldToken)).isPresent();
+        assertThat(repo.findToken(Sha256.ofText("t-live-old-" + liveWithOldToken).hex())).isPresent();
+        assertThat(repo.findToken(Sha256.ofText("t-live-cur-" + liveWithOldToken).hex())).isPresent();
     }
 }
