@@ -119,7 +119,7 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: check (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
