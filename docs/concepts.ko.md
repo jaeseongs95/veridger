@@ -10,7 +10,7 @@
   작성자는 예를 들어 `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`이고 장부 소유자는 `user:owner`입니다. 도구에는 `author_id` 인자가 없습니다. 서버는 소유자가
   `host-key-register`로 등록한 호스트 키의 서명만 받아들이며, 평문 `<vendor>:<session-id>`는 거절합니다(`ATTESTATION_UNSIGNED`).
 - **쓰기에는 유효한 부여가 필요합니다.** 소유자는 `ledger-cli grant`(또는 관리 웹의 부여 화면)로 작성자에게 프로젝트의 범위를 부여합니다.
-  `issue_create`와 `issue_update`처럼 생성과 수정에 각각 권한을 부여합니다. 명세, 작업, 출시 기준, 산출물, 프로젝트 버전도 같은 방식입니다.
+  `issue_create`와 `issue_update`처럼 생성과 수정에 각각 권한을 부여합니다. 명세, 작업, 출시 기준, 산출물, 마일스톤도 같은 방식입니다.
   작성자 상태 전이와 항목 연결에는 해당 항목의 수정 권한이 필요하며 독립 검수에는 `verify`가 필요합니다. 프로젝트 간 이동·연결·병합은 두 프로젝트의 권한을 확인합니다.
   기존에 묶어서 부여한 권한은 유지되며 관리자 화면에서 개별 권한을 해제할 수 있습니다.
 - **완료 보고와 독립 검수는 모든 개체에서 분리되어 있습니다.** 작성자는 `issue`, `spec`, `task`에 산출물(`ledger_record_deliverable`)을 기록하고 완료를 보고합니다(`issue`는 `RESOLVED`, `spec`·`task`·기준은 `COMPLETED`).
