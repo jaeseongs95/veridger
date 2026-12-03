@@ -24,27 +24,32 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
-import org.veridger.application.admin.ProjectVersionService;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.HistoryQueryRepository;
+import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.OwnerAction;
 
 @AdminTest
-class VersionWorkspaceTest {
-    private static final String VERSION = "6.0.0";
-    private static final String TITLE = "Version workspace evidence";
+class MilestoneWorkspaceTest {
+    private static final String MILESTONE = "6.0.0";
+    private static final String TITLE = "Milestone workspace evidence";
 
     @Autowired
     private MockMvc mvc;
     @Autowired
     private Seeds seeds;
     @Autowired
-    private ProjectVersionService versions;
+    private MilestoneService milestones;
     @Autowired
     private RecordDeliverableService deliverables;
     @Autowired
     private HistoryQueryRepository history;
+    @Autowired
+    private OwnerAuditRepository audits;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -59,18 +64,18 @@ class VersionWorkspaceTest {
                     "title", TITLE, "purpose", "Verify the state", "successCondition", "The record is available"
                 }),
                 Arguments.of(HistoryEntity.CRITERION, "RC-01", new String[] {
-                    "id", "workspace-release-criterion", "milestone", VERSION, "goal", "Readiness", "code", "RC-01",
+                    "id", "workspace-release-criterion", "goal", "Readiness", "code", "RC-01",
                     "criterionText", "The approved evidence is published"
                 }));
     }
 
     @ParameterizedTest
     @MethodSource("itemForms")
-    void createsAnItemWithAVisibleVersionLink(HistoryEntity kind, String title, String[] fields) throws Exception {
+    void createsAnItemWithAVisibleMilestoneLink(HistoryEntity kind, String title, String[] fields) throws Exception {
         var project = seeds.project();
-        var version = version(project);
+        var milestone = milestone(project);
         var browser = Browser.signedIn(mvc);
-        String path = "/projects/versions/" + version.id();
+        String path = "/milestones/" + milestone.id();
         String page = path + "?project=" + project.project() + "&kind=" + kind.token();
         var form = Form.of(fields);
         form.add("project", project.project());
@@ -81,9 +86,9 @@ class VersionWorkspaceTest {
         browser.perform(browser.form(path + "/items", form, browser.csrfOf(page)))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(page))
-                .andExpect(flash().attribute("flashKey", "versions.itemSaved"));
+                .andExpect(flash().attribute("flashKey", "milestones.itemSaved"));
 
-        var items = versions.items(project.project(), version.id(), kind, null, 25).items();
+        var items = milestones.items(project.project(), milestone.id(), kind, null, 25).items();
         assertThat(items).singleElement().satisfies(item -> assertThat(item.title()).isEqualTo(title));
         assertThat(html(browser, page)).contains(items.getFirst().id(), title, "Release review evidence");
         String id = items.getFirst().id();
@@ -92,37 +97,46 @@ class VersionWorkspaceTest {
             case ISSUE -> "/issues/" + id;
             case TASK -> "/tasks/detail?id=" + id;
             case CRITERION -> "/criteria/detail?id=" + id;
-            default -> throw new AssertionError("Unexpected version item kind");
+            default -> throw new AssertionError("Unexpected milestone item kind");
         };
-        assertThat(html(browser, details)).contains("href=\"" + path + "?project=" + project.project());
+        if (kind == HistoryEntity.CRITERION) {
+            assertThat(html(browser, details)).contains(MILESTONE);
+        } else {
+            assertThat(html(browser, details)).contains("href=\"" + path + "?project=" + project.project());
+        }
 
         String listing = switch (kind) {
             case SPEC -> "/specs";
             case ISSUE -> "/issues";
             case TASK -> "/tasks";
             case CRITERION -> "/criteria";
-            default -> throw new AssertionError("Unexpected version item kind");
+            default -> throw new AssertionError("Unexpected milestone item kind");
         };
-        versions.add(project.project(), "6.1.0 pilot", "A second linked version");
-        var second = versions.list(project.project()).getLast();
-        versions.changeItemLink(project.project(), second.id(), kind, id, true);
-        String filter = "?project=" + project.project() + "&projectVersion=" + VERSION;
-        assertThat(html(browser, listing + filter)).contains("class=\"version-col\"", "name=\"projectVersion\"",
-                ">" + VERSION + "</", ">6.1.0 pilot</",
+        milestones.add(project.project(), "6.1.0 pilot", "A second milestone");
+        var second = milestones.list(project.project(), true).getLast();
+        if (kind != HistoryEntity.CRITERION) {
+            milestones.changeItemLink(project.project(), second.id(), kind, id, true);
+        }
+        String filter = "?project=" + project.project() + "&milestone=" + MILESTONE;
+        String listHtml = html(browser, listing + filter);
+        assertThat(listHtml).contains("name=\"milestone\"", ">" + MILESTONE + "</", ">6.1.0 pilot</",
                 id, "1 shown · 1 matching");
-        assertThat(html(browser, "/history" + filter + "&entity=" + kind.token())).contains(id,
-                "<span class=\"version-tag\">" + VERSION + "</span>", "<span class=\"version-tag\">6.1.0 pilot</span>");
+        String historyHtml = html(browser, "/history" + filter + "&entity=" + kind.token());
+        assertThat(historyHtml).contains(id, "<span class=\"version-tag\">" + MILESTONE + "</span>");
+        if (kind != HistoryEntity.CRITERION) {
+            assertThat(historyHtml).contains("<span class=\"version-tag\">6.1.0 pilot</span>");
+        }
     }
 
     @Test
     void linksOnlyAnItemOfTheSelectedKindAndProjectAndCanUnlinkIt() throws Exception {
         var project = seeds.project();
-        var version = version(project);
+        var milestone = milestone(project);
         String task = seeds.task(project, TITLE);
         String outsideTask = seeds.task(seeds.project(), "Task from another project");
         String spec = seeds.spec(project, "A specification");
         var browser = Browser.signedIn(mvc);
-        String path = "/projects/versions/" + version.id();
+        String path = "/milestones/" + milestone.id();
         String page = path + "?project=" + project.project() + "&kind=task";
         String csrf = browser.csrfOf(page);
         var form = Form.of("project", project.project(), "kind", "task", "itemId", outsideTask);
@@ -141,9 +155,9 @@ class VersionWorkspaceTest {
         form.set("itemId", task);
         for (int attempt = 0; attempt < 2; attempt++) {
             browser.perform(browser.form(path + "/relationships", form, csrf))
-                    .andExpect(redirectedUrl(page)).andExpect(flash().attribute("flashKey", "versions.relationshipSaved"));
+                    .andExpect(redirectedUrl(page)).andExpect(flash().attribute("flashKey", "milestones.relationshipSaved"));
         }
-        assertThat(versions.items(project.project(), version.id(), HistoryEntity.TASK, null, 25).items())
+        assertThat(milestones.items(project.project(), milestone.id(), HistoryEntity.TASK, null, 25).items())
                 .singleElement().satisfies(item -> assertThat(item.id()).isEqualTo(task));
         assertThat(html(browser, page)).contains(task, TITLE);
 
@@ -156,11 +170,54 @@ class VersionWorkspaceTest {
     }
 
     @Test
+    void specAndTaskDetailPanelsLinkAndUnlinkMilestonesAndClosedMilestonesBlockNewWork() throws Exception {
+        var project = seeds.project();
+        var active = milestone(project);
+        String spec = seeds.spec(project, "Spec milestone target");
+        String task = seeds.task(project, "Task milestone target");
+        var browser = Browser.signedIn(mvc);
+
+        String specPage = "/specs/detail?id=" + spec;
+        browser.perform(browser.form("/specs/milestones", Form.of("id", spec, "name", active.name()),
+                browser.csrfOf(specPage)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
+        assertThat(html(browser, specPage)).contains("id=\"project-milestones\"", active.name());
+
+        String taskPage = "/tasks/detail?id=" + task;
+        browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name()),
+                browser.csrfOf(taskPage)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
+        assertThat(html(browser, taskPage)).contains("id=\"project-milestones\"", active.name());
+
+        browser.perform(browser.form("/milestones/status",
+                Form.of("project", project.project(), "name", active.name(), "status", "CLOSED", "tab", "ACTIVE"),
+                browser.csrfOf("/milestones?project=" + project.project())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
+        assertThat(audits.findBySubjectOrderById(project.project()))
+                .extracting(e -> e.operation()).contains(OwnerAction.MILESTONE_CLOSED);
+        assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED"))
+                .contains(active.name());
+
+        String blocked = seeds.issue(project, "Blocked by closed milestone");
+        browser.perform(browser.form("/issues/" + blocked + "/milestones", Form.of("name", active.name()),
+                browser.csrfOf("/issues/" + blocked)))
+                .andExpect(status().isConflict());
+
+        // Detaching from a CLOSED milestone remains allowed
+        browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name(), "remove", "true"),
+                browser.csrfOf(taskPage)))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
     void preservesInvalidCreateInputAndPagesThroughLinkedItems() throws Exception {
         var project = seeds.project();
-        var version = version(project);
+        var milestone = milestone(project);
         var browser = Browser.signedIn(mvc);
-        String path = "/projects/versions/" + version.id();
+        String path = "/milestones/" + milestone.id();
         String page = path + "?project=" + project.project() + "&kind=issue";
         var form = Form.of("project", project.project(), "kind", "issue", "operationKey", UUID.randomUUID().toString(),
                 "title", TITLE, "category", "ARC", "severity", "P2", "reason", Seeds.REASON);
@@ -170,7 +227,7 @@ class VersionWorkspaceTest {
 
         for (int i = 1; i <= 26; i++) {
             String id = seeds.issue(project, "Issue " + i);
-            versions.changeItemLink(project.project(), version.id(), HistoryEntity.ISSUE, id, true);
+            milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, id, true);
         }
         String cursor = project.issueId(25);
         String last = project.issueId(26);
@@ -179,67 +236,66 @@ class VersionWorkspaceTest {
     }
 
     @Test
-    void keepsAnUnavailableIssueVersionFilterVisibleAndShowsTotalsForAnUnfilteredProject() throws Exception {
+    void keepsAnUnavailableIssueMilestoneFilterVisibleAndShowsTotalsForAnUnfilteredProject() throws Exception {
         var project = seeds.project();
-        version(project);
+        milestone(project);
         seeds.issue(project, TITLE);
         var browser = Browser.signedIn(mvc);
         String issues = "/issues?project=" + project.project();
 
         assertThat(html(browser, issues)).contains("1 shown · 1 matching");
-        browser.perform(browser.get(issues).param("projectVersion", "Unavailable"))
-                .andExpect(status().isOk()).andExpect(model().attribute("versionListed", false));
-        assertThat(html(browser, issues + "&projectVersion=Unavailable")).contains("value=\"Unavailable\"", "0 shown · 0 matching")
+        browser.perform(browser.get(issues).param("milestone", "Unavailable"))
+                .andExpect(status().isOk()).andExpect(model().attribute("milestoneListed", false));
+        assertThat(html(browser, issues + "&milestone=Unavailable")).contains("value=\"Unavailable\"", "0 shown · 0 matching")
                 .doesNotContain(TITLE);
         assertThat(html(browser, "/issues?project=unavailable-project"))
                 .containsPattern("value=\"unavailable-project\"\\s+selected>unavailable-project</option>");
     }
 
     @Test
-    void overviewShowsVersionReadinessForTheSelectedProject() throws Exception {
+    void overviewShowsMilestoneReadinessForTheSelectedProject() throws Exception {
         var project = seeds.project();
-        var version = version(project);
+        var milestone = milestone(project);
         String issue = seeds.issue(project, TITLE);
         String task = seeds.task(project, "Validate recovery");
-        String criterion = seeds.criterion(project, "1", "Pilot", "RC-01");
-        versions.changeItemLink(project.project(), version.id(), HistoryEntity.ISSUE, issue, true);
-        versions.changeItemLink(project.project(), version.id(), HistoryEntity.TASK, task, true);
-        versions.changeItemLink(project.project(), version.id(), HistoryEntity.CRITERION, criterion, true);
-        var summary = versions.readiness(project.project());
+        seeds.criterion(project, "1", MILESTONE, "RC-01");
+        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, issue, true);
+        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.TASK, task, true);
+        var summary = milestones.readiness(project.project(), false);
         assertThat(summary).singleElement().satisfies(row -> {
-            assertThat(row.issues()).isEqualTo(1);
-            assertThat(row.specs()).isZero();
-            assertThat(row.tasks()).isEqualTo(1);
-            assertThat(row.gates()).isEqualTo(1);
-            assertThat(row.met()).isZero();
+            assertThat(row.openIssues()).isEqualTo(1);
+            assertThat(row.openSpecs()).isZero();
+            assertThat(row.openTasks()).isEqualTo(1);
+            assertThat(row.criteriaTotal()).isEqualTo(1);
+            assertThat(row.criteriaMet()).isZero();
         });
         var browser = Browser.signedIn(mvc);
         assertThat(html(browser, "/?project=" + project.project()))
-                .contains("Version readiness", "0 of 1 criteria met", version.id());
+                .contains("Active milestones", "0 of 1 criteria met", milestone.id());
     }
 
     @Test
-    void versionHistoryIncludesRelatedRecordsAndExcludesUnlinkedOrOutOfProjectRecords() throws Exception {
+    void milestoneHistoryIncludesRelatedRecordsAndExcludesUnlinkedOrOutOfProjectRecords() throws Exception {
         var project = seeds.project();
         var external = seeds.project();
-        var version = version(project);
-        var otherVersion = version(external);
+        var milestone = milestone(project);
+        var otherMilestone = milestone(external);
         String linked = seeds.issue(project, TITLE);
         String unlinked = seeds.issue(project, "An unlinked issue");
         String outside = seeds.issue(external, "An outside issue");
         for (String id : new String[] {linked, unlinked, outside}) {
             seeds.observe(id, "Case for " + id, "https://example.org/evidence");
         }
-        versions.changeItemLink(project.project(), version.id(), HistoryEntity.ISSUE, linked, true);
-        versions.changeItemLink(external.project(), otherVersion.id(), HistoryEntity.ISSUE, outside, true);
+        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, true);
+        milestones.changeItemLink(external.project(), otherMilestone.id(), HistoryEntity.ISSUE, outside, true);
         var browser = Browser.signedIn(mvc);
-        String path = "/history?project=" + project.project() + "&entity=issue_case&projectVersion=" + VERSION;
+        String path = "/history?project=" + project.project() + "&entity=issue_case&milestone=" + MILESTONE;
         assertThat(html(browser, path)).contains(linked + "|", "1 shown · 1 matching")
                 .doesNotContain(unlinked + "|", outside + "|");
-        browser.perform(browser.get("/projects/versions/options").param("project", project.project())
+        browser.perform(browser.get("/milestones/options").param("project", project.project())
                 .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk()).andExpect(content().json("[\"" + VERSION + "\"]"));
-        versions.changeItemLink(project.project(), version.id(), HistoryEntity.ISSUE, linked, false);
+                .andExpect(status().isOk()).andExpect(content().json("[\"" + MILESTONE + "\"]"));
+        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, false);
         assertThat(html(browser, path)).contains("0 shown · 0 matching").doesNotContain(linked + "|");
     }
 
@@ -248,8 +304,8 @@ class VersionWorkspaceTest {
     void compositeHistoryUsesTheLongestOwnerAcrossProjects(HistoryEntity kind) throws Exception {
         var project = seeds.project();
         var external = seeds.project();
-        var version = version(project);
-        var externalVersion = version(external);
+        var milestone = milestone(project);
+        var externalMilestone = milestone(external);
         String shorter = project.code() + "-" + kind.token() + "-prefix";
         String longer = shorter + "@extension";
         if (kind == HistoryEntity.SPEC) {
@@ -259,26 +315,26 @@ class VersionWorkspaceTest {
             seeds.task(project, shorter, "Short id");
             seeds.task(external, longer, "Long id");
         }
-        versions.changeItemLink(project.project(), version.id(), kind, shorter, true);
+        milestones.changeItemLink(project.project(), milestone.id(), kind, shorter, true);
         var result = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
                 UUID.randomUUID().toString(), kind.token(), longer, "code_change", "evidence-ref", Seeds.REASON,
                 "repo/evidence", "Release evidence", null, null, null, false, seeds.archivedAttachment()));
         var historyIds = List.of(result.historyId());
 
-        assertThat(history.projectVersions(historyIds)).isEmpty();
+        assertThat(history.milestones(historyIds)).isEmpty();
         var browser = Browser.signedIn(mvc);
-        assertThat(html(browser, "/history?project=" + project.project() + "&entity=deliverable&projectVersion=" + VERSION))
+        assertThat(html(browser, "/history?project=" + project.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("0 shown · 0 matching");
 
-        versions.changeItemLink(external.project(), externalVersion.id(), kind, longer, true);
-        assertThat(history.projectVersions(historyIds)).containsEntry(result.historyId(), List.of(VERSION));
-        assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&projectVersion=" + VERSION))
+        milestones.changeItemLink(external.project(), externalMilestone.id(), kind, longer, true);
+        assertThat(history.milestones(historyIds)).containsEntry(result.historyId(), List.of(MILESTONE));
+        assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("1 shown · 1 matching", longer);
     }
 
-    private ProjectVersionService.Version version(Seeds.Seeded project) {
-        versions.add(project.project(), VERSION, "Release review evidence");
-        return versions.list(project.project()).getFirst();
+    private MilestoneService.Milestone milestone(Seeds.Seeded project) {
+        milestones.add(project.project(), MILESTONE, "Release review evidence");
+        return milestones.list(project.project(), true).getFirst();
     }
 
     private static String html(Browser browser, String path) throws Exception {

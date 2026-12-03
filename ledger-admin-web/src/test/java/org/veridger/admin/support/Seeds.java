@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.attachment.AttachmentFlow;
@@ -58,6 +59,7 @@ public class Seeds {
     private final AtomicInteger numbers = new AtomicInteger();
     private final ProjectService projects;
     private final GrantService grants;
+    private final MilestoneService milestones;
     private final SaveService saves;
     private final TransitionService transitions;
     private final RecordCaseService cases;
@@ -65,12 +67,13 @@ public class Seeds {
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
 
-    public Seeds(ProjectService projects, GrantService grants, SaveService saves, TransitionService transitions,
-            RecordCaseService cases, MutableClock clock, ObjectProvider<AttachmentFlow> uploads,
-            AttachmentRepository archived) {
+    public Seeds(ProjectService projects, GrantService grants, MilestoneService milestones, SaveService saves,
+            TransitionService transitions, RecordCaseService cases, MutableClock clock,
+            ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived) {
         this.uploads = uploads;
         this.projects = projects;
         this.grants = grants;
+        this.milestones = milestones;
         this.saves = saves;
         this.transitions = transitions;
         this.cases = cases;
@@ -151,7 +154,14 @@ public class Seeds {
                 fieldsOf(fields), REASON)).id();
     }
 
+    public void milestone(Seeded seeded, String name) {
+        if (milestones.list(seeded.project(), true).stream().noneMatch(m -> java.util.Objects.equals(name, m.name()))) {
+            milestones.add(seeded.project(), name, null);
+        }
+    }
+
     public String criterion(Seeded seeded, String suffix, String milestone, String criterionCode) {
+        milestone(seeded, milestone);
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("milestone_name", milestone);

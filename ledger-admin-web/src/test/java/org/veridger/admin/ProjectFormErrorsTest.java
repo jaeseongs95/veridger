@@ -272,12 +272,12 @@ class ProjectFormErrorsTest {
         grants.grant(new GrantCommand(limitedAuthor, activeSeed.project(), List.of("issue"), null, null),
                 TestOwners.OWNER);
 
-        // 1. Filter & version selectors exclude the inactive project
+        // 1. Filter & milestone selectors exclude the inactive project
         for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/",
-                "/projects/versions")) {
+                "/milestones")) {
             String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            String selectBlock = selectBlockFor(html, "/projects/versions".equals(path) ? "version-project" : "project");
+            String selectBlock = selectBlockFor(html, "project");
             assertThat(selectBlock).as("selector on %s includes active projects", path)
                     .contains(activeName).contains(otherActiveName);
             assertThat(selectBlock).as("selector on %s excludes inactive project", path)
@@ -289,12 +289,12 @@ class ProjectFormErrorsTest {
                 "/specs?project=" + inactiveSeed.project(),
                 "/tasks?project=" + inactiveSeed.project(),
                 "/criteria?project=" + inactiveSeed.project(),
-                "/projects/versions?project=" + inactiveSeed.project(),
+                "/milestones?project=" + inactiveSeed.project(),
                 "/history?project=" + inactiveSeed.project(),
                 "/?project=" + inactiveSeed.project())) {
             String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            String selectBlock = selectBlockFor(koHtml, path.startsWith("/projects/versions") ? "version-project" : "project");
+            String selectBlock = selectBlockFor(koHtml, "project");
             assertThat(selectBlock).as("direct URL %s preserves selected value and inactive label (KO)", path)
                     .contains("value=\"" + inactiveSeed.project() + "\"")
                     .contains(inactiveName + " (미사용)");
@@ -372,7 +372,7 @@ class ProjectFormErrorsTest {
         Browser browser = Browser.signedIn(mvc);
         jdbc.sql("UPDATE project SET active = 0 WHERE active = 1").update();
         try {
-            for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/projects/versions")) {
+            for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/milestones")) {
                 String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
                 assertThat(koHtml).as("KO all-inactive guidance on %s", path)

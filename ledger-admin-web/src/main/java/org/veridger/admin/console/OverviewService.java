@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
-import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -38,7 +38,9 @@ public class OverviewService {
 
     private static final AttentionKind[] PRIORITY_ORDER = {
         AttentionKind.SPEC_COMPLETED_NOT_VERIFIED,
+        AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED,
         AttentionKind.DONE_NOT_VERIFIED,
+        AttentionKind.CRITERION_NOT_MET,
         AttentionKind.OPEN_WITH_DELIVERABLE,
         AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
         AttentionKind.OPEN_NO_OWNER,
@@ -82,22 +84,22 @@ public class OverviewService {
 
     private final McpHealthClient mcp;
     private final ChoiceLists choices;
-    private final ProjectVersionService versions;
+    private final MilestoneService milestones;
     private final StatsService stats;
     private final AttentionService attention;
     private final PageSessions pageSessions;
 
-    public OverviewService(McpHealthClient mcp, ChoiceLists choices, ProjectVersionService versions, StatsService stats,
+    public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
             AttentionService attention) {
-        this(mcp, choices, versions, stats, attention, null);
+        this(mcp, choices, milestones, stats, attention, null);
     }
 
     @Autowired
-    public OverviewService(McpHealthClient mcp, ChoiceLists choices, ProjectVersionService versions, StatsService stats,
+    public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
             AttentionService attention, PageSessions pageSessions) {
         this.mcp = mcp;
         this.choices = choices;
-        this.versions = versions;
+        this.milestones = milestones;
         this.stats = stats;
         this.attention = attention;
         this.pageSessions = pageSessions;
@@ -117,6 +119,9 @@ public class OverviewService {
                         countOf(currentStats.specsByStatus(), "COMPLETED"));
                 case TASK_UNKNOWN -> boundedCount(kind, countOf(currentStats.tasksByState(), "UNKNOWN"));
                 case DONE_NOT_VERIFIED -> boundedCount(kind, countOf(currentStats.tasksByState(), "COMPLETED"));
+                case CRITERION_NOT_MET -> boundedCount(kind, countOf(currentStats.criteriaByState(), "NOT_MET"));
+                case CRITERION_COMPLETED_NOT_VERIFIED -> boundedCount(kind,
+                        countOf(currentStats.criteriaByState(), "COMPLETED"));
                 case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER -> {
                     AttentionService.BoundedCount bc = issueCounts.get(kind);
                     yield bc == null ? new AttentionCount(kind, 0, false)
@@ -165,7 +170,7 @@ public class OverviewService {
         model.put("overview", console.base());
         model.put("projectNames", projectNames(console.base().projects()));
         String scope = console.base().project();
-        model.put("versionReadiness", scope == null ? List.of() : versions.readiness(scope));
+        model.put("milestoneReadiness", scope == null ? List.of() : milestones.readiness(scope, false));
         return model;
     }
 

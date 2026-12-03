@@ -22,12 +22,12 @@ public class IssuesController {
 
     /** The filters and the paging position of the list, as the query string carries them. */
     public record IssueFilter(String project, String status, String severity, String category, String attention,
-            String owner, String taskId, String projectVersion, Integer limit, String cursor, String back) {
+            String owner, String taskId, String milestone, Integer limit, String cursor, String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.IssueRequest request() {
             return new ListScreens.IssueRequest(project, status, severity, category, owner, attention, taskId,
-                    projectVersion, Paging.limitOf(limit), cursor);
+                    milestone, Paging.limitOf(limit), cursor);
         }
     }
 
@@ -56,13 +56,13 @@ public class IssuesController {
         return "issue";
     }
 
-    @PostMapping("/issues/{id}/versions")
-    String version(@PathVariable("id") String id, @RequestParam String name,
+    @PostMapping("/issues/{id}/milestones")
+    String milestone(@PathVariable("id") String id, @RequestParam String name,
             @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeIssueVersion(id, name, remove, pages.failure(request, "issue"));
-        flash.addFlashAttribute("flashKey", "versions.issueSaved");
-        return "redirect:/issues/{id}#project-versions";
+        details.changeIssueMilestone(id, name, remove, pages.failure(request, "issue"));
+        flash.addFlashAttribute("flashKey", "milestones.itemLinkSaved");
+        return "redirect:/issues/{id}#project-milestones";
     }
 
     /** The owner moves the issue to another state (S-0008); a refusal shows the page again with the reason of it. */

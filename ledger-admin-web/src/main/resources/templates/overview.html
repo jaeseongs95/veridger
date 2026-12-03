@@ -164,27 +164,27 @@
 
     </div>
 
-    <section class="card" th:if="${!versionReadiness.isEmpty()}">
+    <section class="card" th:if="${!milestoneReadiness.isEmpty()}">
       <div class="card-header">
-        <h2 th:text="#{overview.versions}">Version readiness</h2>
-        <a th:href="@{/projects/versions(project=${overview.project()})}" class="button secondary btn-sm"
-           th:text="#{versions.title}">Project versions</a>
+        <h2 th:text="#{overview.milestones}">Active milestones</h2>
+        <a th:href="@{/milestones(project=${overview.project()})}" class="button secondary btn-sm"
+           th:text="#{milestones.title}">Milestones</a>
       </div>
       <div class="version-readiness-grid">
-        <article class="version-readiness" th:each="v : ${versionReadiness}">
-          <a th:href="@{/projects/versions/{id}(id=${v.id()},project=${overview.project()})}" th:text="${v.name()}">1.0.0</a>
+        <article class="version-readiness" th:each="m : ${milestoneReadiness}">
+          <a th:href="@{/milestones/{id}(id=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
           <div class="version-readiness-gates">
-            <span th:if="${v.gates() == 0}" class="muted" th:text="#{overview.versions.noGates}">No release criteria</span>
-            <th:block th:if="${v.gates() > 0}">
-              <span th:text="#{overview.versions.met(${v.met()}, ${v.gates()})}">2 of 3 criteria met</span>
-              <progress class="gate-progress" th:value="${v.met()}" th:max="${v.gates()}"
-                        th:attr="aria-label=#{overview.versions.met(${v.met()}, ${v.gates()})}"></progress>
+            <span th:if="${m.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
+            <th:block th:if="${m.criteriaTotal() > 0}">
+              <span th:text="#{overview.milestones.met(${m.criteriaMet()}, ${m.criteriaTotal()})}">2 of 3 criteria met</span>
+              <progress class="gate-progress" th:value="${m.criteriaMet()}" th:max="${m.criteriaTotal()}"
+                        th:attr="aria-label=#{overview.milestones.met(${m.criteriaMet()}, ${m.criteriaTotal()})}"></progress>
             </th:block>
           </div>
           <div class="version-readiness-items">
-            <span><th:block th:text="#{nav.issues}">Issues</th:block> <b th:text="${v.issues()}">3</b></span>
-            <span><th:block th:text="#{nav.specs}">Specs</th:block> <b th:text="${v.specs()}">2</b></span>
-            <span><th:block th:text="#{nav.tasks}">Tasks</th:block> <b th:text="${v.tasks()}">4</b></span>
+            <span><th:block th:text="#{nav.issues}">Issues</th:block> <b th:text="${m.openIssues()} + ' / ' + ${m.totalIssues()}">0 / 0</b></span>
+            <span><th:block th:text="#{nav.specs}">Specs</th:block> <b th:text="${m.openSpecs()} + ' / ' + ${m.totalSpecs()}">0 / 0</b></span>
+            <span><th:block th:text="#{nav.tasks}">Tasks</th:block> <b th:text="${m.openTasks()} + ' / ' + ${m.totalTasks()}">0 / 0</b></span>
           </div>
         </article>
       </div>

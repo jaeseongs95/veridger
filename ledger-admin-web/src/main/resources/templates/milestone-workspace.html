@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(${workspace.milestone().name()})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('milestones')}"></th:block>
+<main id="main" class="record-page" th:with="milestone=${workspace.milestone()},kindName=#{${'entity.' + kind}}">
+  <nav class="breadcrumb" th:attr="aria-label=#{milestones.title}">
+    <a th:href="@{/milestones(project=${project})}" th:text="|#{milestones.title} · ${projectName}|">Milestones</a>
+  </nav>
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="${milestone.name()}">Milestone</h1>
+      <div class="form-actions">
+        <span th:class="'badge badge-' + ${milestone.status().name()}" th:text="#{${'milestones.status.' + milestone.status().name()}}">Active</span>
+        <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/{id}/status(id=${milestone.id()})}">
+          <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
+          <input type="hidden" name="status" value="CLOSED">
+          <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.close}">Close</button>
+        </form>
+        <form th:if="${milestone.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/{id}/status(id=${milestone.id()})}">
+          <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
+          <input type="hidden" name="status" value="ARCHIVED">
+          <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.archive}">Archive</button>
+        </form>
+        <form th:if="${milestone.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/{id}/status(id=${milestone.id()})}">
+          <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
+          <input type="hidden" name="status" value="ACTIVE">
+          <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
+        </form>
+      </div>
+      <p th:if="${milestone.description() != null}" class="prewrap" th:text="${milestone.description()}">Description</p>
+    </div>
+  </div>
+
+  <section th:if="${readiness != null}" class="card">
+    <h2 th:text="#{milestones.readiness}">Readiness &amp; blockers</h2>
+    <div class="version-readiness-gates">
+      <span th:if="${readiness.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
+      <th:block th:if="${readiness.criteriaTotal() > 0}">
+        <span th:text="#{overview.milestones.met(${readiness.criteriaMet()}, ${readiness.criteriaTotal()})}">0 of 0 met</span>
+        <progress class="gate-progress" th:value="${readiness.criteriaMet()}" th:max="${readiness.criteriaTotal()}"
+                  th:attr="aria-label=#{overview.milestones.met(${readiness.criteriaMet()}, ${readiness.criteriaTotal()})}"></progress>
+      </th:block>
+    </div>
+    <div class="version-readiness-items">
+      <span><th:block th:text="#{nav.issues}">Issues</th:block> <b th:text="${readiness.openIssues()} + ' / ' + ${readiness.totalIssues()}">0 / 0</b></span>
+      <span><th:block th:text="#{nav.specs}">Specs</th:block> <b th:text="${readiness.openSpecs()} + ' / ' + ${readiness.totalSpecs()}">0 / 0</b></span>
+      <span><th:block th:text="#{nav.tasks}">Tasks</th:block> <b th:text="${readiness.openTasks()} + ' / ' + ${readiness.totalTasks()}">0 / 0</b></span>
+      <span th:if="${readiness.criteriaNotMet() > 0}" class="badge badge-NOT_MET" th:text="#{criteria.rollup.notMet(${readiness.criteriaNotMet()})}">0 not met</span>
+      <span th:if="${readiness.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${readiness.criteriaAwaitingVerification()})}">0 awaiting</span>
+    </div>
+  </section>
+
+  <nav class="version-kinds" th:attr="aria-label=#{milestones.items}">
+    <a th:each="k : ${kinds}" class="button secondary"
+       th:href="@{/milestones/{id}(id=${milestone.id()},project=${project},kind=${k.token()})}"
+       th:attr="aria-current=${k.token() == kind} ? 'page'"
+       th:text="#{${'entity.' + k.token()}}">Item type</a>
+  </nav>
+
+  <section class="card" aria-labelledby="milestone-items-title">
+    <div class="card-header">
+      <h2 id="milestone-items-title" th:text="#{${'entity.' + kind}}">Items</h2>
+    </div>
+    <p th:if="${workspace.items().isEmpty()}" class="hint" th:text="#{milestones.itemsEmpty}">No linked items.</p>
+    <ul th:unless="${workspace.items().isEmpty()}" class="version-links">
+      <li th:each="item : ${workspace.items()}" class="version-summary">
+        <div>
+          <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
+          <span class="badge" th:text="${item.state()}">STATE</span>
+          <p class="prewrap" th:text="${item.title()}">Title</p>
+        </div>
+        <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/{id}/relationships(id=${milestone.id()})}">
+          <input type="hidden" name="project" th:value="${project}">
+          <input type="hidden" name="kind" th:value="${kind}">
+          <input type="hidden" name="itemId" th:value="${item.id()}">
+          <button class="secondary btn-sm" name="remove" value="true" type="submit"
+                  th:attr="aria-label=#{milestones.unlinkNamed(${item.id()})}" th:text="#{milestones.unlink}">Unlink</button>
+        </form>
+      </li>
+    </ul>
+    <div class="filter-actions" th:if="${after != null or workspace.next() != null}">
+      <a th:if="${after != null}" class="button secondary btn-sm"
+         th:href="@{/milestones/{id}(id=${milestone.id()},project=${project},kind=${kind})}"
+         th:text="#{milestones.firstPage}">First page</a>
+      <a th:if="${workspace.next() != null}" rel="next" class="button secondary btn-sm"
+         th:href="@{/milestones/{id}(id=${milestone.id()},project=${project},kind=${kind},after=${workspace.next()})}"
+         th:text="#{paging.next}">Next</a>
+    </div>
+  </section>
+
+  <section class="card" th:if="${milestone.status().acceptsWork()}">
+    <details class="version-entry" th:open="${creating}">
+      <summary th:text="#{milestones.createItem(${kindName})}">Create item</summary>
+      <form method="post" class="form-wide"
+            th:action="@{/milestones/{id}/items(id=${milestone.id()})}">
+        <input type="hidden" name="project" th:value="${project}">
+        <input type="hidden" name="kind" th:value="${kind}">
+        <input type="hidden" name="operationKey" th:value="${form?.operationKey() ?: operationKey}">
+
+        <div class="form-grid">
+          <div class="form-field" th:if="${kind != 'criterion'}">
+            <label for="item-title" th:text="#{col.title}">Title</label>
+            <input id="item-title" name="title" required maxlength="300" th:value="${form?.title()}">
+          </div>
+          <div class="form-field" th:if="${kind == 'criterion'}">
+            <label for="item-id" th:text="#{col.id}">ID</label>
+            <input id="item-id" name="id" required maxlength="120" th:value="${form?.id()}">
+          </div>
+          <th:block th:if="${kind == 'issue'}">
+            <div class="form-field">
+              <label for="item-category" th:text="#{common.category}">Category</label>
+              <select id="item-category" name="category" required>
+                <option value="" th:text="#{common.noneValue}">—</option>
+                <option th:each="c : ${categories}" th:value="${c.code()}" th:text="${@labels.code(c)}"
+                        th:selected="${c.code() == form?.category()}">Category</option>
+              </select>
+              <span class="field-hint" th:if="${categories.isEmpty()}" th:text="#{milestones.categoryRequired}">Add an issue category before creating an issue.</span>
+            </div>
+            <div class="form-field">
+              <label for="item-severity" th:text="#{common.severity}">Severity</label>
+              <select id="item-severity" name="severity" required>
+                <option value="" th:text="#{common.noneValue}">—</option>
+                <option th:each="c : ${severities}" th:value="${c.code()}" th:text="${@labels.code(c)}"
+                        th:selected="${c.code() == form?.severity()}">Severity</option>
+              </select>
+            </div>
+          </th:block>
+          <th:block th:if="${kind == 'criterion'}">
+            <div class="form-field">
+              <label for="item-code" th:text="#{criteria.code}">Code</label>
+              <input id="item-code" name="code" required maxlength="120" th:value="${form?.code()}">
+            </div>
+            <div class="form-field">
+              <label for="item-goal" th:text="#{milestones.goal}">Goal</label>
+              <input id="item-goal" name="goal" maxlength="200" th:value="${form?.goal()}">
+            </div>
+          </th:block>
+        </div>
+        <div class="form-grid">
+          <th:block th:if="${kind == 'issue'}">
+            <div th:replace="~{milestone-workspace :: textField('symptom', #{milestones.symptom}, ${form?.symptom()}, true)}"></div>
+            <div th:replace="~{milestone-workspace :: textField('rootCause', #{milestones.rootCause}, ${form?.rootCause()}, true)}"></div>
+          </th:block>
+          <th:block th:if="${kind == 'spec'}">
+            <div th:replace="~{milestone-workspace :: textField('summary', #{milestones.summary}, ${form?.summary()}, false)}"></div>
+            <div th:replace="~{milestone-workspace :: textField('acceptanceCriteria', #{milestones.acceptance}, ${form?.acceptanceCriteria()}, false)}"></div>
+          </th:block>
+          <th:block th:if="${kind == 'task'}">
+            <div th:replace="~{milestone-workspace :: textField('purpose', #{milestones.purpose}, ${form?.purpose()}, true)}"></div>
+            <div th:replace="~{milestone-workspace :: textField('successCondition', #{milestones.successCondition}, ${form?.successCondition()}, true)}"></div>
+          </th:block>
+          <div th:if="${kind == 'criterion'}">
+            <div th:replace="~{milestone-workspace :: textField('criterionText', #{milestones.criterionText}, ${form?.criterionText()}, true)}"></div>
+          </div>
+          <div class="form-field">
+            <label for="item-reason" th:text="#{milestones.reason}">Reason</label>
+            <textarea id="item-reason" name="reason" required maxlength="1000" rows="2" th:text="${form?.reason()}"></textarea>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" th:text="#{milestones.createItem(${kindName})}">Create item</button>
+        </div>
+      </form>
+    </details>
+  </section>
+
+  <section class="card" th:if="${milestone.status().acceptsWork() and kind != 'criterion'}">
+    <h2 th:text="#{milestones.linkExisting}">Link an existing item</h2>
+    <form method="post" class="version-link-form"
+          th:action="@{/milestones/{id}/relationships(id=${milestone.id()})}">
+      <input type="hidden" name="project" th:value="${project}">
+      <input type="hidden" name="kind" th:value="${kind}">
+      <div class="form-field">
+        <label for="existing-item-id" th:text="#{col.id}">ID</label>
+        <input id="existing-item-id" name="itemId" required maxlength="120" th:value="${itemId}">
+      </div>
+      <button type="submit" class="secondary" th:text="#{milestones.linkExisting}">Link an existing item</button>
+    </form>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+<template th:remove="all">
+  <div th:fragment="textField(field, label, value, required)" class="form-field">
+    <label th:for="|item-${field}|" th:text="${label}">Details</label>
+    <textarea th:id="|item-${field}|" th:name="${field}" rows="3" maxlength="20000"
+              th:required="${required}" th:text="${value}"></textarea>
+  </div>
+</template>
+</body>
+</html>

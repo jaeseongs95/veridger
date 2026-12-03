@@ -18,9 +18,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ui.ExtendedModelMap;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
-import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
@@ -52,10 +52,10 @@ class OverviewServiceAndControllerTest {
     void overviewDerivesStatsAndSkipsEmptyAttention() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
-        ProjectVersionService versions = mock(ProjectVersionService.class);
+        MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        OverviewService service = new OverviewService(mcp, choices, versions, stats, attention);
+        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention);
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
@@ -102,7 +102,9 @@ class OverviewServiceAndControllerTest {
                 new OverviewService.AttentionCount(AttentionKind.OPEN_NO_OWNER, 1, false),
                 new OverviewService.AttentionCount(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, 1000, true),
                 new OverviewService.AttentionCount(AttentionKind.TASK_UNKNOWN, 3, false),
-                new OverviewService.AttentionCount(AttentionKind.DONE_NOT_VERIFIED, 1000, true));
+                new OverviewService.AttentionCount(AttentionKind.DONE_NOT_VERIFIED, 1000, true),
+                new OverviewService.AttentionCount(AttentionKind.CRITERION_NOT_MET, 0, false),
+                new OverviewService.AttentionCount(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, 0, false));
     }
 
     @Test
@@ -110,7 +112,7 @@ class OverviewServiceAndControllerTest {
     void overviewControllerUsesScopedPageSessionsAndKeepsCompatibility() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
-        ProjectVersionService versions = mock(ProjectVersionService.class);
+        MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
         PageSessions pageSessions = mock(PageSessions.class);
@@ -119,7 +121,7 @@ class OverviewServiceAndControllerTest {
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
                 List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
-        when(versions.readiness("p1")).thenReturn(List.of());
+        when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
@@ -136,12 +138,12 @@ class OverviewServiceAndControllerTest {
         when(pageSessions.of(any())).thenReturn(List.of(session));
 
         // 5-arg constructor preserves pageModel() and returns null sessions on page()
-        OverviewService legacyService = new OverviewService(mcp, choices, versions, stats, attention);
-        assertThat(legacyService.pageModel("p1")).containsKeys("console", "overview", "projectNames", "versionReadiness");
+        OverviewService legacyService = new OverviewService(mcp, choices, milestones, stats, attention);
+        assertThat(legacyService.pageModel("p1")).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(legacyService.page("p1").sessions()).isNull();
 
         // 6-arg constructor + OverviewController + Pages populates SessionNames without calling aliasService.sessions()
-        OverviewService scopedService = new OverviewService(mcp, choices, versions, stats, attention, pageSessions);
+        OverviewService scopedService = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions);
         PageModel pageModel = scopedService.page("p1");
         assertThat(pageModel.sessions()).containsExactly(session);
 
@@ -149,7 +151,7 @@ class OverviewServiceAndControllerTest {
         OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames));
         ExtendedModelMap model = new ExtendedModelMap();
         assertThat(controller.page("p1", model)).isEqualTo("overview");
-        assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "versionReadiness");
+        assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
         verify(aliasService, never()).sessions();
 
@@ -157,6 +159,6 @@ class OverviewServiceAndControllerTest {
         OverviewController legacyController = new OverviewController(scopedService);
         ExtendedModelMap legacyModel = new ExtendedModelMap();
         assertThat(legacyController.page(null, legacyModel)).isEqualTo("overview");
-        assertThat(legacyModel.asMap()).containsEntry("versionReadiness", List.of());
+        assertThat(legacyModel.asMap()).containsEntry("milestoneReadiness", List.of());
     }
 }

@@ -21,11 +21,11 @@ public class SpecsController {
 
     /** The filters and the paging position of the specification list. */
     public record SpecFilter(String project, String status, String priority, String owner, String attention,
-            String projectVersion, Integer limit, String cursor, String back) {
+            String milestone, Integer limit, String cursor, String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.SpecRequest request() {
-            return new ListScreens.SpecRequest(project, status, priority, owner, attention, projectVersion,
+            return new ListScreens.SpecRequest(project, status, priority, owner, attention, milestone,
                     Paging.limitOf(limit), cursor);
         }
     }
@@ -57,6 +57,16 @@ public class SpecsController {
     String detail(@RequestParam("id") String id, Model model) {
         pages.fill(model, details.spec(id));
         return "spec";
+    }
+
+    @PostMapping("/specs/milestones")
+    String milestone(@RequestParam("id") String id, @RequestParam String name,
+            @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request,
+            RedirectAttributes flash) {
+        details.changeSpecMilestone(id, name, remove, pages.failure(request, "spec"));
+        flash.addFlashAttribute("flashKey", "milestones.itemLinkSaved");
+        flash.addAttribute("id", id);
+        return "redirect:/specs/detail#project-milestones";
     }
 
     /** The owner moves the specification to another state (S-0008); a refusal shows the page again with the reason. */

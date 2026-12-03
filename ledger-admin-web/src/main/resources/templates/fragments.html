@@ -55,6 +55,10 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 11 3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
             <span th:text="#{nav.tasks}">Tasks</span>
           </a></li>
+          <li><a th:href="@{/milestones}" th:attr="aria-current=${active == 'milestones'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"></path></svg>
+            <span th:text="#{nav.milestones}">Milestones</span>
+          </a></li>
           <li><a th:href="@{/criteria}" th:attr="aria-current=${active == 'criteria'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
             <span th:text="#{nav.criteria}">Criteria</span>
@@ -180,38 +184,66 @@
   <script th:src="@{/js/admin-navigation.js}" defer></script>
 </th:block>
 
-<div th:fragment="versionFilter(project, selected)" class="filter-field">
-  <label for="project-version" th:text="#{versions.column}">Version</label>
-  <select id="project-version" name="projectVersion" th:disabled="${#strings.isEmpty(project)}"
-          th:attr="data-options-url=@{/projects/versions/options},data-any=#{common.any},
-                   data-unscoped=#{versions.chooseProject},data-load-error=#{versions.loadError}">
-    <option value="" th:text="${#strings.isEmpty(project)} ? #{versions.chooseProject} : #{common.any}">Any</option>
-    <option th:unless="${versionListed}" th:value="${selected}" th:text="${selected}" selected>Version</option>
-    <option th:each="name : ${versionOptions}" th:value="${name}" th:text="${name}"
-            th:selected="${name == selected}">Version</option>
+<div th:fragment="milestoneFilter(project, selected)" class="filter-field">
+  <label for="project-milestone" th:text="#{milestones.column}">Milestone</label>
+  <select id="project-milestone" name="milestone" th:disabled="${#strings.isEmpty(project)}"
+          th:attr="data-options-url=@{/milestones/options},data-any=#{common.any},
+                   data-unscoped=#{milestones.chooseProject},data-load-error=#{milestones.loadError}">
+    <option value="" th:text="${#strings.isEmpty(project)} ? #{milestones.chooseProject} : #{common.any}">Any</option>
+    <option th:unless="${milestoneListed}" th:value="${selected}" th:text="${selected}" selected>Milestone</option>
+    <option th:each="name : ${milestoneOptions}" th:value="${name}" th:text="${name}"
+            th:selected="${name == selected}">Milestone</option>
   </select>
 </div>
 
-<td th:fragment="versionCell(names, path, project)" class="cell-versions">
+<td th:fragment="milestoneCell(names, path, project)" class="cell-versions">
   <span th:if="${names == null or names.isEmpty()}" class="muted" th:text="#{common.noneValue}">—</span>
   <span th:unless="${names == null or names.isEmpty()}" class="version-tags">
     <th:block th:each="name : ${names}">
-      <a th:if="${path != null}" class="version-tag" th:href="@{${path}(project=${project},projectVersion=${name})}"
-         th:text="${name}">Version</a>
-      <span th:if="${path == null}" class="version-tag" th:text="${name}">Version</span>
+      <a th:if="${path != null}" class="version-tag" th:href="@{${path}(project=${project},milestone=${name})}"
+         th:text="${name}">Milestone</a>
+      <span th:if="${path == null}" class="version-tag" th:text="${name}">Milestone</span>
     </th:block>
   </span>
 </td>
 
-<th:block th:fragment="relatedVersions(project, kind)">
-  <dt th:text="#{versions.related}">Related versions</dt>
-  <dd class="issue-version-tags">
-    <span th:if="${relatedVersions.isEmpty()}" th:text="#{common.noneValue}">—</span>
-    <a th:each="v : ${relatedVersions}" class="badge"
-       th:href="@{/projects/versions/{id}(id=${v.id()},project=${project},kind=${kind})}"
-       th:text="${v.name()}">Version</a>
-  </dd>
-</th:block>
+<section th:fragment="milestonePanel(itemId, projectId, kind, actionPath)" id="project-milestones" class="card compact-version-card">
+  <div class="card-header">
+    <h2 th:text="#{milestones.related}">Milestones</h2>
+    <span class="muted" th:text="#{common.rowCount(${linkedMilestones.size()})}">0 records</span>
+    <a class="button secondary btn-sm" th:href="@{/milestones(project=${projectId})}"
+       th:text="#{milestones.title}">Milestones</a>
+  </div>
+  <p th:if="${formErrorDetail != null and statusFormFailed == null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the relationship.</p>
+  <ul th:unless="${linkedMilestones.isEmpty()}" class="version-links">
+    <li th:each="m : ${linkedMilestones}">
+      <span>
+        <a th:href="@{/milestones/{id}(id=${m.id()},project=${projectId},kind=${kind})}" th:text="${m.name()}">Milestone</a>
+        <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="#{${'milestones.status.' + m.status().name()}}">Closed</span>
+      </span>
+      <form method="post" th:action="@{${actionPath}}" data-spa-anchor="project-milestones">
+        <input type="hidden" name="id" th:value="${itemId}">
+        <input type="hidden" name="name" th:value="${m.name()}">
+        <button class="secondary btn-sm" name="remove" value="true" type="submit"
+                th:attr="aria-label=#{milestones.unlinkNamed(${m.name()})}" th:text="#{milestones.unlink}">Unlink</button>
+      </form>
+    </li>
+  </ul>
+  <details th:if="${!#lists.isEmpty(availableMilestones)}" class="disclosure">
+    <summary th:text="#{milestones.link}">Link milestone</summary>
+    <form method="post" th:action="@{${actionPath}}" class="version-link-form" data-spa-anchor="project-milestones">
+      <input type="hidden" name="id" th:value="${itemId}">
+      <div class="form-field">
+        <label for="link-milestone" th:text="#{milestones.name}">Milestone name</label>
+        <select id="link-milestone" name="name" required>
+          <option value="" th:text="#{milestones.select}">Select a milestone</option>
+          <option th:each="m : ${availableMilestones}" th:value="${m.name()}" th:text="${m.name()}">Milestone</option>
+        </select>
+      </div>
+      <button type="submit" th:text="#{milestones.link}">Link milestone</button>
+    </form>
+  </details>
+</section>
 
 <!-- an instant: UTC in the markup (ISO-8601 with Z), shown in the zone of the browser by the script -->
 <time th:fragment="time(instant)" th:if="${instant != null}" th:attr="datetime=${instant}" th:text="${instant}">2026-01-01T00:00:00Z</time>

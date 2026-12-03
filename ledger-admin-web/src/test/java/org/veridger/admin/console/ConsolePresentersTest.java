@@ -20,7 +20,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.validation.MapBindingResult;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.PageModel;
@@ -37,14 +36,8 @@ import org.veridger.domain.model.LedgerSession.Flag;
 class ConsolePresentersTest {
 
     @Test
-    @DisplayName("I0133-08: the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer; a milestone message and its return parameters follow the archive flag")
+    @DisplayName("I0133-08: the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
     void i0133_08_flashKeys() {
-        RedirectAttributesModelMap archived = new RedirectAttributesModelMap();
-        RedirectAttributesModelMap restored = new RedirectAttributesModelMap();
-
-        FlashKeys.milestoneReturn(archived, "1.0.0", true);
-        FlashKeys.milestoneReturn(restored, " ", false);
-
         assertThat(FlashKeys.grantSync(new SyncResult(0, 0))).isEqualTo("flash.grantUnchanged");
         assertThat(FlashKeys.grantSync(new SyncResult(1, 0))).isEqualTo("flash.grantSynced");
         assertThat(FlashKeys.grantSync(new SyncResult(0, 2))).isEqualTo("flash.grantSynced");
@@ -54,11 +47,6 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.storageSaved(Change.SAVED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNCHANGED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNAVAILABLE)).isFalse();
-        assertThat(FlashKeys.milestone(true)).isEqualTo("flash.milestoneArchived");
-        assertThat(FlashKeys.milestone(false)).isEqualTo("flash.milestoneRestored");
-        assertThat(archived).containsEntry("projectVersion", "1.0.0").doesNotContainKey("archived");
-        // a redirect parameter (addAttribute) is a query parameter: the map holds its text, as the handler gave before I-0133
-        assertThat(restored).containsEntry("archived", "true").doesNotContainKey("projectVersion");
     }
 
     @Test

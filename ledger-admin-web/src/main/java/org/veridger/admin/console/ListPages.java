@@ -48,7 +48,7 @@ public class ListPages {
         model.put("attentions", new AttentionKind[] {AttentionKind.OPEN_WITH_DELIVERABLE,
             AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER});
         model.put("hasFilters", hasAny(filter.status(), filter.severity(), filter.category(), filter.attention(),
-                filter.owner(), filter.taskId(), filter.projectVersion()) || dates.hasRange());
+                filter.owner(), filter.taskId(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/issues", screen.choice().selected()));
         if (screen.page() != null) {
             Map<String, String> filters = new LinkedHashMap<>();
@@ -59,7 +59,7 @@ public class ListPages {
             filters.put("attention", filter.attention());
             filters.put("owner", filter.owner());
             filters.put("taskId", filter.taskId());
-            filters.put("projectVersion", filter.projectVersion());
+            filters.put("milestone", filter.milestone());
             rows(model, screen, "/issues", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
         }
         return new PageModel(model, screen.sessions());
@@ -70,12 +70,12 @@ public class ListPages {
         model.put("statuses", SpecStatus.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.SPEC_COMPLETED_NOT_VERIFIED});
         model.put("hasFilters", hasAny(filter.status(), filter.priority(), filter.owner(), filter.attention(),
-                filter.projectVersion()) || dates.hasRange());
+                filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/specs", screen.choice().selected()));
         if (screen.page() != null) {
             Map<String, String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
-            filters.put("projectVersion", filter.projectVersion());
+            filters.put("milestone", filter.milestone());
             filters.put("status", filter.status());
             filters.put("priority", filter.priority());
             filters.put("owner", filter.owner());
@@ -89,13 +89,13 @@ public class ListPages {
         Map<String, Object> model = common(screen);
         model.put("states", TaskState.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED});
-        model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.projectVersion())
+        model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.milestone())
                 || dates.hasRange());
         model.put("resetHref", links.projectHref("/tasks", screen.choice().selected()));
         if (screen.page() != null) {
             Map<String, String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
-            filters.put("projectVersion", filter.projectVersion());
+            filters.put("milestone", filter.milestone());
             filters.put("state", filter.state());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
@@ -107,14 +107,12 @@ public class ListPages {
     PageModel criteria(CriterionFilter filter, ListDateFilter dates, ListScreen<CriterionItem> screen) {
         Map<String, Object> model = common(screen);
         model.put("states", CriterionState.values());
-        model.put("hasFilters", hasAny(filter.state(), filter.milestone(), filter.projectVersion())
-                || dates.hasRange());
+        model.put("hasFilters", hasAny(filter.state(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.statHref(screen.choice().selected(), "/criteria", "archived",
                 filter.showsArchived() ? "true" : null));
         if (screen.page() != null) {
             Map<String, String> filters = new LinkedHashMap<>();
             filters.put("project", screen.choice().selected());
-            filters.put("projectVersion", filter.projectVersion());
             filters.put("state", filter.state());
             filters.put("milestone", filter.milestone());
             filters.put("archived", filter.showsArchived() ? "true" : null);
@@ -126,7 +124,7 @@ public class ListPages {
     PageModel history(HistoryFilter filter, ListDateFilter dates, ListScreen<HistoryView> screen) {
         Map<String, String> filters = new LinkedHashMap<>();
         filters.put("project", filter.project());
-        filters.put("projectVersion", filter.projectVersion());
+        filters.put("milestone", filter.milestone());
         filters.put("entity", filter.entity());
         filters.put("entityId", filter.entityId());
         filters.put("op", filter.op());
@@ -137,7 +135,7 @@ public class ListPages {
         model.put("ops", HistoryOp.values());
         model.put("page", screen.page());
         model.put("hasFilters", hasAny(filter.project(), filter.entity(), filter.entityId(), filter.op(),
-                filter.authorId(), filter.projectVersion()) || dates.hasRange());
+                filter.authorId(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", "/history");
         model.put("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
                 screen.page().nextCursor()));

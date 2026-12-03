@@ -14,11 +14,11 @@ public class HistoryController {
 
     /** The filters and the paging position of the history list; an absent project means every project. */
     public record HistoryFilter(String project, String entity, String entityId, String op, String authorId,
-            String projectVersion, Integer limit, String cursor, String back) {
+            String milestone, Integer limit, String cursor, String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.HistoryRequest request() {
-            return new ListScreens.HistoryRequest(project, entity, entityId, op, authorId, projectVersion,
+            return new ListScreens.HistoryRequest(project, entity, entityId, op, authorId, milestone,
                     Paging.limitOf(limit), cursor);
         }
     }
