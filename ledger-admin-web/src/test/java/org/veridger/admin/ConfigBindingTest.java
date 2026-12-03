@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.console.AdminSessionProperties;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.FailureText;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -26,7 +27,7 @@ class ConfigBindingTest {
 
     private static final String SECRET_IN_URL = "secret-pw-0123";
 
-    @EnableConfigurationProperties(LedgerAdminProperties.class)
+    @EnableConfigurationProperties({LedgerAdminProperties.class, AdminSessionProperties.class})
     static class PropertiesOnly {
     }
 
@@ -227,5 +228,27 @@ class ConfigBindingTest {
         }
         assertThat(packaged.getProperty("ledger.admin.update.current-version"))
                 .isEqualTo(System.getProperty("ledger.test.project-version"));
+    }
+
+    @Test
+    @DisplayName("ADM-SES-CFG: ledger.admin.sessions binds defaults (30d/6h) and rejects short retention or non-positive prune interval")
+    void sessionPruningPropertiesValidation() {
+        secrets().run(context -> {
+            AdminSessionProperties props = context.getBean(AdminSessionProperties.class);
+            assertThat(props.retention()).isEqualTo(java.time.Duration.ofDays(30));
+            assertThat(props.pruneInterval()).isEqualTo(java.time.Duration.ofHours(6));
+        });
+        secrets().withPropertyValues("ledger.admin.sessions.retention=7d", "ledger.admin.sessions.prune-interval=2h")
+                .run(context -> assertThat(context).hasNotFailed());
+        secrets().withPropertyValues("ledger.admin.sessions.retention=12h").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.sessions.retention");
+        });
+        for (String badInterval : java.util.List.of("0s", "-5m")) {
+            secrets().withPropertyValues("ledger.admin.sessions.prune-interval=" + badInterval).run(context -> {
+                assertThat(context).hasFailed();
+                assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.sessions.prune-interval");
+            });
+        }
     }
 }

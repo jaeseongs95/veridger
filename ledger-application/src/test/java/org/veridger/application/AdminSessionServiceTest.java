@@ -36,6 +36,7 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
@@ -327,5 +328,76 @@ class AdminSessionServiceTest {
                 assertThat(raceResult.status()).isEqualTo(RestoreStatus.REJECTED);
             }
         }
+    }
+
+    @Test
+    @DisplayName("pruneExpiredAndRevoked removes only sessions past retention grace while preserving active, unexpired, and recent reuse-detection sessions")
+    void pruneRemovesOnlyStaleSessionsPastRetention(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(Duration.ofHours(23)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(AdminSessionService.DEFAULT_RETENTION, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Old expired session (1d TTL -> expires at t+1d) and old compromised session (revoked at t0)
+        IssuedSession staleExpired = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        IssuedSession staleCompromised = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        assertThat(service.restoreAndRotate(staleCompromised.rawToken(), CURL_OTHER).status())
+                .isEqualTo(RestoreStatus.COMPROMISED);
+
+        // Long-lived unexpired session (30d TTL -> expires at t0 + 30d; rotated at t0 + 1h)
+        service.updatePolicy(30, "days", OWNER);
+        clock.set(clock.instant().plus(Duration.ofHours(1)));
+        IssuedSession longLived = service.createSession(OWNER, "owner", "OIDC", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofHours(1)));
+        RestoreResult longRotated = service.restoreAndRotate(longLived.rawToken(), CHROME_WIN);
+        assertThat(longRotated.status()).isEqualTo(RestoreStatus.RESTORED);
+
+        // Advance to t0 + 29d: neither stale session has passed 30d post-expiry/revocation retention yet
+        clock.set(clock.instant().plus(Duration.ofDays(29)));
+        IssuedSession recentRevoked = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
+        service.revokeFamily(recentRevoked.familyId(), OWNER);
+        assertThat(service.pruneExpiredAndRevoked().deletedFamilies()).isZero();
+
+        // Advance another 3d (now >32d after staleCompromised revocation and >31d after staleExpired expiry)
+        // Wait: keep longLived alive by creating a fresh active session at t+32d (longLived itself also expired at t+30d+1h,
+        // within 30d retention!). Verify BOTH longLived (expired < 30d ago) and fresh active stay intact.
+        clock.set(clock.instant().plus(Duration.ofDays(3)));
+        IssuedSession freshActive = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+
+        PruneResult pruned = service.pruneExpiredAndRevoked();
+        assertThat(pruned.deletedFamilies()).isGreaterThanOrEqualTo(2);
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
+                .param("ids", List.of(staleExpired.familyId(), staleCompromised.familyId()))
+                .query(Long.class).single()).isZero();
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_token WHERE family_id IN (:ids)")
+                .param("ids", List.of(staleExpired.familyId(), staleCompromised.familyId()))
+                .query(Long.class).single()).isZero();
+
+        // Preserved: longLived (expired within retention + its rotated tokens), recentRevoked, and freshActive
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
+                .param("ids", List.of(longLived.familyId(), recentRevoked.familyId(), freshActive.familyId()))
+                .query(Long.class).single()).isEqualTo(3L);
+        assertThat(service.verifyAndTouch(freshActive.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+
+        // Verify multi-batch pruning loop with small batchSize=1 across 2 eligible sessions (1d TTL)
+        service.updatePolicy(1, "days", OWNER);
+        IssuedSession extraStale1 = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
+        IssuedSession extraStale2 = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofDays(32)));
+        PruneResult batched = service.pruneExpiredAndRevoked(AdminSessionService.DEFAULT_RETENTION, 1);
+        assertThat(batched.deletedFamilies()).isGreaterThanOrEqualTo(2);
+        assertThat(scenario.ctx().jdbc()
+                .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
+                .param("ids", List.of(extraStale1.familyId(), extraStale2.familyId()))
+                .query(Long.class).single()).isZero();
+        service.updatePolicy(1440, "minutes", OWNER);
     }
 }

@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
+import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -44,6 +45,12 @@ public class AdminSessionService {
     public static final Duration ROTATION_GRACE = Duration.ofSeconds(5);
     /** Minimum interval between persisting {@code last_seen_at} updates on active sessions. */
     static final Duration LAST_SEEN_TOUCH_INTERVAL = Duration.ofSeconds(60);
+    /** Default retention period after expiry or revocation before session records may be pruned. */
+    public static final Duration DEFAULT_RETENTION = Duration.ofDays(30);
+    /** Minimum allowed retention grace period to preserve auditability and recent reuse detection. */
+    public static final Duration MIN_RETENTION = Duration.ofDays(1);
+    /** Maximum session families pruned per database batch. */
+    static final int PRUNE_BATCH_SIZE = 500;
 
     private static final int TOKEN_BYTES = 32;
     private static final int TOKEN_TEXT_LENGTH = 43;
@@ -236,6 +243,42 @@ public class AdminSessionService {
                 .filter(view -> now.isBefore(view.effectiveExpiresAt()))
                 .toList();
         return new SessionsOverview(toPolicy(policyRow), active);
+    }
+
+    /** Prunes expired and revoked session families older than the default 30-day retention period. */
+    public PruneResult pruneExpiredAndRevoked() {
+        return pruneExpiredAndRevoked(DEFAULT_RETENTION);
+    }
+
+    /**
+     * Prunes expired and revoked session families whose cutoff timestamp precedes {@code now - retention}, deleting in
+     * bounded batches while leaving active sessions and recent records intact.
+     */
+    public PruneResult pruneExpiredAndRevoked(Duration retention) {
+        return pruneExpiredAndRevoked(retention, PRUNE_BATCH_SIZE);
+    }
+
+    /**
+     * Prunes expired and revoked session families whose cutoff timestamp precedes {@code now - retention}, deleting in
+     * bounded batches while leaving active sessions and recent records intact.
+     */
+    public PruneResult pruneExpiredAndRevoked(Duration retention, int batchSize) {
+        if (retention == null || retention.compareTo(MIN_RETENTION) < 0) {
+            throw new IllegalArgumentException("retention must be at least " + MIN_RETENTION);
+        }
+        if (batchSize < 1) {
+            throw new IllegalArgumentException("batchSize must be at least 1");
+        }
+        Instant cutoff = clock.instant().minus(retention);
+        int deletedFamilies = 0;
+        int deletedTokens = 0;
+        PruneResult batch;
+        do {
+            batch = repository.pruneExpiredAndRevoked(cutoff, batchSize);
+            deletedFamilies += batch.deletedFamilies();
+            deletedTokens += batch.deletedTokens();
+        } while (batch.deletedFamilies() == batchSize);
+        return new PruneResult(deletedFamilies, deletedTokens);
     }
 
     private RestoreResult handleAlreadyRotated(TokenRow token, FamilyRow family, Instant now, Instant effectiveExpires) {

@@ -166,11 +166,21 @@ class DmlAccountTest {
                         + "'" + "a".repeat(64) + "', 0, 0, 0, '" + "2".repeat(32) + "', 'k1', 'STAGING', "
                         + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00')",
                 "UPDATE upload_staging SET next_sequence = 1 WHERE id = '22222222-2222-2222-2222-222222222222'",
-                "DELETE FROM upload_staging WHERE id = '22222222-2222-2222-2222-222222222222'");
+                "DELETE FROM upload_staging WHERE id = '22222222-2222-2222-2222-222222222222'",
+                "INSERT INTO admin_session_family (family_id, owner_identity, principal_name, sign_in_method, "
+                        + "client_family, client_hash, created_at, last_seen_at, expires_at) VALUES "
+                        + "('33333333-3333-3333-3333-333333333333', 'token:owner', 'owner', 'TOKEN', 'Other / Other', '"
+                        + "c".repeat(64) + "', TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', "
+                        + "TIMESTAMP '2026-11-06 10:00:00')",
+                "INSERT INTO admin_session_token (token_hash, family_id, issued_at) VALUES ('" + "d".repeat(64)
+                        + "', '33333333-3333-3333-3333-333333333333', TIMESTAMP '2026-11-05 10:00:00')",
+                "DELETE FROM admin_session_token WHERE family_id = '33333333-3333-3333-3333-333333333333'",
+                "DELETE FROM admin_session_family WHERE family_id = '33333333-3333-3333-3333-333333333333'");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
         return Stream.of(
+                "DELETE FROM admin_session_policy",
                 "UPDATE history SET reason = 'changed by the application'",
                 "UPDATE history SET before_data = NULL",
                 "UPDATE owner_audit SET actor = 'someone else'",
