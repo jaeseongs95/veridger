@@ -87,10 +87,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
         if (service != null && familyObj instanceof String familyId && !familyId.isBlank()) {
             VerifyResult verified = service.verifyAndTouch(familyId, ClientFingerprint.classify(request));
             if (verified.status() != VerifyStatus.VALID) {
-                session.invalidate();
-                SecurityContextHolder.clearContext();
-                cookies.clearSessionCookie(response);
-                cookies.clearAuthCookie(response);
+                cookies.invalidateCurrent(request, response);
                 return false;
             }
         }

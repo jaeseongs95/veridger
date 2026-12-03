@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -28,10 +29,12 @@ public class SessionsController {
 
     private final SessionScreens screens;
     private final Pages pages;
+    private final AdminSessionCookies cookies;
 
-    public SessionsController(SessionScreens screens, Pages pages) {
+    public SessionsController(SessionScreens screens, Pages pages, AdminSessionCookies cookies) {
         this.screens = screens;
         this.pages = pages;
+        this.cookies = cookies;
     }
 
     @GetMapping("/sessions")
@@ -53,15 +56,15 @@ public class SessionsController {
     @PostMapping("/sessions/revoke")
     String revoke(@RequestParam(name = "familyId", required = false) String familyId,
             @SessionAttribute(name = AdminSessionCookies.FAMILY_ID_ATTR, required = false) String currentFamilyId,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        screens.revokeFamily(familyId, currentFamilyId, actor, pages.failure(request, "sessions"));
-        flash.addFlashAttribute("flashKey", "flash.sessionRevoked");
-        return "redirect:/sessions";
+            OwnerIdentity actor, HttpServletRequest request, HttpServletResponse response, RedirectAttributes flash) {
+        boolean selfRevoked = screens.revokeFamily(familyId, currentFamilyId, actor,
+                pages.failure(request, "sessions"));
+        return cookies.completeRevoke(selfRevoked, request, response, flash);
     }
 
     @PostMapping("/sessions/revoke-all")
-    String revokeAll(OwnerIdentity actor) {
+    String revokeAll(OwnerIdentity actor, HttpServletRequest request, HttpServletResponse response) {
         screens.revokeAll(actor);
-        return "redirect:/login?logout";
+        return cookies.completeRevokeAll(request, response);
     }
 }
