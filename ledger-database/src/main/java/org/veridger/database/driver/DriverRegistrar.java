@@ -161,11 +161,11 @@ public final class DriverRegistrar {
         return ch == '\\' || ch == '/';
     }
 
-    private static boolean containsReservedDeviceName(Path normalized) {
+    static boolean containsReservedDeviceName(Path normalized) {
         for (Path segment : normalized) {
             String name = segment.toString();
             int dot = name.indexOf('.');
-            String base = (dot >= 0 ? name.substring(0, dot) : name).toUpperCase(Locale.ROOT);
+            String base = (dot >= 0 ? name.substring(0, dot) : name).stripTrailing().toUpperCase(Locale.ROOT);
             if (RESERVED_DEVICE_NAMES.contains(base)) {
                 return true;
             }

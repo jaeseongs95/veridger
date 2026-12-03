@@ -91,6 +91,12 @@ class DriverRegistrarTest {
         List<String> rejected = List.of(
                 allowed.resolve("NUL").toString(),
                 allowed.resolve("CON.jar").toString(),
+                allowed.resolve("CON .jar").toString(),
+                allowed.resolve("NUL .jar").toString(),
+                allowed.resolve("COM1 .jar").toString(),
+                allowed.resolve("LPT9   .jar").toString(),
+                allowed.resolve("CON   ").toString(),
+                allowed.resolve("CON.").toString(),
                 allowed.resolve("${user.home}/driver.jar").toString(),
                 allowed.resolve("../allowed-evil/driver.jar").toString(),
                 evilJar.toString());
@@ -98,6 +104,17 @@ class DriverRegistrarTest {
             InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
                     () -> registrar.check(candidate, FAKE_CLASS, NOW));
             assertThat(ex).as(candidate).isNotNull();
+            assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
+            assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
+        }
+
+        DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(null, JDBC_URL, allowed);
+        for (String paddedDevice : List.of("CON .jar", "NUL .jar", "COM1 .jar", "LPT9   .jar", "CON   ", "CON.")) {
+            Path resolved = allowed.resolve(paddedDevice).normalize();
+            assertThat(DriverRegistrar.containsReservedDeviceName(resolved)).as(paddedDevice).isTrue();
+            InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
+                    () -> nullLoaderRegistrar.check(resolved.toString(), FAKE_CLASS, NOW));
+            assertThat(ex).as(paddedDevice).isNotNull();
             assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
             assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
         }
