@@ -2,8 +2,14 @@
 
 package org.veridger.database.repository;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.value.Sha256;
 import org.springframework.jdbc.core.RowMapper;
@@ -44,6 +50,37 @@ public class AttachmentFileRepository {
         return jdbc.sql("SELECT attachment_id, seq, file_name, media_type, size_bytes, content_sha256 "
                 + "FROM attachment_file WHERE attachment_id = ? ORDER BY seq")
                 .param(attachmentId).query(MAPPER).list();
+    }
+
+    /** Batch-loads files for all non-blank {@code attachmentIds} ordered by {@code attachment_id, seq}. */
+    public Map<String, List<AttachmentFile>> ofAttachments(Collection<String> attachmentIds) {
+        if (attachmentIds == null || attachmentIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> valid = new LinkedHashSet<>();
+        for (String id : attachmentIds) {
+            if (id != null && !id.isBlank()) {
+                valid.add(id);
+            }
+        }
+        if (valid.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, List<AttachmentFile>> grouped = new LinkedHashMap<>(valid.size());
+        for (String id : valid) {
+            grouped.put(id, new ArrayList<>());
+        }
+        for (List<String> chunk : InLists.chunks(valid)) {
+            jdbc.sql("SELECT attachment_id, seq, file_name, media_type, size_bytes, content_sha256 "
+                    + "FROM attachment_file WHERE attachment_id IN (:ids) ORDER BY attachment_id, seq")
+                    .param("ids", chunk)
+                    .query(MAPPER)
+                    .list()
+                    .forEach(file -> grouped.get(file.attachmentId()).add(file));
+        }
+        Map<String, List<AttachmentFile>> immutable = new LinkedHashMap<>(grouped.size());
+        grouped.forEach((id, rows) -> immutable.put(id, List.copyOf(rows)));
+        return Map.copyOf(immutable);
     }
 
     public Optional<AttachmentFile> at(String attachmentId, int seq) {

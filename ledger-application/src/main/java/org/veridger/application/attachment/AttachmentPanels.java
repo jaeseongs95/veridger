@@ -11,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.veridger.domain.error.InfrastructureException;
@@ -107,6 +109,14 @@ public class AttachmentPanels {
 
     public List<AttachmentFile> downloadableFiles(String attachmentId) {
         return configured() ? read.filesOf(attachmentId) : List.of();
+    }
+
+    /** Preloads downloadable file metadata for many bundles in a single batched query when attachments are enabled. */
+    public Map<String, List<AttachmentFile>> downloadableFilesByAttachment(Collection<String> attachmentIds) {
+        if (!configured() || attachmentIds == null || attachmentIds.isEmpty()) {
+            return Map.of();
+        }
+        return read.filesOfAll(attachmentIds);
     }
 
     /** Load one bundle. The download chooser needs only file metadata. */

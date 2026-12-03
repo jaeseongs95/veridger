@@ -184,6 +184,7 @@ class AttachmentSupportBranchTest {
         // Unconfigured checks
         assertThat(unconfigured.configured()).isFalse();
         assertThat(unconfigured.downloadableFiles(attId)).isEmpty();
+        assertThat(unconfigured.downloadableFilesByAttachment(List.of(attId))).isEmpty();
         when(read.find(attId)).thenReturn(Optional.empty());
         assertThat(unconfigured.panel(attId, true).state()).isEqualTo(State.NOT_FOUND);
 
@@ -211,6 +212,10 @@ class AttachmentSupportBranchTest {
         assertThat(panels.configured()).isTrue();
         when(read.filesOf(attId)).thenReturn(List.of(jsonFile));
         assertThat(panels.downloadableFiles(attId)).containsExactly(jsonFile);
+        assertThat(panels.downloadableFilesByAttachment(null)).isEmpty();
+        assertThat(panels.downloadableFilesByAttachment(List.of())).isEmpty();
+        when(read.filesOfAll(List.of(attId))).thenReturn(Map.of(attId, List.of(jsonFile)));
+        assertThat(panels.downloadableFilesByAttachment(List.of(attId))).containsEntry(attId, List.of(jsonFile));
 
         // Empty bundle with configured store -> UNAVAILABLE
         when(read.filesOf(attId)).thenReturn(List.of());
