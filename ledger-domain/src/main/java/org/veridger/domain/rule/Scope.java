@@ -24,8 +24,8 @@ public enum Scope implements Token {
     CRITERION_UPDATE("criterion_update", TASK),
     DELIVERABLE_ADD("deliverable_create", DELIVERABLE),
     DELIVERABLE_EDIT("deliverable_update", DELIVERABLE),
-    VERSION_CREATE("version_create", ISSUE),
-    VERSION_UPDATE("version_update", ISSUE),
+    MILESTONE_CREATE("milestone_create", ISSUE),
+    MILESTONE_UPDATE("milestone_update", ISSUE),
     VERIFY("verify");
 
     private final String token;

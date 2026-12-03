@@ -78,6 +78,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "field.symptom", required = false) String symptom,
             @McpToolParam(description = "field.root_cause", required = false) String root_cause,
             @McpToolParam(description = "field.owner_actor_id", required = false) String owner_actor_id,
+            @McpToolParam(description = "param.save_milestone", required = false) String milestone,
             @McpToolParam(description = "param.issue_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.reason", required = true) String reason,
@@ -86,7 +87,7 @@ public class WriteTools implements ToolAdapter {
         return WriteOutputs.saved(save.save(_hostAttestation,
                 new SaveCommand(operationKey, HistoryEntity.ISSUE.token(), id, expected_version,
                         FieldsInput.issue(project_id, title, category, severity, symptom, root_cause, owner_actor_id),
-                        reason)));
+                        reason, milestone)));
     }
 
     @McpTool(name = "ledger_spec_save", description = "tool.ledger_spec_save", generateOutputSchema = true)
@@ -100,6 +101,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "field.owner_actor_id", required = false) String owner_actor_id,
             @McpToolParam(description = "field.origin_ref", required = false) String origin_ref,
             @McpToolParam(description = "field.origin_quote", required = false) String origin_quote,
+            @McpToolParam(description = "param.save_milestone", required = false) String milestone,
             @McpToolParam(description = "param.spec_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.reason", required = true) String reason,
@@ -109,7 +111,7 @@ public class WriteTools implements ToolAdapter {
                 new SaveCommand(operationKey, HistoryEntity.SPEC.token(), id, expected_version,
                         FieldsInput.spec(project_id, parent_id, title, summary, acceptance_criteria, priority,
                                 owner_actor_id, origin_ref, origin_quote),
-                        reason)));
+                        reason, milestone)));
     }
 
     @McpTool(name = "ledger_task_save", description = "tool.ledger_task_save", generateOutputSchema = true)
@@ -121,6 +123,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "field.owner_actor_id", required = false) String owner_actor_id,
             @McpToolParam(description = "field.origin_ref", required = false) String origin_ref,
             @McpToolParam(description = "field.origin_quote", required = false) String origin_quote,
+            @McpToolParam(description = "param.save_milestone", required = false) String milestone,
             @McpToolParam(description = "param.task_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.reason", required = true) String reason,
@@ -130,14 +133,14 @@ public class WriteTools implements ToolAdapter {
                 new SaveCommand(operationKey, HistoryEntity.TASK.token(), id, expected_version,
                         FieldsInput.task(project_id, title, purpose, success_condition, owner_actor_id, origin_ref,
                                 origin_quote),
-                        reason)));
+                        reason, milestone)));
     }
 
     @McpTool(name = "ledger_criterion_save", description = "tool.ledger_criterion_save", generateOutputSchema = true)
     public WriteOutputs.Saved saveCriterion(
             @McpToolParam(description = "field.project_id", required = false) String project_id,
             @McpToolParam(description = "param.criterion_save_id", required = true) String id,
-            @McpToolParam(description = "field.milestone_name", required = false) String milestone_name,
+            @McpToolParam(description = "field.milestone", required = false) String milestone,
             @McpToolParam(description = "field.goal_label", required = false) String goal_label,
             @McpToolParam(description = "field.code", required = false) String code,
             @McpToolParam(description = "field.criterion_text", required = false) String criterion_text,
@@ -147,7 +150,7 @@ public class WriteTools implements ToolAdapter {
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.saved(save.save(_hostAttestation,
                 new SaveCommand(operationKey, HistoryEntity.CRITERION.token(), id, expected_version,
-                        FieldsInput.criterion(project_id, milestone_name, goal_label, code, criterion_text), reason)));
+                        FieldsInput.criterion(project_id, milestone, goal_label, code, criterion_text), reason)));
     }
 
     @McpTool(name = "ledger_transition", description = "tool.ledger_transition", generateOutputSchema = true)

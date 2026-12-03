@@ -175,8 +175,11 @@ class GateTest {
                         s.create("spec", null, s.specFields("g")))),
                 new Op("save task", Scope.TASK_CREATE, s -> a -> s.bean(SaveService.class).save(a,
                         s.create("task", null, s.taskFields("g")))),
-                new Op("save criterion", Scope.CRITERION_CREATE, s -> a -> s.bean(SaveService.class).save(a,
-                        s.create("criterion", s.criterionId("G"), s.criterionFields("r", "c")))),
+                new Op("save criterion", Scope.CRITERION_CREATE, s -> {
+                    s.ensureMilestone("r");
+                    return a -> s.bean(SaveService.class).save(a,
+                            s.create("criterion", s.criterionId("G"), s.criterionFields("r", "c")));
+                }),
                 new Op("edit issue", Scope.ISSUE_UPDATE, s -> {
                     SaveResult issue = s.newIssue("before");
                     return a -> s.bean(SaveService.class).save(a,
@@ -467,7 +470,7 @@ class GateTest {
                 .isEqualTo(2);
         var grants = service.live(actor);
         assertThat(grants).extracting(SessionGrant::scope).containsExactlyInAnyOrder(Scope.ISSUE_UPDATE,
-                Scope.VERSION_CREATE, Scope.VERSION_UPDATE);
+                Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE);
         assertThat(grants).allMatch(grant -> grant.expiresAt() == null);
         Expect.failure(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("forbidden"))),
                 TrustCode.SESSION_NOT_GRANTED);

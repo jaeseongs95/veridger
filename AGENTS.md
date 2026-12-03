@@ -2,8 +2,8 @@
 
 ## 장부에 작업 등록
 
-- 대상 버전이 정해진 명세·이슈·작업·출시 기준은 등록할 때 버전을 연결한다. `ledger_projects`의 `include_versions=true`로 정확한 버전명을 확인하고 `ledger_batch`의 `save`에 `project_version`을 지정한다.
-- 버전 등록과 기존 항목 연결에는 `ledger_batch`의 `op=project_version`을 사용한다. 릴리스 후보를 확정하기 전에는 장부의 예정 버전과 공개 릴리스 태그를 구분한다.
+- 대상 마일스톤이 정해진 명세·이슈·작업·출시 기준은 등록할 때 마일스톤을 연결한다. `ledger_projects`의 `include_milestones=true`로 활성 마일스톤명을 확인하고 `ledger_*_save` 또는 `ledger_batch`의 `save`에 `milestone`을 지정한다.
+- 마일스톤 등록과 기존 항목 연결에는 `ledger_batch`의 `op=milestone`을 사용한다. 릴리스 후보를 확정하기 전에는 장부의 예정 마일스톤과 공개 릴리스 태그를 구분한다.
 
 ## 브랜치와 개발
 

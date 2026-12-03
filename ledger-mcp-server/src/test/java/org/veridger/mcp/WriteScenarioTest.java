@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.BatchResults;
@@ -65,6 +66,7 @@ class WriteScenarioTest {
         this.spec = scenario.specId(1);
         this.task = scenario.taskId(1);
         this.criterion = scenario.criterionId("M1-A");
+        scenario.bean(MilestoneService.class).add(scenario.projectId(), "M1", null);
         this.secondIssue = scenario.issueId(2);
         this.operationKey = UUID.randomUUID().toString();
         this.authorAttachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);

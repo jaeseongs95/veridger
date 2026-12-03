@@ -21,7 +21,7 @@
       <div class="filter-grid">
         <div class="filter-field">
           <label for="project" th:text="#{common.project}">Project</label>
-          <select id="project" name="project" data-version-source>
+          <select id="project" name="project" data-milestone-source>
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
                     th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
                     selected>Project</option>
@@ -29,7 +29,7 @@
                     th:text="${p.displayName()}">Project</option>
           </select>
         </div>
-        <div th:replace="~{fragments :: versionFilter(${choice.selected()}, ${filter.projectVersion()})}"></div>
+        <div th:replace="~{fragments :: milestoneFilter(${choice.selected()}, ${filter.milestone()})}"></div>
         <div class="filter-field">
           <label for="status" th:text="#{common.status}">Status</label>
           <select id="status" name="status">
@@ -90,7 +90,7 @@
           <tr>
             <th scope="col" th:text="#{col.id}">ID</th>
             <th scope="col" th:text="#{col.title}">Title</th>
-            <th scope="col" class="version-col" th:text="#{versions.column}">Version</th>
+            <th scope="col" class="version-col" th:text="#{milestones.column}">Milestone</th>
             <th scope="col" th:text="#{common.status}">Status</th>
             <th scope="col" th:text="#{common.severity}">Severity</th>
             <th scope="col" th:text="#{common.category}">Category</th>
@@ -103,7 +103,7 @@
           <tr th:each="i : ${page.items()}">
             <td class="cell-id"><a th:href="@{/issues/{id}(id=${i.id()})}" th:text="${i.id()}">ID</a></td>
             <td class="cell-title" th:text="${i.title()}">Title</td>
-            <td th:replace="~{fragments :: versionCell(${i.projectVersions()}, '/issues', ${choice.selected()})}"></td>
+            <td th:replace="~{fragments :: milestoneCell(${i.milestones()}, '/issues', ${choice.selected()})}"></td>
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${i.status()}" th:text="${@labels.issueStatus(i.status())}">Open</span></td>
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${i.severity()}" th:attr="title=${i.severity()}" th:text="${@labels.codeName('ISSUE_SEVERITY', i.severity())}">P1</span></td>
             <td class="cell-nowrap" th:attr="title=${i.category()}" th:text="${@labels.codeName('ISSUE_CATEGORY', i.category())}">ARC</td>

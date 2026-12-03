@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /**
@@ -24,6 +25,7 @@ public record Seed(String project, String issue, long issueHistoryId, String spe
         WriteOutputs.Saved task = session.ok("ledger_task_save",
                 Calls.TaskSave.create(project, "seed task", Scenario.AUTHOR),
                 WriteOutputs.Saved.class);
+        scenario.bean(MilestoneService.class).add(project, "M1", null);
         String criterionId = scenario.criterionId("SEED-01");
         WriteOutputs.Saved criterion = session.ok("ledger_criterion_save",
                 Calls.CriterionSave.create(project, criterionId, "M1", "C01", Scenario.AUTHOR),

@@ -89,7 +89,7 @@
                 <div class="project-links-list">
               <a class="button secondary btn-sm" th:href="@{/(project=${p.id()})}" th:text="#{nav.overview}">Overview</a>
               <a class="button secondary btn-sm" th:href="@{/issues(project=${p.id()})}" th:text="#{nav.issues}">Issues</a>
-              <a class="button secondary btn-sm" th:href="@{/projects/versions(project=${p.id()})}" th:text="#{versions.title}">Project versions</a>
+              <a class="button secondary btn-sm" th:href="@{/milestones(project=${p.id()})}" th:text="#{nav.milestones}">Milestones</a>
               <a class="button secondary btn-sm" th:href="@{/specs(project=${p.id()})}" th:text="#{nav.specs}">Specs</a>
               <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
               <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>

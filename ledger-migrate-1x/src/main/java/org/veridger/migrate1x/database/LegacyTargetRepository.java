@@ -70,6 +70,8 @@ public class LegacyTargetRepository {
         names.add("spec");
         names.add("issue_spec");
         names.add("spec_task");
+        names.add("milestone");
+        names.add("milestone_item");
         names.add("session_key");
         names.add("session_token");
         return List.copyOf(names);
@@ -167,6 +169,29 @@ public class LegacyTargetRepository {
         for (String statement : HistoryProjectIdFill.statements()) {
             jdbc.sql(statement).update();
         }
+    }
+
+    /**
+     * Materialises {@code milestone} rows for imported {@code milestone_criterion} rows and links their derived
+     * {@code milestone_id} foreign key (matching {@code V32__unify_milestones.sql}).
+     */
+    public void fillImportedMilestones() {
+        jdbc.sql("""
+                INSERT INTO milestone (id, project_id, name, description, status)
+                SELECT DISTINCT 'ms:' || c.project_id || ':' || c.milestone_name,
+                       c.project_id, c.milestone_name, NULL, 'ACTIVE'
+                FROM milestone_criterion c
+                WHERE NOT EXISTS (
+                  SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.name = c.milestone_name
+                )
+                """).update();
+        jdbc.sql("""
+                UPDATE milestone_criterion SET milestone_id = (
+                  SELECT m.id FROM milestone m
+                  WHERE m.project_id = milestone_criterion.project_id
+                    AND m.name = milestone_criterion.milestone_name
+                ) WHERE milestone_id IS NULL
+                """).update();
     }
 
     /** Calls the consumer with every row of the table, one row at a time, in no particular order. */

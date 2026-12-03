@@ -208,30 +208,33 @@ class AdminUiRedesignTest {
         String remaining = seeds.criterion(project, "2", "Current plan", "CURRENT-1");
         String otherTarget = seeds.criterion(other, "1", milestone, "OTHER-1");
         Browser browser = Browser.signedIn(mvc);
-        String csrf = browser.csrfOf("/criteria?project=" + project.project());
-        var archive = Form.of("project", project.project(), "milestone", milestone, "archive", "true");
-        browser.perform(browser.form("/criteria/milestone/archive", archive, csrf))
-                .andExpect(redirectedUrl("/criteria?project=" + project.project()));
-        browser.perform(browser.form("/criteria/milestone/archive", archive, csrf))
+        String csrf = browser.csrfOf("/milestones?project=" + project.project());
+        var archive = Form.of("project", project.project(), "name", milestone, "status", "ARCHIVED", "tab", "ACTIVE");
+        browser.perform(browser.form("/milestones/status", archive, csrf))
+                .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
+        browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
                 .contains(remaining, "1 shown · 1 matching").doesNotContain(target);
         assertThat(browser.perform(browser.get("/criteria").param("project", project.project()).param("archived", "true"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .contains(target, "Restore milestone").doesNotContain(remaining);
+                .contains(target).doesNotContain(remaining);
+        assertThat(browser.perform(browser.get("/milestones").param("project", project.project()).param("status", "ARCHIVED"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .contains(milestone, "Activate");
         assertThat(browser.perform(browser.get("/criteria").param("project", other.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(otherTarget);
         browser.perform(browser.get("/criteria/detail").param("id", target)).andExpect(status().isOk());
         assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entityId", target))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target);
-        var restore = Form.of("project", project.project(), "milestone", milestone, "archive", "false");
-        browser.perform(browser.form("/criteria/milestone/archive", restore, csrf))
-                .andExpect(redirectedUrl("/criteria?project=" + project.project() + "&archived=true"));
+        var restore = Form.of("project", project.project(), "name", milestone, "status", "ACTIVE", "tab", "ARCHIVED");
+        browser.perform(browser.form("/milestones/status", restore, csrf))
+                .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ARCHIVED"));
         assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target, remaining);
-        var missing = Form.of("project", project.project(), "milestone", "missing", "archive", "true");
-        browser.perform(browser.form("/criteria/milestone/archive", missing, csrf)).andExpect(status().isNotFound());
+        var missing = Form.of("project", project.project(), "name", "missing", "status", "ARCHIVED", "tab", "ACTIVE");
+        browser.perform(browser.form("/milestones/status", missing, csrf)).andExpect(status().isNotFound());
     }
 
     @Test
@@ -398,6 +401,7 @@ class AdminUiRedesignTest {
         grants.grant(new GrantCommand(REVIEWER, project.project(), List.of("verify"), null, null), TestOwners.OWNER);
         String issueId = seeds.issue(project, "Linked gate issue");
         String taskId = seeds.task(project, "Linked gate task");
+        seeds.milestone(project, "v4.3.0");
         String oddCriterionId = project.code() + "-C/a#b?c:1";
         saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion", oddCriterionId, 0L,
                 new FieldsInput(Patch.set(project.project()), null, null, null, null, null, null, null, null, null,
@@ -429,7 +433,7 @@ class AdminUiRedesignTest {
                 .contains("<progress class=\"gate-progress\" value=\"1\" max=\"2\"")
                 .contains("1 / 2 met (50%)")
                 .contains("1 planned")
-                .contains("<select id=\"milestone\" name=\"milestone\">")
+                .contains("<select id=\"project-milestone\" name=\"milestone\"")
                 .contains("UX Polish")
                 .contains("Issue 1")
                 .contains("Task 1")

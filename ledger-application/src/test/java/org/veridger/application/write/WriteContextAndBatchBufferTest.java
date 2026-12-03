@@ -23,7 +23,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.application.write.WriteResult.LinkResult;
-import org.veridger.application.write.WriteResult.ProjectVersionResult;
+import org.veridger.application.write.WriteResult.MilestoneResult;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -288,7 +288,7 @@ class WriteContextAndBatchBufferTest {
             OperationKey kLink = reserveReceipt(receipts, author, ReceiptOperation.LINK, LinkResult.class);
             OperationKey kCorrect = reserveReceipt(receipts, author, ReceiptOperation.CORRECT, CorrectResult.class);
             OperationKey kVersion = reserveReceipt(receipts, author, ReceiptOperation.BATCH,
-                    ProjectVersionResult.class);
+                    MilestoneResult.class);
 
             SaveResult replayedSave = new SaveResult(WriteStatus.COMMITTED, "issue", issue.id(), 1L,
                     issue.historyId(), Scenario.AUTHOR, Channel.AUTHOR.login());
@@ -308,7 +308,7 @@ class WriteContextAndBatchBufferTest {
                     true, h5, Scenario.AUTHOR, Channel.AUTHOR.login()));
             buffer.recordPendingReceipt(kCorrect, author, new CorrectResult(WriteStatus.COMMITTED, issue.historyId(),
                     h8, Scenario.AUTHOR, Channel.AUTHOR.login()));
-            buffer.recordPendingReceipt(kVersion, author, new ProjectVersionResult(s.projectId(), "v-1", "1.0.0",
+            buffer.recordPendingReceipt(kVersion, author, new MilestoneResult(s.projectId(), "v-1", "1.0.0",
                     true, 0, 0, Scenario.AUTHOR, Scenario.REASON));
             // Positive non-placeholder historyId passed directly through resolve()
             OperationKey kPositive = reserveReceipt(receipts, author, ReceiptOperation.SAVE, SaveResult.class);
@@ -345,7 +345,7 @@ class WriteContextAndBatchBufferTest {
                 r -> assertThat(r.historyId()).isPositive());
         assertThat(flushed.get(7)).isInstanceOfSatisfying(CorrectResult.class,
                 r -> assertThat(r.historyId()).isPositive());
-        assertThat(flushed.get(8)).isInstanceOfSatisfying(ProjectVersionResult.class,
+        assertThat(flushed.get(8)).isInstanceOfSatisfying(MilestoneResult.class,
                 r -> assertThat(r.name()).isEqualTo("1.0.0"));
         assertThat(flushed.get(9)).isInstanceOfSatisfying(SaveResult.class,
                 r -> assertThat(r.historyId()).isEqualTo(issue.historyId()));

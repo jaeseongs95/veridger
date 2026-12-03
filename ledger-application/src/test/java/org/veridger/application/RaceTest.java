@@ -499,6 +499,7 @@ class RaceTest {
     @DisplayName("R2-BLOCKING-3: record_deliverable on a spec or task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void r2Blocking3_recordDeliverableWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
+        s.bean(org.veridger.application.admin.MilestoneService.class).add(p2, "m1", null);
         String mover = s.actorWith("spec", "task");
         s.grant(mover, p2, "spec", "task");
         String p1Only = s.actorWith("deliverable", "spec", "task");
@@ -557,6 +558,7 @@ class RaceTest {
     @DisplayName("R3-F1: save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void r3F1_saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
+        s.bean(org.veridger.application.admin.MilestoneService.class).add(p2, "m1", null);
         String mover = s.actorWith("spec", "task");
         s.grant(mover, p2, "spec", "task");
         String p1Only = s.actorWith("spec", "task");

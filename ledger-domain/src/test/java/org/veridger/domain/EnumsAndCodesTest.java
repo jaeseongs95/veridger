@@ -22,6 +22,7 @@ import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LinkKind;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -50,7 +51,11 @@ class EnumsAndCodesTest {
         assertThat(Scope.assignable()).extracting(Scope::token).containsExactly(
                 "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
                 "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
-                "version_create", "version_update", "verify");
+                "milestone_create", "milestone_update", "verify");
+        assertThat(names(MilestoneStatus.class)).containsExactlyInAnyOrder("ACTIVE", "CLOSED", "ARCHIVED");
+        assertThat(MilestoneStatus.ACTIVE.acceptsWork()).isTrue();
+        assertThat(MilestoneStatus.CLOSED.acceptsWork()).isFalse();
+        assertThat(MilestoneStatus.ARCHIVED.acceptsWork()).isFalse();
         assertThat(names(Channel.class)).containsExactlyInAnyOrder("AUTHOR", "REVIEWER", "ADMIN");
         assertThat(Tokens.allowed(CheckResult.values())).containsExactly("passed", "failed", "cancelled");
         assertThat(Tokens.allowed(DeliverableTarget.values())).containsExactly("issue", "spec", "task");

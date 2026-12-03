@@ -12,16 +12,16 @@
 | 도구 | 채널 | 내용 |
 |---|---|---|
 | `ledger_whoami` | author | 호출자 신원을 확인하고 유효한 프로젝트 부여를 조회합니다(읽기 전용) |
-| `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
-| `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`) |
-| `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
-| `ledger_criterion_save` | author | 마일스톤 기준을 만들거나 수정합니다(`project_id`, `id`, `milestone_name`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`) |
+| `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
+| `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone`, `id`, `expected_version`, `reason`) |
+| `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
+| `ledger_criterion_save` | author | 마일스톤 기준을 만들거나 수정합니다(`project_id`, `id`, `milestone`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone`은 기존 `ACTIVE` 마일스톤 이름이어야 합니다 |
 | `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_link` | author | 이슈, 명세, 작업, 기준을 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
 | `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다 |
-| `ledger_batch` | author | 프로젝트 버전 변경을 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 줍니다 |
+| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)을 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 줍니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다 |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 
@@ -45,15 +45,15 @@
 | `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 기준, 최근 이력을 보여 줍니다 |
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다 |
 | `ledger_criterion` | 마일스톤 기준 하나와 마일스톤, 목표 라벨, 코드, 기준 문장, 상태, 연결된 작업·이슈·명세와 최근 변경 5건(`recent_changes`)을 보여 줍니다 |
-| `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 연산, 작성자, 기간으로 오래된 것부터(이력 ID 오름차순) 조회합니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>|<number>`) `project`나 `entity`로 찾습니다 |
-| `ledger_search` | 키워드 또는 `project`와 `project_version`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
-| `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 관련 버전(`project_version`)으로 거릅니다 |
-| `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `project_version`으로 거릅니다 |
-| `ledger_tasks` | 작업을 상태, 담당, 주의 종류, `project_version`으로 거릅니다 |
-| `ledger_criteria` | 출시 기준을 상태, `milestone_name`, `project_version`으로 거릅니다 |
-| `ledger_attention` | 조치가 필요한 항목입니다: `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED` |
-| `ledger_stats` | 한 프로젝트 또는 전체의 상태별, 심각도별 건수입니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다 |
-| `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `title`은 설명, `display_name`은 현재 표시명입니다. `include_versions=true`로 버전명을 조회합니다 |
+| `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께), 연산, 작성자, 기간으로 오래된 것부터(이력 ID 오름차순) 조회합니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>|<number>`) `project`나 `entity`로 찾습니다 |
+| `ledger_search` | 키워드 또는 `project`와 `milestone`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
+| `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 마일스톤(`milestone`)으로 거릅니다 |
+| `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `milestone`으로 거릅니다 |
+| `ledger_tasks` | 작업을 상태, 담당, 주의 종류, `milestone`으로 거릅니다 |
+| `ledger_criteria` | 출시 기준을 상태 또는 `milestone`으로 거릅니다 |
+| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED` |
+| `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다 |
+| `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `title`은 설명, `display_name`은 현재 표시명입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함) |
 | `ledger_codes` | 공통코드입니다. 폐기한 코드는 `include_inactive`를 주면 포함됩니다 |
 
 목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.
@@ -67,21 +67,25 @@
 같은 사유로 여러 건을 변경할 때는 `ledger_batch`의 `default_reason`을 한 번만 지정하세요. 각 항목에서
 `reason`으로 덮어쓸 수 있습니다. MCP로 받는 첨부 원문은 `artifact_download_chunk`에 필요한 바이트 범위를 지정하고 `["data","size","totalBytes"]`를 선택합니다(`data`는 Base64 페이지). `artifact_read`는 파일 내용을 돌려주지 않고 계획과 `downloadTicket`만 돌려줍니다.
 
-`ledger_batch`의 `op=project_version`에서 버전 등록에는 `version_create`, 이름·설명 수정에는 `version_update` 권한이 필요합니다.
-기존 항목을 연결하거나 해제할 때는 유형별로 `link_items` 또는 `unlink_items`를 지정하세요.
+`ledger_batch`의 `op=milestone`에서 마일스톤 등록에는 `milestone_create`, 이름·설명 수정에는 `milestone_update` 권한이 필요합니다.
+마일스톤 종료·보관·복원은 관리 웹의 소유자 전용 기능입니다. 기존 항목을 연결하거나 해제할 때는 유형별(`issue`, `spec`, `task`)로 `link_items` 또는 `unlink_items`를 지정하세요.
 
 ```json
-{"op":"project_version","project_id":"studio","name":"Review 2","link_items":{"spec":["STUDIO-S-0001"],"task":["STUDIO-T-0001"]}}
+{"op":"milestone","project_id":"studio","name":"Review 2","link_items":{"spec":["STUDIO-S-0001"],"task":["STUDIO-T-0001"]}}
 ```
 
-`create=true`로 버전을 등록하고, `original_name`을 지정해 이름을 바꿉니다. 연결과 해제는 각각 같은 프로젝트의
-항목 ID를 최대 200개까지 받습니다. 항목 연결·해제에는 유형별로 `issue_update`, `spec_update`, `task_update`, `criterion_update` 권한이 필요합니다.
-기존 `link_issue_ids`와 `unlink_issue_ids`도 사용할 수 있습니다. 사유는 작업의 `reason` 또는 배치의 `default_reason`으로
-지정하세요. 새 항목을 바로 연결할 때는 `op=save`에 `project_version`을 지정합니다.
+`create=true`로 마일스톤을 등록하고, `original_name`을 지정해 이름을 바꿉니다. 연결과 해제는 각각 같은 프로젝트의
+항목 ID를 최대 200개까지 받습니다. 항목 연결·해제에는 유형별로 `issue_update`, `spec_update`, `task_update` 권한과
+`ACTIVE` 상태의 마일스톤이 필요합니다(`CLOSED`·`ARCHIVED` 마일스톤은 `MILESTONE_NOT_ACTIVE`로 거절됩니다). 사유는 작업의 `reason`
+또는 배치의 `default_reason`으로 지정하세요. 새 항목을 만들며 바로 `ACTIVE` 마일스톤에 연결할 때는 `ledger_issue_save`,
+`ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`을 지정합니다. 출시 기준은
+`ledger_criterion_save`의 `milestone`으로 하나의 마일스톤에 속합니다.
 
-버전명은 `ledger_projects(project=..., include_versions=true)`에서 조회합니다. 여러 항목 유형을 한 번에 보려면
-`ledger_search`에 `project`와 `project_version`을 지정하세요. 유형별 조건이 필요하면 해당 목록 도구를 사용합니다.
-ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 버전을 함께 확인할 수 있습니다.
+활성 마일스톤 목록과 미완료 항목·기준 준비 현황 요약은 `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
+(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 마일스톤도 함께 조회). 준비 현황과 차단 요인(`CRITERION_NOT_MET`,
+`CRITERION_COMPLETED_NOT_VERIFIED`)은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
+여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. ID를 알고 있으면
+`ledger_get(include_details=true)`에서 연결된 마일스톤(`milestones`, 출시 기준은 `milestone`)을 함께 확인할 수 있습니다.
 장부 항목 두 개 사이의 관계는 `ledger_link`로 관리합니다.
 
 ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록은 `ledger_attention`, 집계는 `ledger_stats`를 사용합니다.
@@ -113,25 +117,25 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ## 프로젝트 권한
 
-권한은 현재 호스트 세션과 프로젝트에 적용합니다. 생성과 수정에는 각각 권한을 부여합니다. 프로젝트 설정, 마일스톤 보관·복원, 세션 권한 부여와 회수는 소유자 관리 기능입니다.
+권한은 현재 호스트 세션과 프로젝트에 적용합니다. 생성과 수정에는 각각 권한을 부여합니다. 프로젝트 설정, 마일스톤 종료·보관·복원, 세션 권한 부여와 회수는 소유자 관리 기능입니다.
 
 | 권한 | 허용되는 작업 |
 |---|---|
 | `issue_create` | `ledger_issue_save`로 새 이슈를 등록합니다. |
-| `issue_update` | 이슈 내용·작성자 상태를 바꾸고, 관찰 사례를 추가하거나 작업·다른 이슈·버전 연결을 관리합니다. |
+| `issue_update` | 이슈 내용·작성자 상태를 바꾸고, 관찰 사례를 추가하거나 작업·다른 이슈·마일스톤 연결을 관리합니다. |
 | `spec_create` | `ledger_spec_save`로 새 명세를 등록합니다. |
-| `spec_update` | 명세 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·작업·버전 연결을 관리합니다. |
+| `spec_update` | 명세 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·작업·마일스톤 연결을 관리합니다. |
 | `task_create` | `ledger_task_save`로 새 작업을 등록합니다. |
-| `task_update` | 작업 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 작성자 완료 보고를 철회하거나 버전 연결을 관리합니다. |
+| `task_update` | 작업 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 작성자 완료 보고를 철회하거나 마일스톤 연결을 관리합니다. |
 | `criterion_create` | `ledger_criterion_save`로 새 마일스톤 출시 기준을 등록합니다. |
-| `criterion_update` | 출시 기준 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·명세·작업·버전 연결을 관리합니다. |
+| `criterion_update` | 출시 기준 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·명세·작업 연결을 관리합니다. |
 | `deliverable_create` | 새 산출물을 등록합니다. 등록과 함께 `mark_done=true`로 이슈 해결이나 명세·작업 완료를 보고할 수 있습니다. |
 | `deliverable_update` | 기존 산출물의 점검 정보나 감사 이력을 정정합니다. 대상의 상태는 유지됩니다. |
-| `version_create` | 일괄 요청의 `project_version` 연산으로 새 버전을 등록합니다. |
-| `version_update` | 프로젝트 버전의 이름과 설명을 바꿉니다. |
+| `milestone_create` | 일괄 요청의 `milestone` 연산으로 새 마일스톤을 등록합니다. |
+| `milestone_update` | 마일스톤의 이름과 설명을 바꿉니다. |
 | `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. |
 
-프로젝트가 다른 두 항목을 연결할 때는 관계에 해당하는 수정 권한을 양쪽 프로젝트에서 확인합니다. 항목을 옮길 때도 해당 유형의 수정 권한을 양쪽에서 확인합니다. 이슈 병합은 양쪽의 `issue_update`가 필요하며, 원본이 검증 상태이면 판정 철회에 원본 프로젝트의 `verify`도 필요합니다. 기존 항목을 버전에 연결할 때는 해당 항목의 수정 권한을 확인합니다. 일괄 요청의 개별 연산에도 같은 규칙이 적용됩니다.
+프로젝트가 다른 두 항목을 연결할 때는 관계에 해당하는 수정 권한을 양쪽 프로젝트에서 확인합니다. 항목을 옮길 때도 해당 유형의 수정 권한을 양쪽에서 확인합니다. 이슈 병합은 양쪽의 `issue_update`가 필요하며, 원본이 검증 상태이면 판정 철회에 원본 프로젝트의 `verify`도 필요합니다. 기존 항목을 마일스톤에 연결할 때는 해당 항목의 수정 권한을 확인합니다. 일괄 요청의 개별 연산에도 같은 규칙이 적용됩니다.
 
 | 검수 상황 | 도구와 필요한 권한 |
 |---|---|
@@ -179,6 +183,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |
+| `MILESTONE_NOT_ACTIVE` | `ACTIVE` 상태의 마일스톤을 지정하거나, 항목 등록·연결 전에 소유자가 관리 웹에서 `CLOSED`·`ARCHIVED` 마일스톤을 복원하도록 요청합니다. |
 
 ## 첨부
 

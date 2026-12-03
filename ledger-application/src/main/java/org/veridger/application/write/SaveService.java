@@ -2,14 +2,15 @@
 
 package org.veridger.application.write;
 
+import java.util.Objects;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TextRule;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Create or edit an issue, specification, task, or milestone criterion through the author channel. */
 @Service
@@ -26,12 +27,12 @@ public class SaveService {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 
-    public SaveResult createForVersion(OwnerIdentity owner, SaveCommand command) {
+    public SaveResult createForMilestone(OwnerIdentity owner, SaveCommand command, String milestoneName) {
         if (!command.isCreate()) {
-            throw ValidationException.invalid("project_version", ValidationReason.EXISTS_ONLY_FOR, "create");
+            throw ValidationException.invalid("milestone", ValidationReason.EXISTS_ONLY_FOR, "create");
         }
-        TextRule.PROJECT_VERSION_NAME.required(command.projectVersion());
-        java.util.Objects.requireNonNull(owner);
+        TextRule.MILESTONE_NAME.required(milestoneName);
+        Objects.requireNonNull(owner);
         return operation.runAsOwner(command);
     }
 }

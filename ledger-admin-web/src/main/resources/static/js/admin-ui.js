@@ -426,12 +426,6 @@ function initializeAdminPage() {
       if (error) { error.hidden = true; }
     }
 
-    if (modalId === "modal-milestone-archive") {
-      setField("milestone-action-milestone", trigger.dataset.milestone);
-      setField("milestone-action-archive", trigger.dataset.archive);
-      setText("milestone-action-name", trigger.dataset.milestone);
-    }
-
     if (modalId === "modal-session-alias") {
       setField("session-alias-author", trigger.dataset.author);
       setField("session-alias-name", trigger.dataset.alias);
@@ -882,10 +876,10 @@ function initializeAdminPage() {
     });
     cell.replaceChildren(btn);
   });
-  document.querySelectorAll("select[data-version-source]").forEach(initializeVersionFilter);
+  document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
 }
 
-function initializeVersionFilter(source) {
+function initializeMilestoneFilter(source) {
   const select = source.form?.querySelector("select[data-options-url]");
   if (!select) return;
 
@@ -901,7 +895,7 @@ function initializeVersionFilter(source) {
       const url = new URL(select.dataset.optionsUrl, window.location.href);
       url.searchParams.set("project", source.value);
       const response = await fetch(url, {cache: "no-store", headers: {Accept: "application/json"}});
-      if (!response.ok) throw new Error("Version choices request failed");
+      if (!response.ok) throw new Error("Milestone choices request failed");
       const names = await response.json();
       if (revision !== request) return;
       select.append(...names.map((name) => new Option(name, name)));

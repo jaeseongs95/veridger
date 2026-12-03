@@ -27,7 +27,7 @@ public final class Calls {
     public record Fields(String projectId, String parentId, String title, String category, String severity,
             String symptom, String rootCause, String summary, String acceptanceCriteria, String priority,
             String ownerActorId, String purpose, String successCondition, String originRef, String originQuote,
-            String milestoneName, String goalLabel, String code, String criterionText) {
+            String milestone, String goalLabel, String code, String criterionText) {
 
         public static Fields issue(String projectId, String title) {
             return new Fields(projectId, null, title, "ARC", "P2", "symptom of " + title, "cause of " + title,
@@ -44,9 +44,9 @@ public final class Calls {
                     "purpose of " + title, "success of " + title, null, null, null, null, null, null);
         }
 
-        public static Fields criterion(String projectId, String milestoneName, String code) {
+        public static Fields criterion(String projectId, String milestone, String code) {
             return new Fields(projectId, null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, milestoneName, null, code, "criterion " + code);
+                    null, null, milestone, null, code, "criterion " + code);
         }
 
         public static Fields titled(String title) {
@@ -136,14 +136,14 @@ public final class Calls {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record CriterionSave(String projectId, String id, String milestoneName, String goalLabel, String code,
+    public record CriterionSave(String projectId, String id, String milestone, String goalLabel, String code,
             String criterionText, Long expectedVersion, String reason,
             @JsonProperty("operationKey") String operationKey,
             @JsonProperty("_hostAttestation") String hostAttestation) {
 
-        public static CriterionSave create(String projectId, String id, String milestoneName, String code,
+        public static CriterionSave create(String projectId, String id, String milestone, String code,
                 String author) {
-            return new CriterionSave(projectId, id, milestoneName, null, code, "criterion " + code, null,
+            return new CriterionSave(projectId, id, milestone, null, code, "criterion " + code, null,
                     Scenario.REASON, freshKey(), author);
         }
 

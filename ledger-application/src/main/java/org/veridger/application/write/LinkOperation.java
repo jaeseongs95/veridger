@@ -17,11 +17,15 @@ import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
+import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueRelation;
@@ -60,18 +64,32 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final Rows rows;
     private final CommonCodeRepository codes;
     private final LinkRepository links;
+    private final MilestoneRepository milestones;
     private final HistoryRepository historyRows;
     private final HistoryWriter history;
 
     public LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
-            LinkRepository links, HistoryRepository historyRows, HistoryWriter history) {
+            LinkRepository links, MilestoneRepository milestones, HistoryRepository historyRows,
+            HistoryWriter history) {
         super(gate, receipts, ReceiptOperation.LINK, LinkResult.class);
         this.gate = gate;
         this.rows = rows;
         this.codes = codes;
         this.links = links;
+        this.milestones = milestones;
         this.historyRows = historyRows;
         this.history = history;
+    }
+
+    private void requireActiveCriterionMilestone(Criterion row) {
+        MilestoneRepository.Stored stored = (row.milestoneId() != null
+                ? milestones.findById(row.projectId().value(), row.milestoneId())
+                : milestones.find(row.projectId().value(), row.milestone()))
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestone())));
+        if (!stored.status().acceptsWork()) {
+            throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                    List.of(stored.name(), stored.status().name()));
+        }
     }
 
     private LinkKind knownKind(String token) {
@@ -220,6 +238,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
                 ctx.authorize(gate, List.of(new Target(taskProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
+                if (!remove) {
+                    requireActiveCriterionMilestone(rows.criterion(criterion));
+                }
                 yield new PreparedLink(CriterionLink.toTask(criterion, task, author), criterionProject);
             }
             case CRITERION_ISSUE -> {
@@ -230,6 +251,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
                 ctx.authorize(gate, List.of(new Target(issueProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
+                if (!remove) {
+                    requireActiveCriterionMilestone(rows.criterion(criterion));
+                }
                 yield new PreparedLink(CriterionLink.toIssue(criterion, issue, author), criterionProject);
             }
             case CRITERION_SPEC -> {
@@ -239,6 +263,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
                 ctx.authorize(gate, List.of(new Target(specProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
+                if (!remove) {
+                    requireActiveCriterionMilestone(rows.criterion(criterion));
+                }
                 yield new PreparedLink(CriterionLink.toSpec(criterion, spec, author), criterionProject);
             }
             case RELATION -> {

@@ -22,7 +22,7 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.RecordCase.class, name = "record_case"),
     @JsonSubTypes.Type(value = BatchOpInput.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOpInput.Correct.class, name = "correct"),
-    @JsonSubTypes.Type(value = BatchOpInput.ProjectVersion.class, name = "project_version")
+    @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone")
 })
 public sealed interface BatchOpInput {
 
@@ -30,7 +30,7 @@ public sealed interface BatchOpInput {
 
     record Save(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) FieldsInput fields,
             @NotNull(message = REQUIRED) String reason, String id, Long expectedVersion,
-            String projectVersion) implements BatchOpInput {
+            String milestone) implements BatchOpInput {
         public Save(String entity, FieldsInput fields, String reason, String id, Long expectedVersion) {
             this(entity, fields, reason, id, expectedVersion, null);
         }
@@ -63,19 +63,17 @@ public sealed interface BatchOpInput {
             String attachmentId) implements BatchOpInput {
     }
 
-    record ProjectVersion(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String name,
+    record Milestone(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String name,
             @NotNull(message = REQUIRED) String reason, Boolean create, String originalName, String description,
-            List<String> linkIssueIds, List<String> unlinkIssueIds, VersionItems linkItems,
-            VersionItems unlinkItems) implements BatchOpInput {
+            MilestoneItems linkItems, MilestoneItems unlinkItems) implements BatchOpInput {
     }
 
-    record VersionItems(List<String> issue, List<String> spec, List<String> task, List<String> criterion) {
+    record MilestoneItems(List<String> issue, List<String> spec, List<String> task) {
         Map<HistoryEntity, List<String>> byEntity() {
             Map<HistoryEntity, List<String>> ids = new EnumMap<>(HistoryEntity.class);
             ids.put(HistoryEntity.ISSUE, issue);
             ids.put(HistoryEntity.SPEC, spec);
             ids.put(HistoryEntity.TASK, task);
-            ids.put(HistoryEntity.CRITERION, criterion);
             ids.values().removeIf(Objects::isNull);
             return ids;
         }

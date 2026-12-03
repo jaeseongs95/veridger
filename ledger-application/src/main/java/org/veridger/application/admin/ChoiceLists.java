@@ -32,11 +32,11 @@ public class ChoiceLists {
     public static final int ALL = 1000;
 
     private final CatalogService catalog;
-    private final ProjectVersionService versions;
+    private final MilestoneService milestones;
 
-    public ChoiceLists(CatalogService catalog, ProjectVersionService versions) {
+    public ChoiceLists(CatalogService catalog, MilestoneService milestones) {
         this.catalog = catalog;
-        this.versions = versions;
+        this.milestones = milestones;
     }
 
     /** The projects, and the one the page works on: the one asked for, else the first (absent when there is none). */
@@ -62,12 +62,12 @@ public class ChoiceLists {
     }
 
     /**
-     * The versions a list page offers as a filter and whether the version asked for is among them.
+     * The milestones a list page offers as a filter and whether the milestone asked for is among them.
      *
-     * @param options the names of the versions of the project
-     * @param listed whether the selected version is none or one of the options
+     * @param options the names of the milestones of the project
+     * @param listed whether the selected milestone is none or one of the options
      */
-    public record VersionFilter(List<String> options, boolean listed) {
+    public record MilestoneFilter(List<String> options, boolean listed) {
     }
 
     /** Active projects only, with the requested project (even if inactive for direct links) or the first active selected. */
@@ -111,19 +111,19 @@ public class ChoiceLists {
         return all(cursor -> catalog.projects(new ProjectsQuery(ALL, cursor)));
     }
 
-    /** The versions of the project as a filter; {@code selected} is the version asked for, if any. */
-    public VersionFilter versionFilter(String project, String selected) {
-        List<String> names = project != null && !project.isBlank() ? versionNames(project) : List.<String>of();
-        return new VersionFilter(names, selected == null || selected.isBlank() || names.contains(selected));
+    /** The milestones of the project as a filter; {@code selected} is the milestone asked for, if any. */
+    public MilestoneFilter milestoneFilter(String project, String selected) {
+        List<String> names = project != null && !project.isBlank() ? milestoneNames(project) : List.<String>of();
+        return new MilestoneFilter(names, selected == null || selected.isBlank() || names.contains(selected));
     }
 
-    public List<String> versionNames(String project) {
-        return versions.list(project).stream().map(ProjectVersionService.Version::name).toList();
+    public List<String> milestoneNames(String project) {
+        return milestones.list(project, true).stream().map(MilestoneService.Milestone::name).toList();
     }
 
-    /** The version names of each of the items (by id) of one kind in a project. */
-    public Map<String, List<String>> itemVersions(String project, HistoryEntity kind, List<String> ids) {
-        return versions.namesForItems(project, kind, ids);
+    /** The milestone names of each of the items (by id) of one kind in a project. */
+    public Map<String, List<String>> itemMilestones(String project, HistoryEntity kind, List<String> ids) {
+        return milestones.namesForItems(project, kind, ids);
     }
 
     /** The display name for a detail page linked to a single project. */

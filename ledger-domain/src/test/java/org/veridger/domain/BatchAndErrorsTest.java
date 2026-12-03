@@ -44,10 +44,10 @@ class BatchAndErrorsTest {
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
-                "record_case", "link", "correct", "project_version");
+                "record_case", "link", "correct", "milestone");
         assertThat(BatchOpKind.SAVE.requiredKeys()).containsExactlyInAnyOrder("entity", "fields", "reason");
         assertThat(BatchOpKind.SAVE.allowedKeys()).containsExactlyInAnyOrder("entity", "fields", "reason", "id",
-                "expected_version", "project_version", "op");
+                "expected_version", "milestone", "op");
         // OPK-005: an operation of a batch carries no key of its own; its key is derived from the batch key
         for (BatchOpKind kind : BatchOpKind.values()) {
             assertThat(kind.allowedKeys()).doesNotContain("request_id", "operationKey", "operation_key");
@@ -128,7 +128,8 @@ class BatchAndErrorsTest {
         // R6-F2: CONCURRENT_MODIFICATION (concurrent entity move/pin contention) is one more: 89
         // S-0006: PASSKEY_ALREADY_REGISTERED (one live passkey at most) is one more: 90
         // I-0134: ARTIFACT_MCP_CHUNK_DISABLED (artifact_chunk is off unless the owner allows it) is one more: 91
-        assertThat(codes).hasSize(91);
+        // 13.0.0: MILESTONE_NOT_ACTIVE (closed/archived milestone rejects new/linked items) is one more: 92
+        assertThat(codes).hasSize(92);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

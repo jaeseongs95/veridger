@@ -26,7 +26,7 @@ import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.LinkResult;
-import org.veridger.application.write.WriteResult.ProjectVersionResult;
+import org.veridger.application.write.WriteResult.MilestoneResult;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -52,26 +52,26 @@ class BatchTest {
     }
 
     @Test
-    void versionCreationMetadataEditsAndItemLinksUseTheirOwnPermissions(Scenario s) {
-        String creator = s.actorWith("version_create");
-        String editor = s.actorWith("version_update");
+    void milestoneCreationMetadataEditsAndItemLinksUseTheirOwnPermissions(Scenario s) {
+        String creator = s.actorWith("milestone_create");
+        String editor = s.actorWith("milestone_update");
         String linker = s.actorWith("spec_update");
-        String spec = s.newSpec("versioned specification").id();
-        var create = new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0", Scenario.REASON, true, null,
-                "First version", null, null, null, null);
-        var edit = new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0", Scenario.REASON, false, null,
-                "Updated description", null, null, null, null);
-        var link = new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0", Scenario.REASON, false, null, null,
-                null, null, new BatchOpInput.VersionItems(null, List.of(spec), null, null), null);
+        String spec = s.newSpec("milestone specification").id();
+        var create = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, true, null,
+                "First milestone", null, null);
+        var edit = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
+                "Updated description", null, null);
+        var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null, null,
+                new BatchOpInput.MilestoneItems(null, List.of(spec), null), null);
 
         Expect.failure(() -> batch(s, editor, Scenario.uuid(), List.of(create)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(batch(s, creator, Scenario.uuid(), List.of(create)).results().getFirst())
-                .isInstanceOfSatisfying(ProjectVersionResult.class, result -> assertThat(result.created()).isTrue());
+                .isInstanceOfSatisfying(MilestoneResult.class, result -> assertThat(result.created()).isTrue());
         Expect.failure(() -> batch(s, creator, Scenario.uuid(), List.of(edit)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(batch(s, editor, Scenario.uuid(), List.of(edit)).count()).isEqualTo(1);
         Expect.failure(() -> batch(s, editor, Scenario.uuid(), List.of(link)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(batch(s, linker, Scenario.uuid(), List.of(link)).results().getFirst())
-                .isInstanceOfSatisfying(ProjectVersionResult.class, result -> assertThat(result.linked()).isEqualTo(1));
+                .isInstanceOfSatisfying(MilestoneResult.class, result -> assertThat(result.linked()).isEqualTo(1));
     }
 
     @Test
@@ -199,6 +199,7 @@ class BatchTest {
     @DisplayName("SVC-BAT-09/10/12: multi-kind batch, per-operation gate checks, and chained edits of one row")
     void bat09_10_12_multiKindGatesAndChainedEdits(Scenario s) {
         SaveResult i = s.newIssue("i");
+        s.ensureMilestone("m1");
         String sp1 = s.specId(1);
         String t1 = s.taskId(1);
         String c1 = s.criterionId("1");

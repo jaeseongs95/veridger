@@ -27,6 +27,9 @@ import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MergeChainRepository;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
@@ -91,6 +94,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final DeliverableRepository deliverables;
     private final IssueCaseRepository cases;
     private final MergeChainRepository mergeChain;
+    private final MilestoneRepository milestones;
     private final HistoryRepository historyRows;
     private final HistoryWriter history;
     private final LedgerJson json;
@@ -100,14 +104,15 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
-            HistoryRepository historyRows, HistoryWriter history, LedgerJson json, AttachmentLinks attachments,
-            ReviewReversals reversals, Clock clock) {
+            MilestoneRepository milestones, HistoryRepository historyRows, HistoryWriter history, LedgerJson json,
+            AttachmentLinks attachments, ReviewReversals reversals, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
         this.deliverables = deliverables;
         this.cases = cases;
         this.mergeChain = mergeChain;
+        this.milestones = milestones;
         this.historyRows = historyRows;
         this.history = history;
         this.json = json;
@@ -527,6 +532,17 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.CRITERION, pinnedProject, row.state(), to, reversal);
         Rows.requireVersion(HistoryEntity.CRITERION.token(), id.value(), expected, row.version());
+        if (ctx.session().channel() == Channel.AUTHOR) {
+            MilestoneRepository.Stored stored = (row.milestoneId() != null
+                    ? milestones.findById(row.projectId().value(), row.milestoneId())
+                    : milestones.find(row.projectId().value(), row.milestone()))
+                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
+                            List.of("milestone", row.milestone())));
+            if (!stored.status().acceptsWork()) {
+                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                        List.of(stored.name(), stored.status().name()));
+            }
+        }
         CriterionReports reports = new CriterionHistory(
                 entries.stream().filter(e -> !ReviewReversals.isReversalRow(e)).toList()).reports();
         List<SessionKey> contributors = new ArrayList<>();

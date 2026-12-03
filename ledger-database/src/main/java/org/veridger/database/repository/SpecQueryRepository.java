@@ -47,17 +47,17 @@ public class SpecQueryRepository {
     }
 
     public KeysetPage<SpecSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after, String projectVersionId) {
+            Position after, String milestoneId) {
         StringBuilder sql = new StringBuilder("SELECT id, parent_id, title, status, priority, owner_actor_id, "
                 + "version, created_at, updated_at ");
-        appendMatching(sql, filter, dates, projectVersionId);
+        appendMatching(sql, filter, dates, milestoneId);
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
         if (after != null) {
             order.appendSeek(sql, "id", after.at(), false);
         }
         order.appendOrder(sql, "id", false);
         JdbcClient.StatementSpec stmt = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, projectVersionId);
+                .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
         if (after != null) {
             stmt = order.bindSeek(stmt, after.at(), after.id().value());
         }
@@ -71,14 +71,14 @@ public class SpecQueryRepository {
         return KeysetPage.of(fetched, maxRows.value());
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String projectVersionId) {
+    public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, projectVersionId);
-        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, projectVersionId)
+        appendMatching(sql, filter, dates, milestoneId);
+        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId) {
+    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String milestoneId) {
         sql.append("FROM spec WHERE project_id = :project");
         if (filter.status() != null) {
             sql.append(" AND status = :status");
@@ -95,12 +95,12 @@ public class SpecQueryRepository {
         if (filter.attention() != null) {
             sql.append(" AND ").append(AttentionSql.condition(filter.attention(), HistoryEntity.SPEC));
         }
-        ProjectVersionRepository.appendItemFilter(sql, projectVersionId, "id", HistoryEntity.SPEC);
+        MilestoneRepository.appendItemFilter(sql, milestoneId, "id", HistoryEntity.SPEC);
         dates.appendRange(sql);
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec stmt, ProjectId project,
-            Filter filter, DateQuery dates, String projectVersionId) {
+            Filter filter, DateQuery dates, String milestoneId) {
         stmt = stmt.param("project", project.value());
         if (filter.status() != null) {
             stmt = stmt.param("status", filter.status().name());
@@ -114,7 +114,7 @@ public class SpecQueryRepository {
         if (filter.owner() != null) {
             stmt = stmt.param("owner", filter.owner());
         }
-        return dates.bindRange(ProjectVersionRepository.bindItemFilter(stmt, projectVersionId));
+        return dates.bindRange(MilestoneRepository.bindItemFilter(stmt, milestoneId));
     }
 
 }

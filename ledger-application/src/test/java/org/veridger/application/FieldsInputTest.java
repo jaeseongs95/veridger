@@ -130,7 +130,7 @@ class FieldsInputTest {
         assertThat(FieldsInput.criterion(null, null, null, null, null)).isEqualTo(nothing);
         assertThat(FieldsInput.issue("", null, null, null, null, null, "").projectId()).isEqualTo(Patch.set(""));
         assertThat(FieldsInput.issue("", null, null, null, null, null, "").ownerActorId()).isEqualTo(Patch.set(""));
-        assertThat(FieldsInput.criterion(null, "", null, null, null).milestoneName().mentioned()).isTrue();
+        assertThat(FieldsInput.criterion(null, "", null, null, null).milestone().mentioned()).isTrue();
         assertThat(FieldsInput.criterion(null, "", null, null, null).projectId().mentioned()).isFalse();
         assertThat(FieldsInput.text(null)).isEqualTo(Patch.absent());
         assertThat(FieldsInput.text("")).isEqualTo(Patch.set(""));

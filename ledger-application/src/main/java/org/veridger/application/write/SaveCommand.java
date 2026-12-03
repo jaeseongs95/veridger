@@ -10,9 +10,10 @@ import org.veridger.domain.error.ValidationReason;
  * milestone criterion.
  */
 public record SaveCommand(String operationKey, String entity, String id, Long expectedVersion,
-        FieldsInput fields, String reason, String projectVersion) implements WriteCommand {
+        FieldsInput fields, String reason, String milestone) implements WriteCommand {
 
-    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields, String reason) {
+    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
+            String reason) {
         this(operationKey, entity, id, expectedVersion, fields, reason, null);
     }
 

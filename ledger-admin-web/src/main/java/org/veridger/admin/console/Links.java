@@ -84,12 +84,14 @@ public class Links {
 
     /** Drilldown URL from an overview attention count to the matching list filtered by that attention kind. */
     public String attentionHref(String project, AttentionKind kind) {
-        String path = switch (kind) {
-            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER -> "/issues";
-            case SPEC_COMPLETED_NOT_VERIFIED -> "/specs";
-            case TASK_UNKNOWN, DONE_NOT_VERIFIED -> "/tasks";
+        return switch (kind) {
+            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER ->
+                filteredHref("/issues", project, "attention", kind.name());
+            case SPEC_COMPLETED_NOT_VERIFIED -> filteredHref("/specs", project, "attention", kind.name());
+            case TASK_UNKNOWN, DONE_NOT_VERIFIED -> filteredHref("/tasks", project, "attention", kind.name());
+            case CRITERION_NOT_MET -> filteredHref("/criteria", project, "state", "NOT_MET");
+            case CRITERION_COMPLETED_NOT_VERIFIED -> filteredHref("/criteria", project, "state", "COMPLETED");
         };
-        return filteredHref(path, project, "attention", kind.name());
     }
 
     /** Drilldown URL from an overview distribution bucket to the matching list filtered by a single parameter. */

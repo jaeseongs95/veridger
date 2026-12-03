@@ -208,7 +208,7 @@ class SaveTest {
     }
 
     static Stream<String> keysOfAnotherEntity() {
-        return Stream.of("purpose", "success_condition", "origin_ref", "origin_quote", "milestone_name", "goal_label",
+        return Stream.of("purpose", "success_condition", "origin_ref", "origin_quote", "milestone", "goal_label",
                 "code", "criterion_text", "summary", "acceptance_criteria", "priority", "parent_id");
     }
 
@@ -275,7 +275,7 @@ class SaveTest {
     }
 
     @Test
-    @DisplayName("SVC-SAV-14: a criterion key (project, milestone_name, code) is unique")
+    @DisplayName("SVC-SAV-14: a criterion key (project, milestone, code) is unique")
     void sav14_duplicateCriterion(Scenario s) {
         s.newCriterion("1", "r1", "c1");
         Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion",
@@ -326,8 +326,8 @@ class SaveTest {
                         with(s.taskFields("t"), "origin_quote", "q".repeat(2001)))),
                 new TooLong("criterion_text", s -> create(s, "criterion",
                         with(s.criterionFields("r", "c"), "criterion_text", "x".repeat(4001)))),
-                new TooLong("milestone_name", s -> create(s, "criterion",
-                        with(s.criterionFields("r", "c"), "milestone_name", "r".repeat(101)))),
+                new TooLong("milestone", s -> create(s, "criterion",
+                        with(s.criterionFields("r", "c"), "milestone", "r".repeat(101)))),
                 new TooLong("goal_label", s -> create(s, "criterion",
                         with(s.criterionFields("r", "c"), "goal_label", "g".repeat(201)))));
     }

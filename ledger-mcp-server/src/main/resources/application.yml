@@ -28,9 +28,9 @@ spring:
           Veridger ${spring.ai.mcp.server.version}. The description of every tool starts with its version, [Veridger ${spring.ai.mcp.server.version}].
           A tool description with another version is a stale definition: connect again or open a new session before you rely on it.
           Use ledger_search for unknown IDs and ledger_get for known IDs. Select needed fields with the fields argument and reuse returned row versions as expected_version.
-          For version-specific work, resolve the exact version with ledger_projects(include_versions=true).
-          Create and link a record with ledger_batch save plus project_version, or link existing records with op=project_version.
-          Register a missing version with op=project_version and create=true when its name is known.
+          For milestone-scoped work: (1) check active milestones and readiness via ledger_projects(include_milestones=true),
+          (2) scope new items with save milestone or filter reads/stats/attention with milestone, and (3) inspect ledger_stats,
+          ledger_attention, and release gates before finishing. Link or manage milestones with ledger_batch op=milestone.
           When your client reads structuredContent, set structured_only=true. Make single author changes with the save, transition, record,
           link and correct tools and several together with ledger_batch; make independent decisions with ledger_review.
           For local evidence, run ledger-cli attachments-upload plan, call artifact_begin, run ledger-cli attachments-upload send

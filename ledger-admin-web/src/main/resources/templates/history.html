@@ -14,7 +14,7 @@
     <div class="filter-grid">
       <div class="filter-field">
         <label for="project" th:text="#{common.project}">Project</label>
-        <select id="project" name="project" data-version-source>
+        <select id="project" name="project" data-milestone-source>
           <option value="" th:text="#{common.allProjects}">All projects</option>
           <option th:if="${filter.project() != null and !filter.project().isBlank() and !choice.listed()}"
                   th:value="${filter.project()}"
@@ -25,7 +25,7 @@
                   th:selected="${p.id() == filter.project()}">p1</option>
         </select>
       </div>
-      <div th:replace="~{fragments :: versionFilter(${filter.project()}, ${filter.projectVersion()})}"></div>
+      <div th:replace="~{fragments :: milestoneFilter(${filter.project()}, ${filter.milestone()})}"></div>
       <div class="filter-field">
         <label for="entity" th:text="#{history.entity}">Entity</label>
         <select id="entity" name="entity">
@@ -73,7 +73,7 @@
           <th scope="col" th:text="#{col.id}">ID</th>
           <th scope="col" th:text="#{common.project}">Project</th>
           <th scope="col" th:text="#{history.target}">Target</th>
-          <th scope="col" class="version-col" th:title="#{history.version.help}" th:text="#{versions.column}">Version</th>
+          <th scope="col" class="version-col" th:title="#{history.milestone.help}" th:text="#{milestones.column}">Milestone</th>
           <th scope="col" th:text="#{history.op}">Operation</th>
           <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
           <th scope="col" th:text="#{history.states}">States</th>
@@ -117,7 +117,7 @@
                 </span>
               </span>
             </td>
-            <td th:replace="~{fragments :: versionCell(${itemVersions[h.id()]}, null, null)}"></td>
+            <td th:replace="~{fragments :: milestoneCell(${itemMilestones[h.id()]}, null, null)}"></td>
             <td class="cell-nowrap" th:attr="title=${h.op()}" th:text="${@labels.historyOp(h.op())}">Create</td>
             <td class="cell-time"><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
             <td class="cell-nowrap">

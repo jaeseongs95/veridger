@@ -302,6 +302,7 @@ class LinkTest {
         String t1 = "A|" + s.code() + "-T";
         String c2 = s.code() + "-C|A";
         String t2 = s.code() + "-T";
+        s.ensureMilestone("r");
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", c1, s.criterionFields("r", "one")));
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", c2, s.criterionFields("r", "two")));
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", t1, s.taskFields("one")));

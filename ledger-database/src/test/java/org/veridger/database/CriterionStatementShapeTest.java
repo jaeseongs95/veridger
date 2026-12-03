@@ -55,24 +55,24 @@ class CriterionStatementShapeTest {
         spy.clear();
         criteria.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2), (CriterionId) null);
         assertThat(lastStatement()).doesNotContain("GROUP BY").contains("h.entity_id = c.id");
-        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE, null);
+        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE);
         assertThat(lastStatement()).doesNotContain("history");
         DateQuery sortOnly = new DateQuery(null, null, null, DateQuery.Column.UPDATED, false);
-        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, sortOnly, null);
+        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, sortOnly);
         assertThat(lastStatement()).doesNotContain("history");
         DateQuery ranged = new DateQuery(DateQuery.Column.CREATED, AT, null, null, false);
-        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, ranged, null);
+        criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, ranged);
         assertThat(lastStatement()).contains("GROUP BY h.entity_id");
         DateQuery ordered = new DateQuery(null, null, null, DateQuery.Column.UPDATED, false);
         criteria.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2), ordered,
-                new CriterionQueryRepository.Position(AT, CriterionId.of(project.code().value() + "-C-1")), null);
+                new CriterionQueryRepository.Position(AT, CriterionId.of(project.code().value() + "-C-1")));
         assertThat(lastStatement()).contains("GROUP BY h.entity_id").contains(" OR updated_at IS NULL")
                 .doesNotContain("updated_at <= ?");
         criteria.page(project.id(), new CriterionQueryRepository.Filter(
-                org.veridger.domain.rule.CriterionState.ACTIVE, "v1", false),
-                new MaxRows(2), ranged, null, "ver-1");
+                org.veridger.domain.rule.CriterionState.ACTIVE, "ms-1", false),
+                new MaxRows(2), ranged, null);
         assertThat(lastStatement())
-                .contains("c.state = ? AND c.milestone_name = ?")
-                .contains("project_version_item");
+                .contains("c.state = ? AND c.milestone_id = ?")
+                .doesNotContain("project_version_item");
     }
 }

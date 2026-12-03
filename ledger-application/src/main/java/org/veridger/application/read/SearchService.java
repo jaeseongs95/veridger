@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.veridger.database.repository.KeywordMatch;
-import org.veridger.database.repository.ProjectVersionRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SearchQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -63,7 +63,7 @@ public class SearchService {
     public record SearchQuery(String project, List<String> entities,
             @Size(max = MAX_KEYWORDS, message = "{reason.MUST_HOLD_ITEMS}") List<String> keywords,
             String match, List<String> excludeStates, String createdFrom, String createdTo,
-            Number maxRows, String cursor, String projectVersion) {
+            Number maxRows, String cursor, String milestone) {
 
         public SearchQuery(String project, List<String> entities, List<String> keywords, String match,
                 List<String> excludeStates, String createdFrom, String createdTo, Number maxRows, String cursor) {
@@ -75,7 +75,7 @@ public class SearchService {
             match = Texts.nullIfBlank(match);
             createdFrom = Texts.nullIfBlank(createdFrom);
             createdTo = Texts.nullIfBlank(createdTo);
-            projectVersion = TextRule.PROJECT_VERSION_NAME.optional(projectVersion);
+            milestone = TextRule.MILESTONE_NAME.optional(milestone);
         }
     }
 
@@ -84,21 +84,21 @@ public class SearchService {
 
     private final SearchQueryRepository queries;
     private final Cursors cursors;
-    private final ProjectVersionRepository versions;
+    private final MilestoneRepository milestones;
 
-    public SearchService(SearchQueryRepository queries, Cursors cursors, ProjectVersionRepository versions) {
+    public SearchService(SearchQueryRepository queries, Cursors cursors, MilestoneRepository milestones) {
         this.queries = queries;
         this.cursors = cursors;
-        this.versions = versions;
+        this.milestones = milestones;
     }
 
     public Page<Hit> search(@Valid SearchQuery q) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        if (q.projectVersion() != null && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "project_version");
+        if (q.milestone() != null && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
         }
         Set<SearchQueryRepository.Kind> kinds = parseKinds(q.entities());
-        List<String> keywords = validateKeywords(q.keywords(), q.projectVersion() != null);
+        List<String> keywords = validateKeywords(q.keywords(), q.milestone() != null);
         KeywordMatch match = q.match() == null ? KeywordMatch.ANY
                 : Tokens.parseName("match", q.match(), KeywordMatch.values());
         Set<String> excluded = parseExcludedStates(q.excludeStates());
@@ -108,20 +108,20 @@ public class SearchService {
 
         SearchQueryRepository.Filter filter = new SearchQueryRepository.Filter(project, kinds, keywords, match,
                 excluded, from, to);
-        Object criteriaKey = q.projectVersion() == null ? filter : List.of(filter, q.projectVersion());
+        Object criteriaKey = q.milestone() == null ? filter : List.of(filter, q.milestone());
         var after = cursors.decode(q.cursor(), PageCursor.Kind.SEARCH, criteriaKey).map(SearchService::toPosition);
-        String versionId;
-        if (q.projectVersion() == null) {
-            versionId = null;
+        String milestoneId;
+        if (q.milestone() == null) {
+            milestoneId = null;
         } else {
-            var version = versions.find(project.value(), q.projectVersion());
-            if (version.isEmpty()) {
+            var milestone = milestones.find(project.value(), q.milestone());
+            if (milestone.isEmpty()) {
                 return new Page<>(List.of(), false, null);
             }
-            versionId = version.orElseThrow().id();
+            milestoneId = milestone.orElseThrow().id();
         }
-        var page = after.map(position -> queries.page(filter, maxRows, position, versionId))
-                .orElseGet(() -> queries.page(filter, maxRows, null, versionId));
+        var page = after.map(position -> queries.page(filter, maxRows, position, milestoneId))
+                .orElseGet(() -> queries.page(filter, maxRows, null, milestoneId));
         return cursors.page(page, PageCursor.Kind.SEARCH, criteriaKey,
                 h -> new Hit(kindToken(h.kind()), h.id(), h.projectId(), h.title(), h.state(), h.createdAt()),
                 SearchService::encodeSortKey, SearchQueryRepository.Hit::id);

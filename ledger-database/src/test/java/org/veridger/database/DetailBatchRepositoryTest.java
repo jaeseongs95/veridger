@@ -21,7 +21,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MergeChainRepository;
-import org.veridger.database.repository.ProjectVersionRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -89,7 +89,7 @@ class DetailBatchRepositoryTest {
     private MergeChainRepository mergeChains;
 
     @Autowired
-    private ProjectVersionRepository versions;
+    private MilestoneRepository milestones;
 
     @Autowired
     private IdAllocator ids;
@@ -289,28 +289,28 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0015-R4: the versions that hold several items of a project are read at once, each item with its versions by name, and an item that no version holds is not in the result")
-    void versionsOfSeveralItems() {
+    @DisplayName("T0015-R4: the milestones that hold several items of a project are read at once, each item with its milestones by name, and an item that no milestone holds is not in the result")
+    void milestonesOfSeveralItems() {
         Project project = seed.project();
         String id = project.id().value();
         Issue i1 = seed.issue(project, 1, "one", START);
         Issue i2 = seed.issue(project, 2, "two", START);
-        versions.insert(id, "v1", "1.0.0", "first");
-        versions.insert(id, "v0", "0.9.0", "before");
-        assertThat(versions.linkItem(id, HistoryEntity.ISSUE, i1.id().value(), "v1")).isTrue();
-        assertThat(versions.linkItem(id, HistoryEntity.ISSUE, i1.id().value(), "v0")).isTrue();
+        milestones.insert(id, "m1", "1.0.0", "first");
+        milestones.insert(id, "m0", "0.9.0", "before");
+        assertThat(milestones.linkItem(id, HistoryEntity.ISSUE, i1.id().value(), "m1")).isTrue();
+        assertThat(milestones.linkItem(id, HistoryEntity.ISSUE, i1.id().value(), "m0")).isTrue();
         spy.clear();
 
-        Map<String, List<ProjectVersionRepository.Stored>> found = versions.versionsForItems(id, HistoryEntity.ISSUE,
+        Map<String, List<MilestoneRepository.Stored>> found = milestones.milestonesForItems(id, HistoryEntity.ISSUE,
                 List.of(i1.id().value(), i2.id().value()));
 
         assertThat(spy.statements()).hasSize(1);
         assertThat(found).containsOnlyKeys(i1.id().value());
-        assertThat(found.get(i1.id().value())).extracting(ProjectVersionRepository.Stored::name)
+        assertThat(found.get(i1.id().value())).extracting(MilestoneRepository.Stored::name)
                 .containsExactly("0.9.0", "1.0.0");
         assertThat(found.get(i1.id().value()))
-                .isEqualTo(versions.versionsForItem(id, HistoryEntity.ISSUE, i1.id().value()));
-        assertThat(versions.versionsForItems(id, HistoryEntity.SPEC, List.of(i1.id().value()))).isEmpty();
-        assertThat(versions.versionsForItems(id, HistoryEntity.ISSUE, List.of())).isEmpty();
+                .isEqualTo(milestones.milestonesForItem(id, HistoryEntity.ISSUE, i1.id().value()));
+        assertThat(milestones.milestonesForItems(id, HistoryEntity.SPEC, List.of(i1.id().value()))).isEmpty();
+        assertThat(milestones.milestonesForItems(id, HistoryEntity.ISSUE, List.of())).isEmpty();
     }
 }

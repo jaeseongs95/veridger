@@ -102,6 +102,13 @@ class ReadDefectsR9Test {
 
     private static String save(Scenario s, String entity, String id, Map<String, String> fields, String project) {
         fields.put("project_id", project);
+        if ("criterion".equals(entity)) {
+            String ms = fields.get("milestone");
+            if (ms != null && s.bean(org.veridger.database.repository.MilestoneRepository.class).find(project, ms)
+                    .isEmpty()) {
+                s.bean(org.veridger.application.admin.MilestoneService.class).add(project, ms, null);
+            }
+        }
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
     }
 
@@ -187,14 +194,14 @@ class ReadDefectsR9Test {
         String ref = "LONG".equals(refKind) ? "x".repeat(300) : refKind;
         save(s, "spec", plainId, s.specFields("plain"), s.projectId());
         save(s, "spec", prefixedId, s.specFields("prefixed"), other);
-        String actor = s.actorWith("version_create", "spec_update");
-        s.grant(actor, other, "version_create", "spec_update");
+        String actor = s.actorWith("milestone_create", "spec_update");
+        s.grant(actor, other, "milestone_create", "spec_update");
         var batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0",
-                Scenario.REASON, true, null, null, null, null,
-                new BatchOpInput.VersionItems(null, List.of(plainId), null, null), null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "1.0.0", Scenario.REASON,
-                true, null, null, null, null, new BatchOpInput.VersionItems(null, List.of(prefixedId), null, null),
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "1.0.0",
+                Scenario.REASON, true, null, null,
+                new BatchOpInput.MilestoneItems(null, List.of(plainId), null), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
+                true, null, null, new BatchOpInput.MilestoneItems(null, List.of(prefixedId), null),
                 null)));
         var service = s.bean(RecordDeliverableService.class);
         service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
@@ -262,13 +269,13 @@ class ReadDefectsR9Test {
         String longId = plainId + "@code_change:abc";
         save(s, target, plainId, fieldsOf(s, target, "plain"), s.projectId());
         save(s, target, longId, fieldsOf(s, target, "long"), other);
-        String actor = s.actorWith("version_create", target + "_update");
-        s.grant(actor, other, "version_create", target + "_update");
+        String actor = s.actorWith("milestone_create", target + "_update");
+        s.grant(actor, other, "milestone_create", target + "_update");
         var batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "1.0.0",
-                Scenario.REASON, true, null, null, null, null, versionItems(target, plainId), null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other, "1.0.0", Scenario.REASON,
-                true, null, null, null, null, versionItems(target, longId), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "1.0.0",
+                Scenario.REASON, true, null, null, milestoneItems(target, plainId), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
+                true, null, null, milestoneItems(target, longId), null)));
         deliver(s, target, plainId, "code_change", "abc@def");
         String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
 
@@ -276,9 +283,9 @@ class ReadDefectsR9Test {
         assertThat(versionEntityIds(s, other)).doesNotContain(key);
     }
 
-    private static BatchOpInput.VersionItems versionItems(String target, String id) {
-        return "spec".equals(target) ? new BatchOpInput.VersionItems(null, List.of(id), null, null)
-                : new BatchOpInput.VersionItems(null, null, List.of(id), null);
+    private static BatchOpInput.MilestoneItems milestoneItems(String target, String id) {
+        return "spec".equals(target) ? new BatchOpInput.MilestoneItems(null, List.of(id), null)
+                : new BatchOpInput.MilestoneItems(null, null, List.of(id));
     }
 
     private static List<Long> historyIds(Scenario s, String project, String version) {
@@ -287,29 +294,29 @@ class ReadDefectsR9Test {
                 .toList();
     }
 
-    /** One item of each kind in a version of {@code project}. */
-    private static void inVersion(Scenario s, String actor, String project, String version, String issue, String spec,
-            String task, String criterion) {
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(project,
-                version, Scenario.REASON, true, null, null, null, null,
-                new BatchOpInput.VersionItems(List.of(issue), List.of(spec), List.of(task), List.of(criterion)),
+    /** One item of each linkable kind in a milestone of {@code project}. */
+    private static void inMilestone(Scenario s, String actor, String project, String milestone, String issue, String spec,
+            String task) {
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(project,
+                milestone, Scenario.REASON, false, null, null,
+                new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), List.of(task)),
                 null)));
     }
 
     @Test
-    @DisplayName("T0013-01: the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the version of the entity they are about, and of no other")
+    @DisplayName("T0013-01: the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
     void theRowsAboutAnEntityBelongToItsProjectAndVersion(Scenario s) {
         String other = otherProject(s);
-        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update");
-        s.grant(actor, other, "version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
+        s.grant(actor, other, "milestone_create", "issue_update", "spec_update", "task_update");
         String issueA = save(s, "issue", null, s.issueFields("a"), s.projectId());
         String specA = save(s, "spec", s.code() + "-sa", s.specFields("a"), s.projectId());
         String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
-        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("m", "a"), s.projectId());
+        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("2.0.0", "a"), s.projectId());
         String issueB = save(s, "issue", null, s.issueFields("b"), other);
         String specB = save(s, "spec", s.code() + "-sb", s.specFields("b"), other);
         String taskB = save(s, "task", null, s.taskFields("b"), other);
-        String criterionB = save(s, "criterion", s.code() + "-cb", s.criterionFields("m", "b"), other);
+        String criterionB = save(s, "criterion", s.code() + "-cb", s.criterionFields("3.0.0", "b"), other);
         LinkService links = s.bean(LinkService.class);
         List<Long> rowsA = List.of(
                 s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
@@ -330,8 +337,8 @@ class ReadDefectsR9Test {
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionB, taskB,
                         Scenario.REASON, null)).historyId(),
                 s.deliver(Scenario.AUTHOR, issueB, Scenario.ref('b')).historyId());
-        inVersion(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA, criterionA);
-        inVersion(s, actor, other, "3.0.0", issueB, specB, taskB, criterionB);
+        inMilestone(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA);
+        inMilestone(s, actor, other, "3.0.0", issueB, specB, taskB);
 
         assertThat(historyIds(s, s.projectId(), null)).containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
         assertThat(historyIds(s, other, null)).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
@@ -340,13 +347,13 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("T0013-02: the rows of the filter by version are the rows whose list of versions names it (the filter and the list of a page read the same ownership)")
+    @DisplayName("T0013-02: the rows of the filter by milestone are the rows whose list of milestones names it (the filter and the list of a page read the same ownership)")
     void theFilterByVersionAndTheVersionsOfARowAgree(Scenario s) {
-        String actor = s.actorWith("version_create", "issue_update", "spec_update", "task_update", "criterion_update");
+        String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
         String issue = save(s, "issue", null, s.issueFields("v"), s.projectId());
         String spec = save(s, "spec", s.code() + "-sv2", s.specFields("v"), s.projectId());
         String task = save(s, "task", null, s.taskFields("v"), s.projectId());
-        String criterion = save(s, "criterion", s.code() + "-cv2", s.criterionFields("m", "v"), s.projectId());
+        String criterion = save(s, "criterion", s.code() + "-cv2", s.criterionFields("4.0.0", "v"), s.projectId());
         String lonely = save(s, "task", null, s.taskFields("lonely"), s.projectId());
         LinkService links = s.bean(LinkService.class);
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issue, task, Scenario.REASON, null));
@@ -357,21 +364,21 @@ class ReadDefectsR9Test {
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", spec, Scenario.ref('w'))));
         BatchService batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "4.0.0",
-                Scenario.REASON, true, null, null, null, null,
-                new BatchOpInput.VersionItems(List.of(issue), List.of(spec), null, List.of(criterion)), null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(s.projectId(), "5.0.0",
-                Scenario.REASON, true, null, null, null, null,
-                new BatchOpInput.VersionItems(null, null, List.of(lonely), null), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "4.0.0",
+                Scenario.REASON, false, null, null,
+                new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), null), null)));
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "5.0.0",
+                Scenario.REASON, true, null, null,
+                new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 1000, null)).items();
-        Map<Long, List<String>> versionsOfRows = s.bean(HistoryService.class).projectVersions(all);
+        Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).milestones(all);
 
-        for (String version : List.of("4.0.0", "5.0.0")) {
+        for (String milestone : List.of("4.0.0", "5.0.0")) {
             List<Long> named = all.stream().map(HistoryView::id)
-                    .filter(id -> versionsOfRows.getOrDefault(id, List.of()).contains(version)).toList();
-            assertThat(named).as(version).isNotEmpty();
-            assertThat(historyIds(s, s.projectId(), version)).as(version).containsExactlyInAnyOrderElementsOf(named);
+                    .filter(id -> milestonesOfRows.getOrDefault(id, List.of()).contains(milestone)).toList();
+            assertThat(named).as(milestone).isNotEmpty();
+            assertThat(historyIds(s, s.projectId(), milestone)).as(milestone).containsExactlyInAnyOrderElementsOf(named);
         }
     }
 

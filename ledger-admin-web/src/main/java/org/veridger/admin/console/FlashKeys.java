@@ -5,8 +5,6 @@ package org.veridger.admin.console;
 import java.util.Locale;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.attachment.AttachmentLocations.Change;
-import org.springframework.util.StringUtils;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * The message a page of the console shows after an operation, chosen from what the operation answered. The choice is of
@@ -36,20 +34,5 @@ final class FlashKeys {
     /** Whether a choice or a creation of a place left the place saved (it was saved, or it was the place already). */
     static boolean storageSaved(Change result) {
         return result == Change.SAVED || result == Change.UNCHANGED;
-    }
-
-    /** The sentence after the archiving or the restoring of a milestone. */
-    static String milestone(boolean archive) {
-        return archive ? "flash.milestoneArchived" : "flash.milestoneRestored";
-    }
-
-    /** What the list of criteria needs to show the milestone again: its version when one narrowed the list, and the archive when it was restored. */
-    static void milestoneReturn(RedirectAttributes flash, String projectVersion, boolean archive) {
-        if (StringUtils.hasText(projectVersion)) {
-            flash.addAttribute("projectVersion", projectVersion);
-        }
-        if (!archive) {
-            flash.addAttribute("archived", true);
-        }
     }
 }

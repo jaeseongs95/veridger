@@ -13,30 +13,39 @@ import java.util.Objects;
 import java.util.Set;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Issues, specifications, and tasks needing attention, ordered by kind and id in keyset pages. */
+/** Issues, specifications, tasks, and milestone criteria needing attention, ordered by kind and id in keyset pages. */
 @Service
 @Transactional(readOnly = true)
 public class AttentionService {
 
-    public record AttentionQuery(String project, String kind, Number maxRows, String cursor) {
+    public record AttentionQuery(String project, String kind, String milestone, Number maxRows, String cursor) {
+
+        public AttentionQuery(String project, String kind, Number maxRows, String cursor) {
+            this(project, kind, null, maxRows, cursor);
+        }
 
         public AttentionQuery {
             project = Texts.nullIfBlank(project);
             kind = Texts.nullIfBlank(kind);
+            milestone = TextRule.MILESTONE_NAME.optional(milestone);
         }
     }
 
-    /** One attention item; {@code entity} is {@code issue}, {@code spec}, or {@code task}. */
+    /** One attention item; {@code entity} is {@code issue}, {@code spec}, {@code task}, or {@code criterion}. */
     public record Item(String kind, String entity, String id, String projectId) {
     }
 
@@ -52,28 +61,42 @@ public class AttentionService {
     private final AttentionQueryRepository attention;
     private final Cursors cursors;
     private final EntityLookupRepository entityLookup;
+    private final MilestoneRepository milestones;
 
     public AttentionService(AttentionQueryRepository attention, Cursors cursors) {
-        this(attention, cursors, null);
+        this(attention, cursors, null, null);
+    }
+
+    public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup) {
+        this(attention, cursors, entityLookup, null);
     }
 
     @Autowired
-    public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup) {
+    public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup,
+            MilestoneRepository milestones) {
         this.attention = attention;
         this.cursors = cursors;
         this.entityLookup = entityLookup;
+        this.milestones = milestones;
     }
 
     public Page<Item> attention(AttentionQuery q) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
+        if (q.milestone() != null && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        }
         AttentionKind kind = q.kind() == null ? null : Tokens.parseName("kind", q.kind(), AttentionKind.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        Object criteria = List.of(String.valueOf(project), String.valueOf(kind));
-        var page = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
+        Object criteria = List.of(String.valueOf(project), String.valueOf(kind), String.valueOf(q.milestone()));
+        var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
                 .map(position -> new AttentionQueryRepository.Position(
-                        Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()))
-                .map(after -> attention.page(project, kind, maxRows, after))
-                .orElseGet(() -> attention.page(project, kind, maxRows, null));
+                        Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()));
+        String milestoneId = resolveMilestoneId(project, q.milestone());
+        if (q.milestone() != null && milestoneId == null) {
+            return new Page<>(List.of(), false, null);
+        }
+        var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after))
+                .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null));
         return cursors.page(page, PageCursor.Kind.ATTENTION, criteria,
                 i -> new Item(i.kind().name(), i.kind().entity().token(), i.id(), i.projectId()),
                 i -> i.kind().name(), AttentionQueryRepository.Item::id);
@@ -119,6 +142,40 @@ public class AttentionService {
         return toBoundedCounts(attention.counts(projectId, cap, kinds));
     }
 
+    /** Bounded counts for the requested attention {@code kinds} in a project and optional milestone. */
+    public Map<AttentionKind, BoundedCount> counts(String project, String milestone, int cap,
+            Set<AttentionKind> kinds) {
+        if (kinds == null || kinds.isEmpty()) {
+            return Map.of();
+        }
+        String milestoneName = TextRule.MILESTONE_NAME.optional(milestone);
+        if (milestoneName == null) {
+            return counts(project, cap, kinds);
+        }
+        String scope = Texts.nullIfBlank(project);
+        if (scope == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        }
+        ProjectId projectId = ProjectId.of(scope);
+        String milestoneId = resolveMilestoneId(projectId, milestoneName);
+        if (milestoneId == null) {
+            Map<AttentionKind, BoundedCount> empty = new EnumMap<>(AttentionKind.class);
+            for (AttentionKind kind : kinds) {
+                empty.put(kind, new BoundedCount(0, false));
+            }
+            return empty;
+        }
+        return toBoundedCounts(attention.counts(projectId, cap, kinds, milestoneId));
+    }
+
+    private String resolveMilestoneId(ProjectId project, String milestone) {
+        if (milestone == null || project == null || milestones == null) {
+            return null;
+        }
+        var found = milestones.find(project.value(), milestone);
+        return found.isEmpty() ? null : found.orElseThrow().id();
+    }
+
     private static Map<AttentionKind, BoundedCount> toBoundedCounts(
             Map<AttentionKind, AttentionQueryRepository.BoundedCount> raw) {
         Map<AttentionKind, BoundedCount> result = new EnumMap<>(AttentionKind.class);
@@ -143,6 +200,7 @@ public class AttentionService {
         Set<String> issueIds = new LinkedHashSet<>();
         Set<String> specIds = new LinkedHashSet<>();
         Set<String> taskIds = new LinkedHashSet<>();
+        Set<String> criterionIds = new LinkedHashSet<>();
         for (Item item : items) {
             if (Objects.equals(HistoryEntity.ISSUE.token(), item.entity())) {
                 issueIds.add(item.id());
@@ -150,11 +208,13 @@ public class AttentionService {
                 specIds.add(item.id());
             } else if (Objects.equals(HistoryEntity.TASK.token(), item.entity())) {
                 taskIds.add(item.id());
+            } else if (Objects.equals(HistoryEntity.CRITERION.token(), item.entity())) {
+                criterionIds.add(item.id());
             }
         }
         Map<String, EntityLookupRepository.AttentionDetailRow> byKey = new HashMap<>();
         for (EntityLookupRepository.AttentionDetailRow row : entityLookup.attentionDetails(issueIds, specIds,
-                taskIds)) {
+                taskIds, criterionIds)) {
             byKey.put(row.entity().token() + "\0" + row.id(), row);
         }
         List<HydratedItem> out = new ArrayList<>(items.size());

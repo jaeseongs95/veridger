@@ -14,6 +14,7 @@ public enum TransitionCode implements ErrorCode {
     VERIFIED_ENTITY,
     SAME_SESSION,
     PROJECT_MOVE_FORBIDDEN,
+    MILESTONE_NOT_ACTIVE,
     NOTHING_CHANGES;
 
     @Override

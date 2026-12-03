@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.admin;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.ChoiceLists.ProjectChoice;
+import org.veridger.application.admin.MilestoneService.ItemForm;
+import org.veridger.database.repository.MilestoneRepository.Readiness;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Tokens;
+
+/**
+ * Screen application service for {@code /milestones} and {@code /milestones/{id}}.
+ */
+@Service
+@Transactional
+public class MilestoneScreens {
+
+    /** The kinds of items displayed on a milestone workspace, in tab order. */
+    public static final List<HistoryEntity> KINDS = List.of(
+            HistoryEntity.SPEC, HistoryEntity.ISSUE, HistoryEntity.TASK, HistoryEntity.CRITERION);
+
+    private static final int PAGE_SIZE = 25;
+
+    private final ChoiceLists choices;
+    private final MilestoneService milestones;
+
+    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones) {
+        this.choices = choices;
+        this.milestones = milestones;
+    }
+
+    @Transactional(readOnly = true)
+    public PageModel page(String requested) {
+        return page(requested, MilestoneStatus.ACTIVE.name());
+    }
+
+    @Transactional(readOnly = true)
+    public PageModel page(String requested, String statusTab) {
+        return PageModel.of(pageModel(requested, parseStatusTab(statusTab)));
+    }
+
+    public void add(String project, String name, String description, Object input, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(pageModel(project, MilestoneStatus.ACTIVE.name(), "addForm", input)));
+        milestones.add(project, name, description);
+    }
+
+    public void update(String project, String originalName, String name, String description, Object input,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(pageModel(project, "ALL", "editForm", input)));
+        milestones.update(project, originalName, name, description);
+    }
+
+    public void changeStatus(String project, String milestoneIdOrName, String status, String currentTab,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(pageModel(project, parseStatusTab(currentTab))));
+        MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
+        milestones.changeStatus(project, milestoneIdOrName, target, actor);
+    }
+
+    public void changeWorkspaceStatus(String project, String milestoneId, HistoryEntity kind, String status,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(workspaceModel(project, milestoneId, kind, null)));
+        MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
+        milestones.changeStatus(project, milestoneId, target, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public PageModel workspace(String project, String milestoneId, HistoryEntity kind, String after) {
+        return PageModel.of(workspaceModel(project, milestoneId, kind, after));
+    }
+
+    public void createItem(OwnerIdentity owner, String project, String milestoneId, HistoryEntity kind, ItemForm form,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> {
+            Map<String, Object> model = workspaceModel(project, milestoneId, kind, null);
+            model.put("form", form);
+            model.put("creating", true);
+            return PageModel.of(model);
+        });
+        milestones.createItem(owner, project, milestoneId, kind, form);
+    }
+
+    public void changeItemLink(String project, String milestoneId, HistoryEntity kind, String itemId, boolean remove,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> {
+            Map<String, Object> model = workspaceModel(project, milestoneId, kind, null);
+            model.put("itemId", itemId);
+            return PageModel.of(model);
+        });
+        milestones.changeItemLink(project, milestoneId, kind, itemId, !remove);
+    }
+
+    private Map<String, Object> pageModel(String requested, String statusTab) {
+        ProjectChoice choice = choices.project(requested);
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("choice", choice);
+        model.put("statusTab", statusTab);
+        if (choice.selected() != null) {
+            List<Readiness> all = milestones.readiness(choice.selected(), true);
+            long activeCount = all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).count();
+            long closedCount = all.stream().filter(m -> m.status() == MilestoneStatus.CLOSED).count();
+            long archivedCount = all.stream().filter(m -> m.status() == MilestoneStatus.ARCHIVED).count();
+            List<Readiness> filtered = "ALL".equals(statusTab) ? all
+                    : all.stream().filter(m -> Objects.equals(m.status().name(), statusTab)).toList();
+            model.put("milestones", filtered);
+            model.put("activeCount", activeCount);
+            model.put("closedCount", closedCount);
+            model.put("archivedCount", archivedCount);
+        }
+        return model;
+    }
+
+    private Map<String, Object> pageModel(String requested, String statusTab, String formKey, Object form) {
+        Map<String, Object> model = pageModel(requested, statusTab);
+        model.put(formKey, form);
+        return model;
+    }
+
+    private Map<String, Object> workspaceModel(String project, String milestoneId, HistoryEntity kind, String after) {
+        var result = milestones.items(project, milestoneId, kind, after, PAGE_SIZE);
+        Readiness summary = findReadiness(milestones.readiness(project, true), milestoneId);
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("project", project);
+        model.put("projectName", choices.projectName(project));
+        model.put("workspace", result);
+        model.put("readiness", summary);
+        model.put("kind", kind.token());
+        model.put("kinds", KINDS);
+        model.put("after", after);
+        model.put("operationKey", UUID.randomUUID().toString());
+        if (kind == HistoryEntity.ISSUE) {
+            model.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
+            model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
+        }
+        return model;
+    }
+
+    private static String parseStatusTab(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return MilestoneStatus.ACTIVE.name();
+        }
+        String upper = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("ALL".equals(upper)) {
+            return "ALL";
+        }
+        return Tokens.parseName("status", upper, MilestoneStatus.values()).name();
+    }
+
+    private static Readiness findReadiness(List<Readiness> entries, String milestoneId) {
+        for (Readiness entry : entries) {
+            if (Objects.equals(entry.id(), milestoneId)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+}

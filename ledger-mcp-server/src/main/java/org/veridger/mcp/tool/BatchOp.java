@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
 import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchOpInput.VersionItems;
+import org.veridger.application.write.BatchOpInput.MilestoneItems;
 
 /**
  * One operation inside {@code ledger_batch} on the wire: {@code op} selects the variant, and the whole batch shares a
@@ -21,7 +21,7 @@ import org.veridger.application.write.BatchOpInput.VersionItems;
     @JsonSubTypes.Type(value = BatchOp.RecordCase.class, name = "record_case"),
     @JsonSubTypes.Type(value = BatchOp.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOp.Correct.class, name = "correct"),
-    @JsonSubTypes.Type(value = BatchOp.ProjectVersion.class, name = "project_version")
+    @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone")
 })
 public sealed interface BatchOp {
 
@@ -41,12 +41,12 @@ public sealed interface BatchOp {
     record Save(@JsonProperty("entity") String entity, @JsonProperty("fields") SaveFields fields,
             @JsonProperty("reason") String reason, @JsonProperty("id") String id,
             @JsonProperty("expected_version") Long expectedVersion,
-            @JsonProperty("project_version") String projectVersion) implements BatchOp {
+            @JsonProperty("milestone") String milestone) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
             return new BatchOpInput.Save(entity, fields == null ? null : fields.toInput(), reasonOr(defaultReason), id,
-                    expectedVersion, projectVersion);
+                    expectedVersion, milestone);
         }
     }
 
@@ -108,18 +108,17 @@ public sealed interface BatchOp {
         }
     }
 
-    record ProjectVersion(@JsonProperty("project_id") String projectId, @JsonProperty("name") String name,
+    record Milestone(@JsonProperty("project_id") String projectId, @JsonProperty("name") String name,
             @JsonProperty("reason") String reason, @JsonProperty("create") Boolean create,
             @JsonProperty("original_name") String originalName,
-            @JsonProperty("description") String description, @JsonProperty("link_issue_ids") List<String> linkIssueIds,
-            @JsonProperty("unlink_issue_ids") List<String> unlinkIssueIds,
-            @JsonProperty("link_items") VersionItems linkItems,
-            @JsonProperty("unlink_items") VersionItems unlinkItems) implements BatchOp {
+            @JsonProperty("description") String description,
+            @JsonProperty("link_items") MilestoneItems linkItems,
+            @JsonProperty("unlink_items") MilestoneItems unlinkItems) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
-            return new BatchOpInput.ProjectVersion(projectId, name, reasonOr(defaultReason), create, originalName,
-                    description, linkIssueIds, unlinkIssueIds, linkItems, unlinkItems);
+            return new BatchOpInput.Milestone(projectId, name, reasonOr(defaultReason), create, originalName,
+                    description, linkItems, unlinkItems);
         }
     }
 }

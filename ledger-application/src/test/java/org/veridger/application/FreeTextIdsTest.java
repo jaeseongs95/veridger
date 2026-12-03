@@ -56,6 +56,7 @@ class FreeTextIdsTest {
         String task = s.code() + ":A01";
         String spec = s.code() + ":S01";
         String criterion = s.code() + ":C1";
+        s.ensureMilestone("r");
         create(s, "task", task, s.taskFields("first"));
         create(s, "spec", spec, s.specFields("first spec"));
         create(s, "criterion", criterion, s.criterionFields("r", "c1"));
@@ -92,6 +93,8 @@ class FreeTextIdsTest {
     @DisplayName("REH3-ID-05 two creates at the same moment that differ only in case (in two projects, so the write gate does not serialise them): exactly one succeeds, the other is DUPLICATE_KEY, one row stays, no raw exception reaches the caller")
     void id05_race(Scenario s) {
         String other = s.otherProject();
+        s.ensureMilestone("r");
+        s.bean(org.veridger.application.admin.MilestoneService.class).add(other, "r", null);
         String second = "claude:reh3-" + Scenario.uuid().substring(0, 8);
         s.grant(second, other, "task");
         SaveService save = s.bean(SaveService.class);
@@ -251,6 +254,7 @@ class FreeTextIdsTest {
     @Test
     @DisplayName("REH3-LEN-01 a criterion code of 200 and a check reference of 2000 characters are stored whole; 201 and 2001 are MUST_BE_AT_MOST_CHARS (200, 2000)")
     void len01_longerColumns(Scenario s) {
+        s.ensureMilestone("r");
         String code200 = "c".repeat(200);
         Map<String, String> fields = s.criterionFields("r", code200);
         assertThat(create(s, "criterion", s.criterionId("L"), fields)).isEqualTo(s.criterionId("L"));
