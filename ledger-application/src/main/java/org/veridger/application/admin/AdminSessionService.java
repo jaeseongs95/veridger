@@ -147,8 +147,9 @@ public class AdminSessionService {
             revokeCompromised(family, "CLIENT_MISMATCH", now);
             return new VerifyResult(VerifyStatus.COMPROMISED, effectiveExpires);
         }
-        if (!now.isBefore(family.lastSeenAt().plus(LAST_SEEN_TOUCH_INTERVAL))) {
-            repository.touchFamily(familyId, now);
+        if (!now.isBefore(family.lastSeenAt().plus(LAST_SEEN_TOUCH_INTERVAL))
+                && !repository.touchFamily(familyId, now)) {
+            return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, effectiveExpires);
         }
         return new VerifyResult(VerifyStatus.VALID, effectiveExpires);
     }
@@ -180,13 +181,16 @@ public class AdminSessionService {
         if (token.rotatedAt() != null) {
             return handleAlreadyRotated(token, family, now, effectiveExpires);
         }
+        // Serialize on the parent family row before rotating or inserting tokens so concurrent revocations cannot commit behind us.
+        if (!repository.touchFamily(family.familyId(), now)) {
+            return rejected();
+        }
         if (!repository.markTokenRotated(tokenHash, now)) {
             TokenRow reloaded = repository.findToken(tokenHash).orElse(token);
             return handleAlreadyRotated(reloaded, family, now, effectiveExpires);
         }
         String nextToken = newRawToken();
         repository.insertToken(new TokenRow(hashText(nextToken), family.familyId(), now, null));
-        repository.touchFamily(family.familyId(), now);
         long maxAgeSeconds = Math.max(1L, Duration.between(now, effectiveExpires).getSeconds());
         return new RestoreResult(RestoreStatus.RESTORED, family.familyId(), OwnerIdentity.of(family.ownerIdentity()),
                 family.principalName(), family.signInMethod(), nextToken, maxAgeSeconds);
@@ -236,6 +240,9 @@ public class AdminSessionService {
 
     private RestoreResult handleAlreadyRotated(TokenRow token, FamilyRow family, Instant now, Instant effectiveExpires) {
         if (token.rotatedAt() != null && !now.isAfter(token.rotatedAt().plus(ROTATION_GRACE))) {
+            if (!repository.touchFamily(family.familyId(), now)) {
+                return rejected();
+            }
             long maxAgeSeconds = Math.max(1L, Duration.between(now, effectiveExpires).getSeconds());
             return new RestoreResult(RestoreStatus.RESTORED_GRACE, family.familyId(),
                     OwnerIdentity.of(family.ownerIdentity()), family.principalName(), family.signInMethod(), null,

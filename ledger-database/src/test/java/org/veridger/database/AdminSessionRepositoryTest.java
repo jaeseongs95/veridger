@@ -78,16 +78,16 @@ class AdminSessionRepositoryTest {
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
         assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
 
-        ctx.tx(() -> {
-            repo.touchFamily(fam1, START.plusSeconds(120));
-            return null;
-        });
+        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(120)))).isTrue();
+        assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
+        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(86400)))).isFalse();
         assertThat(repo.findFamily(fam1).orElseThrow().lastSeenAt()).isEqualTo(START.plusSeconds(120));
         assertThat(repo.findLiveFamilies(START.plusSeconds(121))).extracting(FamilyRow::familyId)
                 .containsSubsequence(fam1, fam2);
 
         assertThat(ctx.tx(() -> repo.revokeLiveByMethod("PASSKEY", START.plusSeconds(200), "passkey:owner",
                 "PASSKEY_CHANGED"))).isEqualTo(1);
+        assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(205)))).isFalse();
         assertThat(repo.findFamily(fam1).orElseThrow().revocationReason()).isEqualTo("PASSKEY_CHANGED");
         assertThat(ctx.tx(() -> repo.revokeFamily(fam1, START.plusSeconds(205), "passkey:owner", "REVOKED")))
                 .isFalse();

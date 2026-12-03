@@ -94,9 +94,14 @@ public class AdminSessionRepository {
                 .param("at", UtcTime.toDb(rotatedAt)).param("hash", tokenHash).update() == 1;
     }
 
-    public void touchFamily(String familyId, Instant lastSeenAt) {
-        jdbc.sql("UPDATE admin_session_family SET last_seen_at = :at WHERE family_id = :id AND revoked_at IS NULL")
-                .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update();
+    /**
+     * Updates {@code last_seen_at} and acquires a row lock only while the session family remains live and unexpired;
+     * returning {@code false} signals concurrent revocation or expiry.
+     */
+    public boolean touchFamily(String familyId, Instant lastSeenAt) {
+        return jdbc.sql("UPDATE admin_session_family SET last_seen_at = :at "
+                + "WHERE family_id = :id AND revoked_at IS NULL AND expires_at > :at")
+                .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update() == 1;
     }
 
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, String reason) {
