@@ -1091,4 +1091,33 @@ class DocsTest {
         assertThat(licenseHeadingEn).contains("](SECURITY.md)");
         assertThat(licenseHeadingKo).contains("](SECURITY.ko.md)");
     }
+
+    @Test
+    @DisplayName("CONTRIBUTING and ADDITIONAL-TERMS document the no-external-PR/no-CLA policy and commercial licensing in both languages and are linked from READMEs")
+    void contributingAndCommercialLicensePolicyAreDocumentedAndLinked() {
+        String contributingEn = Repository.read("CONTRIBUTING.md");
+        String contributingKo = Repository.read("CONTRIBUTING.ko.md");
+        assertThat(contributingEn).contains("[한국어](CONTRIBUTING.ko.md)")
+                .containsIgnoringCase("do not accept external pull requests")
+                .contains("CLA")
+                .contains("[SECURITY.md](SECURITY.md)");
+        assertThat(contributingKo).contains("[English](CONTRIBUTING.md)")
+                .contains("외부 Pull Request")
+                .contains("CLA")
+                .contains("[SECURITY.ko.md](SECURITY.ko.md)");
+
+        String termsEn = Repository.read("ADDITIONAL-TERMS.md");
+        String termsKo = Repository.read("ADDITIONAL-TERMS.ko.md");
+        assertThat(termsEn).contains("[한국어](ADDITIONAL-TERMS.ko.md)")
+                .contains("## Commercial Licensing")
+                .doesNotContainIgnoringCase("licensed solely under");
+        assertThat(termsKo).contains("[English](ADDITIONAL-TERMS.md)")
+                .contains("## 상용 라이선스")
+                .doesNotContain("단일 `AGPL-3.0-or-later`");
+
+        String licenseHeadingEn = Language.EN.readme().part("License").text();
+        String licenseHeadingKo = Language.KO.readme().part("라이선스").text();
+        assertThat(licenseHeadingEn).contains("](CONTRIBUTING.md)").contains("](ADDITIONAL-TERMS.md#commercial-licensing)");
+        assertThat(licenseHeadingKo).contains("](CONTRIBUTING.ko.md)").contains("](ADDITIONAL-TERMS.ko.md#상용-라이선스)");
+    }
 }

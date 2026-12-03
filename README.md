@@ -49,4 +49,6 @@ Review Go/No-Go evidence by milestone and check which criteria passed independen
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE) · [Additional terms](ADDITIONAL-TERMS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Security policy](SECURITY.md)
+[AGPL-3.0-or-later](LICENSE) · [Additional terms](ADDITIONAL-TERMS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+Separate commercial licensing is available from the copyright holder; see [Additional terms](ADDITIONAL-TERMS.md#commercial-licensing). External pull requests are not accepted; see [Contributing](CONTRIBUTING.md).

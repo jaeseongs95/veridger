@@ -72,3 +72,5 @@ Under section 13 of the license, whoever runs a modified version as a network se
 The admin web shows a link to the source code in the footer of its pages; its address is the setting `ledger.source.url`, by default the
 public repository of the project. Whoever runs a modified version sets `ledger.source.url` to the place where the corresponding source of that
 modified version is offered. The setting takes an `http` or `https` address; the answers of the MCP server do not carry it.
+
+Organizations or products seeking a separate commercial license without AGPL obligations may inquire with the copyright holder as described in [ADDITIONAL-TERMS.md](../ADDITIONAL-TERMS.md#commercial-licensing). External pull requests are not accepted; see [CONTRIBUTING.md](../CONTRIBUTING.md).

@@ -67,3 +67,5 @@ Copyright (C) 2026 Jaeseong Song
 라이선스 제13조에 따라, 수정한 버전을 네트워크 서비스로 운영하는 자는 그 서비스의 이용자에게 해당 소스 코드를 제공해야 합니다.
 관리 웹은 각 페이지 하단에 소스 코드 링크를 보여 줍니다. 그 주소는 설정 `ledger.source.url`이며 기본값은 프로젝트의 공개 저장소입니다. 수정한 버전을 운영하는 자는
 `ledger.source.url`을 그 수정한 버전의 해당 소스 코드를 제공하는 곳으로 지정해야 합니다. 이 설정은 `http` 또는 `https` 주소를 받으며, MCP 서버의 응답에는 포함되지 않습니다.
+
+AGPL 의무 없이 별도의 상용 라이선스가 필요한 조직이나 제품은 [ADDITIONAL-TERMS.ko.md](../ADDITIONAL-TERMS.ko.md#상용-라이선스)에 따라 저작권자에게 문의할 수 있습니다. 외부 Pull Request는 수령하지 않으며, 자세한 내용은 [CONTRIBUTING.ko.md](../CONTRIBUTING.ko.md)를 참조하십시오.
