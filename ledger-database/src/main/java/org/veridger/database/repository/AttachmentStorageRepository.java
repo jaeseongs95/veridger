@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,18 @@ public class AttachmentStorageRepository {
         return jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory FROM attachment_storage s "
                 + "WHERE s.attachment_id = ? AND s.seq = ? AND " + CURRENT_FILTER)
                 .param(attachmentId).param(seq).query(MAPPER).optional();
+    }
+
+    /** Batch-loads the highest-revision storage row per file sequence within {@code attachmentId}. */
+    public Map<Integer, AttachmentStorage> currentsOfAttachment(String attachmentId) {
+        List<AttachmentStorage> rows = jdbc.sql("SELECT attachment_id, seq, rev, storage_key, key_id, created_at, storage_directory "
+                + "FROM attachment_storage s WHERE s.attachment_id = ? AND " + CURRENT_FILTER + " ORDER BY s.seq")
+                .param(attachmentId).query(MAPPER).list();
+        Map<Integer, AttachmentStorage> bySeq = new LinkedHashMap<>(rows.size());
+        for (AttachmentStorage row : rows) {
+            bySeq.put(row.seq(), row);
+        }
+        return Map.copyOf(bySeq);
     }
 
     public int highestRev(String attachmentId, int seq) {

@@ -11,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.veridger.domain.error.InfrastructureException;
@@ -109,6 +111,14 @@ public class AttachmentPanels {
         return configured() ? read.filesOf(attachmentId) : List.of();
     }
 
+    /** Preloads downloadable file metadata for many bundles in a single batched query when attachments are enabled. */
+    public Map<String, List<AttachmentFile>> downloadableFilesByAttachment(Collection<String> attachmentIds) {
+        if (!configured() || attachmentIds == null || attachmentIds.isEmpty()) {
+            return Map.of();
+        }
+        return read.filesOfAll(attachmentIds);
+    }
+
     /** Load one bundle. The download chooser needs only file metadata. */
     public Panel panel(String attachmentId, boolean preview) {
         return read.find(attachmentId).map(attachment -> panel(attachment, stores.getIfAvailable(), preview))
@@ -122,9 +132,12 @@ public class AttachmentPanels {
             return new Panel(attachment.id(), fallback, attachment.createdBy().value(), attachment.createdAt(),
                     List.of());
         }
+        Map<Integer, AttachmentStorage> storagesBySeq = store == null
+                ? Map.of()
+                : read.currentStoragesOf(attachment.id());
         List<FilePanel> panels = new ArrayList<>(bundleFiles.size());
         for (AttachmentFile file : bundleFiles) {
-            panels.add(filePanel(attachment.id(), file, store, preview));
+            panels.add(filePanel(attachment.id(), file, store, storagesBySeq.get(file.seq()), preview));
         }
         State overall = panels.stream()
                 .map(FilePanel::state)
@@ -135,13 +148,15 @@ public class AttachmentPanels {
                 List.copyOf(panels));
     }
 
-    private FilePanel filePanel(String attachmentId, AttachmentFile file, AttachmentStore store, boolean preview) {
+    private FilePanel filePanel(String attachmentId, AttachmentFile file, AttachmentStore store,
+            AttachmentStorage storage, boolean preview) {
         if (store == null) {
             return ofFile(file, State.NOT_CONFIGURED, "", false);
         }
-        return read.currentStorage(attachmentId, file.seq())
-                .map(storage -> preview ? content(attachmentId, file, store, storage) : ofFile(file, State.DOWNLOAD, "", false))
-                .orElseGet(() -> ofFile(file, State.UNAVAILABLE, "", false));
+        if (storage == null) {
+            return ofFile(file, State.UNAVAILABLE, "", false);
+        }
+        return preview ? content(attachmentId, file, store, storage) : ofFile(file, State.DOWNLOAD, "", false);
     }
 
     private FilePanel content(String attachmentId, AttachmentFile file, AttachmentStore store, AttachmentStorage storage) {

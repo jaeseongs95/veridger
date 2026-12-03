@@ -225,6 +225,16 @@ class AttachmentRepositoryTest {
         assertThat(files.inRange(ids[1], ids[3])).extracting(AttachmentFile::attachmentId)
                 .containsExactly(ids[2], ids[2], ids[3], ids[3]);
 
+        assertThat(files.ofAttachments(null)).isEmpty();
+        assertThat(files.ofAttachments(List.of())).isEmpty();
+        assertThat(files.ofAttachments(List.of(" ", ""))).isEmpty();
+        String missingAtt = "dddddddd-0000-0000-0000-000000000099";
+        var grouped = files.ofAttachments(java.util.Arrays.asList(ids[0], ids[2], null, " ", missingAtt, ids[0]));
+        assertThat(grouped.keySet()).containsExactly(ids[0], ids[2], missingAtt);
+        assertThat(grouped.get(ids[0])).extracting(AttachmentFile::fileName).containsExactly("a.txt", "b.txt");
+        assertThat(grouped.get(ids[2])).extracting(AttachmentFile::fileName).containsExactly("a.txt", "b.txt");
+        assertThat(grouped.get(missingAtt)).isEmpty();
+
         assertThat(storages.currentsInRange(before, ids[3])).extracting(c -> c.attachmentId() + "/" + c.seq() + "/" + c.rev())
                 .as("one current copy per file, the highest revision")
                 .containsExactly(ids[0] + "/0/0", ids[0] + "/1/0", ids[1] + "/0/0", ids[1] + "/1/0", ids[2] + "/0/0",
@@ -288,5 +298,11 @@ class AttachmentRepositoryTest {
                 .containsEntry(gapRev2Key, new StoredKeyStatus(true, null))
                 .doesNotContainKey(stagingKey)
                 .doesNotContainKey(missingKey);
+
+        assertThat(storages.currentsOfAttachment("eeeeeeee-0000-0000-0000-000000000099")).isEmpty();
+        assertThat(storages.currentsOfAttachment(attId))
+                .hasSize(2)
+                .containsEntry(0, rev1)
+                .containsEntry(1, gapRev2);
     }
 }
