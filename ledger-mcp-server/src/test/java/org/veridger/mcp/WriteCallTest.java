@@ -166,7 +166,7 @@ class WriteCallTest {
 
     static Stream<BadOp> badOps() {
         List<String> ops = List.of("save", "transition", "record_deliverable", "record_case", "link", "correct",
-                "project_version");
+                "milestone");
         return Stream.of(
                 new BadOp("unknown op", Map.of("op", "drop"), "unknown value drop", ops),
                 new BadOp("no op", Map.of("entity", "issue"), "is required", List.of()));

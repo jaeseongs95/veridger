@@ -102,17 +102,17 @@ class WriteSchemaTest {
     }
 
     @Test
-    void projectVersionLinksDeclareTheFourSupportedRecordKinds(McpSession session) {
+    void milestoneLinksDeclareTheThreeSupportedRecordKinds(McpSession session) {
         var batch = input(session, "ledger_batch");
-        var versions = batch.nodes()
+        var milestones = batch.nodes()
                 .filter(node -> node.properties().containsKey("link_items")).findFirst().orElseThrow();
         for (String field : List.of("link_items", "unlink_items")) {
-            var items = versions.properties().get(field);
+            var items = milestones.properties().get(field);
             if (items.ref() != null) {
                 items = batch.defs().get(items.ref().substring("#/$defs/".length()));
             }
             assertThat(items.closed()).isTrue();
-            assertThat(items.propertyNames()).containsExactly("criterion", "issue", "spec", "task");
+            assertThat(items.propertyNames()).containsExactly("issue", "spec", "task");
             assertThat(items.properties().values()).allSatisfy(ids -> {
                 assertThat(ids.type()).isEqualTo("array");
                 assertThat(ids.items().type()).isEqualTo("string");
@@ -174,7 +174,7 @@ class WriteSchemaTest {
 
         assertThat(description).contains("directed").contains("caused_by = a is caused by b")
                 .contains("blocks = a blocks b").contains("(a, b) and (b, a) are two different relations")
-                .contains("one relation in either order").contains("ledger_batch with op=project_version");
+                .contains("one relation in either order").contains("ledger_batch with op=milestone");
         assertThat(properties.properties().get("a").description()).contains("subject").contains("caused_by")
                 .contains("blocks");
         assertThat(properties.properties().get("b").description()).contains("object");
@@ -190,11 +190,11 @@ class WriteSchemaTest {
     }
 
     @Test
-    void versionAssociationIsDiscoverableFromTheCreationTools(McpSession session) {
+    void milestoneAssociationIsDiscoverableFromTheCreationTools(McpSession session) {
         assertThat(List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save"))
                 .allSatisfy(tool -> assertThat(session.tool(tool).description()).as(tool)
-                        .contains("ledger_projects(include_versions=true)", "ledger_batch", "project_version"));
-        assertThat(session.tool("ledger_batch").description()).contains("register a version", "link existing records");
+                        .contains("ledger_projects(include_milestones=true)", "milestone"));
+        assertThat(session.tool("ledger_batch").description()).contains("register a milestone", "link existing records");
     }
 
     @Test

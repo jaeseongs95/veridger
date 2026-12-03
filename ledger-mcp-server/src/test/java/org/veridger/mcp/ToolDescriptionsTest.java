@@ -160,13 +160,13 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCW-045: the four save tools name ledger_review for a VERIFIED record and say that they cannot link a version")
-    void saveToolsPointToTheReviewAndTheBatchForVersions() {
+    @DisplayName("MCW-045: the four save tools name ledger_review for a VERIFIED record and explain milestone assignment")
+    void saveToolsPointToTheReviewAndTheBatchForMilestones() {
         for (String tool : List.of("tool.ledger_issue_save", "tool.ledger_spec_save", "tool.ledger_task_save",
                 "tool.ledger_criterion_save")) {
-            assertThat(en(tool)).as(tool).contains("withdraw", "ledger_review", "cannot link a version",
-                    "ledger_projects(include_versions=true)", "ledger_batch save with project_version");
-            assertThat(ko(tool)).as(tool).contains("ledger_review", "버전을 연결하지 못합니다", "ledger_batch");
+            assertThat(en(tool)).as(tool).contains("withdraw", "ledger_review",
+                    "ledger_projects(include_milestones=true)", "milestone");
+            assertThat(ko(tool)).as(tool).contains("ledger_review", "마일스톤");
         }
         assertThat(en("tool.ledger_record_deliverable")).contains("VERIFIED", "ledger_review");
         assertThat(en("tool.ledger_record_case")).contains("VERIFIED", "ledger_review");
@@ -182,7 +182,7 @@ class ToolDescriptionsTest {
         for (String ops : List.of(en("param.ops"), ko("param.ops"))) {
             assertThat(ops).contains(Arrays.stream(BatchOpKind.values()).map(BatchOpKind::token).toList()
                     .toArray(new String[0]));
-            assertThat(ops).contains("original_name", "description", "version_update", "version_create");
+            assertThat(ops).contains("original_name", "description", "milestone_update", "milestone_create");
             assertThat(ops).contains(Integer.toString(BatchOpKind.MAX_OPS_PER_BATCH), "1000");
         }
         assertThat(en("param.ops")).contains("in total per direction", "name is the new name");
@@ -285,26 +285,26 @@ class ToolDescriptionsTest {
     // ------------------------------------------------------------------ read tools
 
     @Test
-    @DisplayName("MCR-014: keywords are required unless project and project_version are given; project_version needs project and answers an unregistered name with an empty page")
+    @DisplayName("MCR-014: keywords are required unless project and milestone are given; milestone needs project and answers an unregistered name with an empty page")
     void searchRulesAreDescribed() {
-        assertThat(en("param.keywords")).contains("Required unless both project and project_version are given",
+        assertThat(en("param.keywords")).contains("Required unless both project and milestone are given",
                 "case-insensitively", "substrings");
-        assertThat(ko("param.keywords")).contains("project", "project_version", "대소문자");
-        assertThat(en("param.project_version")).contains("ledger_search needs project", "empty page, not an error");
-        assertThat(ko("param.project_version")).contains("ledger_search", "빈 결과");
-        assertThat(en("tool.ledger_search")).contains("project_version needs project", "Omit project", "newest first",
+        assertThat(ko("param.keywords")).contains("project", "milestone", "대소문자");
+        assertThat(en("param.milestone")).contains("ledger_search", "need project", "empty page");
+        assertThat(ko("param.milestone")).contains("ledger_search", "빈 결과");
+        assertThat(en("tool.ledger_search")).contains("milestone needs project", "Omit project", "newest first",
                 "archived milestones", "no creation time");
     }
 
     @Test
-    @DisplayName("MCR-014: the attention kinds of param attention_kind are the six AttentionKind values, each under the record type that owns it")
+    @DisplayName("MCR-014: the attention kinds of param attention_kind are all AttentionKind values, each under the record type that owns it")
     void attentionKindsAreListedByRecordType() {
         Set<String> all = Arrays.stream(AttentionKind.values()).map(Enum::name).collect(Collectors.toCollection(TreeSet::new));
         assertThat(matches("[A-Z][A-Z_]{5,}", en("param.attention_kind"))).isEqualTo(all);
         assertThat(matches("[A-Z][A-Z_]{5,}", ko("param.attention_kind"))).isEqualTo(all);
         String english = en("param.attention_kind");
         Map<HistoryEntity, String> labels = Map.of(HistoryEntity.ISSUE, "Issues accept", HistoryEntity.SPEC,
-                "specs accept", HistoryEntity.TASK, "tasks accept");
+                "specs accept", HistoryEntity.TASK, "tasks accept", HistoryEntity.CRITERION, "criteria accept");
         for (HistoryEntity entity : labels.keySet()) {
             int start = english.indexOf(labels.get(entity));
             assertThat(start).as(labels.get(entity)).isNotNegative();
@@ -316,7 +316,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCR-014: the filters that a list tool names in 'Filter by' are arguments of that tool (status, parent_id, milestone_name, not state, parent, milestone)")
+    @DisplayName("MCR-014: the filters that a list tool names in 'Filter by' are arguments of that tool (status, parent_id, milestone, not state, parent)")
     void listToolsNameTheirRealArguments() {
         for (String tool : List.of("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria")) {
             String english = en("tool." + tool);
@@ -372,7 +372,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers issues, specs and tasks only")
+    @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers all four entity kinds")
     void listAndStatsTexts() {
         assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all projects");
         assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "전체를 나열");
@@ -380,9 +380,10 @@ class ToolDescriptionsTest {
         assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day");
         assertThat(ko("tool.ledger_stats")).contains("보관 처리한 마일스톤", "심각도별");
         assertThat(jsonNames(ReadOutputs.DayCount.class)).doesNotContain("criteria");
-        assertThat(en("tool.ledger_attention")).contains("issues, specs and tasks", "criteria are not covered");
+        assertThat(en("tool.ledger_attention")).contains("issues, specs, tasks and criteria", "milestone");
         assertThat(Arrays.stream(AttentionKind.values()).map(AttentionKind::entity).collect(Collectors.toSet()))
-                .containsExactlyInAnyOrder(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK);
+                .containsExactlyInAnyOrder(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
+                        HistoryEntity.CRITERION);
     }
 
     @Test
@@ -545,7 +546,7 @@ class ToolDescriptionsTest {
             Map.entry("field.priority", TextRule.PRIORITY), Map.entry("field.purpose", TextRule.PURPOSE),
             Map.entry("field.success_condition", TextRule.SUCCESS_CONDITION),
             Map.entry("field.origin_ref", TextRule.ORIGIN_REF), Map.entry("field.origin_quote", TextRule.ORIGIN_QUOTE),
-            Map.entry("field.milestone_name", TextRule.MILESTONE_NAME),
+            Map.entry("field.milestone", TextRule.MILESTONE_NAME),
             Map.entry("field.goal_label", TextRule.GOAL_LABEL), Map.entry("field.code", TextRule.CRITERION_CODE),
             Map.entry("field.criterion_text", TextRule.CRITERION_TEXT));
 
