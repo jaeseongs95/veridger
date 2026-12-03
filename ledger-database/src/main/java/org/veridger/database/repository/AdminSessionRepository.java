@@ -30,14 +30,19 @@ public class AdminSessionRepository {
     public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
     }
 
+    public record PruneResult(int deletedFamilies, int deletedTokens) {
+    }
+
     private static final String FAMILY_COLUMNS = "family_id, owner_identity, principal_name, sign_in_method, "
             + "client_family, client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by, "
             + "revocation_reason";
 
     private final JdbcClient jdbc;
+    private final SqlBuilder sql;
 
-    public AdminSessionRepository(JdbcClient jdbc) {
+    public AdminSessionRepository(JdbcClient jdbc, SqlBuilder sql) {
         this.jdbc = jdbc;
+        this.sql = sql;
     }
 
     public PolicyRow readPolicy() {
@@ -94,9 +99,14 @@ public class AdminSessionRepository {
                 .param("at", UtcTime.toDb(rotatedAt)).param("hash", tokenHash).update() == 1;
     }
 
-    public void touchFamily(String familyId, Instant lastSeenAt) {
-        jdbc.sql("UPDATE admin_session_family SET last_seen_at = :at WHERE family_id = :id AND revoked_at IS NULL")
-                .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update();
+    /**
+     * Updates {@code last_seen_at} and acquires a row lock only while the session family remains live and unexpired;
+     * returning {@code false} signals concurrent revocation or expiry.
+     */
+    public boolean touchFamily(String familyId, Instant lastSeenAt) {
+        return jdbc.sql("UPDATE admin_session_family SET last_seen_at = :at "
+                + "WHERE family_id = :id AND revoked_at IS NULL AND expires_at > :at")
+                .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update() == 1;
     }
 
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, String reason) {
@@ -124,6 +134,37 @@ public class AdminSessionRepository {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family "
                 + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY last_seen_at DESC, family_id DESC")
                 .param("now", UtcTime.toDb(now)).query((rs, n) -> readFamily(rs)).list();
+    }
+
+    /**
+     * Deletes up to {@code batchSize} expired or revoked session families strictly older than {@code cutoff}, along with
+     * their child token rows. Active families and rows within the retention grace period are preserved.
+     */
+    public PruneResult pruneExpiredAndRevoked(Instant cutoff, int batchSize) {
+        if (batchSize <= 0) {
+            return new PruneResult(0, 0);
+        }
+        String selectSql = sql.applyLimit("SELECT family_id FROM admin_session_family "
+                + "WHERE (revoked_at IS NOT NULL AND revoked_at < :cutoff) "
+                + "OR (revoked_at IS NULL AND expires_at < :cutoff) "
+                + "ORDER BY expires_at ASC, family_id ASC", ":row_count");
+        List<String> familyIds = jdbc.sql(selectSql)
+                .param("cutoff", UtcTime.toDb(cutoff))
+                .param("row_count", batchSize)
+                .query(String.class)
+                .list();
+        if (familyIds.isEmpty()) {
+            return new PruneResult(0, 0);
+        }
+        int deletedTokens = 0;
+        int deletedFamilies = 0;
+        for (List<String> chunk : InLists.chunks(familyIds)) {
+            deletedTokens += jdbc.sql("DELETE FROM admin_session_token WHERE family_id IN (:ids)")
+                    .param("ids", chunk).update();
+            deletedFamilies += jdbc.sql("DELETE FROM admin_session_family WHERE family_id IN (:ids)")
+                    .param("ids", chunk).update();
+        }
+        return new PruneResult(deletedFamilies, deletedTokens);
     }
 
     private static FamilyRow readFamily(ResultSet rs) throws SQLException {

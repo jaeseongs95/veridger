@@ -5,10 +5,14 @@ package org.veridger.application.attachment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -184,6 +188,7 @@ class AttachmentSupportBranchTest {
         // Unconfigured checks
         assertThat(unconfigured.configured()).isFalse();
         assertThat(unconfigured.downloadableFiles(attId)).isEmpty();
+        assertThat(unconfigured.downloadableFilesByAttachment(List.of(attId))).isEmpty();
         when(read.find(attId)).thenReturn(Optional.empty());
         assertThat(unconfigured.panel(attId, true).state()).isEqualTo(State.NOT_FOUND);
 
@@ -211,6 +216,10 @@ class AttachmentSupportBranchTest {
         assertThat(panels.configured()).isTrue();
         when(read.filesOf(attId)).thenReturn(List.of(jsonFile));
         assertThat(panels.downloadableFiles(attId)).containsExactly(jsonFile);
+        assertThat(panels.downloadableFilesByAttachment(null)).isEmpty();
+        assertThat(panels.downloadableFilesByAttachment(List.of())).isEmpty();
+        when(read.filesOfAll(List.of(attId))).thenReturn(Map.of(attId, List.of(jsonFile)));
+        assertThat(panels.downloadableFilesByAttachment(List.of(attId))).containsEntry(attId, List.of(jsonFile));
 
         // Empty bundle with configured store -> UNAVAILABLE
         when(read.filesOf(attId)).thenReturn(List.of());
@@ -218,7 +227,7 @@ class AttachmentSupportBranchTest {
 
         // Preview false -> DOWNLOAD without reading store
         when(read.filesOf(attId)).thenReturn(List.of(jsonFile));
-        when(read.currentStorage(attId, 0)).thenReturn(Optional.of(storage0));
+        when(read.currentStoragesOf(attId)).thenReturn(Map.of(0, storage0));
         Panel noPreview = panels.panel(attId, false);
         assertThat(noPreview.state()).isEqualTo(State.DOWNLOAD);
         assertThat(noPreview.files().getFirst().isDownload()).isTrue();
@@ -231,18 +240,18 @@ class AttachmentSupportBranchTest {
         assertThat(emptyJson.files().getFirst().isDownload()).isTrue();
 
         // Missing storage row -> UNAVAILABLE
-        when(read.currentStorage(attId, 0)).thenReturn(Optional.empty());
+        when(read.currentStoragesOf(attId)).thenReturn(Map.of());
         assertThat(panels.panel(attId, true).state()).isEqualTo(State.UNAVAILABLE);
 
         // Non-text media type -> DOWNLOAD
         when(read.filesOf(attId)).thenReturn(List.of(binFile));
-        when(read.currentStorage(attId, 1)).thenReturn(Optional.of(storage0));
+        when(read.currentStoragesOf(attId)).thenReturn(Map.of(1, storage0));
         assertThat(panels.panel(attId, true).state()).isEqualTo(State.DOWNLOAD);
 
         // Invalid UTF-8 on uncut text file -> DOWNLOAD
         AttachmentFile badUtf8File = new AttachmentFile(attId, 0, "bad.txt", "text/plain", 2L, HELLO_SHA);
         when(read.filesOf(attId)).thenReturn(List.of(badUtf8File));
-        when(read.currentStorage(attId, 0)).thenReturn(Optional.of(storage0));
+        when(read.currentStoragesOf(attId)).thenReturn(Map.of(0, storage0));
         when(store.read(storage0.storageKey(), "k1", 0, 2))
                 .thenReturn(new AttachmentStore.Page(new byte[] {(byte) 0xFF, (byte) 0xFE}, 0L, 2L));
         assertThat(panels.panel(attId, true).state()).isEqualTo(State.DOWNLOAD);
@@ -259,7 +268,19 @@ class AttachmentSupportBranchTest {
         assertThat(splitPanel.text()).isEqualTo("hi");
         assertThat(splitPanel.truncated()).isTrue();
 
+        // Multi-file bundle panel loads all current storages in one batch call without per-file currentStorage queries
+        clearInvocations(read);
+        AttachmentStorage storage1 = new AttachmentStorage(attId, 1, 0, STORAGE_KEYS.next(), "k1", NOW, null);
+        when(read.filesOf(attId)).thenReturn(List.of(jsonFile, binFile));
+        when(read.currentStoragesOf(attId)).thenReturn(Map.of(0, storage0, 1, storage1));
+        Panel multiFilePanel = panels.panel(attId, true);
+        assertThat(multiFilePanel.files()).hasSize(2);
+        verify(read, times(1)).currentStoragesOf(attId);
+        verify(read, never()).currentStorage(anyString(), anyInt());
+
         // Store read failure -> UNAVAILABLE
+        when(read.filesOf(attId)).thenReturn(List.of(bigText));
+        when(read.currentStoragesOf(attId)).thenReturn(Map.of(0, storage0));
         when(store.read(storage0.storageKey(), "k1", 0, AttachmentPanels.TEXT_BYTES))
                 .thenThrow(new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of()));
         assertThat(panels.panel(attId, true).state()).isEqualTo(State.UNAVAILABLE);

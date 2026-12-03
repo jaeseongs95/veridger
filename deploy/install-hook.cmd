@@ -17,10 +17,10 @@ rem or PowerShell when Git Bash is not installed; Antigravity: cmd.exe), so a st
 rem installation here.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v12.4.1] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
+rem   deploy\install-hook.cmd [--version=latest|v12.4.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
-set "VH_VER=v12.4.1"
+set "VH_VER=v12.4.2"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
@@ -476,11 +476,12 @@ try {
   # without it the first call of a host after a restart starts the program, as before. It names the jar of this installation, so
   # every installation or update registers it again; --no-autostart removes it.
   $taskName = 'Veridger Hook Resident'
-  # schtasks.exe is run through the PATH (a PATH of the test puts its own in front); the exit code is the answer
+  $schtasksExe = Join-Path $env:SystemRoot 'System32\schtasks.exe'
+  if ($env:VERIDGER_TEST_SCHTASKS) { $schtasksExe = $env:VERIDGER_TEST_SCHTASKS }
   function Invoke-Schtasks([string[]]$schtasksArguments) {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { $text = & schtasks @schtasksArguments 2>&1 | Out-String } finally { $ErrorActionPreference = $saved }
+    try { $text = & $schtasksExe @schtasksArguments 2>&1 | Out-String } finally { $ErrorActionPreference = $saved }
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text.Trim() }
   }
   function Register-HookAutostart {

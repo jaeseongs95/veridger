@@ -5,12 +5,15 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.ChangeSummary;
 import org.veridger.application.read.DetailService.DeliverableView;
+import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,13 +41,15 @@ public class DetailScreens {
     private final ProjectVersionService versions;
     private final ItemStatusService transitions;
     private final PageSessions pageSessions;
+    private final AttachmentPanels attachmentPanels;
 
     public DetailScreens(DetailService details, ProjectVersionService versions, ItemStatusService transitions,
-            PageSessions pageSessions) {
+            PageSessions pageSessions, AttachmentPanels attachmentPanels) {
         this.details = details;
         this.versions = versions;
         this.transitions = transitions;
         this.pageSessions = pageSessions;
+        this.attachmentPanels = attachmentPanels;
     }
 
     @Transactional(readOnly = true)
@@ -141,6 +146,9 @@ public class DetailScreens {
                 projectVersions.stream().filter(v -> issue.projectVersions().contains(v.name())).toList());
         model.put("availableVersions",
                 projectVersions.stream().filter(v -> !issue.projectVersions().contains(v.name())).toList());
+        model.put("attachedFiles", attachedFiles(Stream.concat(
+                issue.deliverables().stream().map(DeliverableView::attachmentId),
+                issue.cases().stream().map(DetailService.CaseView::attachmentId))));
         return new PageModel(model, sessions);
     }
 
@@ -152,6 +160,7 @@ public class DetailScreens {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
         model.put("relatedVersions", spec.relatedVersions());
+        model.put("attachedFiles", attachedFiles(spec.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
     }
 
@@ -162,7 +171,13 @@ public class DetailScreens {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("task", task);
         model.put("relatedVersions", task.relatedVersions());
+        model.put("attachedFiles", attachedFiles(task.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
+    }
+
+    private Map<String, List<AttachmentFile>> attachedFiles(Stream<String> attachmentIds) {
+        List<String> ids = attachmentIds.filter(Objects::nonNull).distinct().toList();
+        return attachmentPanels.downloadableFilesByAttachment(ids);
     }
 
     private PageModel criterionModel(String id) {

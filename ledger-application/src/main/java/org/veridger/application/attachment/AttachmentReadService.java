@@ -2,7 +2,9 @@
 
 package org.veridger.application.attachment;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
@@ -39,11 +41,19 @@ public class AttachmentReadService {
         return files.ofAttachment(attachmentId);
     }
 
+    public Map<String, List<AttachmentFile>> filesOfAll(Collection<String> attachmentIds) {
+        return files.ofAttachments(attachmentIds);
+    }
+
     public Optional<AttachmentFile> fileAt(String attachmentId, int seq) {
         return files.at(attachmentId, seq);
     }
 
     public Optional<AttachmentStorage> currentStorage(String attachmentId, int seq) {
         return storages.current(attachmentId, seq);
+    }
+
+    public Map<Integer, AttachmentStorage> currentStoragesOf(String attachmentId) {
+        return storages.currentsOfAttachment(attachmentId);
     }
 }

@@ -541,4 +541,62 @@ class InstallHookCmdTest {
         assertThat(hardened.exitValue()).as(hardenedOut).isZero();
         assertThat(hardenedOut).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
     }
+
+    @Test
+    @DisplayName("Invoke-Schtasks defaults to System32\\schtasks.exe and ignores decoy schtasks on PATH")
+    void invokeSchtasksPinsSystem32AndIgnoresPathDecoy(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path decoyDir = Files.createDirectories(tmp.resolve("decoy-path"));
+        Path decoyLog = tmp.resolve("decoy-schtasks.log");
+        Files.writeString(decoyDir.resolve("schtasks.cmd"),
+                "@echo DECOY_HIT %*>> \"" + decoyLog + "\"\r\n@exit /b 99\r\n", StandardCharsets.US_ASCII);
+
+        // 1) Full installer run with decoy prepended in front of PATH must never invoke the PATH decoy
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        Path jars = tmp.resolve("jars");
+        FakeHookJar.build(jars);
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        Path runner = tmp.resolve("run-decoy.cmd");
+        Files.writeString(runner, String.join("\r\n", "@echo off", "chcp 65001>nul",
+                "call \"" + root().resolve("deploy/install-hook.cmd") + "\" --version=v4.1.0 --jars=\"" + jars
+                        + "\" --java=\"" + javaExe() + "\" --hosts=codex",
+                ""), StandardCharsets.UTF_8);
+        ProcessBuilder fullRun = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString())
+                .directory(tmp.toFile()).redirectErrorStream(true);
+        fullRun.environment().putAll(environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()));
+        sandbox.apply(fullRun);
+        String pathKey = fullRun.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
+                .orElseThrow();
+        fullRun.environment().put(pathKey, decoyDir + ";" + fullRun.environment().get(pathKey));
+        GitBashIsolation.apply(fullRun, tmp);
+        Process fullProc = fullRun.start();
+        String fullOut = fullProc.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        assertThat(fullProc.waitFor(120, TimeUnit.SECONDS)).as(fullOut).isTrue();
+        assertThat(fullProc.exitValue()).as(fullOut).isZero();
+        assertThat(decoyLog).doesNotExist();
+        assertThat(sandbox.calls()).hasSize(1);
+
+        // 2) Direct PowerShell extraction with VERIDGER_TEST_SCHTASKS cleared uses System32\\schtasks.exe, ignoring PATH decoy
+        String script = Files.readString(root().resolve("deploy/install-hook.cmd"), StandardCharsets.UTF_8);
+        int start = script.indexOf("$schtasksExe = Join-Path $env:SystemRoot 'System32\\schtasks.exe'");
+        int end = script.indexOf("function Register-HookAutostart");
+        assertThat(start).isPositive();
+        assertThat(end).isGreaterThan(start);
+        String block = script.substring(start, end)
+                + "\n$res = Invoke-Schtasks @('/?')\nWrite-Output ('EXIT=' + $res.ExitCode)\n";
+        ProcessBuilder psBuilder = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
+                "-EncodedCommand", Base64.getEncoder().encodeToString(block.getBytes(StandardCharsets.UTF_16LE)))
+                .redirectErrorStream(true);
+        String psPathKey = psBuilder.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
+                .orElse("Path");
+        psBuilder.environment().put(psPathKey, decoyDir + ";" + psBuilder.environment().getOrDefault(psPathKey, ""));
+        psBuilder.environment().remove("VERIDGER_TEST_SCHTASKS");
+        Process psProc = psBuilder.start();
+        String psOut = psProc.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        assertThat(psProc.waitFor(30, TimeUnit.SECONDS)).as(psOut).isTrue();
+        assertThat(psProc.exitValue()).as(psOut).isZero();
+        assertThat(psOut).contains("EXIT=0");
+        assertThat(decoyLog).doesNotExist();
+    }
 }
