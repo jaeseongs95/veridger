@@ -114,7 +114,7 @@ definitions without a restart. A change made by another process (the admin web, 
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 12.4.2]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 13.0.0]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
