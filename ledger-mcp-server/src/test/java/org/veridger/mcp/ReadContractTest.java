@@ -422,13 +422,20 @@ class ReadContractTest {
         String closedName = "Closed Scope";
         milestones.add(seed.project(), activeName, null);
         milestones.add(seed.project(), closedName, null);
-        milestones.changeStatus(seed.project(), closedName, MilestoneStatus.CLOSED,
+        String closedId = milestones.list(seed.project(), true).stream()
+                .filter(m -> closedName.equals(m.name())).findFirst().orElseThrow().id();
+        milestones.changeStatus(seed.project(), closedId, MilestoneStatus.CLOSED, true,
                 org.veridger.testing.TestOwners.OWNER);
 
         var activeOnly = session.readItems(session.call("ledger_projects",
                 Args.of().with("project", seed.project()).with("include_milestones", true)), ReadOutputs.ProjectRow.class);
         assertThat(activeOnly.items().getFirst().milestones()).extracting(ReadOutputs.MilestoneSummary::name)
                 .containsExactlyInAnyOrder("M1", activeName);
+        assertThat(activeOnly.items().getFirst().milestones()).allSatisfy(summary -> {
+            assertThat(summary.totalIssues()).isGreaterThanOrEqualTo(0L);
+            assertThat(summary.totalSpecs()).isGreaterThanOrEqualTo(0L);
+            assertThat(summary.totalTasks()).isGreaterThanOrEqualTo(0L);
+        });
 
         var withInactive = session.readItems(session.call("ledger_projects",
                 Args.of().with("project", seed.project()).with("include_milestones", true).with("include_inactive", true)),
@@ -441,6 +448,10 @@ class ReadContractTest {
         var created = session.ok("ledger_issue_save", flatIssue, WriteOutputs.Saved.class);
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(created.id()), ReadOutputs.Issue.class).milestones())
                 .containsExactly(activeName);
+        var activeStats = session.ok("ledger_stats",
+                Args.of().with("project", seed.project()).with("milestone", activeName), ReadOutputs.Stats.class);
+        assertThat(activeStats.readiness().totalIssues()).isEqualTo(1L);
+        assertThat(activeStats.readiness().openIssues()).isEqualTo(1L);
 
         assertThat(session.failed("ledger_issue_save", Args.from(session.mapper(),
                 Calls.IssueSave.create(seed.project(), "Closed issue", Scenario.AUTHOR)).with("milestone", closedName))

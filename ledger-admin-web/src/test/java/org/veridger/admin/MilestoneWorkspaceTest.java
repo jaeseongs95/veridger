@@ -194,9 +194,15 @@ class MilestoneWorkspaceTest {
                 .andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
         assertThat(html(browser, taskPage)).contains("id=\"project-milestones\"", active.name());
 
+        String milestonesCsrf = browser.csrfOf("/milestones?project=" + project.project());
         browser.perform(browser.form("/milestones/status",
-                Form.of("project", project.project(), "name", active.name(), "status", "CLOSED", "tab", "ACTIVE"),
-                browser.csrfOf("/milestones?project=" + project.project())))
+                Form.of("project", project.project(), "milestoneId", active.id(), "status", "CLOSED", "tab", "ACTIVE"),
+                milestonesCsrf))
+                .andExpect(status().isConflict());
+        browser.perform(browser.form("/milestones/status",
+                Form.of("project", project.project(), "milestoneId", active.id(), "status", "CLOSED", "force", "true",
+                        "tab", "ACTIVE"),
+                milestonesCsrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
         assertThat(audits.findBySubjectOrderById(project.project()))
@@ -364,9 +370,13 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(recovered).contains("Could not save the form", name);
 
-        // Valid workspace lifecycle transition (ACTIVE -> CLOSED -> ACTIVE) redirects and updates status
+        // Workspace close without force is refused for a milestone with open work; force=true succeeds, restore needs no force
         browser.perform(browser.form("/milestones/workspace/status",
                 Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "CLOSED"), csrf))
+                .andExpect(status().isConflict());
+        browser.perform(browser.form("/milestones/workspace/status",
+                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "CLOSED",
+                        "force", "true"), csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(html(browser, "/milestones?project=" + project.project())).doesNotContain(name);
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=ALL")).contains(name);
@@ -388,6 +398,78 @@ class MilestoneWorkspaceTest {
                 .param("kind", "criterion").param("after", project.code() + "-C-a"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(afterFirst).contains(project.code() + "-C-b").doesNotContain(project.code() + "-C-a");
+    }
+
+    @Test
+    void bulkMilestoneLifecycleGuardsOverviewCapAndTamperedTabRecovery() throws Exception {
+        var project = seeds.project();
+        for (int i = 1; i <= 8; i++) {
+            milestones.add(project.project(), "v1.0." + i, null);
+        }
+        var all = milestones.list(project.project(), true);
+        // Make v1.0.1 and v1.0.2 BLOCKED with open issues so Overview puts them ahead of v1.0.8..v1.0.3
+        String blocked1 = all.stream().filter(m -> "v1.0.1".equals(m.name())).findFirst().orElseThrow().id();
+        String blocked2 = all.stream().filter(m -> "v1.0.2".equals(m.name())).findFirst().orElseThrow().id();
+        String empty3 = all.stream().filter(m -> "v1.0.3".equals(m.name())).findFirst().orElseThrow().id();
+        String empty4 = all.stream().filter(m -> "v1.0.4".equals(m.name())).findFirst().orElseThrow().id();
+        milestones.changeItemLink(project.project(), blocked1, HistoryEntity.ISSUE, seeds.issue(project, "Open 1"), true);
+        milestones.changeItemLink(project.project(), blocked2, HistoryEntity.ISSUE, seeds.issue(project, "Open 2"), true);
+
+        var browser = Browser.signedIn(mvc);
+        // Overview caps at 6 cards, prioritizes BLOCKED first then name DESC, and links "+2 more"
+        String overviewHtml = html(browser, "/?project=" + project.project());
+        assertThat(overviewHtml).contains("+2 more — Manage milestones", "v1.0.2", "v1.0.1", "v1.0.8", "v1.0.5")
+                .doesNotContain("milestoneId=" + empty3, "milestoneId=" + empty4);
+        assertThat(overviewHtml.indexOf("v1.0.2")).isLessThan(overviewHtml.indexOf("v1.0.8"));
+
+        // Milestones page renders confirmation dialog inside <main> and quick-select controls
+        String listHtml = html(browser, "/milestones?project=" + project.project());
+        assertThat(listHtml).contains("id=\"modal-milestone-lifecycle\"", "data-milestone-select=\"READY_TO_CLOSE\"",
+                "data-milestone-select=\"EMPTY\"");
+        assertThat(listHtml.indexOf("id=\"modal-milestone-lifecycle\"")).isLessThan(listHtml.indexOf("</main>"));
+
+        // Bulk close of EMPTY milestones without force -> 409 HTML; tampered tab still recovers cleanly (never 500)
+        String csrf = browser.csrfOf("/milestones?project=" + project.project());
+        var conflictForm = Form.of("project", project.project(), "status", "CLOSED", "tab", "TAMPERED_TAB");
+        conflictForm.add("milestoneIds", empty3);
+        conflictForm.add("milestoneIds", empty4);
+        String conflictHtml = browser.perform(browser.form("/milestones/status/bulk", conflictForm, csrf))
+                .andExpect(status().isConflict())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(conflictHtml).contains("Could not save the form");
+
+        // Bulk close with force=true and tampered tab succeeds atomically, normalizes redirect tab to ACTIVE, and records 2 audit entries
+        var bulkForm = Form.of("project", project.project(), "status", "CLOSED", "force", "true", "tab", "TAMPERED_TAB");
+        bulkForm.add("milestoneIds", empty3);
+        bulkForm.add("milestoneIds", empty4);
+        var bulkRedirect = browser.perform(browser.form("/milestones/status/bulk", bulkForm, csrf))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"))
+                .andExpect(flash().attribute("flashKey", "milestones.bulkStatusSaved.CLOSED"))
+                .andReturn();
+        assertThat((Object[]) bulkRedirect.getFlashMap().get("flashArgs")).containsExactly(2);
+        assertThat(audits.findBySubjectOrderById(project.project()).stream()
+                .filter(e -> e.operation() == OwnerAction.MILESTONE_CLOSED).count()).isEqualTo(2L);
+
+        // Single V32 composite milestone ID containing a comma must not be split by Spring MVC binding
+        String commaName = "1.0, hotfix";
+        String commaId = "ms:" + project.project() + ":" + commaName;
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status) VALUES (:id, :project, :name, NULL, 'ACTIVE')")
+                .param("id", commaId).param("project", project.project()).param("name", commaName).update();
+        var commaBulk = Form.of("project", project.project(), "status", "CLOSED", "force", "true", "tab", "ACTIVE");
+        commaBulk.add("milestoneIds", commaId);
+        browser.perform(browser.form("/milestones/status/bulk", commaBulk, csrf))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
+        assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED")).contains(commaName);
+
+        // Missing CSRF or foreign-session CSRF is refused (403); unauthenticated caller with own CSRF redirects to login
+        browser.perform(browser.form("/milestones/status/bulk", commaBulk, null)).andExpect(status().isForbidden());
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, csrf)).andExpect(status().isForbidden());
+        String anonCsrf = anonymous.csrfOf("/login");
+        anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, anonCsrf))
+                .andExpect(status().is3xxRedirection());
     }
 
     private MilestoneService.Milestone milestone(Seeds.Seeded project) {

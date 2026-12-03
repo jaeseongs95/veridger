@@ -50,34 +50,72 @@
     </div>
 
     <section class="card">
-      <h2 th:text="#{milestones.add}">Add a milestone</h2>
-      <form method="post" th:action="@{/milestones}" class="form-wide">
-        <input type="hidden" name="project" th:value="${choice.selected()}">
-        <div class="form-grid">
-          <div class="form-field">
-            <label for="milestone-name" th:text="#{milestones.name}">Milestone name</label>
-            <input id="milestone-name" type="text" name="name" required maxlength="100" th:value="${addForm?.name()}">
+      <details class="milestone-add-details" th:open="${addForm != null}">
+        <summary th:text="#{milestones.add}">Add a milestone</summary>
+        <form method="post" th:action="@{/milestones}" class="form-wide">
+          <input type="hidden" name="project" th:value="${choice.selected()}">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="milestone-name" th:text="#{milestones.name}">Milestone name</label>
+              <input id="milestone-name" type="text" name="name" required maxlength="100" th:value="${addForm?.name()}">
+            </div>
+            <div class="form-field">
+              <label for="version-description" th:text="#{milestones.description}">Description</label>
+              <textarea id="version-description" name="description" maxlength="1000" rows="2"
+                        th:text="${addForm?.description()}"></textarea>
+            </div>
           </div>
-          <div class="form-field">
-            <label for="version-description" th:text="#{milestones.description}">Description</label>
-            <textarea id="version-description" name="description" maxlength="1000" rows="2"
-                      th:text="${addForm?.description()}"></textarea>
-          </div>
-        </div>
-        <div class="form-actions"><button type="submit" th:text="#{milestones.add}">Add a milestone</button></div>
-      </form>
+          <div class="form-actions"><button type="submit" th:text="#{milestones.add}">Add a milestone</button></div>
+        </form>
+      </details>
     </section>
 
-    <section class="card">
-      <h2 th:text="#{milestones.list}">Milestones</h2>
+    <section class="card" data-milestone-bulk-root
+             th:attr="data-max-bulk=${maxBulkStatus},
+                      data-selected-pattern=#{milestones.bulk.selectedCount('{0}', '{1}')},
+                      data-limit-pattern=#{milestones.bulk.limitReached('{0}')}">
+      <div class="card-header">
+        <h2 th:text="#{milestones.list}">Milestones</h2>
+        <p class="results-count" th:text="#{common.rowCount(${milestones.size()})}">0 records</p>
+      </div>
       <p th:if="${#lists.isEmpty(milestones)}" class="hint" th:text="#{milestones.empty}">No milestones match this view.</p>
-      <p class="results-count" th:text="#{common.rowCount(${milestones.size()})}">0 records</p>
+      <div th:unless="${#lists.isEmpty(milestones)}" class="milestone-bulk-bar">
+        <div class="milestone-bulk-select">
+          <button type="button" class="secondary btn-sm" data-milestone-select="READY_TO_CLOSE"
+                  th:text="#{milestones.bulk.selectReady}">Select ready</button>
+          <button type="button" class="secondary btn-sm" data-milestone-select="EMPTY"
+                  th:text="#{milestones.bulk.selectEmpty}">Select empty</button>
+          <button type="button" class="secondary btn-sm" data-milestone-select="CLEAR"
+                  th:text="#{milestones.bulk.clear}">Clear</button>
+          <span class="muted milestone-selected-count" data-milestone-selected-count
+                th:text="#{milestones.bulk.selectedCount(0, ${maxBulkStatus})}">0 / 50 selected</span>
+        </div>
+        <div class="milestone-bulk-actions">
+          <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED" disabled
+                  th:text="#{milestones.bulk.closeSelected}">Close selected</button>
+          <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ARCHIVED" disabled
+                  th:text="#{milestones.bulk.archiveSelected}">Archive selected</button>
+          <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE" disabled
+                  th:text="#{milestones.bulk.restoreSelected}">Activate selected</button>
+        </div>
+      </div>
       <ul th:unless="${#lists.isEmpty(milestones)}" class="version-list">
         <li th:each="m, row : ${milestones}">
           <div class="version-summary">
             <div>
-              <strong th:text="${m.name()}">Milestone name</strong>
-              <span th:class="'badge badge-' + ${m.status().name()}" th:text="#{${'milestones.status.' + m.status().name()}}">Active</span>
+              <div class="milestone-row-head">
+                <input type="checkbox" class="milestone-select-box" th:id="'ms-select-' + ${row.index}"
+                       th:value="${m.id()}"
+                       th:attr="data-milestone-name=${m.name()},
+                                data-milestone-status=${m.status().name()},
+                                data-readiness-state=${m.readinessState().name()},
+                                data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0},
+                                aria-label=#{milestones.selectRow(${m.name()})}">
+                <strong th:text="${m.name()}">Milestone name</strong>
+                <span th:class="'badge badge-' + ${m.status().name()}" th:text="#{${'milestones.status.' + m.status().name()}}">Active</span>
+                <span th:class="'badge badge-' + ${m.readinessState().name()}"
+                      th:text="#{${'milestones.readiness.' + m.readinessState().name()}}">Ready</span>
+              </div>
               <p th:if="${m.description() != null}" class="prewrap" th:text="${m.description()}">Description</p>
               <div class="version-readiness-items">
                 <span><th:block th:text="#{nav.issues}">Issues</th:block> <b th:text="${m.openIssues()} + ' / ' + ${m.totalIssues()}">0 / 0</b></span>
@@ -86,30 +124,43 @@
                 <span th:if="${m.criteriaTotal() > 0}" th:text="#{overview.milestones.met(${m.criteriaMet()}, ${m.criteriaTotal()})}">0 of 0 met</span>
                 <span th:if="${m.criteriaNotMet() > 0}" class="badge badge-NOT_MET" th:text="#{criteria.rollup.notMet(${m.criteriaNotMet()})}">0 not met</span>
                 <span th:if="${m.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${m.criteriaAwaitingVerification()})}">0 awaiting</span>
+                <span th:if="${m.criteriaRemaining() > 0}" class="badge badge-PENDING" th:text="#{criteria.rollup.remaining(${m.criteriaRemaining()})}">0 remaining</span>
               </div>
             </div>
             <div class="form-actions">
               <a class="button secondary btn-sm"
                  th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${choice.selected()})}"
                  th:text="#{milestones.open}">Open milestone</a>
-              <form th:if="${m.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/status}">
+              <form th:if="${m.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/status}"
+                    data-spa-preserve-scroll data-milestone-single-form
+                    th:attr="data-target-status='CLOSED',data-milestone-id=${m.id()},data-milestone-name=${m.name()},
+                             data-readiness-state=${m.readinessState().name()},
+                             data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0}">
                 <input type="hidden" name="project" th:value="${choice.selected()}">
-                <input type="hidden" name="name" th:value="${m.name()}">
+                <input type="hidden" name="milestoneId" th:value="${m.id()}">
                 <input type="hidden" name="status" value="CLOSED">
+                <input type="hidden" name="force" value="false">
                 <input type="hidden" name="tab" th:value="${statusTab}">
                 <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.close}">Close</button>
               </form>
-              <form th:if="${m.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/status}">
+              <form th:if="${m.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/status}"
+                    data-spa-preserve-scroll data-milestone-single-form
+                    th:attr="data-target-status='ARCHIVED',data-milestone-id=${m.id()},data-milestone-name=${m.name()},
+                             data-readiness-state=${m.readinessState().name()},
+                             data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0}">
                 <input type="hidden" name="project" th:value="${choice.selected()}">
-                <input type="hidden" name="name" th:value="${m.name()}">
+                <input type="hidden" name="milestoneId" th:value="${m.id()}">
                 <input type="hidden" name="status" value="ARCHIVED">
+                <input type="hidden" name="force" value="false">
                 <input type="hidden" name="tab" th:value="${statusTab}">
                 <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.archive}">Archive</button>
               </form>
-              <form th:if="${m.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/status}">
+              <form th:if="${m.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/status}"
+                    data-spa-preserve-scroll>
                 <input type="hidden" name="project" th:value="${choice.selected()}">
-                <input type="hidden" name="name" th:value="${m.name()}">
+                <input type="hidden" name="milestoneId" th:value="${m.id()}">
                 <input type="hidden" name="status" value="ACTIVE">
+                <input type="hidden" name="force" value="false">
                 <input type="hidden" name="tab" th:value="${statusTab}">
                 <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
               </form>
@@ -138,6 +189,7 @@
         </li>
       </ul>
     </section>
+    <th:block th:replace="~{fragments :: milestoneLifecycleModal(@{/milestones/status/bulk}, @{/milestones/status}, ${choice.selected()}, ${statusTab}, null)}"></th:block>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

@@ -60,18 +60,29 @@ public class MilestoneScreens {
         milestones.update(project, originalName, name, description);
     }
 
-    public void changeStatus(String project, String milestoneIdOrName, String status, String currentTab,
-            OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> PageModel.of(pageModel(project, parseStatusTab(currentTab))));
+    public MilestoneService.BulkStatusResult changeStatus(String project, String milestoneId, String status,
+            boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        String safeTab = normalizeTabForRecovery(currentTab);
+        failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        milestones.changeStatus(project, milestoneIdOrName, target, actor);
+        boolean changed = milestones.changeStatus(project, milestoneId, target, force, actor);
+        return new MilestoneService.BulkStatusResult(target, changed ? List.of(milestoneId) : List.of(),
+                changed ? 0 : 1);
     }
 
-    public void changeWorkspaceStatus(String project, String milestoneId, HistoryEntity kind, String status,
-            OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public MilestoneService.BulkStatusResult changeStatuses(String project, List<String> milestoneIds, String status,
+            boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        String safeTab = normalizeTabForRecovery(currentTab);
+        failure.show(() -> PageModel.of(pageModel(project, safeTab)));
+        MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
+        return milestones.changeStatuses(project, milestoneIds, target, force, actor);
+    }
+
+    public boolean changeWorkspaceStatus(String project, String milestoneId, HistoryEntity kind, String status,
+            boolean force, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(workspaceModel(project, milestoneId, kind, null)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        milestones.changeStatus(project, milestoneId, target, actor);
+        return milestones.changeStatus(project, milestoneId, target, force, actor);
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +128,7 @@ public class MilestoneScreens {
             model.put("closedCount", closedCount);
             model.put("archivedCount", archivedCount);
         }
+        model.put("maxBulkStatus", MilestoneService.MAX_BULK_STATUS);
         return model;
     }
 
@@ -143,6 +155,22 @@ public class MilestoneScreens {
             model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
         }
         return model;
+    }
+
+    private static String normalizeTabForRecovery(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return MilestoneStatus.ACTIVE.name();
+        }
+        String upper = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("ALL".equals(upper)) {
+            return "ALL";
+        }
+        for (MilestoneStatus value : MilestoneStatus.values()) {
+            if (Objects.equals(value.name(), upper)) {
+                return value.name();
+            }
+        }
+        return MilestoneStatus.ACTIVE.name();
     }
 
     private static String parseStatusTab(String raw) {

@@ -56,10 +56,12 @@ public class MilestoneWorkspaceController {
 
     @PostMapping("/status")
     String status(@RequestParam String milestoneId, @RequestParam String project,
-            @RequestParam(defaultValue = "spec") String kind, @RequestParam String status, OwnerIdentity owner,
-            HttpServletRequest request, RedirectAttributes redirect) {
-        screens.changeWorkspaceStatus(project, milestoneId, kind(kind), status, owner, pages.failure(request, VIEW));
-        return saved(project, milestoneId, kind, "milestones.statusSaved", redirect);
+            @RequestParam(defaultValue = "spec") String kind, @RequestParam String status,
+            @RequestParam(defaultValue = "false") boolean force, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes redirect) {
+        boolean changed = screens.changeWorkspaceStatus(project, milestoneId, kind(kind), status, force, owner,
+                pages.failure(request, VIEW));
+        return saved(project, milestoneId, kind, FlashKeys.milestoneSingleStatus(changed), redirect);
     }
 
     private static HistoryEntity kind(String token) {

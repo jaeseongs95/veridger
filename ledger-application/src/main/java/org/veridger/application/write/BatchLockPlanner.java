@@ -86,10 +86,12 @@ class BatchLockPlanner {
         Map<SpecId, ProjectId> hierarchySpecs = new LinkedHashMap<>();
         TreeSet<TaskId> taskIds = new TreeSet<>(Comparator.comparing(TaskId::value));
         TreeSet<CriterionId> criterionIds = new TreeSet<>(Comparator.comparing(CriterionId::value));
+        Map<CriterionId, Optional<ProjectId>> discoveredCriteria = new HashMap<>();
 
         // Phase 0: read-only discovery of all existing entities & projects touched by the batch
         for (BatchOpInput op : ops) {
-            discoverEntities(op, projectIds, issueIds, specIds, hierarchySpecs, taskIds, criterionIds);
+            discoverEntities(op, projectIds, issueIds, specIds, hierarchySpecs, taskIds, criterionIds,
+                    discoveredCriteria);
         }
 
         // Phase 1: acquire all entity locks in strict global order (Tiers 1..5)
@@ -180,15 +182,18 @@ class BatchLockPlanner {
 
     private void discoverEntities(BatchOpInput op, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
             TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds,
-            TreeSet<CriterionId> criterionIds) {
+            TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
         switch (op) {
             case BatchOpInput.Save s -> discoverSave(s, projectIds, issueIds, specIds, hierarchySpecs, taskIds,
-                    criterionIds);
-            case BatchOpInput.Transition t -> discoverTransition(t, issueIds, specIds, taskIds, criterionIds);
+                    criterionIds, discoveredCriteria);
+            case BatchOpInput.Transition t -> discoverTransition(t, projectIds, issueIds, specIds, taskIds,
+                    criterionIds, discoveredCriteria);
             case BatchOpInput.RecordDeliverable d -> discoverDeliverable(d, issueIds, specIds, taskIds);
             case BatchOpInput.RecordCase c -> addIssueIfPresent(c.issueId(), issueIds);
-            case BatchOpInput.Link l -> discoverLink(l, issueIds, specIds, taskIds, criterionIds);
-            case BatchOpInput.Correct c -> discoverCorrect(c, issueIds, specIds, taskIds, criterionIds);
+            case BatchOpInput.Link l -> discoverLink(l, projectIds, issueIds, specIds, taskIds, criterionIds,
+                    discoveredCriteria);
+            case BatchOpInput.Correct c -> discoverCorrect(c, issueIds, specIds, taskIds, criterionIds,
+                    discoveredCriteria);
             case BatchOpInput.Milestone m -> projectId(m.projectId()).filter(projects::existsById).ifPresent(project -> {
                 projectIds.add(project);
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
@@ -218,7 +223,7 @@ class BatchLockPlanner {
 
     private void discoverSave(BatchOpInput.Save s, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
             TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds,
-            TreeSet<CriterionId> criterionIds) {
+            TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
         Optional<HistoryEntity> parsed = Tokens.find(s.entity(), EntityEditors.SAVEABLE);
         if (parsed.isEmpty()) {
             return;
@@ -240,17 +245,16 @@ class BatchLockPlanner {
                 }
             });
             case TASK -> addTaskIfPresent(s.id(), taskIds);
-            case CRITERION -> CriterionId.parse(s.id()).flatMap(rows::findCriterion).ifPresent(row -> {
-                criterionIds.add(row.id());
-                projectIds.add(row.projectId());
-            });
+            case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
+                    true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
             }
         }
     }
 
-    private void discoverTransition(BatchOpInput.Transition t, TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds,
-            TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds) {
+    private void discoverTransition(BatchOpInput.Transition t, TreeSet<ProjectId> projectIds,
+            TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds,
+            TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
         Optional<HistoryEntity> parsed = Tokens.find(t.entity(), STATEFUL);
         if (parsed.isEmpty()) {
             return;
@@ -262,7 +266,8 @@ class BatchLockPlanner {
             }
             case SPEC -> addSpecIfPresent(t.id(), specIds);
             case TASK -> addTaskIfPresent(t.id(), taskIds);
-            case CRITERION -> addCriterionIfPresent(t.id(), criterionIds);
+            case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
+                    true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
             }
         }
@@ -281,11 +286,13 @@ class BatchLockPlanner {
         }
     }
 
-    private void discoverLink(BatchOpInput.Link l, TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds,
-            TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds) {
+    private void discoverLink(BatchOpInput.Link l, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
+            TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds,
+            Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
         if (l.kind() == null || l.kind().isBlank()) {
             return;
         }
+        boolean pinCriterionProject = !Boolean.TRUE.equals(l.remove());
         switch (LinkKind.ofToken(l.kind())) {
             case ISSUE_TASK -> {
                 addIssueIfPresent(l.a(), issueIds);
@@ -300,15 +307,18 @@ class BatchLockPlanner {
                 addTaskIfPresent(l.b(), taskIds);
             }
             case CRITERION_TASK -> {
-                addCriterionIfPresent(l.a(), criterionIds);
+                addCriterionWithOptionalProject(l.a(), criterionIds, projectIds, discoveredCriteria,
+                        pinCriterionProject);
                 addTaskIfPresent(l.b(), taskIds);
             }
             case CRITERION_ISSUE -> {
-                addCriterionIfPresent(l.a(), criterionIds);
+                addCriterionWithOptionalProject(l.a(), criterionIds, projectIds, discoveredCriteria,
+                        pinCriterionProject);
                 addIssueIfPresent(l.b(), issueIds);
             }
             case CRITERION_SPEC -> {
-                addCriterionIfPresent(l.a(), criterionIds);
+                addCriterionWithOptionalProject(l.a(), criterionIds, projectIds, discoveredCriteria,
+                        pinCriterionProject);
                 addSpecIfPresent(l.b(), specIds);
             }
             case RELATION -> {
@@ -318,8 +328,27 @@ class BatchLockPlanner {
         }
     }
 
+    private void addCriterionWithOptionalProject(String raw, TreeSet<CriterionId> criterionIds,
+            TreeSet<ProjectId> projectIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria,
+            boolean pinProject) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        CriterionId.parse(raw).ifPresent(id -> {
+            Optional<ProjectId> foundProject = discoveredCriteria.computeIfAbsent(id,
+                    key -> rows.findCriterion(key).map(row -> row.projectId()));
+            foundProject.ifPresent(project -> {
+                criterionIds.add(id);
+                if (pinProject) {
+                    projectIds.add(project);
+                }
+            });
+        });
+    }
+
     private void discoverCorrect(BatchOpInput.Correct c, TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds,
-            TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds) {
+            TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds,
+            Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
         for (CorrectOperation.EndpointRef ref : correctOperation.referencedEndpoints(c.historyId())) {
             switch (ref) {
                 case CorrectOperation.EndpointRef.IssueRef r -> rows.findIssue(r.id())
@@ -328,8 +357,8 @@ class BatchLockPlanner {
                         .ifPresent(row -> specIds.add(row.id()));
                 case CorrectOperation.EndpointRef.TaskRef r -> rows.findTask(r.id())
                         .ifPresent(row -> taskIds.add(row.id()));
-                case CorrectOperation.EndpointRef.CriterionRef r -> rows.findCriterion(r.id())
-                        .ifPresent(row -> criterionIds.add(row.id()));
+                case CorrectOperation.EndpointRef.CriterionRef r -> addCriterionWithOptionalProject(r.id().value(),
+                        criterionIds, null, discoveredCriteria, false);
             }
         }
     }
@@ -580,12 +609,6 @@ class BatchLockPlanner {
     private void addTaskIfPresent(String raw, TreeSet<TaskId> ids) {
         if (raw != null && !raw.isBlank()) {
             TaskId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findTask).ifPresent(row -> ids.add(row.id()));
-        }
-    }
-
-    private void addCriterionIfPresent(String raw, TreeSet<CriterionId> ids) {
-        if (raw != null && !raw.isBlank()) {
-            CriterionId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findCriterion).ifPresent(row -> ids.add(row.id()));
         }
     }
 
