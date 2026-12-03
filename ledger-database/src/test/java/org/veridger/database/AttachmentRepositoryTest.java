@@ -298,5 +298,11 @@ class AttachmentRepositoryTest {
                 .containsEntry(gapRev2Key, new StoredKeyStatus(true, null))
                 .doesNotContainKey(stagingKey)
                 .doesNotContainKey(missingKey);
+
+        assertThat(storages.currentsOfAttachment("eeeeeeee-0000-0000-0000-000000000099")).isEmpty();
+        assertThat(storages.currentsOfAttachment(attId))
+                .hasSize(2)
+                .containsEntry(0, rev1)
+                .containsEntry(1, gapRev2);
     }
 }

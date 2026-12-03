@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,16 +64,22 @@ class AttachmentPanelsUnitTest {
         StorageKey dummyKey = StorageKey.of("00112233445566778899aabbccddeeff");
         AttachmentStorage secondStorage = new AttachmentStorage("att-mixed", 1, 0, dummyKey, keyId, NOW);
 
+        AtomicInteger batchCalls = new AtomicInteger();
+        AtomicInteger singleCalls = new AtomicInteger();
         AttachmentPanels textMixed = new AttachmentPanels(
-                stubRead(attachment, List.of(unavailableFirst, emptyTextSecond), Map.of(1, secondStorage)),
+                stubRead(attachment, List.of(unavailableFirst, emptyTextSecond), Map.of(1, secondStorage),
+                        batchCalls, singleCalls),
                 providerOf(store));
         Panel textPanel = textMixed.panel("att-mixed", true);
         assertThat(textPanel.state()).isEqualTo(State.TEXT);
         assertThat(textPanel.files()).extracting(AttachmentPanels.FilePanel::state)
                 .containsExactly(State.UNAVAILABLE, State.TEXT);
+        assertThat(batchCalls.get()).isEqualTo(1);
+        assertThat(singleCalls.get()).isZero();
 
         AttachmentPanels downloadMixed = new AttachmentPanels(
-                stubRead(attachment, List.of(unavailableFirst, binarySecond), Map.of(1, secondStorage)),
+                stubRead(attachment, List.of(unavailableFirst, binarySecond), Map.of(1, secondStorage),
+                        new AtomicInteger(), new AtomicInteger()),
                 providerOf(store));
         Panel downloadPanel = downloadMixed.panel("att-mixed", true);
         assertThat(downloadPanel.state()).isEqualTo(State.DOWNLOAD);
@@ -80,20 +87,25 @@ class AttachmentPanelsUnitTest {
                 .containsExactly(State.UNAVAILABLE, State.DOWNLOAD);
 
         AttachmentPanels allUnavailable = new AttachmentPanels(
-                stubRead(attachment, List.of(unavailableFirst), Map.of()),
+                stubRead(attachment, List.of(unavailableFirst), Map.of(),
+                        new AtomicInteger(), new AtomicInteger()),
                 providerOf(store));
         Panel unavailablePanel = allUnavailable.panel("att-mixed", true);
         assertThat(unavailablePanel.state()).isEqualTo(State.UNAVAILABLE);
 
+        AtomicInteger unconfiguredBatchCalls = new AtomicInteger();
         AttachmentPanels notConfigured = new AttachmentPanels(
-                stubRead(attachment, List.of(unavailableFirst), Map.of()),
+                stubRead(attachment, List.of(unavailableFirst), Map.of(),
+                        unconfiguredBatchCalls, new AtomicInteger()),
                 providerOf(null));
         Panel unconfiguredPanel = notConfigured.panel("att-mixed", true);
         assertThat(unconfiguredPanel.state()).isEqualTo(State.NOT_CONFIGURED);
+        assertThat(unconfiguredBatchCalls.get()).isZero();
     }
 
     private static AttachmentReadService stubRead(
-            Attachment attachment, List<AttachmentFile> files, Map<Integer, AttachmentStorage> storages) {
+            Attachment attachment, List<AttachmentFile> files, Map<Integer, AttachmentStorage> storages,
+            AtomicInteger batchCalls, AtomicInteger singleCalls) {
         return new AttachmentReadService(null, null, null) {
             @Override
             public Optional<Attachment> find(String attachmentId) {
@@ -107,7 +119,14 @@ class AttachmentPanelsUnitTest {
 
             @Override
             public Optional<AttachmentStorage> currentStorage(String attachmentId, int seq) {
+                singleCalls.incrementAndGet();
                 return Optional.ofNullable(storages.get(seq));
+            }
+
+            @Override
+            public Map<Integer, AttachmentStorage> currentStoragesOf(String attachmentId) {
+                batchCalls.incrementAndGet();
+                return attachment.id().equals(attachmentId) ? storages : Map.of();
             }
         };
     }

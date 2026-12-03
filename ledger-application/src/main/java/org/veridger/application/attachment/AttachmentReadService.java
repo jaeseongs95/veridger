@@ -52,4 +52,8 @@ public class AttachmentReadService {
     public Optional<AttachmentStorage> currentStorage(String attachmentId, int seq) {
         return storages.current(attachmentId, seq);
     }
+
+    public Map<Integer, AttachmentStorage> currentStoragesOf(String attachmentId) {
+        return storages.currentsOfAttachment(attachmentId);
+    }
 }
