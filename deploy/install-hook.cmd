@@ -476,11 +476,12 @@ try {
   # without it the first call of a host after a restart starts the program, as before. It names the jar of this installation, so
   # every installation or update registers it again; --no-autostart removes it.
   $taskName = 'Veridger Hook Resident'
-  # schtasks.exe is run through the PATH (a PATH of the test puts its own in front); the exit code is the answer
+  $schtasksExe = Join-Path $env:SystemRoot 'System32\schtasks.exe'
+  if ($env:VERIDGER_TEST_SCHTASKS) { $schtasksExe = $env:VERIDGER_TEST_SCHTASKS }
   function Invoke-Schtasks([string[]]$schtasksArguments) {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { $text = & schtasks @schtasksArguments 2>&1 | Out-String } finally { $ErrorActionPreference = $saved }
+    try { $text = & $schtasksExe @schtasksArguments 2>&1 | Out-String } finally { $ErrorActionPreference = $saved }
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text.Trim() }
   }
   function Register-HookAutostart {

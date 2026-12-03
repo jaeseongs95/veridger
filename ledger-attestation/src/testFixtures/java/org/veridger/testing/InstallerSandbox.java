@@ -35,6 +35,7 @@ public final class InstallerSandbox {
     private static final String LOG_VARIABLE = "FAKE_SCHTASKS_LOG";
     private static final String CREATE_VARIABLE = "FAKE_SCHTASKS_CREATE";
     private static final String QUERY_VARIABLE = "FAKE_SCHTASKS_QUERY";
+    private static final String HOOK_VARIABLE = "VERIDGER_TEST_SCHTASKS";
 
     private final Path folder;
     private final Path log;
@@ -99,6 +100,7 @@ public final class InstallerSandbox {
         environment.put(LOG_VARIABLE, log.toString());
         environment.put(CREATE_VARIABLE, Integer.toString(createExit));
         environment.put(QUERY_VARIABLE, Integer.toString(queryExit));
+        environment.put(HOOK_VARIABLE, folder.resolve("schtasks.cmd").toString());
     }
 
     /** The arguments of every call of schtasks so far, one line each (echo leaves a space at the end of the line); empty when none was made. */
