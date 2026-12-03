@@ -9,7 +9,11 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectService;
+import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.AttentionService.HydratedItem;
@@ -30,6 +34,8 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -85,9 +91,12 @@ class MilestoneUnificationTest {
         MilestoneService milestones = s.bean(MilestoneService.class);
         SaveService saves = s.bean(SaveService.class);
         BatchService batch = s.bean(BatchService.class);
+        LinkService links = s.bean(LinkService.class);
+        TransitionService transitions = s.bean(TransitionService.class);
         String actor = s.actorWith("milestone_create", "milestone_update", "issue_update", "spec_update");
 
         milestones.add(s.projectId(), "M-ACT", "Working milestone");
+        milestones.add(s.projectId(), "M-OTHER", "Other active milestone");
         SaveResult issue = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("created-in-ms")), Scenario.REASON, "M-ACT"));
         SaveResult spec = s.newSpec("detachable-spec");
@@ -100,7 +109,8 @@ class MilestoneUnificationTest {
                         Scenario.REASON, "M-ACT")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(editRejected).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        String msId = milestones.list(s.projectId()).getFirst().id();
+        String msId = milestones.list(s.projectId()).stream()
+                .filter(m -> "M-ACT".equals(m.name())).findFirst().orElseThrow().id();
         for (MilestoneStatus blocked : List.of(MilestoneStatus.CLOSED, MilestoneStatus.ARCHIVED)) {
             milestones.changeStatus(s.projectId(), msId, blocked, TestOwners.OWNER);
 
@@ -111,6 +121,14 @@ class MilestoneUnificationTest {
                     s.criterionFields("M-ACT", "C-" + blocked))), TransitionCode.MILESTONE_NOT_ACTIVE);
             Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1L,
                     Map.of("code", "C-NEW-" + blocked))), TransitionCode.MILESTONE_NOT_ACTIVE);
+            // Moving a criterion out of a CLOSED/ARCHIVED milestone into an ACTIVE milestone is also refused
+            Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1L,
+                    Map.of("milestone", "M-OTHER"))), TransitionCode.MILESTONE_NOT_ACTIVE);
+            // Linking or authoring a transition on a criterion inside a CLOSED/ARCHIVED milestone is refused
+            Expect.failure(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec",
+                    criterion.id(), spec.id(), Scenario.REASON, false)), TransitionCode.MILESTONE_NOT_ACTIVE);
+            Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+                    s.move("criterion", criterion.id(), 1L, "ACTIVE", null)), TransitionCode.MILESTONE_NOT_ACTIVE);
             Expect.failure(() -> milestones.changeItemLink(s.projectId(), msId, HistoryEntity.SPEC, spec.id(), true),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
             Expect.failure(() -> milestones.changeItemMilestone(HistoryEntity.SPEC, spec.id(), "M-ACT", true),
@@ -118,6 +136,10 @@ class MilestoneUnificationTest {
             Expect.failure(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
                     s.projectId(), "M-ACT", Scenario.REASON, false, null, null,
                     new BatchOpInput.MilestoneItems(null, List.of(spec.id()), null), null))),
+                    TransitionCode.MILESTONE_NOT_ACTIVE);
+            // Renaming or editing description of a CLOSED/ARCHIVED milestone via MCP batch is refused
+            Expect.failure(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+                    s.projectId(), "M-RENAMED", Scenario.REASON, false, "M-ACT", "mutated", null, null))),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
         }
 
@@ -129,6 +151,25 @@ class MilestoneUnificationTest {
                 Scenario.REASON, false, null, null, null,
                 new BatchOpInput.MilestoneItems(List.of(issue.id()), null, null))));
         assertThat(s.bean(DetailService.class).issue(issue.id()).milestones()).isEmpty();
+
+        // Moving a free-form spec or task to another project clears stale milestone_item links in the old project
+        String secondProject = s.projectId() + "b";
+        s.bean(ProjectService.class).add(new ProjectCommand(secondProject, s.code() + "B", "Second Project"),
+                TestOwners.OWNER);
+        s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, secondProject,
+                List.of("spec", "task"), null, null), TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), msId, MilestoneStatus.ACTIVE, TestOwners.OWNER);
+        SaveResult movableSpec = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec",
+                "FREE-SPEC-MOVE", 0L, Fields.of(s.specFields("movable")), Scenario.REASON, "M-ACT"));
+        SaveResult movableTask = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
+                "FREE-TASK-MOVE", 0L, Fields.of(s.taskFields("movable")), Scenario.REASON, "M-ACT"));
+        saves.save(Scenario.AUTHOR, s.edit("spec", movableSpec.id(), 1L, Map.of("project_id", secondProject)));
+        saves.save(Scenario.AUTHOR, s.edit("task", movableTask.id(), 1L, Map.of("project_id", secondProject)));
+        milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, TestOwners.OWNER);
+        saves.save(Scenario.AUTHOR, s.edit("spec", movableSpec.id(), 2L, Map.of("project_id", s.projectId())));
+        saves.save(Scenario.AUTHOR, s.edit("task", movableTask.id(), 2L, Map.of("project_id", s.projectId())));
+        assertThat(s.bean(DetailService.class).spec(movableSpec.id()).milestones()).isEmpty();
+        assertThat(s.bean(DetailService.class).task(movableTask.id()).milestones()).isEmpty();
     }
 
     @Test
@@ -190,11 +231,20 @@ class MilestoneUnificationTest {
                 () -> statsService.stats(new StatsQuery(null, null, "REL-1")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(statsErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
 
-        Stats scopedStats = statsService.stats(new StatsQuery(s.projectId(), null, "REL-1"));
+        Stats scopedStats = statsService.stats(new StatsQuery(s.projectId(), "day", "REL-1"));
         assertThat(scopedStats.issues()).isEqualTo(1L);
         assertThat(scopedStats.criteria()).isEqualTo(3L);
         assertThat(scopedStats.readiness()).isNotNull();
         assertThat(scopedStats.readiness().criteriaNotMet()).isEqualTo(1L);
+        assertThat(scopedStats.createdPerDay()).singleElement().satisfies(day -> {
+            assertThat(day.issues()).isEqualTo(1L);
+            assertThat(day.specs()).isEqualTo(1L);
+            assertThat(day.tasks()).isEqualTo(1L);
+        });
+        Stats missingStats = statsService.stats(new StatsQuery(s.projectId(), null, "UNREGISTERED"));
+        assertThat(missingStats.issues()).isZero();
+        assertThat(missingStats.criteria()).isZero();
+        assertThat(missingStats.readiness()).isNull();
 
         // AttentionService criterion hydration + milestone filtering + REQUIRED_WHEN_SET
         AttentionService attentionService = s.bean(AttentionService.class);
@@ -202,6 +252,8 @@ class MilestoneUnificationTest {
                 () -> attentionService.attention(new AttentionQuery(null, null, "REL-1", 50, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(attErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
+        assertThat(attentionService.attention(new AttentionQuery(s.projectId(), null, "UNREGISTERED", 50, null)).items())
+                .isEmpty();
 
         List<HydratedItem> hydrated = attentionService.attentionPage(
                 new AttentionQuery(s.projectId(), null, "REL-1", 50, null), true).items();
@@ -217,9 +269,18 @@ class MilestoneUnificationTest {
             assertThat(h.id()).isEqualTo(cCompleted.id());
             assertThat(h.title()).contains("G-WAIT");
         });
-        assertThat(attentionService.counts(s.projectId(), "REL-1", 10,
-                Set.of(AttentionKind.CRITERION_NOT_MET, AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED)))
+        Set<AttentionKind> criterionKinds = Set.of(AttentionKind.CRITERION_NOT_MET,
+                AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED);
+        assertThat(attentionService.counts(s.projectId(), "REL-1", 10, criterionKinds))
                 .containsKeys(AttentionKind.CRITERION_NOT_MET, AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED);
+        assertThat(attentionService.counts(s.projectId(), "REL-1", 10, Set.of())).isEmpty();
+        assertThat(attentionService.counts(s.projectId(), "   ", 10, criterionKinds))
+                .containsKeys(AttentionKind.CRITERION_NOT_MET, AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED);
+        ValidationException countErr = (ValidationException) Expect.failure(
+                () -> attentionService.counts(" ", "REL-1", 10, criterionKinds), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(countErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
+        assertThat(attentionService.counts(s.projectId(), "UNREGISTERED", 10, criterionKinds))
+                .allSatisfy((k, v) -> assertThat(v.count()).isZero());
 
         // HistoryService & SearchService milestone filters
         assertThat(s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
@@ -228,5 +289,12 @@ class MilestoneUnificationTest {
         assertThat(s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("issue", "criterion"),
                 null, null, List.of(), null, null, 50, null, "REL-1")).items())
                 .extracting(SearchService.Hit::id).contains(openIssue.id(), cMet.id());
+
+        // Archiving REL-1 hides its criteria from unscoped attention, but explicit milestone scope still surfaces them
+        milestones.changeStatus(s.projectId(), "REL-1", MilestoneStatus.ARCHIVED, TestOwners.OWNER);
+        assertThat(attentionService.attentionPage(new AttentionQuery(s.projectId(), null, null, 50, null), false)
+                .items()).extracting(HydratedItem::id).doesNotContain(cNotMet.id(), cCompleted.id());
+        assertThat(attentionService.attentionPage(new AttentionQuery(s.projectId(), null, "REL-1", 50, null), false)
+                .items()).extracting(HydratedItem::id).contains(cNotMet.id(), cCompleted.id());
     }
 }

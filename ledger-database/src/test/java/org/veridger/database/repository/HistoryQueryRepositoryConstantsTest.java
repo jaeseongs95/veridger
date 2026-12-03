@@ -150,15 +150,16 @@ class HistoryQueryRepositoryConstantsTest {
                 String ownerTable) {
             String items = "SELECT 1 FROM milestone_item ref WHERE ref.project_id = :project "
                     + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
-            String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM "
-                    + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
-                    + "AND ref.item_kind = " + kindLiteral + "))";
             if (ownerTable == null) {
+                String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM "
+                        + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
+                        + "AND ref.item_kind = " + kindLiteral + "))";
                 return "(" + direct + " OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
             }
             String owners = "SELECT ref.item_id FROM milestone_item ref JOIN " + ownerTable
                     + " p ON p.id = ref.item_id AND p.project_id = ref.project_id WHERE ref.project_id = :project "
                     + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
+            String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (" + owners + "))";
             return "(" + direct + " OR (" + gate + " AND (h.owner_key IN (" + owners + ") OR (h.owner_key IS NULL AND EXISTS ("
                     + items + " AND (" + arms + "))))))";
         }

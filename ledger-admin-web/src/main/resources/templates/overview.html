@@ -172,7 +172,7 @@
       </div>
       <div class="version-readiness-grid">
         <article class="version-readiness" th:each="m : ${milestoneReadiness}">
-          <a th:href="@{/milestones/{id}(id=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
+          <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
           <div class="version-readiness-gates">
             <span th:if="${m.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
             <th:block th:if="${m.criteriaTotal() > 0}">

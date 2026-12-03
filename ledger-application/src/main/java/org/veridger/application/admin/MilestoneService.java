@@ -168,7 +168,7 @@ public class MilestoneService {
             return;
         }
         saves.createForMilestone(owner, new SaveCommand(form.operationKey(), kind.token(), form.id(), 0L,
-                form.fields(project, null), form.reason(), milestoneId), milestone.name());
+                form.fields(project, null), form.reason(), milestone.name()), milestone.name());
     }
 
     public void add(String rawProject, String rawName, String rawDescription) {
@@ -231,14 +231,15 @@ public class MilestoneService {
         } else {
             var current = requireMilestone(project, change.originalName() == null ? name
                     : TextRule.MILESTONE_NAME.required(change.originalName()));
-            if (!change.linked().isEmpty()) {
+            boolean metadataChanged = !Objects.equals(current.name(), name) || change.description() != null;
+            if (!change.linked().isEmpty() || metadataChanged) {
                 requireActiveForWork(current);
             }
             milestoneId = current.id();
             if (!Objects.equals(current.name(), name)) {
                 requireAvailableName(project, name);
             }
-            if (!Objects.equals(current.name(), name) || change.description() != null) {
+            if (metadataChanged) {
                 milestones.update(project.value(), milestoneId, name,
                         change.description() == null ? current.description() : description);
             }

@@ -149,9 +149,8 @@ class SaveAndRowsEdgeTest {
         Expect.failure(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("missing-ver")), Scenario.REASON, "v9.9.9")), LookupCode.NOT_FOUND);
 
-        // Add real milestone and test both Channel.AUTHOR (by name) and Channel.ADMIN (by id via createForMilestone)
+        // Add real milestone and test both Channel.AUTHOR and Channel.ADMIN (via createForMilestone)
         milestoneService.add(s.projectId(), "v1.0.0", "Initial release");
-        String milestoneId = milestoneService.list(s.projectId()).getFirst().id();
 
         SaveResult authorCreated = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("author-versioned")), Scenario.REASON, "v1.0.0"));
@@ -159,7 +158,7 @@ class SaveAndRowsEdgeTest {
                 .containsEntry("milestone", new Change(null, "v1.0.0"));
 
         SaveResult adminCreated = saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "spec",
-                null, 0L, Fields.of(s.specFields("admin-versioned")), Scenario.REASON, milestoneId), "v1.0.0");
+                null, 0L, Fields.of(s.specFields("admin-versioned")), Scenario.REASON, "v1.0.0"), "v1.0.0");
         assertThat(s.changes(adminCreated.historyId()).entries())
                 .containsEntry("milestone", new Change(null, "v1.0.0"));
 
@@ -170,7 +169,7 @@ class SaveAndRowsEdgeTest {
         assertThat(Expect.firstIssue(editWithVer).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
         Expect.failure(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
-                authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, milestoneId), "v1.0.0"),
+                authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"),
                 ValidationCode.VALIDATION_FAILED);
     }
 

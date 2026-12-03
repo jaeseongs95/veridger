@@ -218,7 +218,7 @@
   <ul th:unless="${linkedMilestones.isEmpty()}" class="version-links">
     <li th:each="m : ${linkedMilestones}">
       <span>
-        <a th:href="@{/milestones/{id}(id=${m.id()},project=${projectId},kind=${kind})}" th:text="${m.name()}">Milestone</a>
+        <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${projectId},kind=${kind})}" th:text="${m.name()}">Milestone</a>
         <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="#{${'milestones.status.' + m.status().name()}}">Closed</span>
       </span>
       <form method="post" th:action="@{${actionPath}}" data-spa-anchor="project-milestones">

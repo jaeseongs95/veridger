@@ -44,17 +44,70 @@ public class MilestoneRepository {
         this.sql = sql;
     }
 
+    private static final String LIST_ALL_SQL = "SELECT project_id, id, name, description, status FROM milestone "
+            + "WHERE project_id IN (:projects) ORDER BY project_id, name";
+    private static final String LIST_ACTIVE_SQL = "SELECT project_id, id, name, description, status FROM milestone "
+            + "WHERE project_id IN (:projects) AND status = 'ACTIVE' ORDER BY project_id, name";
+
+    private static final String READINESS_PREFIX = """
+            SELECT m.project_id, m.id, m.name, m.description, m.status,
+                   COALESCE(ik.open_n, 0) AS open_issues, COALESCE(ik.total_n, 0) AS total_issues,
+                   COALESCE(sk.open_n, 0) AS open_specs, COALESCE(sk.total_n, 0) AS total_specs,
+                   COALESCE(tk.open_n, 0) AS open_tasks, COALESCE(tk.total_n, 0) AS total_tasks,
+                   COALESCE(ck.total_n, 0) AS criteria_total, COALESCE(ck.met_n, 0) AS criteria_met,
+                   COALESCE(ck.not_met_n, 0) AS criteria_not_met,
+                   COALESCE(ck.awaiting_n, 0) AS criteria_awaiting
+            FROM milestone m
+            LEFT JOIN (
+                SELECT ref.milestone_id,
+                       COUNT(CASE WHEN i.status NOT IN ('VERIFIED', 'NOT_AN_ISSUE', 'MERGED') THEN 1 END) AS open_n,
+                       COUNT(*) AS total_n
+                FROM milestone_item ref
+                JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
+                WHERE ref.project_id IN (:projects) AND ref.item_kind = 'issue'
+                GROUP BY ref.milestone_id
+            ) ik ON ik.milestone_id = m.id
+            LEFT JOIN (
+                SELECT ref.milestone_id,
+                       COUNT(CASE WHEN s.status NOT IN ('VERIFIED', 'CANCELLED') THEN 1 END) AS open_n,
+                       COUNT(*) AS total_n
+                FROM milestone_item ref
+                JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
+                WHERE ref.project_id IN (:projects) AND ref.item_kind = 'spec'
+                GROUP BY ref.milestone_id
+            ) sk ON sk.milestone_id = m.id
+            LEFT JOIN (
+                SELECT ref.milestone_id,
+                       COUNT(CASE WHEN t.state NOT IN ('VERIFIED', 'CANCELLED') THEN 1 END) AS open_n,
+                       COUNT(*) AS total_n
+                FROM milestone_item ref
+                JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
+                WHERE ref.project_id IN (:projects) AND ref.item_kind = 'task'
+                GROUP BY ref.milestone_id
+            ) tk ON tk.milestone_id = m.id
+            LEFT JOIN (
+                SELECT c.milestone_id,
+                       COUNT(*) AS total_n,
+                       COUNT(CASE WHEN c.state = 'MET' THEN 1 END) AS met_n,
+                       COUNT(CASE WHEN c.state = 'NOT_MET' THEN 1 END) AS not_met_n,
+                       COUNT(CASE WHEN c.state = 'COMPLETED' THEN 1 END) AS awaiting_n
+                FROM milestone_criterion c
+                WHERE c.project_id IN (:projects) AND c.milestone_id IS NOT NULL
+                GROUP BY c.milestone_id
+            ) ck ON ck.milestone_id = m.id
+            WHERE m.project_id IN (:projects)""";
+    private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.name, m.id";
+    private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
+            + " AND m.status = 'ACTIVE' ORDER BY m.project_id, m.name, m.id";
+
     public List<Entry> list(Collection<String> projects, boolean includeInactive) {
         if (projects == null || projects.isEmpty()) {
             return List.of();
         }
-        String statusClause = includeInactive ? "" : " AND status = 'ACTIVE'";
+        String query = includeInactive ? LIST_ALL_SQL : LIST_ACTIVE_SQL;
         List<Entry> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(projects)) {
-            out.addAll(jdbc.sql("""
-                    SELECT project_id, id, name, description, status FROM milestone
-                    WHERE project_id IN (:projects)%s ORDER BY project_id, name
-                    """.formatted(statusClause)).param("projects", chunk)
+            out.addAll(jdbc.sql(query).param("projects", chunk)
                     .query((rs, row) -> new Entry(rs.getString(1), rs.getString(2), rs.getString(3),
                             rs.getString(4), MilestoneStatus.valueOf(rs.getString(5))))
                     .list());
@@ -73,58 +126,10 @@ public class MilestoneRepository {
         if (projects == null || projects.isEmpty()) {
             return Map.of();
         }
-        String statusClause = includeInactive ? "" : " AND m.status = 'ACTIVE'";
+        String query = includeInactive ? READINESS_ALL_SQL : READINESS_ACTIVE_SQL;
         Map<String, List<Readiness>> out = new LinkedHashMap<>();
         for (List<String> chunk : InLists.chunks(projects)) {
-            jdbc.sql("""
-                    SELECT m.project_id, m.id, m.name, m.description, m.status,
-                           COALESCE(ik.open_n, 0) AS open_issues, COALESCE(ik.total_n, 0) AS total_issues,
-                           COALESCE(sk.open_n, 0) AS open_specs, COALESCE(sk.total_n, 0) AS total_specs,
-                           COALESCE(tk.open_n, 0) AS open_tasks, COALESCE(tk.total_n, 0) AS total_tasks,
-                           COALESCE(ck.total_n, 0) AS criteria_total, COALESCE(ck.met_n, 0) AS criteria_met,
-                           COALESCE(ck.not_met_n, 0) AS criteria_not_met,
-                           COALESCE(ck.awaiting_n, 0) AS criteria_awaiting
-                    FROM milestone m
-                    LEFT JOIN (
-                        SELECT ref.milestone_id,
-                               COUNT(CASE WHEN i.status NOT IN ('VERIFIED', 'NOT_AN_ISSUE', 'MERGED') THEN 1 END) AS open_n,
-                               COUNT(*) AS total_n
-                        FROM milestone_item ref
-                        JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
-                        WHERE ref.project_id IN (:projects) AND ref.item_kind = 'issue'
-                        GROUP BY ref.milestone_id
-                    ) ik ON ik.milestone_id = m.id
-                    LEFT JOIN (
-                        SELECT ref.milestone_id,
-                               COUNT(CASE WHEN s.status NOT IN ('VERIFIED', 'CANCELLED') THEN 1 END) AS open_n,
-                               COUNT(*) AS total_n
-                        FROM milestone_item ref
-                        JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
-                        WHERE ref.project_id IN (:projects) AND ref.item_kind = 'spec'
-                        GROUP BY ref.milestone_id
-                    ) sk ON sk.milestone_id = m.id
-                    LEFT JOIN (
-                        SELECT ref.milestone_id,
-                               COUNT(CASE WHEN t.state NOT IN ('VERIFIED', 'CANCELLED') THEN 1 END) AS open_n,
-                               COUNT(*) AS total_n
-                        FROM milestone_item ref
-                        JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
-                        WHERE ref.project_id IN (:projects) AND ref.item_kind = 'task'
-                        GROUP BY ref.milestone_id
-                    ) tk ON tk.milestone_id = m.id
-                    LEFT JOIN (
-                        SELECT c.milestone_id,
-                               COUNT(*) AS total_n,
-                               COUNT(CASE WHEN c.state = 'MET' THEN 1 END) AS met_n,
-                               COUNT(CASE WHEN c.state = 'NOT_MET' THEN 1 END) AS not_met_n,
-                               COUNT(CASE WHEN c.state = 'COMPLETED' THEN 1 END) AS awaiting_n
-                        FROM milestone_criterion c
-                        WHERE c.project_id IN (:projects) AND c.milestone_id IS NOT NULL
-                        GROUP BY c.milestone_id
-                    ) ck ON ck.milestone_id = m.id
-                    WHERE m.project_id IN (:projects)%s
-                    ORDER BY m.project_id, m.name, m.id
-                    """.formatted(statusClause)).param("projects", chunk)
+            jdbc.sql(query).param("projects", chunk)
                     .query((rs, row) -> Map.entry(rs.getString("project_id"), new Readiness(
                             rs.getString("id"), rs.getString("name"), rs.getString("description"),
                             MilestoneStatus.valueOf(rs.getString("status")),
@@ -231,8 +236,17 @@ public class MilestoneRepository {
                 .param("description", description).update();
         jdbc.sql("""
                 UPDATE milestone_criterion SET milestone_name = :name
-                WHERE project_id = :project AND milestone_id = :id AND milestone_name <> :name
+                WHERE project_id = :project AND milestone_id = :id
                 """).param("project", project).param("id", id).param("name", name).update();
+    }
+
+    /** Returns all criterion IDs belonging to the given milestone in canonical order, for Tier 5 lock planning. */
+    public List<String> criterionIds(String project, String milestoneId) {
+        return jdbc.sql("""
+                SELECT id FROM milestone_criterion
+                WHERE project_id = :project AND milestone_id = :milestoneId
+                ORDER BY id
+                """).param("project", project).param("milestoneId", milestoneId).query(String.class).list();
     }
 
     public boolean updateStatus(String project, String id, MilestoneStatus status) {

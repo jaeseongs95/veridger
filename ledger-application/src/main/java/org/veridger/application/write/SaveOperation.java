@@ -186,9 +186,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
         MilestoneRepository.Stored milestoneRef = null;
         if (milestone != null && entity != HistoryEntity.CRITERION) {
-            milestoneRef = (ctx.session().channel() == Channel.ADMIN
-                    ? milestones.findById(project.id().value(), milestone)
-                    : milestones.find(project.id().value(), milestone))
+            milestoneRef = milestones.find(project.id().value(), milestone)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestone)));
             if (!milestoneRef.status().acceptsWork()) {
                 throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
@@ -519,6 +517,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 requireChange(mentioned, beforeColumns, afterColumns);
                 before = Snapshot.SpecRow.of(row);
                 version = rows.saveSpec(after).version();
+                if (!Objects.equals(row.projectId(), after.projectId())) {
+                    milestones.unlinkAllForItem(row.projectId().value(), HistoryEntity.SPEC, row.id().value());
+                }
                 savedProject = after.projectId();
             }
             case TaskFields f -> {
@@ -535,24 +536,39 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 requireChange(mentioned, beforeColumns, afterColumns);
                 before = Snapshot.TaskRow.of(row);
                 version = rows.saveTask(after).version();
+                if (!Objects.equals(row.projectId(), after.projectId())) {
+                    milestones.unlinkAllForItem(row.projectId().value(), HistoryEntity.TASK, row.id().value());
+                }
                 savedProject = after.projectId();
             }
             case CriterionFields f -> {
                 CriterionId criterionId = CriterionId.of(id);
                 ProjectId currentHint = rows.criterion(criterionId).projectId();
-                boolean milestoneOrProjectEdit = f.projectId().mentioned() || f.milestone().mentioned();
-                if (!ctx.isBatched() && milestoneOrProjectEdit) {
+                if (!ctx.isBatched()) {
                     pinProjectsInOrder(ctx, currentHint, f.projectId().orNull());
                 }
                 ProjectId currentProject = ctx.pinCriterion(rows, criterionId);
                 ctx.authorize(gate,
                         moveTargets(currentProject, f.projectId().orNull(), HistoryEntity.CRITERION.updateScope()));
+                if (!ctx.isBatched() && !Objects.equals(currentProject, currentHint)) {
+                    throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                            List.of(HistoryEntity.CRITERION.token(), criterionId.value()));
+                }
                 Criterion row = rows.criterionForWrite(criterionId, expectedVersion);
                 row.requireOpenForEdit();
                 Criterion after = row.edited(f);
                 beforeColumns = editors.columns(row);
                 afterColumns = editors.columns(after);
                 requireChange(mentioned, beforeColumns, afterColumns);
+                MilestoneRepository.Stored currentMs = (row.milestoneId() != null
+                        ? milestones.findById(row.projectId().value(), row.milestoneId())
+                        : milestones.find(row.projectId().value(), row.milestone()))
+                        .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
+                                List.of("milestone", row.milestone())));
+                if (!currentMs.status().acceptsWork()) {
+                    throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                            List.of(currentMs.name(), currentMs.status().name()));
+                }
                 String targetMilestoneName = after.milestone();
                 MilestoneRepository.Stored targetMs = milestones.find(after.projectId().value(), targetMilestoneName)
                         .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,

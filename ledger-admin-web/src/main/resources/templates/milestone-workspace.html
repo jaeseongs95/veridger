@@ -12,17 +12,20 @@
       <h1 th:text="${milestone.name()}">Milestone</h1>
       <div class="form-actions">
         <span th:class="'badge badge-' + ${milestone.status().name()}" th:text="#{${'milestones.status.' + milestone.status().name()}}">Active</span>
-        <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/{id}/status(id=${milestone.id()})}">
+        <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}">
+          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="CLOSED">
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.close}">Close</button>
         </form>
-        <form th:if="${milestone.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/{id}/status(id=${milestone.id()})}">
+        <form th:if="${milestone.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/workspace/status}">
+          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="ARCHIVED">
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.archive}">Archive</button>
         </form>
-        <form th:if="${milestone.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/{id}/status(id=${milestone.id()})}">
+        <form th:if="${milestone.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}">
+          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="ACTIVE">
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
@@ -53,7 +56,7 @@
 
   <nav class="version-kinds" th:attr="aria-label=#{milestones.items}">
     <a th:each="k : ${kinds}" class="button secondary"
-       th:href="@{/milestones/{id}(id=${milestone.id()},project=${project},kind=${k.token()})}"
+       th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${k.token()})}"
        th:attr="aria-current=${k.token() == kind} ? 'page'"
        th:text="#{${'entity.' + k.token()}}">Item type</a>
   </nav>
@@ -70,7 +73,8 @@
           <span class="badge" th:text="${item.state()}">STATE</span>
           <p class="prewrap" th:text="${item.title()}">Title</p>
         </div>
-        <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/{id}/relationships(id=${milestone.id()})}">
+        <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/workspace/relationships}">
+          <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}">
           <input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="itemId" th:value="${item.id()}">
@@ -81,10 +85,10 @@
     </ul>
     <div class="filter-actions" th:if="${after != null or workspace.next() != null}">
       <a th:if="${after != null}" class="button secondary btn-sm"
-         th:href="@{/milestones/{id}(id=${milestone.id()},project=${project},kind=${kind})}"
+         th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind})}"
          th:text="#{milestones.firstPage}">First page</a>
       <a th:if="${workspace.next() != null}" rel="next" class="button secondary btn-sm"
-         th:href="@{/milestones/{id}(id=${milestone.id()},project=${project},kind=${kind},after=${workspace.next()})}"
+         th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${kind},after=${workspace.next()})}"
          th:text="#{paging.next}">Next</a>
     </div>
   </section>
@@ -93,7 +97,8 @@
     <details class="version-entry" th:open="${creating}">
       <summary th:text="#{milestones.createItem(${kindName})}">Create item</summary>
       <form method="post" class="form-wide"
-            th:action="@{/milestones/{id}/items(id=${milestone.id()})}">
+            th:action="@{/milestones/workspace/items}">
+        <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
         <input type="hidden" name="project" th:value="${project}">
         <input type="hidden" name="kind" th:value="${kind}">
         <input type="hidden" name="operationKey" th:value="${form?.operationKey() ?: operationKey}">
@@ -129,7 +134,7 @@
           <th:block th:if="${kind == 'criterion'}">
             <div class="form-field">
               <label for="item-code" th:text="#{criteria.code}">Code</label>
-              <input id="item-code" name="code" required maxlength="120" th:value="${form?.code()}">
+              <input id="item-code" name="code" required maxlength="200" th:value="${form?.code()}">
             </div>
             <div class="form-field">
               <label for="item-goal" th:text="#{milestones.goal}">Goal</label>
@@ -168,7 +173,8 @@
   <section class="card" th:if="${milestone.status().acceptsWork() and kind != 'criterion'}">
     <h2 th:text="#{milestones.linkExisting}">Link an existing item</h2>
     <form method="post" class="version-link-form"
-          th:action="@{/milestones/{id}/relationships(id=${milestone.id()})}">
+          th:action="@{/milestones/workspace/relationships}">
+      <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
       <input type="hidden" name="project" th:value="${project}">
       <input type="hidden" name="kind" th:value="${kind}">
       <div class="form-field">

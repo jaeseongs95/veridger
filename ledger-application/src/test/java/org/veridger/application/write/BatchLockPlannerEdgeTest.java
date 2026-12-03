@@ -111,7 +111,8 @@ class BatchLockPlannerEdgeTest {
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
         return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
-                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class));
+                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
+                s.bean(org.veridger.database.repository.MilestoneRepository.class));
     }
 
     @Test

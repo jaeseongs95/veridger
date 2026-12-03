@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -50,6 +51,8 @@ class MilestoneWorkspaceTest {
     private HistoryQueryRepository history;
     @Autowired
     private OwnerAuditRepository audits;
+    @Autowired
+    private JdbcClient jdbc;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -75,15 +78,15 @@ class MilestoneWorkspaceTest {
         var project = seeds.project();
         var milestone = milestone(project);
         var browser = Browser.signedIn(mvc);
-        String path = "/milestones/" + milestone.id();
-        String page = path + "?project=" + project.project() + "&kind=" + kind.token();
+        String page = "/milestones/workspace?milestoneId=" + milestone.id() + "&project=" + project.project() + "&kind=" + kind.token();
         var form = Form.of(fields);
+        form.add("milestoneId", milestone.id());
         form.add("project", project.project());
         form.add("kind", kind.token());
         form.add("operationKey", UUID.randomUUID().toString());
         form.add("reason", Seeds.REASON);
 
-        browser.perform(browser.form(path + "/items", form, browser.csrfOf(page)))
+        browser.perform(browser.form("/milestones/workspace/items", form, browser.csrfOf(page)))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(page))
                 .andExpect(flash().attribute("flashKey", "milestones.itemSaved"));
@@ -102,7 +105,7 @@ class MilestoneWorkspaceTest {
         if (kind == HistoryEntity.CRITERION) {
             assertThat(html(browser, details)).contains(MILESTONE);
         } else {
-            assertThat(html(browser, details)).contains("href=\"" + path + "?project=" + project.project());
+            assertThat(html(browser, details)).contains("href=\"/milestones/workspace?milestoneId=" + milestone.id() + "&amp;project=" + project.project());
         }
 
         String listing = switch (kind) {
@@ -136,25 +139,24 @@ class MilestoneWorkspaceTest {
         String outsideTask = seeds.task(seeds.project(), "Task from another project");
         String spec = seeds.spec(project, "A specification");
         var browser = Browser.signedIn(mvc);
-        String path = "/milestones/" + milestone.id();
-        String page = path + "?project=" + project.project() + "&kind=task";
+        String page = "/milestones/workspace?milestoneId=" + milestone.id() + "&project=" + project.project() + "&kind=task";
         String csrf = browser.csrfOf(page);
-        var form = Form.of("project", project.project(), "kind", "task", "itemId", outsideTask);
+        var form = Form.of("milestoneId", milestone.id(), "project", project.project(), "kind", "task", "itemId", outsideTask);
 
         for (String unavailable : new String[] {outsideTask, spec}) {
             form.set("itemId", unavailable);
-            String refused = browser.perform(browser.form(path + "/relationships", form, csrf))
+            String refused = browser.perform(browser.form("/milestones/workspace/relationships", form, csrf))
                     .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
             assertThat(refused).contains("value=\"" + unavailable + "\"");
         }
 
         form.set("itemId", " ");
-        browser.perform(browser.form(path + "/relationships", form, csrf)).andExpect(status().isBadRequest());
+        browser.perform(browser.form("/milestones/workspace/relationships", form, csrf)).andExpect(status().isBadRequest());
         assertThat(html(browser, page)).doesNotContain(TITLE);
 
         form.set("itemId", task);
         for (int attempt = 0; attempt < 2; attempt++) {
-            browser.perform(browser.form(path + "/relationships", form, csrf))
+            browser.perform(browser.form("/milestones/workspace/relationships", form, csrf))
                     .andExpect(redirectedUrl(page)).andExpect(flash().attribute("flashKey", "milestones.relationshipSaved"));
         }
         assertThat(milestones.items(project.project(), milestone.id(), HistoryEntity.TASK, null, 25).items())
@@ -162,10 +164,11 @@ class MilestoneWorkspaceTest {
         assertThat(html(browser, page)).contains(task, TITLE);
 
         form.add("remove", "true");
-        browser.perform(browser.form(path + "/relationships", form, csrf)).andExpect(redirectedUrl(page));
+        browser.perform(browser.form("/milestones/workspace/relationships", form, csrf)).andExpect(redirectedUrl(page));
         assertThat(html(browser, page)).doesNotContain(TITLE);
         assertThat(html(browser, "/tasks/detail?id=" + task)).contains(TITLE);
-        browser.perform(browser.get(path).param("project", seeds.project().project())).andExpect(status().isNotFound());
+        browser.perform(browser.get("/milestones/workspace").param("milestoneId", milestone.id()).param("project", seeds.project().project()))
+                .andExpect(status().isNotFound());
         browser.perform(browser.get(page.replace("kind=task", "kind=deliverable"))).andExpect(status().isBadRequest());
     }
 
@@ -217,11 +220,11 @@ class MilestoneWorkspaceTest {
         var project = seeds.project();
         var milestone = milestone(project);
         var browser = Browser.signedIn(mvc);
-        String path = "/milestones/" + milestone.id();
-        String page = path + "?project=" + project.project() + "&kind=issue";
-        var form = Form.of("project", project.project(), "kind", "issue", "operationKey", UUID.randomUUID().toString(),
-                "title", TITLE, "category", "ARC", "severity", "P2", "reason", Seeds.REASON);
-        String result = browser.perform(browser.form(path + "/items", form, browser.csrfOf(page)))
+        String page = "/milestones/workspace?milestoneId=" + milestone.id() + "&project=" + project.project() + "&kind=issue";
+        var form = Form.of("milestoneId", milestone.id(), "project", project.project(), "kind", "issue",
+                "operationKey", UUID.randomUUID().toString(), "title", TITLE, "category", "ARC", "severity", "P2",
+                "reason", Seeds.REASON);
+        String result = browser.perform(browser.form("/milestones/workspace/items", form, browser.csrfOf(page)))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(result).contains("Could not save the form", "value=\"" + TITLE + "\"");
 
@@ -330,6 +333,61 @@ class MilestoneWorkspaceTest {
         assertThat(history.milestones(historyIds)).containsEntry(result.historyId(), List.of(MILESTONE));
         assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("1 shown · 1 matching", longer);
+    }
+
+    @Test
+    void workspaceHandlesSlashAndLongSyntheticIdsAndRecoversInvalidStatus() throws Exception {
+        var project = seeds.project();
+        String name = "release/1.0/" + "x".repeat(82);
+        String syntheticId = "ms:" + project.project() + ":" + name;
+        assertThat(syntheticId.length()).isGreaterThan(100);
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status) VALUES (:id, :project, :name, NULL, 'ACTIVE')")
+                .param("id", syntheticId).param("project", project.project()).param("name", name).update();
+
+        var browser = Browser.signedIn(mvc);
+        String workspaceHtml = browser.perform(browser.get("/milestones/workspace")
+                .param("milestoneId", syntheticId).param("project", project.project()).param("kind", "issue"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(workspaceHtml).contains(name);
+
+        String csrf = browser.csrfOf("/milestones/workspace?milestoneId=" + syntheticId + "&project=" + project.project() + "&kind=issue");
+        var createForm = Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue",
+                "operationKey", UUID.randomUUID().toString(), "title", "Created inside long slash milestone",
+                "category", "ARC", "severity", "P2", "symptom", "sym", "rootCause", "cause", "reason", Seeds.REASON);
+        browser.perform(browser.form("/milestones/workspace/items", createForm, csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(milestones.items(project.project(), syntheticId, HistoryEntity.ISSUE, null, 25).items()).hasSize(1);
+
+        // Invalid status on workspace recovers with 400 HTML (never 500 TemplateProcessingException)
+        String recovered = browser.perform(browser.form("/milestones/workspace/status",
+                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "NOT_A_STATUS"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(recovered).contains("Could not save the form", name);
+
+        // Valid workspace lifecycle transition (ACTIVE -> CLOSED -> ACTIVE) redirects and updates status
+        browser.perform(browser.form("/milestones/workspace/status",
+                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "CLOSED"), csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(html(browser, "/milestones?project=" + project.project())).doesNotContain(name);
+        assertThat(html(browser, "/milestones?project=" + project.project() + "&status=ALL")).contains(name);
+        browser.perform(browser.form("/milestones/workspace/status",
+                Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "issue", "status", "ACTIVE"), csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(html(browser, "/milestones?project=" + project.project())).contains(name);
+
+        // Criterion cursor pagination on workspace
+        for (String suffix : List.of("a", "b")) {
+            browser.perform(browser.form("/milestones/workspace/items",
+                    Form.of("milestoneId", syntheticId, "project", project.project(), "kind", "criterion",
+                            "operationKey", UUID.randomUUID().toString(), "id", project.code() + "-C-" + suffix,
+                            "code", "RC-" + suffix, "criterionText", "Gate " + suffix, "reason", Seeds.REASON), csrf))
+                    .andExpect(status().is3xxRedirection());
+        }
+        String afterFirst = browser.perform(browser.get("/milestones/workspace")
+                .param("milestoneId", syntheticId).param("project", project.project())
+                .param("kind", "criterion").param("after", project.code() + "-C-a"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(afterFirst).contains(project.code() + "-C-b").doesNotContain(project.code() + "-C-a");
     }
 
     private MilestoneService.Milestone milestone(Seeds.Seeded project) {

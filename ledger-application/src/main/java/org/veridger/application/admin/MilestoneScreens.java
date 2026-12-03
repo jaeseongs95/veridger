@@ -67,6 +67,13 @@ public class MilestoneScreens {
         milestones.changeStatus(project, milestoneIdOrName, target, actor);
     }
 
+    public void changeWorkspaceStatus(String project, String milestoneId, HistoryEntity kind, String status,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(workspaceModel(project, milestoneId, kind, null)));
+        MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
+        milestones.changeStatus(project, milestoneId, target, actor);
+    }
+
     @Transactional(readOnly = true)
     public PageModel workspace(String project, String milestoneId, HistoryEntity kind, String after) {
         return PageModel.of(workspaceModel(project, milestoneId, kind, after));

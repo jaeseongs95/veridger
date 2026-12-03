@@ -260,6 +260,7 @@ class SchemaMigratorTest {
         jdbc.sql("""
                 INSERT INTO project_version (id, project_id, name, description)
                 VALUES ('pv-1', 'pm', '1.0.0', 'First version'),
+                       ('pv-1-dup', 'pm', '1.0.0', 'Duplicate legacy row'),
                        ('pv-arch', 'pm', '0.9.0', 'Archived version')
                 """).update();
         jdbc.sql("""
@@ -275,6 +276,8 @@ class SchemaMigratorTest {
         jdbc.sql("""
                 INSERT INTO project_version_item (project_id, version_id, item_kind, item_id)
                 VALUES ('pm', 'pv-1', 'issue', 'PM-I-0001'),
+                       ('pm', 'pv-1-dup', 'task', 'PM-T-0001'),
+                       ('pm', 'pv-1', 'issue', NULL),
                        ('pm', 'pv-1', 'criterion', 'PM-C-0001')
                 """).update();
         jdbc.sql("""
@@ -287,7 +290,8 @@ class SchemaMigratorTest {
                 INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, revoked_at,
                                            active_key)
                 VALUES (101, 'claude:a', 'pm', 'VERSION_CREATE', 'user:owner', :ts, NULL, 'claude:a|pm|version_create'),
-                       (102, 'claude:a', 'pm', 'VERSION_UPDATE', 'user:owner', :ts, NULL, 'claude:a|pm|version_update')
+                       (102, 'claude:a', 'pm', 'VERSION_UPDATE', 'user:owner', :ts, NULL, 'claude:a|pm|version_update'),
+                       (103, 'claude:b', 'pm', 'VERSION_UPDATE', 'user:owner', :ts, :ts, 'revoked:103')
                 """).param("ts", java.sql.Timestamp.from(T0)).update();
 
         Map<String, String> withV32 = new LinkedHashMap<>(baseline);
@@ -302,15 +306,19 @@ class SchemaMigratorTest {
                 .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
                 .containsExactlyInAnyOrder("0.9.0:ARCHIVED", "1.0.0:ACTIVE", "legacy-arch:ARCHIVED",
                         "orphan-ms:ACTIVE");
-        assertThat(jdbc.sql("SELECT item_kind, item_id FROM milestone_item WHERE project_id = 'pm'").query(
-                (rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
-                .containsExactly("issue:PM-I-0001");
+        assertThat(jdbc.sql("SELECT milestone_id, item_kind, item_id FROM milestone_item WHERE project_id = 'pm' ORDER BY item_kind")
+                .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3)).list())
+                .containsExactly("pv-1:issue:PM-I-0001", "pv-1:task:PM-T-0001");
         assertThat(jdbc.sql("SELECT milestone_id FROM milestone_criterion WHERE id = 'PM-C-0001'").query(String.class)
                 .single()).isEqualTo("pv-1");
         assertThat(jdbc.sql("SELECT milestone_id FROM milestone_criterion WHERE id = 'PM-C-0002'").query(String.class)
                 .single()).isEqualTo("ms:pm:orphan-ms");
-        assertThat(jdbc.sql("SELECT grant_scope FROM session_grant WHERE id IN (101, 102) ORDER BY id")
-                .query(String.class).list()).containsExactly("MILESTONE_CREATE", "MILESTONE_UPDATE");
+        assertThat(jdbc.sql("SELECT grant_scope, active_key FROM session_grant WHERE id IN (101, 102, 103) ORDER BY id")
+                .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
+                .containsExactly(
+                        "MILESTONE_CREATE:claude:a|pm|milestone_create",
+                        "MILESTONE_UPDATE:claude:a|pm|milestone_update",
+                        "MILESTONE_UPDATE:revoked:103");
         jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                 + "VALUES (999, :ts, 'token:owner', 'MILESTONE_CLOSED', 'pm|1.0.0')")
                 .param("ts", java.sql.Timestamp.from(T0)).update();

@@ -18,6 +18,7 @@ import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -61,15 +62,17 @@ class BatchLockPlanner {
     private final WriteGate gate;
     private final CommonCodeRepository codes;
     private final EntityLookupRepository lookup;
+    private final MilestoneRepository milestones;
 
     BatchLockPlanner(Rows rows, ProjectRepository projects, CorrectOperation correctOperation, WriteGate gate,
-            CommonCodeRepository codes, EntityLookupRepository lookup) {
+            CommonCodeRepository codes, EntityLookupRepository lookup, MilestoneRepository milestones) {
         this.rows = rows;
         this.projects = projects;
         this.correctOperation = correctOperation;
         this.gate = gate;
         this.codes = codes;
         this.lookup = lookup;
+        this.milestones = milestones;
     }
 
     /**
@@ -92,6 +95,17 @@ class BatchLockPlanner {
         // Phase 1: acquire all entity locks in strict global order (Tiers 1..5)
         for (ProjectId p : projectIds) {
             rows.pinProject(p);
+        }
+        // Any milestone rename in the batch updates milestone_criterion.milestone_name for all criteria of that
+        // milestone; pre-pin those criteria at Tier 5 (before Tier 6 session_grant locks) to prevent AB-BA deadlocks.
+        for (BatchOpInput op : ops) {
+            if (op instanceof BatchOpInput.Milestone m && !Boolean.TRUE.equals(m.create()) && m.originalName() != null
+                    && !m.originalName().isBlank() && !Objects.equals(m.originalName().trim(), m.name() == null ? null : m.name().trim())) {
+                projectId(m.projectId()).filter(projectIds::contains).ifPresent(project -> milestones
+                        .find(project.value(), m.originalName().trim())
+                        .ifPresent(stored -> milestones.criterionIds(project.value(), stored.id())
+                                .forEach(cid -> criterionIds.add(CriterionId.of(cid)))));
+            }
         }
         Map<String, ProjectId> issueProjects = new HashMap<>();
         for (IssueId i : issueIds) {
@@ -175,7 +189,7 @@ class BatchLockPlanner {
             case BatchOpInput.RecordCase c -> addIssueIfPresent(c.issueId(), issueIds);
             case BatchOpInput.Link l -> discoverLink(l, issueIds, specIds, taskIds, criterionIds);
             case BatchOpInput.Correct c -> discoverCorrect(c, issueIds, specIds, taskIds, criterionIds);
-            case BatchOpInput.Milestone m -> projectId(m.projectId()).ifPresent(project -> {
+            case BatchOpInput.Milestone m -> projectId(m.projectId()).filter(projects::existsById).ifPresent(project -> {
                 projectIds.add(project);
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
@@ -228,9 +242,7 @@ class BatchLockPlanner {
             case TASK -> addTaskIfPresent(s.id(), taskIds);
             case CRITERION -> CriterionId.parse(s.id()).flatMap(rows::findCriterion).ifPresent(row -> {
                 criterionIds.add(row.id());
-                if (s.fields() != null && (s.fields().projectId().mentioned() || s.fields().milestone().mentioned())) {
-                    projectIds.add(row.projectId());
-                }
+                projectIds.add(row.projectId());
             });
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
             }

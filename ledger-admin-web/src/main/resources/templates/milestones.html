@@ -49,7 +49,6 @@
          th:text="#{milestones.tab.all(${activeCount + closedCount + archivedCount})}">All</a>
     </div>
 
-    <p th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the milestone.</p>
     <section class="card">
       <h2 th:text="#{milestones.add}">Add a milestone</h2>
       <form method="post" th:action="@{/milestones}" class="form-wide">
@@ -91,7 +90,7 @@
             </div>
             <div class="form-actions">
               <a class="button secondary btn-sm"
-                 th:href="@{/milestones/{id}(id=${m.id()},project=${choice.selected()})}"
+                 th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${choice.selected()})}"
                  th:text="#{milestones.open}">Open milestone</a>
               <form th:if="${m.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/status}">
                 <input type="hidden" name="project" th:value="${choice.selected()}">

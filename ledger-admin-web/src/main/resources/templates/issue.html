@@ -94,7 +94,7 @@
     <aside class="detail-aside">
       <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
 
-      <th:block th:replace="~{fragments :: milestonePanel(${issue.id()}, ${issue.projectId()}, 'issue', @{'/issues/' + ${issue.id()} + '/milestones'})}"></th:block>
+      <th:block th:replace="~{fragments :: milestonePanel(${issue.id()}, ${issue.projectId()}, 'issue', '/issues/' + ${issue.id()} + '/milestones')}"></th:block>
 
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>

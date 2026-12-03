@@ -2,8 +2,6 @@
 
 package org.veridger.database.repository;
 
-import java.util.Arrays;
-import java.util.stream.Collectors;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 
@@ -24,6 +22,14 @@ final class AttentionSql {
 
     /** The condition on one row of the table the kind is about (an issue, spec, task, or criterion). */
     static String condition(AttentionKind kind) {
+        return condition(kind, false);
+    }
+
+    /**
+     * The condition on one row of the table; when {@code includeArchivedCriteria} is {@code true} (explicit milestone
+     * scope), archived-milestone criteria are included just like {@code ledger_stats} and {@code ledger_criteria}.
+     */
+    static String condition(AttentionKind kind, boolean includeArchivedCriteria) {
         return switch (kind) {
             case OPEN_WITH_DELIVERABLE -> "status = 'OPEN' AND " + HAS_DELIVERABLE;
             case RESOLVED_WITHOUT_DELIVERABLE -> "status IN ('RESOLVED', 'VERIFIED') AND NOT " + HAS_DELIVERABLE;
@@ -31,8 +37,8 @@ final class AttentionSql {
             case SPEC_COMPLETED_NOT_VERIFIED -> "status = 'COMPLETED'";
             case TASK_UNKNOWN -> "state = 'UNKNOWN'";
             case DONE_NOT_VERIFIED -> "state = 'COMPLETED'";
-            case CRITERION_NOT_MET -> "state = 'NOT_MET' AND " + CRITERION_NOT_ARCHIVED;
-            case CRITERION_COMPLETED_NOT_VERIFIED -> "state = 'COMPLETED' AND " + CRITERION_NOT_ARCHIVED;
+            case CRITERION_NOT_MET -> includeArchivedCriteria ? "state = 'NOT_MET'" : "state = 'NOT_MET' AND " + CRITERION_NOT_ARCHIVED;
+            case CRITERION_COMPLETED_NOT_VERIFIED -> includeArchivedCriteria ? "state = 'COMPLETED'" : "state = 'COMPLETED' AND " + CRITERION_NOT_ARCHIVED;
         };
     }
 
@@ -48,15 +54,10 @@ final class AttentionSql {
         return condition(kind);
     }
 
-    /** Single-kind SELECT of {@code kind, id, project_id} with optional {@code project} and {@code afterId} filters. */
-    static String branch(AttentionKind kind, boolean withProject, boolean withAfterId) {
-        return branch(kind, withProject, false, withAfterId);
-    }
-
     /** Single-kind SELECT of {@code kind, id, project_id} with optional {@code project}, {@code milestone}, and {@code afterId} filters. */
     static String branch(AttentionKind kind, boolean withProject, boolean withMilestone, boolean withAfterId) {
         StringBuilder sql = new StringBuilder(String.format("SELECT '%s' AS kind, id, project_id FROM %s WHERE %s",
-                kind.name(), table(kind.entity()), condition(kind)));
+                kind.name(), table(kind.entity()), condition(kind, withMilestone)));
         if (withProject) {
             sql.append(" AND project_id = :project");
         }
@@ -69,15 +70,10 @@ final class AttentionSql {
         return sql.toString();
     }
 
-    /** Single-kind SELECT of {@code id} only, for bounded count queries without row hydration. */
-    static String idsBranch(AttentionKind kind, boolean withProject) {
-        return idsBranch(kind, withProject, false);
-    }
-
     /** Single-kind SELECT of {@code id} only with optional milestone filter, for bounded count queries. */
     static String idsBranch(AttentionKind kind, boolean withProject, boolean withMilestone) {
         StringBuilder sql = new StringBuilder(String.format("SELECT id FROM %s WHERE %s",
-                table(kind.entity()), condition(kind)));
+                table(kind.entity()), condition(kind, withMilestone)));
         if (withProject) {
             sql.append(" AND project_id = :project");
         }
@@ -87,24 +83,12 @@ final class AttentionSql {
         return sql.toString();
     }
 
-    /** Bounded single-kind row count SQL limited to {@code :row_count} rows so large tables remain O(cap). */
-    static String countLimited(SqlBuilder sqlBuilder, AttentionKind kind, boolean withProject) {
-        return countLimited(sqlBuilder, kind, withProject, false);
-    }
-
     /** Bounded single-kind row count SQL limited to {@code :row_count} rows with optional milestone filter. */
     static String countLimited(SqlBuilder sqlBuilder, AttentionKind kind, boolean withProject,
             boolean withMilestone) {
         String inner = sqlBuilder.applyLimit(idsBranch(kind, withProject, withMilestone) + " ORDER BY id",
                 ":row_count");
         return "SELECT COUNT(*) FROM (" + inner + ") c";
-    }
-
-    /** All kinds as one union of {@code kind, id, project_id}, in declaration order. */
-    static String items() {
-        return Arrays.stream(AttentionKind.values())
-                .map(kind -> branch(kind, false, false, false))
-                .collect(Collectors.joining(" UNION ALL "));
     }
 
     private static String table(HistoryEntity entity) {
