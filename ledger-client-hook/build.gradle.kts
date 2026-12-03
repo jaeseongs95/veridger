@@ -165,6 +165,9 @@ tasks.assemble { dependsOn(stageClientPlugins) }
 
 tasks.test {
     dependsOn(tasks.bootJar, stageClientPlugins)
+    // Wall-clock JVM startup tests (HK-017, REM-008) spawn multiple real Java processes concurrently and assert a 5 s bound;
+    // keep this module single-forked even when -Pledger.test.forks>1 is passed so test classes do not compete for CPU.
+    maxParallelForks = 1
     // What the tests read besides their class path, so that a change of it runs them again: the jar, the staged plugin
     // directories, the manifests of the clients, and the JDK older than 25 of the machine (HK-021, optional).
     inputs.files(tasks.bootJar).withPropertyName("residentJar").withPathSensitivity(PathSensitivity.NONE)

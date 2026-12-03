@@ -291,11 +291,16 @@ class HostDatabaseUpdateTest {
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
                     .param("script", "V16__project_version_items.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT project_id, version_id, item_kind, item_id FROM project_version_item")
-                    .query().singleRow()).containsEntry("project_id", "legacy").containsEntry("version_id", "version-1")
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V32__unify_milestones.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT id, project_id, name, status FROM milestone")
+                    .query().singleRow()).containsEntry("id", "version-1").containsEntry("project_id", "legacy")
+                    .containsEntry("name", "1.0.0").containsEntry("status", "ACTIVE");
+            assertThat(jdbc.sql("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item")
+                    .query().singleRow()).containsEntry("project_id", "legacy").containsEntry("milestone_id", "version-1")
                     .containsEntry("item_kind", "issue").containsEntry("item_id", "LEGACY-I-0001");
             assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name = 'issue_project_version'")
+                    + "WHERE table_schema = :schema AND table_name IN ('issue_project_version', 'project_version_item', 'project_version')")
                     .param("schema", schema.name()).query(Long.class).single()).isZero();
             assertThat(output.getAll().contains(secret)).isFalse();
         }
@@ -311,6 +316,10 @@ class HostDatabaseUpdateTest {
         }
         TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, null),
                 Clock.systemUTC()).migrate();
+        jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_spec_no, next_task_no, version, created_by) "
+                + "VALUES ('legacy', 'LEGACY', 'Legacy', 'Legacy', 1, 0, 0, 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO project_version (project_id, id, name, description) VALUES ('legacy', 'version-1', '1.0.0', NULL)")
+                .update();
         jdbc.sql("INSERT INTO issue_project_version (project_id, version_id, issue_id) VALUES "
                 + "('legacy', 'version-1', 'LEGACY-I-0001'), ('legacy', 'version-1', 'LEGACY-I-0001')").update();
     }

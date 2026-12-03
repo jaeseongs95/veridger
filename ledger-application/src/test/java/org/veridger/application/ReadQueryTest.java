@@ -329,6 +329,7 @@ class ReadQueryTest {
         summary.put("summary", "Login specification");
         var purpose = s.taskFields("x4");
         purpose.put("purpose", "fix login");
+        s.ensureMilestone("r");
         var criterion = s.criterionFields("r", "c");
         criterion.put("criterion_text", "Login works");
         List<String> ids = List.of(

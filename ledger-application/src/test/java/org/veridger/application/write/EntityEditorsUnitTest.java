@@ -60,7 +60,7 @@ class EntityEditorsUnitTest {
                 "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
         assertThat(editors.keys(HistoryEntity.TASK)).containsExactly("project_id", "title", "purpose",
                 "success_condition", "owner_actor_id", "origin_ref", "origin_quote");
-        assertThat(editors.keys(HistoryEntity.CRITERION)).containsExactly("project_id", "milestone_name", "goal_label",
+        assertThat(editors.keys(HistoryEntity.CRITERION)).containsExactly("project_id", "milestone", "goal_label",
                 "code", "criterion_text");
 
         assertThat(editors.keySet(HistoryEntity.ISSUE)).isEqualTo(Set.copyOf(editors.keys(HistoryEntity.ISSUE)));
@@ -170,14 +170,14 @@ class EntityEditorsUnitTest {
 
         Map<String, String> critRaw = new LinkedHashMap<>();
         critRaw.put("project_id", "p1");
-        critRaw.put("milestone_name", "M1");
+        critRaw.put("milestone", "M1");
         critRaw.put("goal_label", "");
         critRaw.put("code", "C1");
         critRaw.put("criterion_text", "Must pass");
         CriterionFields critFields = (CriterionFields) editors.parse(HistoryEntity.CRITERION, Fields.of(critRaw));
         Map<String, String> critMentioned = editors.mentioned(critFields);
         assertThat(critMentioned).containsEntry("project_id", "p1")
-                .containsEntry("milestone_name", "M1")
+                .containsEntry("milestone", "M1")
                 .containsEntry("goal_label", null)
                 .containsEntry("code", "C1")
                 .containsEntry("criterion_text", "Must pass");
@@ -207,7 +207,7 @@ class EntityEditorsUnitTest {
                 Fields.of(Map.of("project_id", "p1", "title", "T2", "purpose", "p", "success_condition", "sc")));
 
         CriterionFields critFields = (CriterionFields) editors.parse(HistoryEntity.CRITERION,
-                Fields.of(Map.of("project_id", "p1", "milestone_name", "M1", "goal_label", "G1", "code", "C1",
+                Fields.of(Map.of("project_id", "p1", "milestone", "M1", "goal_label", "G1", "code", "C1",
                         "criterion_text", "text")));
 
         ScopedValue.where(ActorScope.CURRENT, ACTOR).run(() -> {
@@ -232,7 +232,7 @@ class EntityEditorsUnitTest {
             Criterion c1 = Criterion.open(CriterionId.of("P1-C-1"), critFields);
             assertThat(editors.columns(c1)).containsExactly(
                     Map.entry("project_id", "p1"),
-                    Map.entry("milestone_name", "M1"),
+                    Map.entry("milestone", "M1"),
                     Map.entry("goal_label", "G1"),
                     Map.entry("code", "C1"),
                     Map.entry("criterion_text", "text"));

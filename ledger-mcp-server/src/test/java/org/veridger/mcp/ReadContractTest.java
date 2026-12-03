@@ -22,12 +22,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
-import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -101,24 +104,24 @@ class ReadContractTest {
     }
 
     @Test
-    void relatedProjectVersionsSurviveRenamingAndAppearInOneBatch(McpSession session, Scenario scenario) {
+    void relatedMilestonesSurviveRenamingAndAppearInOneBatch(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
-        var versions = scenario.bean(ProjectVersionService.class);
+        var milestones = scenario.bean(MilestoneService.class);
         String original = "검토본 A";
         String renamed = "운영안 2026년 2차";
         String otherProject = seed.project() + "-other";
         scenario.bean(ProjectService.class).add(new ProjectCommand(otherProject, scenario.code() + "O", "Other"),
                 TestOwners.OWNER);
-        versions.add(otherProject, original, null);
-        assertThatThrownBy(() -> versions.changeIssueLink(seed.issue(), original, true))
+        milestones.add(otherProject, original, null);
+        assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true))
                 .isInstanceOf(LookupException.class);
-        versions.add(seed.project(), original, null);
-        assertThatThrownBy(() -> versions.add(seed.project(), original, null)).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> versions.changeIssueLink(seed.issue(), "미등록", true))
+        milestones.add(seed.project(), original, null);
+        assertThatThrownBy(() -> milestones.add(seed.project(), original, null)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), "미등록", true))
                 .isInstanceOf(LookupException.class);
-        versions.changeIssueLink(seed.issue(), original, true);
-        versions.changeIssueLink(seed.issue(), original, true);
-        versions.update(seed.project(), original, renamed, "운영 검토에 사용");
+        milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
+        milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
+        milestones.update(seed.project(), original, renamed, "운영 검토에 사용");
 
         List<String> ids = List.of(seed.issue(), seed.spec(), "missing-record", seed.resolved());
         Args lookup = Args.of().with("ids", ids).with("include_details", true);
@@ -133,24 +136,27 @@ class ReadContractTest {
         assertThat(batch.issueDetails()).extracting(ReadOutputs.Issue::id).containsExactly(seed.issue(), seed.resolved());
         ReadOutputs.Issue single = session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class);
         assertThat(batch.issueDetails().getFirst()).isEqualTo(single);
-        assertThat(single.projectVersions()).containsExactly(renamed);
-        assertThat(batch.issueDetails().getLast().projectVersions()).isEmpty();
+        assertThat(single.milestones()).containsExactly(renamed);
+        assertThat(batch.issueDetails().getLast().milestones()).isEmpty();
         assertThat(session.ok("ledger_get", new Calls.Ids(ids), ReadOutputs.Got.class).issueDetails()).isNull();
 
-        var filter = Args.of().with("project", seed.project()).with("project_version", renamed);
+        var filter = Args.of().with("project", seed.project()).with("milestone", renamed);
         var matching = session.readItems(session.call("ledger_issues", filter), ReadOutputs.IssueRow.class);
         assertThat(matching.items()).extracting(ReadOutputs.IssueRow::id).containsExactly(seed.issue());
-        assertThat(matching.items().getFirst().projectVersions()).containsExactly(renamed);
+        assertThat(matching.items().getFirst().milestones()).containsExactly(renamed);
         var projects = session.readItems(session.call("ledger_projects",
-                Args.of().with("project", seed.project()).with("include_versions", true)), ReadOutputs.ProjectRow.class);
+                Args.of().with("project", seed.project()).with("include_milestones", true)), ReadOutputs.ProjectRow.class);
         assertThat(projects.items()).singleElement().satisfies(p -> {
             assertThat(p.id()).isEqualTo(seed.project());
-            assertThat(p.versions())
-                    .containsExactly(new ReadOutputs.ProjectVersion(renamed, "운영 검토에 사용"));
+            assertThat(p.milestones()).filteredOn(m -> renamed.equals(m.name())).singleElement().satisfies(m -> {
+                assertThat(m.description()).isEqualTo("운영 검토에 사용");
+                assertThat(m.status()).isEqualTo("ACTIVE");
+                assertThat(m.openIssues()).isEqualTo(1);
+            });
         });
 
-        versions.changeIssueLink(seed.issue(), renamed, false);
-        versions.changeIssueLink(seed.issue(), renamed, false);
+        milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), renamed, false);
+        milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), renamed, false);
         assertThat(session.readItems(session.call("ledger_issues", filter), ReadOutputs.IssueRow.class).items())
                 .isEmpty();
     }
@@ -175,7 +181,7 @@ class ReadContractTest {
         String otherId = scenario.projectId() + "-spare";
         service.add(new ProjectCommand(otherId, code + "X", "Another project", "Sennard documentation"),
                 TestOwners.OWNER);
-        var filter = Args.of().with("project", id).with("display_name", "sEnNaRd").with("include_versions", true);
+        var filter = Args.of().with("project", id).with("display_name", "sEnNaRd").with("include_milestones", true);
         var response = session.call("ledger_projects", filter);
         assertThat(response.isError()).isFalse();
         assertThat(session.readItems(response, ReadOutputs.ProjectRow.class).items())
@@ -184,7 +190,7 @@ class ReadContractTest {
                     assertThat(project.code()).isEqualTo(code);
                     assertThat(project.displayName()).isEqualTo("Sennard");
                     assertThat(project.title()).isEqualTo("Project description");
-                    assertThat(project.versions()).isEmpty();
+                    assertThat(project.milestones()).isEmpty();
                 });
         assertThat(session.readItems(session.call("ledger_projects", filter.with("display_name", "Old name")),
                 ReadOutputs.ProjectRow.class).items()).isEmpty();
@@ -199,12 +205,12 @@ class ReadContractTest {
     }
 
     @Test
-    void anAuthorizedAgentCanManageProjectVersionsAndIssueLinksInOneBatch(McpSession session, Scenario scenario) {
+    void anAuthorizedAgentCanManageMilestonesAndIssueLinksInOneBatch(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String name = "운영 검토본";
-        var op = Args.of().with("op", "project_version").with("project_id", seed.project()).with("name", name)
-                .with("create", true).with("description", "초기 검토에 쓰는 버전")
-                .with("link_issue_ids", List.of(seed.issue(), seed.resolved()));
+        var op = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name)
+                .with("create", true).with("description", "초기 검토에 쓰는 마일스톤")
+                .with("link_items", Map.of("issue", List.of(seed.issue(), seed.resolved())));
         var batch = Args.of().with("operationKey", Calls.freshKey()).with("default_reason", Scenario.REASON)
                 .with("ops", List.of(op)).with("_hostAttestation", Scenario.AUTHOR);
         assertThat(session.failed("ledger_batch", batch.with("_hostAttestation", Scenario.REVIEWER)).code())
@@ -214,44 +220,46 @@ class ReadContractTest {
         assertThat(result.path("created").asBoolean()).isTrue();
         assertThat(result.path("linked").asInt()).isEqualTo(2);
         assertThat(session.call("ledger_batch", batch).structuredContent()).isEqualTo(response.structuredContent());
-        assertThat(session.failed("ledger_batch", batch.with("ops", List.of(op.with("name", "다른 버전")))).code())
+        assertThat(session.failed("ledger_batch", batch.with("ops", List.of(op.with("name", "다른 마일스톤")))).code())
                 .isEqualTo("OPERATION_CONFLICT");
         assertThat(Ledger.history(session, seed.project()))
-                .filteredOn(h -> h.changes() instanceof Map<?, ?> changes && changes.containsKey("project_version"))
+                .filteredOn(h -> "LINK".equals(h.op())
+                        && h.changes() instanceof Map<?, ?> changes && changes.containsKey("milestone"))
                 .hasSize(2);
 
         String renamed = "운영 검토 확정본";
-        var rename = Args.of().with("op", "project_version").with("project_id", seed.project()).with("name", renamed)
-                .with("original_name", name).with("unlink_issue_ids", List.of(seed.resolved()));
+        var rename = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", renamed)
+                .with("original_name", name).with("unlink_items", Map.of("issue", List.of(seed.resolved())));
         var edited = session.call("ledger_batch", batch.with("operationKey", Calls.freshKey()).with("ops", List.of(rename)));
         JsonNode changed = session.mapper().valueToTree(edited.structuredContent()).path("data").path("results").get(0);
-        assertThat(changed.path("version_id")).isEqualTo(result.path("version_id"));
+        assertThat(changed.path("milestone_id")).isEqualTo(result.path("milestone_id"));
         assertThat(changed.path("unlinked").asInt()).isEqualTo(1);
         var data = session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class);
-        assertThat(data.projectVersions()).containsExactly(renamed);
-        assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.resolved()), ReadOutputs.Issue.class).projectVersions())
+        assertThat(data.milestones()).containsExactly(renamed);
+        assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.resolved()), ReadOutputs.Issue.class).milestones())
                 .isEmpty();
     }
 
     @Test
-    void anAgentCanLinkAndUnlinkExistingRecordsAcrossVersionItemKinds(McpSession session, Scenario scenario) {
+    void anAgentCanLinkAndUnlinkExistingRecordsAcrossMilestoneItemKinds(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String name = "Existing records";
-        scenario.bean(ProjectVersionService.class).add(seed.project(), name, null);
-        Map<String, List<String>> items = Map.of("spec", List.of(seed.spec(), seed.spec()),
-                "task", List.of(seed.task()), "criterion", List.of(seed.criterion()));
-        var version = Args.of().with("op", "project_version").with("project_id", seed.project()).with("name", name);
+        scenario.bean(MilestoneService.class).add(seed.project(), name, null);
+        Map<String, List<String>> items = Map.of("issue", List.of(seed.issue()),
+                "spec", List.of(seed.spec(), seed.spec()), "task", List.of(seed.task()));
+        var milestone = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name);
         var base = Args.of().with("default_reason", Scenario.REASON);
-        var link = base.with("operationKey", Calls.freshKey()).with("ops", List.of(version.with("link_items", items)));
-        String actor = scenario.actorWith("version-links", "spec", "task");
-        String taskOnly = scenario.actorWith("version-task-only", "task");
+        var link = base.with("operationKey", Calls.freshKey()).with("ops", List.of(milestone.with("link_items", items)));
+        String actor = scenario.actorWith("milestone-links", "issue", "spec", "task");
+        String taskOnly = scenario.actorWith("milestone-task-only", "task");
         assertThat(session.failed("ledger_batch", link.with("_hostAttestation", taskOnly)).code())
                 .isEqualTo("SESSION_NOT_GRANTED");
         assertThat(session.failed("ledger_batch", link.with("_hostAttestation", Scenario.ISSUE_ONLY)).code())
                 .isEqualTo("SESSION_NOT_GRANTED");
         assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
-                .with("_hostAttestation", actor).with("ops", List.of(version.with("description", "edit version")
-                        .with("link_items", items)))).code()).isEqualTo("SESSION_NOT_GRANTED");
+                .with("_hostAttestation", scenario.actorWith("spec-task-links", "spec", "task"))
+                .with("ops", List.of(milestone.with("description", "edit milestone").with("link_items", items))))
+                .code()).isEqualTo("SESSION_NOT_GRANTED");
 
         var authorizedLink = link.with("_hostAttestation", actor);
         var response = session.call("ledger_batch", authorizedLink);
@@ -260,17 +268,17 @@ class ReadContractTest {
         assertThat(result.path("linked").asInt()).isEqualTo(3);
         assertThat(session.call("ledger_batch", authorizedLink).structuredContent()).isEqualTo(response.structuredContent());
         assertThat(session.failed("ledger_batch", authorizedLink.with("ops",
-                List.of(version.with("unlink_items", items)))).code()).isEqualTo("OPERATION_CONFLICT");
+                List.of(milestone.with("unlink_items", items)))).code()).isEqualTo("OPERATION_CONFLICT");
 
-        var details = Args.of().with("ids", List.of(seed.spec(), seed.task(), seed.criterion()))
+        var details = Args.of().with("ids", List.of(seed.issue(), seed.spec(), seed.task()))
                 .with("include_details", true);
         var linked = session.ok("ledger_get", details, ReadOutputs.Got.class);
-        assertThat(linked.specDetails().getFirst().projectVersions()).containsExactly(name);
-        assertThat(linked.taskDetails().getFirst().projectVersions()).containsExactly(name);
-        assertThat(linked.criterionDetails().getFirst().projectVersions()).containsExactly(name);
+        assertThat(linked.issueDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(linked.specDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(linked.taskDetails().getFirst().milestones()).containsExactly(name);
 
         var unlink = authorizedLink.with("operationKey", Calls.freshKey())
-                .with("ops", List.of(version.with("unlink_items", items)));
+                .with("ops", List.of(milestone.with("unlink_items", items)));
         var detached = session.call("ledger_batch", unlink);
         assertThat(detached.isError()).isFalse();
         assertThat(session.mapper().valueToTree(detached.structuredContent())
@@ -280,12 +288,14 @@ class ReadContractTest {
         assertThat(session.mapper().valueToTree(noChange.structuredContent())
                 .path("data").path("results").get(0).path("unlinked").asInt()).isZero();
         var unlinked = session.ok("ledger_get", details, ReadOutputs.Got.class);
-        assertThat(unlinked.specDetails().getFirst().projectVersions()).isEmpty();
-        assertThat(unlinked.taskDetails().getFirst().projectVersions()).isEmpty();
-        assertThat(unlinked.criterionDetails().getFirst().projectVersions()).isEmpty();
+        assertThat(unlinked.issueDetails().getFirst().milestones()).isEmpty();
+        assertThat(unlinked.specDetails().getFirst().milestones()).isEmpty();
+        assertThat(unlinked.taskDetails().getFirst().milestones()).isEmpty();
 
         var changes = Ledger.history(session, seed.project()).stream()
-                .filter(row -> row.changes() instanceof Map<?, ?> data && data.containsKey("project_version")).toList();
+                .filter(row -> ("LINK".equals(row.op()) || "UNLINK".equals(row.op()))
+                        && row.changes() instanceof Map<?, ?> data && data.containsKey("milestone"))
+                .toList();
         assertThat(changes).hasSize(6).allSatisfy(row -> assertThat(row.authorId()).isEqualTo(actor));
         for (String kind : items.keySet()) {
             assertThat(changes).filteredOn(row -> row.entity().equals(kind)).extracting(ReadOutputs.History::op)
@@ -294,47 +304,51 @@ class ReadContractTest {
     }
 
     @Test
-    void aVersionBatchRejectsInvalidSelectionsAndRollsBackOnOutOfProjectItems(McpSession session, Scenario scenario) {
+    void aMilestoneBatchRejectsInvalidSelectionsAndRollsBackOnOutOfProjectItems(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String other = seed.project() + "-other";
         scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
         scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, List.of("issue", "task"),
                 null, null), TestOwners.OWNER);
         String name = "Roll back";
-        var version = Args.of().with("op", "project_version").with("project_id", seed.project()).with("name", name);
-        var register = version.with("create", true).with("link_items", Map.of("spec", List.of(seed.spec())));
-        var link = version.with("project_id", other).with("create", true)
+        var milestone = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name);
+        var register = milestone.with("create", true).with("link_items", Map.of("spec", List.of(seed.spec())));
+        var link = milestone.with("project_id", other).with("create", true)
                 .with("link_items", Map.of("task", List.of(seed.task())));
         var base = Args.of().with("default_reason", Scenario.REASON).with("_hostAttestation", Scenario.AUTHOR);
         assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
                 .with("ops", List.of(register, link))).code()).isEqualTo("NOT_FOUND");
-        var versions = scenario.bean(ProjectVersionService.class);
-        assertThat(versions.list(seed.project())).isEmpty();
-        assertThat(versions.list(other)).isEmpty();
+        var milestones = scenario.bean(MilestoneService.class);
+        assertThat(milestones.list(seed.project(), true)).extracting(MilestoneService.Milestone::name)
+                .containsExactly("M1");
+        assertThat(milestones.list(other, true)).isEmpty();
 
         for (var invalid : List.of(
                 register.with("unlink_items", Map.of("spec", List.of(seed.spec()))),
                 register.with("link_items", Map.of("deliverable", List.of(seed.task()))),
+                register.with("link_items", Map.of("criterion", List.of(seed.criterion()))),
+                register.with("link_items", Map.of("issue", List.of(seed.task()))),
                 register.with("link_items", Map.of("spec", Collections.nCopies(201, seed.spec()))))) {
             assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
                     .with("ops", List.of(invalid))).code()).isEqualTo("VALIDATION_FAILED");
         }
         assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
-                .with("ops", List.of(register.with("link_items", Map.of("criterion", List.of(seed.task()))))))
+                .with("ops", List.of(register.with("link_items", Map.of("spec", List.of(seed.task()))))))
                 .code()).isEqualTo("NOT_FOUND");
-        assertThat(versions.list(seed.project())).isEmpty();
+        assertThat(milestones.list(seed.project(), true)).extracting(MilestoneService.Milestone::name)
+                .containsExactly("M1");
     }
 
     @Test
-    void anAgentCanCreateAndReadFourKindsInOneProjectVersion(McpSession session, Scenario scenario) {
+    void anAgentCanCreateReadAndScopeAllFourKindsInOneMilestone(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         Seed.create(session, scenario);
         String name = "운영 검토본";
-        var version = Args.of().with("op", "project_version").with("project_id", project).with("name", name)
+        var milestone = Args.of().with("op", "milestone").with("project_id", project).with("name", name)
                 .with("create", true);
-        var save = Args.of().with("op", "save").with("project_version", name);
+        var save = Args.of().with("op", "save").with("milestone", name);
         var batch = Args.of().with("operationKey", Calls.freshKey()).with("default_reason", Scenario.REASON)
-                .with("_hostAttestation", Scenario.AUTHOR).with("ops", List.of(version,
+                .with("_hostAttestation", Scenario.AUTHOR).with("ops", List.of(milestone,
                         save.with("entity", "spec").with("fields", Calls.Fields.spec(project, "version spec")),
                         save.with("entity", "issue").with("fields", Calls.Fields.issue(project, "version issue")),
                         save.with("entity", "task").with("fields", Calls.Fields.task(project, "version task")),
@@ -348,12 +362,12 @@ class ReadContractTest {
         List<String> ids = IntStream.range(1, results.size()).mapToObj(i -> results.get(i).path("id").asString()).toList();
         ReadOutputs.Got details = session.ok("ledger_get", Args.of().with("ids", ids).with("include_details", true),
                 ReadOutputs.Got.class);
-        assertThat(details.specDetails().getFirst().projectVersions()).containsExactly(name);
-        assertThat(details.issueDetails().getFirst().projectVersions()).containsExactly(name);
-        assertThat(details.taskDetails().getFirst().projectVersions()).containsExactly(name);
-        assertThat(details.criterionDetails().getFirst().projectVersions()).containsExactly(name);
+        assertThat(details.specDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(details.issueDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(details.taskDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(details.criterionDetails().getFirst().milestone()).isEqualTo(name);
 
-        var filter = Args.of().with("project", project).with("project_version", name);
+        var filter = Args.of().with("project", project).with("milestone", name);
         assertThat(session.readItems(session.call("ledger_specs", filter), ReadOutputs.SpecRow.class).items())
                 .extracting(ReadOutputs.SpecRow::id).containsExactly(ids.get(0));
         assertThat(session.readItems(session.call("ledger_issues", filter), ReadOutputs.IssueRow.class).items())
@@ -362,6 +376,18 @@ class ReadContractTest {
                 .extracting(ReadOutputs.TaskRow::id).containsExactly(ids.get(2));
         assertThat(session.readItems(session.call("ledger_criteria", filter), ReadOutputs.CriterionRow.class).items())
                 .extracting(ReadOutputs.CriterionRow::id).containsExactly(ids.get(3));
+
+        var stats = session.ok("ledger_stats", filter, ReadOutputs.Stats.class);
+        assertThat(stats.issues()).isEqualTo(1);
+        assertThat(stats.specs()).isEqualTo(1);
+        assertThat(stats.tasks()).isEqualTo(1);
+        assertThat(stats.criteria()).isEqualTo(1);
+        assertThat(stats.readiness()).isNotNull();
+        assertThat(stats.readiness().name()).isEqualTo(name);
+        assertThat(stats.readiness().openIssues()).isEqualTo(1);
+
+        var history = session.readItems(session.call("ledger_history", filter), ReadOutputs.History.class);
+        assertThat(history.items()).extracting(ReadOutputs.History::entityId).containsAll(ids);
 
         var search = filter.with("max_rows", 2);
         var first = session.readItems(session.call("ledger_search", search), ReadOutputs.Hit.class);
@@ -376,10 +402,10 @@ class ReadContractTest {
         assertThat(session.readItems(session.call("ledger_search", filter.with("keywords", List.of("version task"))),
                 ReadOutputs.Hit.class).items()).extracting(ReadOutputs.Hit::id).containsExactly(ids.get(2));
         assertThat(session.failed("ledger_search", search.with("cursor", first.nextCursor())
-                .with("project_version", "Another")).code()).isEqualTo("VALIDATION_FAILED");
+                .with("milestone", "Another")).code()).isEqualTo("VALIDATION_FAILED");
         assertThat(session.failed("ledger_search", filter.without("project")).code()).isEqualTo("VALIDATION_FAILED");
         for (String tool : List.of("ledger_search", "ledger_specs", "ledger_issues", "ledger_tasks", "ledger_criteria")) {
-            var unmatched = session.call(tool, filter.with("project_version", "Unregistered"));
+            var unmatched = session.call(tool, filter.with("milestone", "Unregistered"));
             assertThat(unmatched.isError()).isFalse();
             var rows = session.mapper().valueToTree(unmatched.structuredContent()).path("data").path("items");
             assertThat(rows.isArray()).isTrue();
@@ -388,48 +414,88 @@ class ReadContractTest {
     }
 
     @Test
-    void aVersionBatchRollsBackOnAnIssueOutsideItsProject(McpSession session, Scenario scenario) {
+    void inactiveMilestonesAreHiddenUnlessRequestedAndRejectNewWorkAndFlatSaveLinks(
+            McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        var milestones = scenario.bean(MilestoneService.class);
+        String activeName = "Active Scope";
+        String closedName = "Closed Scope";
+        milestones.add(seed.project(), activeName, null);
+        milestones.add(seed.project(), closedName, null);
+        milestones.changeStatus(seed.project(), closedName, MilestoneStatus.CLOSED,
+                org.veridger.testing.TestOwners.OWNER);
+
+        var activeOnly = session.readItems(session.call("ledger_projects",
+                Args.of().with("project", seed.project()).with("include_milestones", true)), ReadOutputs.ProjectRow.class);
+        assertThat(activeOnly.items().getFirst().milestones()).extracting(ReadOutputs.MilestoneSummary::name)
+                .containsExactlyInAnyOrder("M1", activeName);
+
+        var withInactive = session.readItems(session.call("ledger_projects",
+                Args.of().with("project", seed.project()).with("include_milestones", true).with("include_inactive", true)),
+                ReadOutputs.ProjectRow.class);
+        assertThat(withInactive.items().getFirst().milestones()).extracting(ReadOutputs.MilestoneSummary::name)
+                .containsExactlyInAnyOrder("M1", activeName, closedName);
+
+        var flatIssue = Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "Scoped issue", Scenario.AUTHOR))
+                .with("milestone", activeName);
+        var created = session.ok("ledger_issue_save", flatIssue, WriteOutputs.Saved.class);
+        assertThat(session.ok("ledger_issue", new Calls.IdOnly(created.id()), ReadOutputs.Issue.class).milestones())
+                .containsExactly(activeName);
+
+        assertThat(session.failed("ledger_issue_save", Args.from(session.mapper(),
+                Calls.IssueSave.create(seed.project(), "Closed issue", Scenario.AUTHOR)).with("milestone", closedName))
+                .code()).isEqualTo("MILESTONE_NOT_ACTIVE");
+        var attentionCall = session.call("ledger_attention", Args.of().with("project", seed.project())
+                .with("kind", "CRITERION_NOT_MET").with("milestone", "M1"));
+        assertThat(attentionCall.isError()).isFalse();
+    }
+
+    @Test
+    void aMilestoneBatchRollsBackOnAnIssueOutsideItsProject(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String other = seed.project() + "-other";
         scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
-        var first = Args.of().with("op", "project_version").with("project_id", seed.project()).with("name", "A")
+        var first = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", "A")
                 .with("create", true);
-        var outside = first.with("name", "B").with("project_id", other).with("link_issue_ids", List.of(seed.issue()));
+        var outside = first.with("name", "B").with("project_id", other)
+                .with("link_items", Map.of("issue", List.of(seed.issue())));
         scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, List.of("issue"), null, null),
                 TestOwners.OWNER);
         var batch = Args.of().with("operationKey", Calls.freshKey()).with("default_reason", Scenario.REASON)
                 .with("ops", List.of(first, outside)).with("_hostAttestation", Scenario.AUTHOR);
         assertThat(session.failed("ledger_batch", batch).code()).isEqualTo("NOT_FOUND");
-        assertThat(scenario.bean(ProjectVersionService.class).list(seed.project())).isEmpty();
-        assertThat(scenario.bean(ProjectVersionService.class).list(other)).isEmpty();
+        assertThat(scenario.bean(MilestoneService.class).list(seed.project(), true))
+                .extracting(MilestoneService.Milestone::name).containsExactly("M1");
+        assertThat(scenario.bean(MilestoneService.class).list(other, true)).isEmpty();
     }
 
     @Test
-    void rejectsVersionSelectionOnEditsAndRollsBackWhenTheSelectedVersionIsMissing(
+    void rejectsMilestoneSelectionOnEditsAndRollsBackWhenTheSelectedMilestoneIsMissing(
             McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
-        var versions = scenario.bean(ProjectVersionService.class);
+        var milestones = scenario.bean(MilestoneService.class);
         String name = "Review scope";
-        versions.add(seed.project(), name, null);
+        milestones.add(seed.project(), name, null);
 
         var batch = Args.of().with("default_reason", Scenario.REASON).with("_hostAttestation", Scenario.AUTHOR);
         var edit = Args.of().with("op", "save").with("entity", "issue").with("id", seed.issue()).with("expected_version", 1)
                 .with("fields", Args.of().with("title", "Should not replace title"))
-                .with("project_version", name);
+                .with("milestone", name);
         assertThat(session.failed("ledger_batch", batch.with("operationKey", Calls.freshKey())
                 .with("ops", List.of(edit))).code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class).projectVersions())
+        assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class).milestones())
                 .isEmpty();
 
         String id = scenario.criterionId("VERSION-ROLLBACK");
-        String title = "Unregistered version";
-        var version = Args.of().with("op", "project_version").with("project_id", seed.project()).with("name", "Transient")
+        String title = "Unregistered milestone";
+        var milestone = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", "Transient")
                 .with("create", true);
         var criterion = Args.of().with("op", "save").with("entity", "criterion").with("id", id)
-                .with("fields", Calls.Fields.criterion(seed.project(), name, "RC-02")).with("project_version", title);
+                .with("fields", Calls.Fields.criterion(seed.project(), title, "RC-02"));
         assertThat(session.failed("ledger_batch", batch.with("operationKey", Calls.freshKey())
-                .with("ops", List.of(version, criterion))).code()).isEqualTo("NOT_FOUND");
-        assertThat(versions.list(seed.project())).extracting(ProjectVersionService.Version::name).containsExactly(name);
+                .with("ops", List.of(milestone, criterion))).code()).isEqualTo("NOT_FOUND");
+        assertThat(milestones.list(seed.project(), true)).extracting(MilestoneService.Milestone::name)
+                .containsExactlyInAnyOrder("M1", name);
         assertThat(session.ok("ledger_get", new Calls.Ids(List.of(id)), ReadOutputs.Got.class).notFound()).containsExactly(id);
     }
 

@@ -26,15 +26,15 @@ final class BatchDigest {
                 new CanonicalPayload.Items(items)));
     }
 
-    static Sha256 versionReceipt(BatchOpInput.ProjectVersion input) {
-        return CanonicalPayload.digest("PROJECT_VERSION", versionPayload(input));
+    static Sha256 milestoneReceipt(BatchOpInput.Milestone input) {
+        return CanonicalPayload.digest("MILESTONE", milestonePayload(input));
     }
 
     private static CanonicalPayload operation(BatchOpInput op) {
         return switch (op) {
             case BatchOpInput.Save s -> CanonicalPayload.Fields.empty().text("op", "save").text("entity", s.entity())
                     .with("fields", fields(s.fields())).text("reason", s.reason()).text("id", s.id())
-                    .text("expected_version", text(s.expectedVersion())).text("project_version", s.projectVersion());
+                    .text("expected_version", text(s.expectedVersion())).text("milestone", s.milestone());
             case BatchOpInput.Transition t -> CanonicalPayload.Fields.empty().text("op", "transition")
                     .text("entity", t.entity()).text("id", t.id()).text("expected_version", text(t.expectedVersion()))
                     .text("to", t.to()).text("reason", t.reason()).text("evidence_uri", t.evidenceUri())
@@ -55,20 +55,19 @@ final class BatchDigest {
             case BatchOpInput.Correct c -> CanonicalPayload.Fields.empty().text("op", "correct")
                     .text("history_id", text(c.historyId())).text("reason", c.reason())
                     .text("attachment_id", c.attachmentId());
-            case BatchOpInput.ProjectVersion v -> versionPayload(v);
+            case BatchOpInput.Milestone m -> milestonePayload(m);
         };
     }
 
-    private static CanonicalPayload.Fields versionPayload(BatchOpInput.ProjectVersion input) {
-        return CanonicalPayload.Fields.empty().text("op", "project_version").text("project_id", input.projectId())
+    private static CanonicalPayload.Fields milestonePayload(BatchOpInput.Milestone input) {
+        return CanonicalPayload.Fields.empty().text("op", "milestone").text("project_id", input.projectId())
                 .text("name", input.name()).text("reason", input.reason()).text("create", text(input.create()))
                 .text("original_name", input.originalName())
-                .text("description", input.description()).with("link_issue_ids", ids(input.linkIssueIds()))
-                .with("unlink_issue_ids", ids(input.unlinkIssueIds()))
-                .with("link_items", versionItems(input.linkItems())).with("unlink_items", versionItems(input.unlinkItems()));
+                .text("description", input.description())
+                .with("link_items", milestoneItems(input.linkItems())).with("unlink_items", milestoneItems(input.unlinkItems()));
     }
 
-    private static CanonicalPayload.Fields versionItems(BatchOpInput.VersionItems items) {
+    private static CanonicalPayload.Fields milestoneItems(BatchOpInput.MilestoneItems items) {
         if (items == null) {
             return null;
         }

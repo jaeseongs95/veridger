@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.admin.ProjectVersionService;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -30,7 +30,7 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
-import org.veridger.database.repository.ProjectVersionRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
@@ -120,14 +120,14 @@ class SaveAndRowsEdgeTest {
         return new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class), s.bean(EntityEditors.class),
                 customRows, s.bean(CodeRules.class), s.bean(IssueRepository.class), s.bean(SpecRepository.class),
                 s.bean(TaskRepository.class), s.bean(CriterionRepository.class), s.bean(IdAllocator.class),
-                s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(ProjectVersionRepository.class));
+                s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(MilestoneRepository.class));
     }
 
     @Test
-    @DisplayName("Save validates expected_version, missing project_id, project_version on edit, and links versions on author and admin create")
-    void saveValidationAndProjectVersionCreationPaths(Scenario s) {
+    @DisplayName("Save validates expected_version, missing project_id, milestone on edit, and links milestones on author and admin create")
+    void saveValidationAndMilestoneCreationPaths(Scenario s) {
         SaveService saves = s.bean(SaveService.class);
-        ProjectVersionService versionService = s.bean(ProjectVersionService.class);
+        MilestoneService milestoneService = s.bean(MilestoneService.class);
 
         // Negative expected_version -> MUST_NOT_BE_NEGATIVE
         LedgerException negVersion = Expect.failure(() -> saves.save(Scenario.AUTHOR,
@@ -145,32 +145,31 @@ class SaveAndRowsEdgeTest {
         Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, blankProject)),
                 ValidationCode.VALIDATION_FAILED);
 
-        // Create with nonexistent project_version -> NOT_FOUND
+        // Create with nonexistent milestone -> NOT_FOUND
         Expect.failure(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("missing-ver")), Scenario.REASON, "v9.9.9")), LookupCode.NOT_FOUND);
 
-        // Add real project version and test both Channel.AUTHOR (by name) and Channel.ADMIN (by id via createForVersion)
-        versionService.add(s.projectId(), "v1.0.0", "Initial release");
-        String versionId = versionService.list(s.projectId()).getFirst().id();
+        // Add real milestone and test both Channel.AUTHOR and Channel.ADMIN (via createForMilestone)
+        milestoneService.add(s.projectId(), "v1.0.0", "Initial release");
 
         SaveResult authorCreated = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("author-versioned")), Scenario.REASON, "v1.0.0"));
         assertThat(s.changes(authorCreated.historyId()).entries())
-                .containsEntry("project_version", new Change(null, "v1.0.0"));
+                .containsEntry("milestone", new Change(null, "v1.0.0"));
 
-        SaveResult adminCreated = saves.createForVersion(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "spec",
-                null, 0L, Fields.of(s.specFields("admin-versioned")), Scenario.REASON, versionId));
+        SaveResult adminCreated = saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "spec",
+                null, 0L, Fields.of(s.specFields("admin-versioned")), Scenario.REASON, "v1.0.0"), "v1.0.0");
         assertThat(s.changes(adminCreated.historyId()).entries())
-                .containsEntry("project_version", new Change(null, "v1.0.0"));
+                .containsEntry("milestone", new Change(null, "v1.0.0"));
 
-        // project_version on edit is refused on both SaveService.save and SaveService.createForVersion
+        // milestone on edit is refused on both SaveService.save and SaveService.createForMilestone
         LedgerException editWithVer = Expect.failure(() -> saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "issue", authorCreated.id(), 1L, Fields.of("title", "new"),
                         Scenario.REASON, "v1.0.0")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(editWithVer).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        Expect.failure(() -> saves.createForVersion(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
-                authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, versionId)),
+        Expect.failure(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
+                authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -179,6 +178,7 @@ class SaveAndRowsEdgeTest {
     void saveExplicitSpecIdsIssueCodeClearingAndMoves(Scenario s) {
         SaveService saves = s.bean(SaveService.class);
         String other = s.otherProject();
+        s.bean(MilestoneService.class).add(other, "M1", null);
         s.grant(Scenario.AUTHOR, other, "spec", "task", "issue");
 
         // Explicit spec IDs: canonical, positive, ahead, duplicate, and valid next

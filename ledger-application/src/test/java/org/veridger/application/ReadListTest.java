@@ -81,6 +81,7 @@ class ReadListTest {
                 s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops.subList(from, Math.min(from + 100,
                         ops.size())));
             }
+            s.ensureMilestone("r1");
             List<BatchOpInput> criteria = IntStream.rangeClosed(1, ROWS).mapToObj(i -> (BatchOpInput)
                     new BatchOpInput.Save("criterion", Fields.of(s.criterionFields("r1", "c" + i)), Scenario.REASON,
                             s.criterionId(String.format("%04d", i)), null)).toList();

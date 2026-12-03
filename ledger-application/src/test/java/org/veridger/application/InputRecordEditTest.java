@@ -34,7 +34,7 @@ class InputRecordEditTest {
             "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
     private static final List<String> TASK_KEYS = List.of("project_id", "title", "purpose", "success_condition",
             "owner_actor_id", "origin_ref", "origin_quote");
-    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone_name", "goal_label", "code",
+    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone", "goal_label", "code",
             "criterion_text");
 
     private record Foreign(HistoryEntity entity, String id, String key, List<String> editable) {
@@ -113,6 +113,7 @@ class InputRecordEditTest {
         var taskFields = s.taskFields("task");
         taskFields.put("origin_quote", "words of the origin");
         SaveResult task = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, taskFields));
+        s.ensureMilestone("m1");
         var criterionFields = s.criterionFields("m1", "c1");
         criterionFields.put("goal_label", "goal one");
         SaveResult criterion = s.bean(SaveService.class).save(Scenario.AUTHOR,

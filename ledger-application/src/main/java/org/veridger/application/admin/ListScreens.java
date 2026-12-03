@@ -6,8 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
-import org.veridger.application.admin.ChoiceLists.VersionFilter;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
@@ -31,8 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The list screens of the console: the issues, specifications, tasks and milestone criteria of a project, and the history, each
- * filtered and paged, with the lists the filter forms offer (the projects, the codes, the versions) and what the rows of the page
- * need beside them (the versions of each row, the roll-ups of the milestones, the sessions that name the authors). The screen
+ * filtered and paged, with the lists the filter forms offer (the projects, the codes, the milestones) and what the rows of the page
+ * need beside them (the milestones of each row, the roll-ups of the milestones, the sessions that name the authors). The screen
  * answers the data; the console turns it into the model of its page (the links, the page size choices, the paging).
  */
 @Service
@@ -44,7 +44,7 @@ public class ListScreens {
      *
      * @param choice the projects and the one the page lists
      * @param data what the page shows beside the rows, by the name of the attribute of the template: the lists of the filters, the
-     *     versions of the rows and so on (without a project there is no version list and no page)
+     *     milestones of the rows and so on
      * @param page the page of rows; null when no project is selected, so there is nothing to list
      * @param sessions the sessions that name the authors of the rows, or null when the page loaded none
      */
@@ -54,27 +54,27 @@ public class ListScreens {
 
     /** The narrowing and the page of the issue list; blank values are absent. */
     public record IssueRequest(String project, String status, String severity, String category, String owner,
-            String attention, String taskId, String projectVersion, int limit, String cursor) {
+            String attention, String taskId, String milestone, int limit, String cursor) {
     }
 
     /** The narrowing and the page of the specification list. */
     public record SpecRequest(String project, String status, String priority, String owner, String attention,
-            String projectVersion, int limit, String cursor) {
+            String milestone, int limit, String cursor) {
     }
 
     /** The narrowing and the page of the task list. */
-    public record TaskRequest(String project, String state, String owner, String attention, String projectVersion,
+    public record TaskRequest(String project, String state, String owner, String attention, String milestone,
             int limit, String cursor) {
     }
 
     /** The narrowing and the page of the milestone criteria list. */
-    public record CriterionRequest(String project, String state, String milestone, String projectVersion, int limit,
-            String cursor, boolean archived) {
+    public record CriterionRequest(String project, String state, String milestone, int limit, String cursor,
+            boolean archived) {
     }
 
     /** The narrowing and the page of the history; an absent project means every project. */
     public record HistoryRequest(String project, String entity, String entityId, String op, String authorId,
-            String projectVersion, int limit, String cursor) {
+            String milestone, int limit, String cursor) {
     }
 
     private final ChoiceLists choices;
@@ -97,10 +97,10 @@ public class ListScreens {
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
-        putVersionFilter(data, choices.versionFilter(project.selected(), request.projectVersion()));
+        putMilestoneFilter(data, choices.milestoneFilter(project.selected(), request.milestone()));
         Page<IssueItem> page = lists.issues(new IssuesQuery(project.selected(), request.status(), request.severity(),
                 request.category(), null, null, request.owner(), request.attention(), request.taskId(), null,
-                request.limit(), request.cursor(), request.projectVersion()), dates, true);
+                request.limit(), request.cursor(), request.milestone()), dates, true);
         return new ListScreen<>(project, data, page, pageSessions.of(page.items().stream().map(IssueItem::owner)));
     }
 
@@ -110,11 +110,11 @@ public class ListScreens {
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
-        putVersionFilter(data, choices.versionFilter(project.selected(), request.projectVersion()));
+        putMilestoneFilter(data, choices.milestoneFilter(project.selected(), request.milestone()));
         Page<SpecItem> page = lists.specs(new SpecsQuery(project.selected(), request.status(), null, request.priority(),
-                request.owner(), request.attention(), request.limit(), request.cursor(), request.projectVersion()),
+                request.owner(), request.attention(), request.limit(), request.cursor(), request.milestone()),
                 dates, true);
-        data.put("itemVersions", choices.itemVersions(project.selected(), HistoryEntity.SPEC,
+        data.put("itemMilestones", choices.itemMilestones(project.selected(), HistoryEntity.SPEC,
                 page.items().stream().map(SpecItem::id).toList()));
         return new ListScreen<>(project, data, page,
                 pageSessions.of(page.items().stream().map(SpecItem::ownerActorId)));
@@ -126,10 +126,10 @@ public class ListScreens {
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
-        putVersionFilter(data, choices.versionFilter(project.selected(), request.projectVersion()));
+        putMilestoneFilter(data, choices.milestoneFilter(project.selected(), request.milestone()));
         Page<TaskItem> page = lists.tasks(new TasksQuery(project.selected(), request.state(), request.owner(),
-                request.attention(), request.limit(), request.cursor(), request.projectVersion()), dates, true);
-        data.put("itemVersions", choices.itemVersions(project.selected(), HistoryEntity.TASK,
+                request.attention(), request.limit(), request.cursor(), request.milestone()), dates, true);
+        data.put("itemMilestones", choices.itemMilestones(project.selected(), HistoryEntity.TASK,
                 page.items().stream().map(TaskItem::id).toList()));
         return new ListScreen<>(project, data, page,
                 pageSessions.of(page.items().stream().map(TaskItem::ownerActorId)));
@@ -141,13 +141,11 @@ public class ListScreens {
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
-        putVersionFilter(data, choices.versionFilter(project.selected(), request.projectVersion()));
+        putMilestoneFilter(data, choices.milestoneFilter(project.selected(), request.milestone()));
         Page<CriterionItem> page = lists.criteria(new CriteriaQuery(project.selected(), request.state(),
-                request.milestone(), request.limit(), request.cursor(), request.projectVersion(), request.archived()),
+                request.milestone(), request.limit(), request.cursor(), request.archived()),
                 dates, true);
-        data.put("itemVersions", choices.itemVersions(project.selected(), HistoryEntity.CRITERION,
-                page.items().stream().map(CriterionItem::id).toList()));
-        var rollups = lists.milestoneRollups(project.selected(), request.archived(), request.projectVersion());
+        var rollups = lists.milestoneRollups(project.selected(), request.archived(), request.milestone());
         var rawLinkCounts = lists.criterionLinkCounts(page.items().stream().map(CriterionItem::id).toList());
         Map<String, CriterionLinkCounts> linkCounts = new LinkedHashMap<>();
         for (CriterionItem item : page.items()) {
@@ -165,23 +163,23 @@ public class ListScreens {
     public ListScreen<HistoryView> history(HistoryRequest request, DateQuery dates) {
         Page<HistoryView> page = history.history(new HistoryQuery(null, null, null, request.entity(),
                 request.entityId(), request.project(), request.op(), request.authorId(), null, null, null,
-                request.limit(), request.cursor()), dates, true, request.projectVersion());
+                request.limit(), request.cursor()), dates, true, request.milestone());
         Map<String, Object> data = new LinkedHashMap<>();
-        putVersionFilter(data, choices.versionFilter(request.project(), request.projectVersion()));
+        putMilestoneFilter(data, choices.milestoneFilter(request.project(), request.milestone()));
         var meta = history.pageMeta(page.items());
         var allProjects = choices.projects();
         var projectChoice = ChoiceLists.activeOf(allProjects, request.project());
         Map<String, String> projectNames = new LinkedHashMap<>();
         allProjects.forEach(p -> projectNames.put(p.id(), p.displayName()));
-        data.put("itemVersions", meta.versions());
+        data.put("itemMilestones", meta.milestones());
         data.put("itemProjects", meta.projects());
         data.put("projectNames", projectNames);
         return new ListScreen<>(projectChoice, data, page,
                 pageSessions.of(page.items().stream().map(HistoryView::authorId)));
     }
 
-    private static void putVersionFilter(Map<String, Object> data, VersionFilter filter) {
-        data.put("versionOptions", filter.options());
-        data.put("versionListed", filter.listed());
+    private static void putMilestoneFilter(Map<String, Object> data, MilestoneFilter filter) {
+        data.put("milestoneOptions", filter.options());
+        data.put("milestoneListed", filter.listed());
     }
 }

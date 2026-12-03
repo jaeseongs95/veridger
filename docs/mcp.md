@@ -15,16 +15,16 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | Tool | Channel | What |
 |---|---|---|
 | `ledger_whoami` | author | verify caller identity and list live project grants (read only) |
-| `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `id`, `expected_version`, `reason`) |
-| `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`) |
-| `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
-| `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone_name`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`) |
+| `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` on create, `id`, `expected_version`, `reason`) |
+| `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`) |
+| `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
+| `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone` must name an existing `ACTIVE` milestone |
 | `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
 | `ledger_link` | author | link issues, specs, tasks and criteria (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, or issue `RELATION_KIND` codes), or remove a link |
 | `ledger_correct` | author | mark a history row as wrong |
-| `ledger_batch` | author | up to 200 author operations in one transaction, including project version changes; one `operationKey` for the batch |
+| `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`); one `operationKey` for the batch |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 
@@ -48,15 +48,15 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
 | `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes |
 | `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`) |
-| `ledger_history` | append-only history and receipts by ids, id range, entity, project, operation, author or time range, oldest first (ascending id); `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>|<number>`), so find them with `project` or `entity` |
-| `ledger_search` | find IDs across record types by keyword or by `project` and `project_version`. Keywords use `ANY` (default) or `ALL` |
-| `ledger_issues` | issues of a project, filtered by status, severity, category, attention kind, owner and `project_version` |
-| `ledger_specs` | specifications by status, parent ID, priority, owner, attention or `project_version` |
-| `ledger_tasks` | tasks by state, owner, attention or `project_version` |
-| `ledger_criteria` | release criteria by state, `milestone_name` or `project_version` |
-| `ledger_attention` | items needing action: `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED` |
-| `ledger_stats` | counts per state and severity of one project or of all; `bucket` = `day` adds new items per UTC day |
-| `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, description `title` and current `display_name`. Use `include_versions=true` for version names |
+| `ledger_history` | append-only history and receipts by ids, id range, entity, project, milestone (with `project`), operation, author or time range, oldest first (ascending id); `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>|<number>`), so find them with `project` or `entity` |
+| `ledger_search` | find IDs across record types by keyword or by `project` and `milestone`. Keywords use `ANY` (default) or `ALL` |
+| `ledger_issues` | issues of a project, filtered by status, severity, category, attention kind, owner and `milestone` |
+| `ledger_specs` | specifications by status, parent ID, priority, owner, attention or `milestone` |
+| `ledger_tasks` | tasks by state, owner, attention or `milestone` |
+| `ledger_criteria` | release criteria by state or `milestone` |
+| `ledger_attention` | items needing action (optional `project` and `milestone` filter): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED` |
+| `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day |
+| `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, description `title` and current `display_name`. Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones) |
 | `ledger_codes` | common codes; retired codes included with `include_inactive` |
 
 The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
@@ -70,21 +70,27 @@ Use `structured_only=true` when the client consumes MCP `structuredContent`. The
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
 their own `reason`. For attachment text through MCP, request `["data","size","totalBytes"]` from `artifact_download_chunk` with the needed byte range (`data` is the base64 page); `artifact_read` returns no file content, only the plan and the `downloadTicket`.
 
-Use `ledger_batch` with `op=project_version` and `version_create` to register a version. Renaming it or changing its
-description requires `version_update`. For existing records, pass `link_items` or `unlink_items` grouped by kind:
+Use `ledger_batch` with `op=milestone` and `milestone_create` to register a milestone. Renaming it or changing its
+description requires `milestone_update`. Closing, archiving, or restoring a milestone is an owner-only operation in the
+admin web. For existing records, pass `link_items` or `unlink_items` grouped by kind (`issue`, `spec`, `task`):
 
 ```json
-{"op":"project_version","project_id":"studio","name":"Review 2","link_items":{"spec":["STUDIO-S-0001"],"task":["STUDIO-T-0001"]}}
+{"op":"milestone","project_id":"studio","name":"Review 2","link_items":{"spec":["STUDIO-S-0001"],"task":["STUDIO-T-0001"]}}
 ```
 
-Use `create=true` to register the version, or `original_name` to rename it. Each direction accepts at most 200 record IDs
-from the same project. Linking requires `issue_update`, `spec_update`, `task_update` or `criterion_update` for the
-respective record type. Existing callers can still use `link_issue_ids` and `unlink_issue_ids`. Supply `reason` on the operation
-or `default_reason` on the batch. To create a record and connect it at once, use `op=save` with `project_version`.
+Use `create=true` to register the milestone, or `original_name` to rename it. Each direction accepts at most 200 record IDs
+from the same project. Linking requires `issue_update`, `spec_update`, or `task_update` for the respective record type and
+an `ACTIVE` milestone (`CLOSED` or `ARCHIVED` milestones return `MILESTONE_NOT_ACTIVE`). Supply `reason` on the operation
+or `default_reason` on the batch. To create a record and attach it to an `ACTIVE` milestone at once, pass `milestone` on
+`ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`. Every release criterion belongs
+to one milestone set via `milestone` on `ledger_criterion_save`.
 
-Use `ledger_projects(project=..., include_versions=true)` to retrieve exact version names. Use `ledger_search` with
-`project` and `project_version` to list all linked record types without keywords, or use the corresponding list tool to
-filter a single type. Retrieve known IDs and their version links with `ledger_get(include_details=true)`.
+Use `ledger_projects(project=..., include_milestones=true)` to list active milestones with their open-item and criterion
+readiness summaries (add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). Use `ledger_stats` and
+`ledger_attention` with `project` and `milestone` to inspect readiness and blockers (`CRITERION_NOT_MET`,
+`CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
+without keywords. Retrieve known IDs and their milestone links (`milestones` on issues, specs, tasks; `milestone` on
+criteria) with `ledger_get(include_details=true)`.
 Use `ledger_link` for relationships between two ledger records.
 
 Use `ledger_search` to find unknown records, `ledger_get` for known IDs, and `ledger_attention` for the follow-up
@@ -108,7 +114,7 @@ definitions without a restart. A change made by another process (the admin web, 
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 12.4.2]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 13.0.0]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
@@ -121,25 +127,25 @@ registration again after a change of the common codes keeps it.
 
 ## Project permissions
 
-Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone archiving and restoration, and session grant administration are owner operations.
+Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone closing, archiving and restoration, and session grant administration are owner operations.
 
 | Permission | Allowed actions |
 |---|---|
 | `issue_create` | Register an issue with `ledger_issue_save`. |
-| `issue_update` | Edit issues, change author states, add observations, manage issue–task and issue–issue relationships, or link issues to versions. |
+| `issue_update` | Edit issues, change author states, add observations, manage issue–task and issue–issue relationships, or link issues to milestones. |
 | `spec_create` | Register a specification with `ledger_spec_save`. |
-| `spec_update` | Edit or move specifications, change author states, manage specification links to issues or tasks, or link specifications to versions. |
+| `spec_update` | Edit or move specifications, change author states, manage specification links to issues or tasks, or link specifications to milestones. |
 | `task_create` | Register a task with `ledger_task_save`. |
-| `task_update` | Edit or move tasks, change author states, withdraw a task completion report as an author, or link tasks to versions. |
+| `task_update` | Edit or move tasks, change author states, withdraw a task completion report as an author, or link tasks to milestones. |
 | `criterion_create` | Register a milestone release criterion with `ledger_criterion_save`. |
-| `criterion_update` | Edit or move criteria, change author states, manage criterion links to issues, specifications or tasks, or link criteria to versions. |
+| `criterion_update` | Edit or move criteria, change author states, or manage criterion links to issues, specifications or tasks. |
 | `deliverable_create` | Register a deliverable. On a new entry, `mark_done=true` can also resolve the issue or complete the specification or task. |
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
-| `version_create` | Register a project version with the batch `project_version` operation. |
-| `version_update` | Rename a project version or change its description. |
+| `milestone_create` | Register a milestone with the batch `milestone` operation. |
+| `milestone_update` | Rename a milestone or change its description. |
 | `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. |
 
-For a cross-project relationship, grant the relationship's update permission in both projects. Moving a record checks its update permission in both projects. Merging issues requires `issue_update` in both projects. If the source is verified, withdrawing that verdict also requires `verify` in the source project. Linking an existing record to a version checks the record's update permission. Batch operations apply the same permissions as individual operations.
+For a cross-project relationship, grant the relationship's update permission in both projects. Moving a record checks its update permission in both projects. Merging issues requires `issue_update` in both projects. If the source is verified, withdrawing that verdict also requires `verify` in the source project. Linking an existing record to a milestone checks the record's update permission. Batch operations apply the same permissions as individual operations.
 
 | Review case | Tool and required permission |
 |---|---|
@@ -187,6 +193,7 @@ The session that opened an issue can review a fix made by someone else. An owner
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
+| `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 
 ## Attachments
 

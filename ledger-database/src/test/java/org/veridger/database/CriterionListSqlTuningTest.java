@@ -112,10 +112,11 @@ class CriterionListSqlTuningTest {
                 second.rows().getLast().id());
         assertThat(third.rows()).extracting(c -> c.id().value()).containsExactly(ids.get(0));
         assertThat(third.truncated()).isFalse();
-        assertThat(queries.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE, null))
+        assertThat(queries.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE))
                 .isEqualTo(5L);
-        assertThat(queries.count(project.id(), new CriterionQueryRepository.Filter(CriterionState.UNKNOWN, "r2"),
-                DateQuery.NONE, null)).isEqualTo(2L);
+        assertThat(queries.count(project.id(),
+                new CriterionQueryRepository.Filter(CriterionState.UNKNOWN, "ms:" + project.id().value() + ":r2"),
+                DateQuery.NONE)).isEqualTo(2L);
     }
 
     @Test
@@ -127,20 +128,19 @@ class CriterionListSqlTuningTest {
         CriterionQueryRepository queries = ctx.bean(CriterionQueryRepository.class);
         DateQuery range = new DateQuery(DateQuery.Column.CREATED, T0.plusSeconds(15), T0.plusSeconds(31), null,
                 false);
-        var ranged = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, MaxRows.DEFAULT, range, null,
-                null);
+        var ranged = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, MaxRows.DEFAULT, range, null);
         assertThat(ranged.rows()).extracting(c -> c.id().value()).containsExactly(ids.get(4), ids.get(1));
         assertThat(ranged.rows()).extracting(CriterionQueryRepository.CriterionSummary::updatedAt)
                 .containsExactly(T0.plusSeconds(35), T0.plusSeconds(20));
-        assertThat(queries.count(project.id(), CriterionQueryRepository.Filter.NONE, range, null)).isEqualTo(2L);
+        assertThat(queries.count(project.id(), CriterionQueryRepository.Filter.NONE, range)).isEqualTo(2L);
         DateQuery newestFirst = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);
         var ordered = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, MaxRows.DEFAULT,
-                newestFirst, null, null);
+                newestFirst, null);
         // newest creation first; rows without a creation time come last, by id descending
         assertThat(ordered.rows()).extracting(c -> c.id().value()).containsExactly(ids.get(4), ids.get(1), ids.get(0),
                 ids.get(3), ids.get(2));
         var updatedOldestFirst = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, MaxRows.DEFAULT,
-                new DateQuery(null, null, null, DateQuery.Column.UPDATED, true), null, null);
+                new DateQuery(null, null, null, DateQuery.Column.UPDATED, true), null);
         assertThat(updatedOldestFirst.rows()).extracting(c -> c.id().value()).containsExactly(ids.get(1),
                 ids.get(4), ids.get(3), ids.get(0), ids.get(2));
     }

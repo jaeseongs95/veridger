@@ -52,12 +52,13 @@
     <aside class="detail-aside">
       <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
 
+      <th:block th:replace="~{fragments :: milestonePanel(${task.id()}, ${task.projectId()}, 'task', '/tasks/milestones')}"></th:block>
+
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/(project=${task.projectId()})}" th:text="${@choices.projectName(task.projectId())}">p1</a></dd>
-          <th:block th:replace="~{fragments :: relatedVersions(${task.projectId()}, 'task')}"></th:block>
           <dt th:text="#{common.state}">State</dt><dd><span th:class="'badge badge-' + ${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span></dd>
           <dt th:text="#{common.owner}">Owner</dt><dd th:text="${task.ownerActorId() != null} ? ${@sessionNames.label(task.ownerActorId())} : #{common.noneValue}">owner</dd>
           <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(task.createdBy(), task.createdAt())}">author</dd>

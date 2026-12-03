@@ -2,14 +2,14 @@
 
 [한국어](workflows.ko.md) · [Documentation index](guide.md)
 
-The examples use a fictional **Harbor Response Drill** project and its **1.2.0** version. The deliverable can be a rehearsal report, a reviewed document, a dataset, or another artifact appropriate to the project.
+The examples use a fictional **Harbor Response Drill** project and its **1.2.0** milestone. The deliverable can be a rehearsal report, a reviewed document, a dataset, or another artifact appropriate to the project.
 
 ## Coordinate multiple agents
 
-1. The owner creates the project and version. Give each author session the project permissions it needs and give an independent reviewer the `verify` permission.
-2. The planning agent records a specification that defines the expected result. It creates or links tasks with owners and success conditions. Everyone uses the same project and version.
-3. Each working agent reads the current records and their versions before editing. It links observations to existing issues or opens an issue when it finds a new problem. A combined write with `ledger_batch` is useful when the records need to be saved together.
-4. The owner uses the overview's action queue and version filters to find unassigned issues, blocked work, and completion reports awaiting verification.
+1. The owner creates the project and active milestone. Give each author session the project permissions it needs and give an independent reviewer the `verify` permission.
+2. The planning agent discovers active milestones via `ledger_projects(project=..., include_milestones=true)`, records specifications and tasks bound to the milestone, and defines measurable release criteria under that milestone.
+3. Each working agent reads the current records and their row versions before editing, links observations or new issues to the active milestone, and uses `ledger_batch` when multiple records need to be saved together.
+4. The owner uses Overview's active milestone readiness cards, action queue, and milestone filters to find unassigned issues, blocked work, and completion reports awaiting verification.
 
 ## Report completion and verify independently
 
@@ -19,8 +19,8 @@ The examples use a fictional **Harbor Response Drill** project and its **1.2.0**
 
 ## Make a release decision
 
-1. Group the release criteria under a milestone. Link each criterion to the tasks, specifications, and issues that explain how it will be assessed.
-2. Record completion evidence for the selected version. Have an independent reviewer assess the criteria and record `MET` or `NOT_MET` with the supporting evidence.
-3. Review the version overview and the release criteria together. Compare each verdict with unresolved issues and blocked work, then record the Go/No-Go reasoning in the associated ledger records. Archive the milestone if the plan is canceled.
+1. Group the release criteria under the active milestone. Link each criterion to the tasks, specifications, and issues that explain how it will be assessed.
+2. Record completion evidence and have an independent reviewer assess each criterion as `MET` or `NOT_MET` with the supporting evidence.
+3. Before concluding work, inspect readiness and blockers with `ledger_stats(project=..., milestone=...)` and `ledger_attention(project=..., milestone=...)`, or open the milestone workspace in the admin web. Close the milestone (`CLOSED`) once shipped, or archive it (`ARCHIVED`) if the plan is canceled.
 
 For installation and session setup, see [agent integration](client-hooks.md). For tool-specific limits and inputs, see the [MCP reference](mcp.md).

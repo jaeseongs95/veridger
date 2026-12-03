@@ -58,6 +58,7 @@ class ProvenanceTest {
     @DisplayName("SVC-PRV-01: a batch of the first host author stamps every row it creates with that author")
     void prv01_batchProvenance(Created created, Scenario s) {
         SaveResult i1 = s.newIssue("seed one");
+        s.ensureMilestone("r");
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("task", Fields.of(s.taskFields("t")), Scenario.REASON, s.taskId(1), null),
                 new BatchOpInput.Save("spec", Fields.of(s.specFields("sp")), Scenario.REASON, s.specId(1), null),

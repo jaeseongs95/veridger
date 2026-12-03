@@ -12,14 +12,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CriterionState;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
 
 /**
  * Milestone criterion lists ordered by {@code id DESC} in keyset pages ({@code id < ?}).
@@ -27,13 +26,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CriterionQueryRepository {
 
-    /** Optional filters. */
-    public record Filter(CriterionState state, String milestone, boolean archived) {
-        public Filter(CriterionState state, String milestone) {
-            this(state, milestone, false);
+    /** Optional filters. {@code archived == null} includes criteria from archived and non-archived milestones. */
+    public record Filter(CriterionState state, String milestoneId, Boolean archived) {
+        public Filter(CriterionState state, String milestoneId, boolean archived) {
+            this(state, milestoneId, Boolean.valueOf(archived));
         }
 
-        public static final Filter NONE = new Filter(null, null);
+        public Filter(CriterionState state, String milestoneId) {
+            this(state, milestoneId, Boolean.FALSE);
+        }
+
+        public static final Filter NONE = new Filter(null, null, Boolean.FALSE);
     }
 
     /** Columns shown in a milestone criterion list. */
@@ -76,14 +79,9 @@ public class CriterionQueryRepository {
 
     public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
             Position after) {
-        return page(project, filter, maxRows, dates, after, null);
-    }
-
-    public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after, String projectVersionId) {
         StringBuilder sql = new StringBuilder("SELECT c.id, c.milestone_name, c.goal_label, c.code, c.criterion_text, "
                 + "c.state, c.version, " + (isDated(dates) ? "dates.created_at, dates.updated_at " : CRITERION_DATES));
-        appendMatching(sql, filter, dates, projectVersionId, isDated(dates));
+        appendMatching(sql, filter, dates, isDated(dates));
         if (dates.sort() != null) {
             if (after != null) {
                 dates.appendSeek(sql, "c.id", after.at(), true);
@@ -96,7 +94,7 @@ public class CriterionQueryRepository {
             sql.append(" ORDER BY c.id DESC");
         }
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, projectVersionId);
+                .param("row_count", maxRows.value() + 1), project, filter, dates);
         if (after != null) {
             spec = dates.sort() == null ? spec.param("after", after.id().value())
                     : dates.bindSeek(spec, after.at(), after.id().value());
@@ -108,66 +106,58 @@ public class CriterionQueryRepository {
         return KeysetPage.of(fetched, maxRows.value());
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String projectVersionId) {
+    public long count(ProjectId project, Filter filter, DateQuery dates) {
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, projectVersionId, dates.from() != null || dates.until() != null);
-        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, projectVersionId)
+        appendMatching(sql, filter, dates, dates.from() != null || dates.until() != null);
+        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates)
                 .query(Long.class).single();
     }
 
-    /**
-     * A criterion has no date columns; they come from its history. A list that filters or orders by a date needs the
-     * dates of every matching criterion of the project (a join with the grouped history). Without a date condition the
-     * dates are only shown, so they are read for the rows of the page alone (one index lookup each). Sort-only counts
-     * do not join history because row ordering does not change the count.
-     */
     private static boolean isDated(DateQuery dates) {
         return dates.sort() != null || dates.from() != null || dates.until() != null;
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId,
-            boolean joinDates) {
+    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, boolean joinDates) {
         if (joinDates) {
             sql.append("FROM milestone_criterion c "
                     + "LEFT JOIN (SELECT h.entity_id, "
                     + "MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') THEN h.occurred_at END) AS created_at, "
                     + "MAX(h.occurred_at) AS updated_at "
                     + "FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id IN "
-                    + "(SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project AND ")
-                    .append(filter.archived() ? MilestoneArchiveRepository.ARCHIVED : MilestoneArchiveRepository.ACTIVE);
-            if (filter.state() != null) {
-                sql.append(" AND c.state = :state");
-            }
-            if (filter.milestone() != null) {
-                sql.append(" AND c.milestone_name = :milestone");
-            }
-            ProjectVersionRepository.appendItemFilter(sql, projectVersionId, "c.id", HistoryEntity.CRITERION);
+                    + "(SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project");
+            appendFilterConditions(sql, filter);
             sql.append(") GROUP BY h.entity_id) dates ON dates.entity_id = c.id ");
         } else {
             sql.append("FROM milestone_criterion c ");
         }
-        sql.append("WHERE c.project_id = :project AND ")
-                .append(filter.archived() ? MilestoneArchiveRepository.ARCHIVED : MilestoneArchiveRepository.ACTIVE);
-        if (filter.state() != null) {
-            sql.append(" AND state = :state");
-        }
-        if (filter.milestone() != null) {
-            sql.append(" AND milestone_name = :milestone");
-        }
-        ProjectVersionRepository.appendItemFilter(sql, projectVersionId, "c.id", HistoryEntity.CRITERION);
+        sql.append("WHERE c.project_id = :project");
+        appendFilterConditions(sql, filter);
         dates.appendRange(sql);
     }
 
+    private static void appendFilterConditions(StringBuilder sql, Filter filter) {
+        if (filter.archived() != null) {
+            sql.append(" AND ").append(filter.archived() ? MilestoneRepository.CRITERION_ARCHIVED
+                    : MilestoneRepository.CRITERION_NOT_ARCHIVED);
+        }
+        if (filter.state() != null) {
+            sql.append(" AND c.state = :state");
+        }
+        if (filter.milestoneId() != null) {
+            sql.append(" AND c.milestone_id = :milestoneId");
+        }
+    }
+
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
-            Filter filter, DateQuery dates, String projectVersionId) {
+            Filter filter, DateQuery dates) {
         spec = spec.param("project", project.value());
         if (filter.state() != null) {
             spec = spec.param("state", filter.state().name());
         }
-        if (filter.milestone() != null) {
-            spec = spec.param("milestone", filter.milestone());
+        if (filter.milestoneId() != null) {
+            spec = spec.param("milestoneId", filter.milestoneId());
         }
-        return dates.bindRange(ProjectVersionRepository.bindItemFilter(spec, projectVersionId));
+        return dates.bindRange(spec);
     }
 
     /**
@@ -177,29 +167,34 @@ public class CriterionQueryRepository {
         return milestoneRollups(project, false, null);
     }
 
-    public List<MilestoneRollup> milestoneRollups(ProjectId project, boolean archived, String projectVersionId) {
+    public List<MilestoneRollup> milestoneRollups(ProjectId project, boolean archived, String milestoneId) {
         Map<String, long[]> buckets = new LinkedHashMap<>();
-        StringBuilder sql = new StringBuilder("SELECT milestone_name, state, COUNT(*) AS cnt FROM milestone_criterion c "
-                + "WHERE c.project_id = :project AND "
-                + (archived ? MilestoneArchiveRepository.ARCHIVED : MilestoneArchiveRepository.ACTIVE));
-        ProjectVersionRepository.appendItemFilter(sql, projectVersionId, "c.id", HistoryEntity.CRITERION);
-        sql.append(" GROUP BY milestone_name, state ORDER BY milestone_name, state");
-        ProjectVersionRepository.bindItemFilter(jdbc.sql(sql.toString()).param("project", project.value()), projectVersionId)
-                .query(rs -> {
-                    String milestone = rs.getString("milestone_name");
-                    CriterionState state = CriterionState.valueOf(rs.getString("state"));
-                    long count = rs.getLong("cnt");
-                    long[] counts = buckets.computeIfAbsent(milestone, k -> new long[6]);
-                    int idx = switch (state) {
-                        case MET -> 0;
-                        case COMPLETED -> 1;
-                        case ACTIVE -> 2;
-                        case PLANNED -> 3;
-                        case NOT_MET -> 4;
-                        case UNKNOWN -> 5;
-                    };
-                    counts[idx] += count;
-                });
+        StringBuilder sql = new StringBuilder("SELECT c.milestone_name, c.state, COUNT(*) AS cnt "
+                + "FROM milestone_criterion c WHERE c.project_id = :project AND "
+                + (archived ? MilestoneRepository.CRITERION_ARCHIVED : MilestoneRepository.CRITERION_NOT_ARCHIVED));
+        if (milestoneId != null) {
+            sql.append(" AND c.milestone_id = :milestoneId");
+        }
+        sql.append(" GROUP BY c.milestone_name, c.state ORDER BY c.milestone_name, c.state");
+        JdbcClient.StatementSpec stmt = jdbc.sql(sql.toString()).param("project", project.value());
+        if (milestoneId != null) {
+            stmt = stmt.param("milestoneId", milestoneId);
+        }
+        stmt.query(rs -> {
+            String milestone = rs.getString("milestone_name");
+            CriterionState state = CriterionState.valueOf(rs.getString("state"));
+            long count = rs.getLong("cnt");
+            long[] counts = buckets.computeIfAbsent(milestone, k -> new long[6]);
+            int idx = switch (state) {
+                case MET -> 0;
+                case COMPLETED -> 1;
+                case ACTIVE -> 2;
+                case PLANNED -> 3;
+                case NOT_MET -> 4;
+                case UNKNOWN -> 5;
+            };
+            counts[idx] += count;
+        });
         List<MilestoneRollup> out = new ArrayList<>(buckets.size());
         for (Map.Entry<String, long[]> entry : buckets.entrySet()) {
             long[] c = entry.getValue();

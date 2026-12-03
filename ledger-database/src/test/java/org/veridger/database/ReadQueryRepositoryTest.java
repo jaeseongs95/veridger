@@ -188,7 +188,8 @@ class ReadQueryRepositoryTest {
         var next = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2),
                 first.rows().getLast().id());
         assertThat(next.rows()).extracting(c -> c.id().value()).containsExactly(prefix + 3, prefix + 2);
-        assertThat(queries.page(project.id(), new CriterionQueryRepository.Filter(CriterionState.UNKNOWN, "r2"),
+        assertThat(queries.page(project.id(),
+                new CriterionQueryRepository.Filter(CriterionState.UNKNOWN, "ms:" + project.id().value() + ":r2"),
                 MaxRows.DEFAULT, null).rows()).extracting(c -> c.id().value()).containsExactly(prefix + 4,
                 prefix + 2);
     }

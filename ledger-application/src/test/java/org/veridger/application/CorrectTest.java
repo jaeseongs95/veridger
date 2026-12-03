@@ -241,6 +241,7 @@ class CorrectTest {
 
         var sp1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", "SP|1", 0L,
                 Fields.of(s.specFields("sp1")), Scenario.REASON));
+        s.ensureMilestone("r1");
         var c1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "criterion", "C|1", 0L,
                 Fields.of(s.criterionFields("r1", "code1")), Scenario.REASON));
         var t2Fields = s.taskFields("t2");

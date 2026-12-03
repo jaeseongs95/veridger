@@ -304,21 +304,15 @@ public class HistoryQueryRepository {
     }
 
     // Direct rows match the linked id. Composite rows belong to the longest matching id,
-    // including when that owner is in a different project or has no version link. A deliverable row of a spec or task
+    // including when that owner is in a different project or has no milestone link. A deliverable row of a spec or task
     // is the one of a deliverable that the spec or task has (deliverableKeyOf; never as the child of an id: a spec
     // named spec:<id> would take it, and never by the prefix alone: an id that continues the id with @<kind>:<text>
     // would take it); an issue id has the fixed syntax without ':', '@' or '|', so a row about an issue is read by the
-    // id before the first separator of its key (the primary key of the issue and the item of the version).
-    // Every kind of item has its direct row and the arms of its composite rows, on the alias ref of a row of
-    // project_version_item. The filter by version asks the direct rows by the items of the kind (a list of the ids) and
-    // the composite rows in one subquery of its own for each kind, behind the entities that the kind owns (a row of
-    // another entity does not read the items); the list of the versions of a page joins the items.
+    // id before the first separator of its key (the primary key of the issue and the item of the milestone).
+    // Every linkable kind (issue, spec, task) has its direct row and the arms of its composite rows on the alias ref of
+    // milestone_item, while criterion reads milestone_id directly from milestone_criterion.
     //
-    // The statement of the list of the versions (PROJECT_VERSIONS) is a compile-time constant: every part of it is a
-    // string literal or a constant, never the result of a method call, so that its text is fixed in the source and no
-    // value reaches it. The parts that the methods above (beforeFirstSeparator, afterPrefixBeforeAt,
-    // deliverableKeyOf) build for other keys are written out below for the key h.entity_id and the aliases
-    // that the version filter uses; the test of the constants compares each text with the text those methods build.
+    // The statements MILESTONES and CRITERION_MILESTONES are compile-time constants so their text is fixed in source.
 
     /** The position of the first {@code @} and of the first {@code |} in the key of the history row. */
     private static final String KEY_AT = "POSITION('@' IN h.entity_id)";
@@ -337,7 +331,7 @@ public class HistoryQueryRepository {
             + " FROM 1 FOR CASE WHEN POSITION('@' IN " + KEY_AFTER_ISSUE_PREFIX + ") = 0 THEN 0 ELSE POSITION('@' IN "
             + KEY_AFTER_ISSUE_PREFIX + ") - 1 END)";
 
-    private static final String VERSION_ISSUE_ARMS = "(h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', "
+    private static final String MILESTONE_ISSUE_ARMS = "(h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', "
             + "'ISSUE_SPEC', 'DELIVERABLE') AND ref.item_id = " + KEY_BEFORE_SEPARATOR
             + " AND EXISTS (SELECT 1 FROM issue p WHERE p.id = ref.item_id AND p.project_id = ref.project_id)) "
             + "OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 6) = 'issue:' AND ref.item_id = "
@@ -352,13 +346,6 @@ public class HistoryQueryRepository {
     private static final String SPEC_WITHOUT_LONGER_OWNER = "EXISTS (SELECT 1 FROM spec p WHERE p.id = ref.item_id "
             + "AND p.project_id = ref.project_id) "
             + "AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))";
-
-    /** The item {@code ref} is a criterion of its project, and no longer id of the criteria prefixes the key. */
-    private static final String CRITERION_WITHOUT_LONGER_OWNER = "EXISTS (SELECT 1 FROM milestone_criterion p "
-            + "WHERE p.id = ref.item_id AND p.project_id = ref.project_id) "
-            + "AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) "
             + "AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
             + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))";
 
@@ -423,46 +410,55 @@ public class HistoryQueryRepository {
             + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
             + KEY_OF_LONGER_TASK_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
 
-    private static final String VERSION_SPEC_ARMS = "(h.entity = 'SPEC_TASK' AND " + ITEM_PREFIXES_KEY + " AND "
+    private static final String MILESTONE_SPEC_ARMS = "(h.entity = 'SPEC_TASK' AND " + ITEM_PREFIXES_KEY + " AND "
             + SPEC_WITHOUT_LONGER_OWNER + ") OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' AND "
             + ROW_IS_DELIVERABLE_OF_REF_SPEC + " AND "
             + "EXISTS (SELECT 1 FROM spec p WHERE p.id = ref.item_id AND p.project_id = ref.project_id) "
             + "AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) AND "
             + ROW_IS_DELIVERABLE_OF_LONGER_SPEC + "))";
 
-    private static final String VERSION_TASK_ARMS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' AND "
+    private static final String MILESTONE_TASK_ARMS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' AND "
             + ROW_IS_DELIVERABLE_OF_REF_TASK + " AND "
             + "EXISTS (SELECT 1 FROM task p WHERE p.id = ref.item_id AND p.project_id = ref.project_id) "
             + "AND NOT EXISTS (SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) AND "
             + ROW_IS_DELIVERABLE_OF_LONGER_TASK + "))";
 
-    private static final String VERSION_CRITERION_ARMS = "(h.entity = 'CRITERION_LINK' AND " + ITEM_PREFIXES_KEY + " AND "
-            + CRITERION_WITHOUT_LONGER_OWNER + ")";
+    private static final String CRITERION_ROWS = "h.entity = 'CRITERION_LINK'";
 
-    /**
-     * The history row is the direct row of an item of the kind, or a row that stores an item of the kind as its owner (read behind
-     * {@code gate}), or belongs to it by one of the arms (a row that stores no owner, read behind {@code gate}); the kind and the
-     * direct entity are fixed SQL literals as in {@link #VERSION_OWNER}. The owner of a stored row is looked up in the items of the
-     * kind that are entities of {@code ownerTable} of their project, as the arms require; the kind issue has no stored reading.
-     */
-    private static String inVersion(String kindLiteral, String directEntityLiteral, String arms, String gate,
+    private static final String MILESTONE_CRITERION_UNKEYED_ARMS = "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id "
+            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|') "
+            + "AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) "
+            + "AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
+            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')))";
+
+    private static String inMilestone(String kindLiteral, String directEntityLiteral, String arms, String gate,
             String ownerTable) {
-        String items = "SELECT 1 FROM project_version_item ref WHERE ref.project_id = :project "
-                + "AND ref.version_id = :projectVersionId AND ref.item_kind = " + kindLiteral;
-        String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM "
-                + "project_version_item ref WHERE ref.project_id = :project AND ref.version_id = :projectVersionId "
-                + "AND ref.item_kind = " + kindLiteral + "))";
+        String items = "SELECT 1 FROM milestone_item ref WHERE ref.project_id = :project "
+                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
         if (ownerTable == null) {
+            String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM "
+                    + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
+                    + "AND ref.item_kind = " + kindLiteral + "))";
             return "(" + direct + " OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
         }
-        String owners = "SELECT ref.item_id FROM project_version_item ref JOIN " + ownerTable
+        String owners = "SELECT ref.item_id FROM milestone_item ref JOIN " + ownerTable
                 + " p ON p.id = ref.item_id AND p.project_id = ref.project_id WHERE ref.project_id = :project "
-                + "AND ref.version_id = :projectVersionId AND ref.item_kind = " + kindLiteral;
+                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
+        String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (" + owners + "))";
         return "(" + direct + " OR (" + gate + " AND (h.owner_key IN (" + owners + ") OR (h.owner_key IS NULL AND EXISTS ("
                 + items + " AND (" + arms + "))))))";
     }
 
-    /** The rows of an issue that are read by the key (the rows of the kind issue store no owner for the version filter). */
+    private static String inCriterionMilestone() {
+        String ids = "SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project AND c.milestone_id = :milestoneId";
+        String direct = "(h.entity = 'CRITERION' AND h.entity_id IN (" + ids + "))";
+        String unkeyed = "EXISTS (SELECT 1 FROM milestone_criterion p WHERE p.project_id = :project "
+                + "AND p.milestone_id = :milestoneId AND " + MILESTONE_CRITERION_UNKEYED_ARMS + ")";
+        return "(" + direct + " OR (" + CRITERION_ROWS + " AND (h.owner_key IN (" + ids
+                + ") OR (h.owner_key IS NULL AND " + unkeyed + "))))";
+    }
+
+    /** The rows of an issue that are read by the key (issue rows store no owner for the milestone filter). */
     private static final String ISSUE_ROWS = "h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', "
             + "'DELIVERABLE')";
     /** The rows that store a spec as their owner: its links to tasks and its deliverables. */
@@ -470,56 +466,47 @@ public class HistoryQueryRepository {
             + "AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))";
     /** The rows that store a task as their owner: its deliverables. */
     private static final String TASK_ROWS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')";
-    /** The rows that store a criterion as their owner: its links. */
-    private static final String CRITERION_ROWS = "h.entity = 'CRITERION_LINK'";
 
-    /**
-     * The history row belongs to an item of the kind that the history row is about: its direct row, the row that stores the item as its
-     * owner, or one of the arms (read for a row that stores no owner). The kind and the direct entity are the fixed SQL literals of
-     * the kind (for example {@code 'issue'}, {@code 'ISSUE'}), so that every kind has its own fixed text and the planner reads the
-     * kind as a constant. The kind issue stores no owner and reads its rows by the key (the arms alone); the other kinds read the rows
-     * behind their gate ({@code *_ROWS}) by the owner that they store, in the table of the entities of the kind.
-     */
-    private static final String VERSION_OWNER_OF_ISSUE = "(ref.item_kind = 'issue' AND ((h.entity = 'ISSUE' "
-            + "AND h.entity_id = ref.item_id) OR " + VERSION_ISSUE_ARMS + "))";
-    private static final String VERSION_OWNER_OF_SPEC = "(ref.item_kind = 'spec' AND ((h.entity = 'SPEC' "
-            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + VERSION_SPEC_ARMS + "))"
+    private static final String MILESTONE_OWNER_OF_ISSUE = "(ref.item_kind = 'issue' AND ((h.entity = 'ISSUE' "
+            + "AND h.entity_id = ref.item_id) OR " + MILESTONE_ISSUE_ARMS + "))";
+    private static final String MILESTONE_OWNER_OF_SPEC = "(ref.item_kind = 'spec' AND ((h.entity = 'SPEC' "
+            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + MILESTONE_SPEC_ARMS + "))"
             + " OR (" + SPEC_ROWS + " AND h.owner_key = ref.item_id AND EXISTS "
             + "(SELECT 1 FROM spec p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))))";
-    private static final String VERSION_OWNER_OF_TASK = "(ref.item_kind = 'task' AND ((h.entity = 'TASK' "
-            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + VERSION_TASK_ARMS + "))"
+    private static final String MILESTONE_OWNER_OF_TASK = "(ref.item_kind = 'task' AND ((h.entity = 'TASK' "
+            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + MILESTONE_TASK_ARMS + "))"
             + " OR (" + TASK_ROWS + " AND h.owner_key = ref.item_id AND EXISTS "
             + "(SELECT 1 FROM task p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))))";
-    private static final String VERSION_OWNER_OF_CRITERION = "(ref.item_kind = 'criterion' AND ((h.entity = 'CRITERION' "
-            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + VERSION_CRITERION_ARMS + "))"
-            + " OR (" + CRITERION_ROWS + " AND h.owner_key = ref.item_id AND EXISTS "
-            + "(SELECT 1 FROM milestone_criterion p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))))";
 
-    /** The history row belongs to an item of the row {@code ref} of project_version_item (any kind). */
-    private static final String VERSION_OWNER = "(" + VERSION_OWNER_OF_ISSUE + " OR " + VERSION_OWNER_OF_SPEC + " OR "
-            + VERSION_OWNER_OF_TASK + " OR " + VERSION_OWNER_OF_CRITERION + ")";
+    /** The history row belongs to a linkable item of the row {@code ref} of milestone_item. */
+    private static final String MILESTONE_OWNER = "(" + MILESTONE_OWNER_OF_ISSUE + " OR " + MILESTONE_OWNER_OF_SPEC
+            + " OR " + MILESTONE_OWNER_OF_TASK + ")";
 
-    /** The history row belongs to an item of the version {@code :projectVersionId} of the project {@code :project} (package access: the test of the constants). */
-    static final String IN_VERSION = "("
-            + inVersion("'issue'", "'ISSUE'", VERSION_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
-            + inVersion("'spec'", "'SPEC'", VERSION_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
-            + inVersion("'task'", "'TASK'", VERSION_TASK_ARMS, TASK_ROWS, "task") + " OR "
-            + inVersion("'criterion'", "'CRITERION'", VERSION_CRITERION_ARMS, CRITERION_ROWS, "milestone_criterion")
+    /** The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}. */
+    static final String IN_MILESTONE = "("
+            + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
+            + inMilestone("'spec'", "'SPEC'", MILESTONE_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
+            + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
+            + inCriterionMilestone()
             + ")";
 
-    /**
-     * The versions of a page of history rows. A compile-time constant (a literal or a constant in every part, no method call), read by the
-     * test of the constants at package access.
-     */
-    static final String PROJECT_VERSIONS = "SELECT DISTINCT h.id, pv.name FROM history h "
-            + "JOIN project_version_item ref ON " + VERSION_OWNER
-            + " JOIN project_version pv ON pv.project_id = ref.project_id AND pv.id = ref.version_id"
-            + " WHERE h.id IN (:ids) ORDER BY h.id, pv.name";
+    /** Compile-time constant statement resolving milestones for unkeyed history rows backed by {@code milestone_item}. */
+    static final String MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "
+            + "JOIN milestone_item ref ON " + MILESTONE_OWNER
+            + " JOIN milestone m ON m.project_id = ref.project_id AND m.id = ref.milestone_id"
+            + " WHERE h.id IN (:ids) ORDER BY h.id, m.name";
+
+    /** Compile-time constant statement resolving milestones for unkeyed {@code CRITERION_LINK} history rows. */
+    static final String CRITERION_MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "
+            + "JOIN milestone_criterion p ON h.owner_key IS NULL AND " + CRITERION_ROWS
+            + " AND " + MILESTONE_CRITERION_UNKEYED_ARMS
+            + " JOIN milestone m ON m.id = p.milestone_id"
+            + " WHERE h.id IN (:ids) ORDER BY h.id, m.name";
 
     /**
-     * Resolved project IDs and assigned version names for a page of history rows, keyed by {@code history.id}.
+     * Resolved project IDs and assigned milestone names for a page of history rows, keyed by {@code history.id}.
      */
-    public record PageMeta(Map<Long, String> projects, Map<Long, List<String>> versions) {
+    public record PageMeta(Map<Long, String> projects, Map<Long, List<String>> milestones) {
         public static final PageMeta EMPTY = new PageMeta(Map.of(), Map.of());
     }
 
@@ -579,14 +566,14 @@ public class HistoryQueryRepository {
             + UNKEYED_DELIVERABLE_TASK_PROJECT + ") "
             + "END AS project_id FROM history h WHERE h.id IN (:ids)";
 
-    /** Current versions of a page of history targets, including the owners of related records. */
-    public Map<Long, List<String>> projectVersions(List<Long> historyIds) {
-        return pageMeta(historyIds).versions();
+    /** Current milestones of a page of history targets, including the owners of related records. */
+    public Map<Long, List<String>> milestones(List<Long> historyIds) {
+        return pageMeta(historyIds).milestones();
     }
 
     /**
-     * Resolves both the owning project ID and current versions for a page of history rows via indexed primary-key and
-     * {@code ix_version_item_by_item} batch lookups, falling back to prefix SQL only for rows without {@code owner_key}.
+     * Resolves both the owning project ID and current milestones for a page of history rows via indexed primary-key and
+     * {@code ix_ms_item_by_item} batch lookups, falling back to prefix SQL only for rows without {@code owner_key}.
      */
     public PageMeta pageMeta(List<Long> historyIds) {
         if (historyIds == null || historyIds.isEmpty()) {
@@ -611,10 +598,10 @@ public class HistoryQueryRepository {
             }
         }
         Map<Long, String> projects = new HashMap<>();
-        Map<Long, List<String>> versions = new HashMap<>();
-        resolveDirectMeta(directTargets, idsByKind, projects, versions);
-        resolveUnkeyedMeta(unkeyedIds, projects, versions);
-        return new PageMeta(Map.copyOf(projects), versions.entrySet().stream()
+        Map<Long, List<String>> milestones = new HashMap<>();
+        resolveDirectMeta(directTargets, idsByKind, projects, milestones);
+        resolveUnkeyedMeta(unkeyedIds, projects, milestones);
+        return new PageMeta(Map.copyOf(projects), milestones.entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue()))));
     }
 
@@ -632,18 +619,18 @@ public class HistoryQueryRepository {
 
     private void resolveDirectMeta(Map<HistoryMetaRow, OwnerTarget> directTargets,
             Map<HistoryEntity, Set<String>> idsByKind, Map<Long, String> projectsOut,
-            Map<Long, List<String>> versionsOut) {
+            Map<Long, List<String>> milestonesOut) {
         if (idsByKind.isEmpty()) {
             return;
         }
         Map<HistoryEntity, Map<String, String>> kindProjects = new EnumMap<>(HistoryEntity.class);
-        Map<HistoryEntity, Map<String, List<String>>> kindVersions = new EnumMap<>(HistoryEntity.class);
+        Map<HistoryEntity, Map<String, List<String>>> kindMilestones = new EnumMap<>(HistoryEntity.class);
         for (var entry : idsByKind.entrySet()) {
             HistoryEntity kind = entry.getKey();
             Map<String, String> itemToProject = resolveItemProjects(kind, entry.getValue());
             if (!itemToProject.isEmpty()) {
                 kindProjects.put(kind, itemToProject);
-                kindVersions.put(kind, resolveItemVersions(kind, itemToProject));
+                kindMilestones.put(kind, resolveItemMilestones(kind, itemToProject));
             }
         }
         for (var entry : directTargets.entrySet()) {
@@ -658,15 +645,15 @@ public class HistoryQueryRepository {
                 continue;
             }
             projectsOut.put(row.id(), projectId);
-            List<String> rowVersions = kindVersions.getOrDefault(target.kind(), Map.of()).get(target.itemId());
-            if (rowVersions != null && !rowVersions.isEmpty()) {
-                versionsOut.put(row.id(), rowVersions);
+            List<String> rowMilestones = kindMilestones.getOrDefault(target.kind(), Map.of()).get(target.itemId());
+            if (rowMilestones != null && !rowMilestones.isEmpty()) {
+                milestonesOut.put(row.id(), rowMilestones);
             }
         }
     }
 
     private void resolveUnkeyedMeta(List<Long> unkeyedIds, Map<Long, String> projectsOut,
-            Map<Long, List<String>> versionsOut) {
+            Map<Long, List<String>> milestonesOut) {
         if (unkeyedIds.isEmpty()) {
             return;
         }
@@ -678,10 +665,19 @@ public class HistoryQueryRepository {
                             projectsOut.put(e.getKey(), e.getValue());
                         }
                     });
-            jdbc.sql(PROJECT_VERSIONS).param("ids", chunk)
+            jdbc.sql(MILESTONES).param("ids", chunk)
                     .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2)))
-                    .list().forEach(e -> versionsOut.computeIfAbsent(e.getKey(), ignored -> new ArrayList<>())
-                            .add(e.getValue()));
+                    .list().forEach(e -> appendUniqueName(milestonesOut, e.getKey(), e.getValue()));
+            jdbc.sql(CRITERION_MILESTONES).param("ids", chunk)
+                    .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2)))
+                    .list().forEach(e -> appendUniqueName(milestonesOut, e.getKey(), e.getValue()));
+        }
+    }
+
+    private static void appendUniqueName(Map<Long, List<String>> target, long id, String name) {
+        List<String> names = target.computeIfAbsent(id, ignored -> new ArrayList<>());
+        if (!names.contains(name)) {
+            names.add(name);
         }
     }
 
@@ -702,37 +698,57 @@ public class HistoryQueryRepository {
         return out;
     }
 
-    private Map<String, List<String>> resolveItemVersions(HistoryEntity kind, Map<String, String> itemToProject) {
+    private Map<String, List<String>> resolveItemMilestones(HistoryEntity kind, Map<String, String> itemToProject) {
         Set<String> projects = new LinkedHashSet<>(itemToProject.values());
-        Map<String, List<String>> versionsByItem = new HashMap<>();
+        Map<String, List<String>> milestonesByItem = new HashMap<>();
+        if (kind == HistoryEntity.CRITERION) {
+            for (List<String> projectChunk : InLists.chunks(projects)) {
+                for (List<String> itemChunk : InLists.chunks(itemToProject.keySet())) {
+                    jdbc.sql("""
+                            SELECT c.project_id, c.id, m.name
+                            FROM milestone_criterion c
+                            JOIN milestone m ON m.id = c.milestone_id
+                            WHERE c.project_id IN (:projects) AND c.id IN (:ids)
+                            ORDER BY m.name
+                            """)
+                            .param("projects", projectChunk)
+                            .param("ids", itemChunk)
+                            .query((rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3) })
+                            .list().forEach(r -> addItemMilestone(milestonesByItem, itemToProject,
+                                    (String) r[0], (String) r[1], (String) r[2]));
+                }
+            }
+            return milestonesByItem;
+        }
         String kindToken = kind.token();
         for (List<String> projectChunk : InLists.chunks(projects)) {
             for (List<String> itemChunk : InLists.chunks(itemToProject.keySet())) {
                 jdbc.sql("""
-                        SELECT DISTINCT ref.project_id, ref.item_id, pv.name
-                        FROM project_version_item ref
-                        JOIN project_version pv ON pv.project_id = ref.project_id AND pv.id = ref.version_id
+                        SELECT DISTINCT ref.project_id, ref.item_id, m.name
+                        FROM milestone_item ref
+                        JOIN milestone m ON m.project_id = ref.project_id AND m.id = ref.milestone_id
                         WHERE ref.project_id IN (:projects) AND ref.item_kind = :kind AND ref.item_id IN (:ids)
-                        ORDER BY pv.name
+                        ORDER BY m.name
                         """)
                         .param("projects", projectChunk)
                         .param("kind", kindToken)
                         .param("ids", itemChunk)
                         .query((rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3) })
-                        .list().forEach(r -> {
-                            String refProject = (String) r[0];
-                            String itemId = (String) r[1];
-                            String versionName = (String) r[2];
-                            if (Objects.equals(refProject, itemToProject.get(itemId))) {
-                                List<String> names = versionsByItem.computeIfAbsent(itemId, ignored -> new ArrayList<>());
-                                if (!names.contains(versionName)) {
-                                    names.add(versionName);
-                                }
-                            }
-                        });
+                        .list().forEach(r -> addItemMilestone(milestonesByItem, itemToProject,
+                                (String) r[0], (String) r[1], (String) r[2]));
             }
         }
-        return versionsByItem;
+        return milestonesByItem;
+    }
+
+    private static void addItemMilestone(Map<String, List<String>> milestonesByItem,
+            Map<String, String> itemToProject, String refProject, String itemId, String milestoneName) {
+        if (Objects.equals(refProject, itemToProject.get(itemId))) {
+            List<String> names = milestonesByItem.computeIfAbsent(itemId, ignored -> new ArrayList<>());
+            if (!names.contains(milestoneName)) {
+                names.add(milestoneName);
+            }
+        }
     }
 
     private static OwnerTarget resolveOwnerTarget(HistoryMetaRow row) {
@@ -845,9 +861,12 @@ public class HistoryQueryRepository {
     }
 
     public KeysetPage<Position> positions(Filter filter, MaxRows maxRows, DateQuery dates, Position after,
-            String projectVersionId) {
+            String milestoneId) {
+        if (milestoneId != null && filter.project() == null) {
+            throw new IllegalArgumentException("milestone filter requires a project");
+        }
         StringBuilder sql = new StringBuilder("SELECT h.id, h.occurred_at ");
-        appendMatching(sql, filter, dates, projectVersionId);
+        appendMatching(sql, filter, dates, milestoneId);
         if (dates.sort() != null) {
             if (after != null) {
                 dates.appendSeek(sql, "h.id", after.at(), false);
@@ -860,7 +879,7 @@ public class HistoryQueryRepository {
             sql.append(" ORDER BY h.id");
         }
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1), filter, dates, projectVersionId);
+                .param("row_count", maxRows.value() + 1), filter, dates, milestoneId);
         if (after != null) {
             spec = dates.sort() == null ? spec.param("after", after.id())
                     : dates.bindSeek(spec, after.at(), after.id());
@@ -869,10 +888,13 @@ public class HistoryQueryRepository {
                 UtcTime.read(rs, "occurred_at"))).list(), maxRows.value());
     }
 
-    public long count(Filter filter, DateQuery dates, String projectVersionId) {
+    public long count(Filter filter, DateQuery dates, String milestoneId) {
+        if (milestoneId != null && filter.project() == null) {
+            throw new IllegalArgumentException("milestone filter requires a project");
+        }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, projectVersionId);
-        return bindMatching(jdbc.sql(sql.toString()), filter, dates, projectVersionId)
+        appendMatching(sql, filter, dates, milestoneId);
+        return bindMatching(jdbc.sql(sql.toString()), filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
@@ -882,7 +904,7 @@ public class HistoryQueryRepository {
                 .query(Integer.class).list().isEmpty();
     }
 
-    private void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String projectVersionId) {
+    private void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String milestoneId) {
         sql.append("FROM history h WHERE h.id > 0");
         if (!filter.ids().isEmpty()) {
             sql.append(" AND h.id IN (:ids)");
@@ -899,8 +921,8 @@ public class HistoryQueryRepository {
         if (filter.entityId() != null) {
             sql.append(" AND h.entity_id = :entityId");
         }
-        if (projectVersionId != null) {
-            sql.append(" AND ").append(IN_VERSION);
+        if (milestoneId != null) {
+            sql.append(" AND ").append(IN_MILESTONE);
         } else if (filter.project() != null) {
             if (!hasUnkeyedProjectRows()) {
                 sql.append(" AND h.project_id = :project");
@@ -925,7 +947,7 @@ public class HistoryQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, Filter filter, DateQuery dates,
-            String projectVersionId) {
+            String milestoneId) {
         if (!filter.ids().isEmpty()) {
             spec = spec.param("ids", filter.ids());
         }
@@ -944,7 +966,7 @@ public class HistoryQueryRepository {
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
         }
-        spec = ProjectVersionRepository.bindItemFilter(spec, projectVersionId);
+        spec = MilestoneRepository.bindItemFilter(spec, milestoneId);
         if (filter.op() != null) {
             spec = spec.param("op", filter.op().name());
         }

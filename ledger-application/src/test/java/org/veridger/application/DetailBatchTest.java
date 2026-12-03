@@ -59,7 +59,7 @@ import org.veridger.domain.value.OperationKey;
 @LedgerServiceTest
 class DetailBatchTest {
 
-    private static final String VERSION_ACTOR_SCOPES = "version_create";
+    private static final String MILESTONE_ACTOR_SCOPES = "milestone_create";
 
     private static List<GetService.Item> items(Scenario s, String... ids) {
         return s.bean(GetService.class).get(List.of(ids)).items();
@@ -75,9 +75,9 @@ class DetailBatchTest {
                 observation, Scenario.REASON, null, null, observedAt));
     }
 
-    private static void version(Scenario s, String actor, String name, BatchOpInput.VersionItems items) {
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(
-                s.projectId(), name, Scenario.REASON, true, null, null, null, null, items, null)));
+    private static void milestone(Scenario s, String actor, String name, BatchOpInput.MilestoneItems items) {
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+                s.projectId(), name, Scenario.REASON, true, null, null, items, null)));
     }
 
     private static SaveResult childSpec(Scenario s, String title, String parent) {
@@ -115,11 +115,10 @@ class DetailBatchTest {
         link(s, "blocks", i2.id(), i3.id());
         observe(s, i1.id(), "on one", "2026-11-05T09:00:00Z");
         observe(s, i2.id(), "on two", "2026-11-05T09:30:00Z");
-        String actor = s.actorWith(VERSION_ACTOR_SCOPES, "issue_update", "spec_update", "task_update",
-                "criterion_update");
-        version(s, actor, "1.0.0", new BatchOpInput.VersionItems(List.of(i1.id()), List.of(sp1.id()),
-                List.of(t1.id()), List.of(c1.id())));
-        version(s, actor, "2.0.0", new BatchOpInput.VersionItems(List.of(i1.id()), null, List.of(t2.id()), null));
+        String actor = s.actorWith(MILESTONE_ACTOR_SCOPES, "issue_update", "spec_update", "task_update");
+        milestone(s, actor, "1.0.0", new BatchOpInput.MilestoneItems(List.of(i1.id()), List.of(sp1.id()),
+                List.of(t1.id())));
+        milestone(s, actor, "2.0.0", new BatchOpInput.MilestoneItems(List.of(i1.id()), null, List.of(t2.id())));
         s.deliver(Scenario.AUTHOR, i1.id(), Scenario.ref('a'));
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", sp1.id(), Scenario.ref('s'))));
@@ -158,8 +157,8 @@ class DetailBatchTest {
         assertThat(d1.cases()).extracting(CaseView::observation).containsExactly("on one");
         assertThat(d2.cases()).extracting(CaseView::observation).containsExactly("on two");
         assertThat(d3.cases()).isEmpty();
-        assertThat(d1.projectVersions()).containsExactly("1.0.0", "2.0.0");
-        assertThat(d2.projectVersions()).isEmpty();
+        assertThat(d1.milestones()).containsExactly("1.0.0", "2.0.0");
+        assertThat(d2.milestones()).isEmpty();
         assertThat(d1.recentChanges()).isNotEmpty();
         assertThat(d1.lastChange()).isNotNull();
 
@@ -180,8 +179,8 @@ class DetailBatchTest {
         assertThat(e2.deliverables()).isEmpty();
         assertThat(e1.completedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(e2.completedBy()).isNull();
-        assertThat(e1.relatedVersions()).extracting(DetailService.VersionRef::name).containsExactly("1.0.0");
-        assertThat(e2.relatedVersions()).isEmpty();
+        assertThat(e1.milestones()).containsExactly("1.0.0");
+        assertThat(e2.milestones()).isEmpty();
 
         assertThat(details.tasks()).extracting(TaskDetail::id).containsExactly(t1.id(), t2.id());
         TaskDetail u1 = details.tasks().get(0);
@@ -194,8 +193,8 @@ class DetailBatchTest {
         assertThat(u2.criteria()).isEmpty();
         assertThat(u1.completedBy()).isNull();
         assertThat(u2.completedBy()).isEqualTo(Scenario.AUTHOR);
-        assertThat(u1.relatedVersions()).extracting(DetailService.VersionRef::name).containsExactly("1.0.0");
-        assertThat(u2.relatedVersions()).extracting(DetailService.VersionRef::name).containsExactly("2.0.0");
+        assertThat(u1.milestones()).containsExactly("1.0.0");
+        assertThat(u2.milestones()).containsExactly("2.0.0");
 
         assertThat(details.criteria()).extracting(CriterionDetail::id).containsExactly(c1.id(), c2.id());
         CriterionDetail k1 = details.criteria().get(0);
@@ -206,8 +205,8 @@ class DetailBatchTest {
         assertThat(k2.specs()).isEmpty();
         assertThat(k1.tasks()).isEmpty();
         assertThat(k2.tasks()).containsExactly(t1.id());
-        assertThat(k1.relatedVersions()).extracting(DetailService.VersionRef::name).containsExactly("1.0.0");
-        assertThat(k2.relatedVersions()).isEmpty();
+        assertThat(k1.milestone()).isEqualTo("m");
+        assertThat(k2.milestone()).isEqualTo("m");
         assertThat(k1.recentChanges()).isNotEmpty();
         assertThat(k1.createdAt()).isNotNull();
 
@@ -349,13 +348,13 @@ class DetailBatchTest {
 
         // What is counted (no merge, no import, one project, every kind present, linked as featured() does):
         //   issues    11: rows, deliverables, tasks, relations, specs, criteria, task summaries, merge chain (1 level),
-        //                 cases, attachments of the cases, versions
-        //   specs      8: rows, deliverables, transitions, children, tasks, issues, criteria, versions
-        //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, versions
-        //   criteria   4: rows, links, first creation, versions
+        //                 cases, attachments of the cases, milestones
+        //   specs      8: rows, deliverables, transitions, children, tasks, issues, criteria, milestones
+        //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, milestones
+        //   criteria   3: rows, links, first creation
         // plus one read of the newest five history rows for each issue, spec and criterion (a task has no digest; the
         // read is by id because one read for all the ids reads their whole history).
-        int perKind = 11 + 8 + 7 + 4;
+        int perKind = 11 + 8 + 7 + 3;
         int digestsPerSet = 3;
         assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
@@ -371,22 +370,20 @@ class DetailBatchTest {
         var fields = s.issueFields("there");
         fields.put("project_id", other);
         SaveResult there = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields));
-        String actor = s.actorWith(VERSION_ACTOR_SCOPES, "issue_update", "spec_update");
-        s.grant(actor, other, VERSION_ACTOR_SCOPES, "issue_update", "spec_update");
-        version(s, actor, "1.0.0", new BatchOpInput.VersionItems(List.of(here.id()), List.of(hereSpec.id()), null,
-                null));
-        version(s, actor, "0.9.0", new BatchOpInput.VersionItems(List.of(here.id()), null, null, null));
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.ProjectVersion(other,
-                "9.0.0", Scenario.REASON, true, null, null, null, null,
-                new BatchOpInput.VersionItems(List.of(there.id()), null, null, null), null)));
+        String actor = s.actorWith(MILESTONE_ACTOR_SCOPES, "issue_update", "spec_update");
+        s.grant(actor, other, MILESTONE_ACTOR_SCOPES, "issue_update", "spec_update");
+        milestone(s, actor, "1.0.0", new BatchOpInput.MilestoneItems(List.of(here.id()), List.of(hereSpec.id()), null));
+        milestone(s, actor, "0.9.0", new BatchOpInput.MilestoneItems(List.of(here.id()), null, null));
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other,
+                "9.0.0", Scenario.REASON, true, null, null,
+                new BatchOpInput.MilestoneItems(List.of(there.id()), null, null), null)));
 
         Details details = s.bean(DetailService.class).details(items(s, there.id(), here.id(), hereSpec.id()));
 
         assertThat(details.issues()).extracting(IssueDetail::id).containsExactly(there.id(), here.id());
-        assertThat(details.issues().get(0).projectVersions()).containsExactly("9.0.0");
-        assertThat(details.issues().get(1).projectVersions()).containsExactly("0.9.0", "1.0.0");
-        assertThat(details.specs().get(0).relatedVersions()).extracting(DetailService.VersionRef::name)
-                .containsExactly("1.0.0");
+        assertThat(details.issues().get(0).milestones()).containsExactly("9.0.0");
+        assertThat(details.issues().get(1).milestones()).containsExactly("0.9.0", "1.0.0");
+        assertThat(details.specs().get(0).milestones()).containsExactly("1.0.0");
     }
 
     /** A chain d into c into b into a: one case on each, the ones of b and c observed at the same instant. */

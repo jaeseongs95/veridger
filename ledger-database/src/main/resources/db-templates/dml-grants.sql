@@ -4,8 +4,8 @@
 -- DELETE on history, attachment, attachment_file, attachment_storage and schema_history, and no DELETE except on link tables, upload_staging, and retention-pruned admin session tables.
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE ON project_version TO ${dml_account};
-GRANT SELECT, INSERT, DELETE ON project_version_item TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE ON milestone TO ${dml_account};
+GRANT SELECT, INSERT, DELETE ON milestone_item TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON common_code TO ${dml_account};
 GRANT SELECT, UPDATE ON code_revision TO ${dml_account};
 GRANT SELECT, UPDATE ON id_counter TO ${dml_account};
@@ -18,7 +18,6 @@ GRANT SELECT, INSERT, DELETE ON issue_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_spec TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON spec_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_relation TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE ON milestone_archive TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_grant TO ${dml_account};

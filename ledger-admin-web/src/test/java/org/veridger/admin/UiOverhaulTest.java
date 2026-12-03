@@ -131,35 +131,35 @@ class UiOverhaulTest {
     }
 
     @Test
-    void projectVersionFormsKeepIssueLinksAcrossRenames() throws Exception {
+    void milestoneFormsKeepIssueLinksAcrossRenames() throws Exception {
         Seeded project = seeds.project();
-        String issue = seeds.issue(project, "Issue linked to the review version");
-        String unrelated = seeds.issue(project, "Issue without a version");
+        String issue = seeds.issue(project, "Issue linked to the review milestone");
+        String unrelated = seeds.issue(project, "Issue without a milestone");
         Browser browser = Browser.signedIn(mvc);
-        String versions = "/projects/versions";
-        String versionsCsrf = browser.csrfOf(versions + "?project=" + project.project());
+        String milestones = "/milestones";
+        String milestonesCsrf = browser.csrfOf(milestones + "?project=" + project.project());
         var create = Form.of("project", project.project(), "name", "Review draft", "description", "First review");
-        browser.perform(browser.form(versions, create, versionsCsrf)).andExpect(status().is3xxRedirection())
-                .andExpect(flash().attribute("flashKey", "versions.saved"));
-        browser.perform(browser.form(versions, create, versionsCsrf)).andExpect(status().isConflict());
+        browser.perform(browser.form(milestones, create, milestonesCsrf)).andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.saved"));
+        browser.perform(browser.form(milestones, create, milestonesCsrf)).andExpect(status().isConflict());
 
         String detail = "/issues/" + issue;
         String detailCsrf = browser.csrfOf(detail);
-        browser.perform(browser.form(detail + "/versions", Form.of("name", "Review draft"), detailCsrf))
-                .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "versions.issueSaved"));
+        browser.perform(browser.form(detail + "/milestones", Form.of("name", "Review draft"), detailCsrf))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
 
         var edit = Form.of("project", project.project(), "originalName", "Review draft", "name", "Review final",
                 "description", "Ready for decision");
-        browser.perform(browser.form(versions + "/edit", edit, versionsCsrf)).andExpect(status().is3xxRedirection());
+        browser.perform(browser.form(milestones + "/edit", edit, milestonesCsrf)).andExpect(status().is3xxRedirection());
         String filtered = browser.perform(browser.get("/issues").param("project", project.project())
-                .param("projectVersion", "Review final")).andExpect(status().isOk())
+                .param("milestone", "Review final")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(filtered).contains(issue, "Review final").doesNotContain(unrelated);
 
-        browser.perform(browser.form(detail + "/versions", Form.of("name", "Review final", "remove", "true"), detailCsrf))
+        browser.perform(browser.form(detail + "/milestones", Form.of("name", "Review final", "remove", "true"), detailCsrf))
                 .andExpect(status().is3xxRedirection());
         String unlinked = browser.perform(browser.get("/issues").param("project", project.project())
-                .param("projectVersion", "Review final")).andExpect(status().isOk())
+                .param("milestone", "Review final")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(unlinked).doesNotContain(issue);
     }

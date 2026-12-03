@@ -12,13 +12,13 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.admin.ProjectVersionService;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.write.WriteResult.ProjectVersionResult;
+import org.veridger.application.write.WriteResult.MilestoneResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -111,7 +111,8 @@ class BatchLockPlannerEdgeTest {
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
         return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
-                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class));
+                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
+                s.bean(org.veridger.database.repository.MilestoneRepository.class));
     }
 
     @Test
@@ -184,10 +185,9 @@ class BatchLockPlannerEdgeTest {
                 // Correct with null & unknown history id
                 new BatchOpInput.Correct(null, Scenario.REASON, null),
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
-                // ProjectVersion with null/invalid projectId
-                new BatchOpInput.ProjectVersion(null, "1.0", Scenario.REASON, true, null, null, null, null, null, null),
-                new BatchOpInput.ProjectVersion("bad project!", "1.0", Scenario.REASON, true, null, null, null, null,
-                        null, null));
+                // Milestone with null/invalid projectId
+                new BatchOpInput.Milestone(null, "1.0", Scenario.REASON, true, null, null, null, null),
+                new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null, null));
 
         BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, ops));
 
@@ -206,16 +206,15 @@ class BatchLockPlannerEdgeTest {
     }
 
     @Test
-    @DisplayName("Planner pins project version items of all four types while skipping other projects and mismatched entity types")
-    void plannerDiscoversProjectVersionItemsAndFiltersProjectAndEntity(Scenario s) {
+    @DisplayName("Planner pins milestone items of three linkable types while skipping other projects and mismatched entity types")
+    void plannerDiscoversMilestoneItemsAndFiltersProjectAndEntity(Scenario s) {
         String p2 = s.otherProject();
-        s.grant(Scenario.AUTHOR, p2, "issue", "spec", "task", "version_create", "version_update");
-        s.grant(Scenario.AUTHOR, s.projectId(), "version_create", "version_update");
+        s.grant(Scenario.AUTHOR, p2, "issue", "spec", "task", "milestone_create", "milestone_update");
+        s.grant(Scenario.AUTHOR, s.projectId(), "milestone_create", "milestone_update");
 
         SaveResult issue = s.newIssue("ver-issue");
         SaveResult spec = s.newSpec("ver-spec");
         SaveResult task = s.newTask("ver-task");
-        SaveResult crit = s.newCriterion("pv-1", "M1", "C1");
 
         // Create a task with the exact same ID as an issue in the same project to test entity-type filtering
         SaveResult sharedIdIssue = s.newIssue("shared-id-issue");
@@ -229,37 +228,32 @@ class BatchLockPlannerEdgeTest {
 
         BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
-        BatchOpInput.ProjectVersion versionOp = new BatchOpInput.ProjectVersion(s.projectId(), "2.0.0",
+        BatchOpInput.Milestone milestoneOp = new BatchOpInput.Milestone(s.projectId(), "2.0.0",
                 Scenario.REASON, true, null, "Release 2.0",
-                List.of(issue.id(), p2Issue.id()),
-                null,
-                new BatchOpInput.VersionItems(null, List.of(spec.id()), List.of(task.id(), sharedIdTask.id()),
-                        List.of(crit.id())),
+                new BatchOpInput.MilestoneItems(List.of(issue.id(), p2Issue.id()), List.of(spec.id()),
+                        List.of(task.id(), sharedIdTask.id())),
                 null);
 
-        BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, List.of(versionOp)));
+        BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, List.of(milestoneOp)));
         assertThat(buffer.hasPinnedProject(ProjectId.of(s.projectId()))).isTrue();
         assertThat(buffer.hasPinnedIssue(IssueId.of(issue.id()))).isTrue();
         assertThat(buffer.hasPinnedSpec(SpecId.of(spec.id()))).isTrue();
         assertThat(buffer.hasPinnedTask(TaskId.of(task.id()))).isTrue();
         assertThat(buffer.hasPinnedTask(TaskId.of(sharedIdTask.id()))).isTrue();
-        assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id()))).isTrue();
         // Other-project issue and unselected entity sharing the task's ID must not be pinned
         assertThat(buffer.hasPinnedIssue(IssueId.of(p2Issue.id()))).isFalse();
         assertThat(buffer.hasPinnedIssue(IssueId.of(sharedIdIssue.id()))).isFalse();
 
-        // Execute end-to-end batch with ProjectVersion linking all 4 entity kinds
+        // Execute end-to-end batch with Milestone linking all 3 linkable entity kinds
         BatchResult batchResult = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.ProjectVersion(s.projectId(), "2.0.0", Scenario.REASON, true, null, "Release 2.0",
-                        List.of(issue.id()), null,
-                        new BatchOpInput.VersionItems(null, List.of(spec.id()), List.of(task.id()),
-                                List.of(crit.id())),
+                new BatchOpInput.Milestone(s.projectId(), "2.0.0", Scenario.REASON, true, null, "Release 2.0",
+                        new BatchOpInput.MilestoneItems(List.of(issue.id()), List.of(spec.id()), List.of(task.id())),
                         null)));
-        assertThat(batchResult.results().getFirst()).isInstanceOfSatisfying(ProjectVersionResult.class, r -> {
+        assertThat(batchResult.results().getFirst()).isInstanceOfSatisfying(MilestoneResult.class, r -> {
             assertThat(r.created()).isTrue();
-            assertThat(r.linked()).isEqualTo(4);
+            assertThat(r.linked()).isEqualTo(3);
         });
-        assertThat(s.bean(ProjectVersionService.class).list(s.projectId())).extracting(ProjectVersionService.Version::name)
+        assertThat(s.bean(MilestoneService.class).list(s.projectId())).extracting(MilestoneService.Milestone::name)
                 .contains("2.0.0");
     }
 
@@ -267,6 +261,7 @@ class BatchLockPlannerEdgeTest {
     @DisplayName("Batch moving free-text spec, task, and criterion to another project updates destination grant targets")
     void batchMoveSpecTaskCriterionUpdatesProjectTargets(Scenario s) {
         String p2 = s.otherProject();
+        s.bean(MilestoneService.class).add(p2, "M1", null);
         s.grant(Scenario.AUTHOR, p2, "spec", "task", "issue");
 
         SaveResult freeSpec = s.bean(SaveService.class).save(Scenario.AUTHOR,

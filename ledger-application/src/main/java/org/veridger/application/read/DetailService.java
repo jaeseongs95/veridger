@@ -24,7 +24,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MergeChainRepository;
-import org.veridger.database.repository.ProjectVersionRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.error.LookupCode;
@@ -88,15 +88,12 @@ public class DetailService {
     public record ChangeSummary(long id, Instant at, String author, String op, String reason) {
     }
 
-    public record VersionRef(String id, String name) {
-    }
-
     public record IssueDetail(String id, String projectId, String title, String category, String severity,
             String status, String mergedInto, String symptom, String rootCause, String ownerActorId, long version,
             Instant updatedAt, String createdBy, String resolvedBy, Instant resolvedAt, LastChange lastChange,
             List<DeliverableView> deliverables, List<TaskRef> tasks, List<String> specs, List<String> criteria,
             List<CaseView> cases, List<RelationView> relations, List<ChangeSummary> recentChanges,
-            List<String> projectVersions, @JsonIgnore Instant createdAt) {
+            List<String> milestones, @JsonIgnore Instant createdAt) {
     }
 
     public record SpecDetail(String id, String projectId, String parentId, String title, String summary,
@@ -104,20 +101,20 @@ public class DetailService {
             String originQuote, long version, Instant createdAt, Instant updatedAt, String createdBy,
             String completedBy, LastChange lastChange, List<DeliverableView> deliverables, List<String> childSpecs,
             List<String> tasks, List<String> issues, List<String> criteria, List<ChangeSummary> recentChanges,
-            List<VersionRef> relatedVersions) {
+            List<String> milestones) {
     }
 
     public record TaskDetail(String id, String projectId, String title, String purpose, String successCondition,
             String originRef, String originQuote, String state, String ownerActorId, long version, Instant createdAt,
             Instant updatedAt, String createdBy, String completedBy, List<DeliverableView> deliverables,
             List<String> issues, List<String> specs, List<String> criteria,
-            List<VersionRef> relatedVersions) {
+            List<String> milestones) {
     }
 
-    public record CriterionDetail(String id, String projectId, String milestoneName, String goalLabel, String code,
+    public record CriterionDetail(String id, String projectId, String milestone, String goalLabel, String code,
             String criterionText, String state, long version, String createdBy, LastChange lastChange,
             List<String> issues, List<String> specs, List<String> tasks, List<ChangeSummary> recentChanges,
-            List<VersionRef> relatedVersions, @JsonIgnore Instant createdAt) {
+            @JsonIgnore Instant createdAt) {
     }
 
     private final IssueRepository issues;
@@ -130,12 +127,12 @@ public class DetailService {
     private final MergeChainRepository mergeChain;
     private final HistoryQueryRepository historyQueries;
     private final EntityLookupRepository entityLookup;
-    private final ProjectVersionRepository projectVersions;
+    private final MilestoneRepository milestones;
 
     public DetailService(IssueRepository issues, SpecRepository specs, TaskRepository tasks,
             CriterionRepository criteria, DeliverableRepository deliverables, IssueCaseRepository cases,
             LinkRepository links, MergeChainRepository mergeChain, HistoryQueryRepository historyQueries,
-            EntityLookupRepository entityLookup, ProjectVersionRepository projectVersions) {
+            EntityLookupRepository entityLookup, MilestoneRepository milestones) {
         this.issues = issues;
         this.specs = specs;
         this.tasks = tasks;
@@ -146,7 +143,7 @@ public class DetailService {
         this.mergeChain = mergeChain;
         this.historyQueries = historyQueries;
         this.entityLookup = entityLookup;
-        this.projectVersions = projectVersions;
+        this.milestones = milestones;
     }
 
     private record HistoryDigest(LastChange lastChange, List<ChangeSummary> recentChanges) {
@@ -207,7 +204,7 @@ public class DetailService {
         Map<String, List<String>> criterionIds = links.criteriaOfIssues(rawIds);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.ISSUE, rawIds);
         Map<String, List<CaseView>> caseViews = casesOf(rawIds.stream().map(rows::get).toList());
-        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.ISSUE,
+        Map<String, List<String>> itemMilestones = milestonesOf(HistoryEntity.ISSUE,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, IssueDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -235,8 +232,7 @@ public class DetailService {
                     toDeliverableViews(deliv), taskRefs, specIds.getOrDefault(rawId, List.of()),
                     criterionIds.getOrDefault(rawId, List.of()), caseViews.get(rawId), relations,
                     digest.recentChanges(),
-                    versions.getOrDefault(rawId, List.of()).stream().map(ProjectVersionRepository.Stored::name)
-                            .toList(),
+                    itemMilestones.getOrDefault(rawId, List.of()),
                     i.createdAt()));
         }
         return out;
@@ -258,7 +254,7 @@ public class DetailService {
         Map<String, List<String>> taskIds = links.tasksOfSpecs(rawIds);
         Map<String, List<String>> issueIds = links.issuesOfSpecs(rawIds);
         Map<String, List<String>> criterionIds = links.criteriaOfSpecs(rawIds);
-        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.SPEC,
+        Map<String, List<String>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, SpecDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -284,7 +280,7 @@ public class DetailService {
                     children.getOrDefault(rawId, List.of()).stream().sorted().toList(),
                     taskIds.getOrDefault(rawId, List.of()), issueIds.getOrDefault(rawId, List.of()),
                     criterionIds.getOrDefault(rawId, List.of()), digest.recentChanges(),
-                    versionRefs(versions, rawId)));
+                    itemMilestones.getOrDefault(rawId, List.of())));
         }
         return out;
     }
@@ -300,7 +296,7 @@ public class DetailService {
         Map<String, List<String>> issueIds = links.issuesOfTasks(rawIds);
         Map<String, List<String>> specIds = links.specsOfTasks(rawIds);
         Map<String, List<String>> criterionIds = links.criteriaOfTasks(rawIds);
-        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.TASK,
+        Map<String, List<String>> itemMilestones = milestonesOf(HistoryEntity.TASK,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, TaskDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -321,7 +317,7 @@ public class DetailService {
                     t.ownerActorId() == null ? null : t.ownerActorId().value(), t.version(), t.createdAt(),
                     t.updatedAt(), t.createdBy().value(), completedBy, toDeliverableViews(deliv),
                     issueIds.getOrDefault(rawId, List.of()), specIds.getOrDefault(rawId, List.of()),
-                    criterionIds.getOrDefault(rawId, List.of()), versionRefs(versions, rawId)));
+                    criterionIds.getOrDefault(rawId, List.of()), itemMilestones.getOrDefault(rawId, List.of())));
         }
         return out;
     }
@@ -333,8 +329,6 @@ public class DetailService {
         requireAll(HistoryEntity.CRITERION, rawIds, rows);
         Map<String, List<CriterionLink>> linkRows = links.linksOfCriteria(rawIds);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.CRITERION, rawIds);
-        Map<String, List<ProjectVersionRepository.Stored>> versions = versionsOf(HistoryEntity.CRITERION,
-                projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, Instant> createdAt = historyQueries.firstCreationsAt(HistoryEntity.CRITERION, rawIds);
         Map<String, CriterionDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -350,7 +344,7 @@ public class DetailService {
             out.put(rawId, new CriterionDetail(rawId, c.projectId().value(), c.milestone(), c.goalLabel(), c.code(),
                     Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
                     digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
-                    versionRefs(versions, rawId), createdAt.get(rawId)));
+                    createdAt.get(rawId)));
         }
         return out;
     }
@@ -394,7 +388,7 @@ public class DetailService {
         return byId(entityLookup.taskSummaries(all), EntityLookupRepository.TaskSummaryRow::id);
     }
 
-    /** The project of each id, for the one read of the versions of each project. */
+    /** The project of each id, for the one read of the milestones of each project. */
     private static <R> Map<String, List<String>> projectsOf(List<String> rawIds, Map<String, R> rows,
             Function<R, String> project) {
         Map<String, List<String>> out = new LinkedHashMap<>();
@@ -404,20 +398,13 @@ public class DetailService {
         return out;
     }
 
-    /** The versions that hold each item, by one read for each project of the items. */
-    private Map<String, List<ProjectVersionRepository.Stored>> versionsOf(HistoryEntity kind,
-            Map<String, List<String>> idsByProject) {
-        Map<String, List<ProjectVersionRepository.Stored>> out = new HashMap<>();
+    /** The milestones that hold each item, by one read for each project of the items. */
+    private Map<String, List<String>> milestonesOf(HistoryEntity kind, Map<String, List<String>> idsByProject) {
+        Map<String, List<String>> out = new HashMap<>();
         for (Map.Entry<String, List<String>> project : idsByProject.entrySet()) {
-            out.putAll(projectVersions.versionsForItems(project.getKey(), kind, project.getValue()));
+            out.putAll(milestones.namesForItems(project.getKey(), kind, project.getValue()));
         }
         return out;
-    }
-
-    private static List<VersionRef> versionRefs(Map<String, List<ProjectVersionRepository.Stored>> versions,
-            String id) {
-        return versions.getOrDefault(id, List.of()).stream()
-                .map(version -> new VersionRef(version.id(), version.name())).toList();
     }
 
     private static List<DeliverableView> toDeliverableViews(List<Deliverable> rows) {

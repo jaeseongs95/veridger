@@ -13,7 +13,7 @@
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="${criterion.code()}">C1</h1>
-      <p class="hint" th:text="${criterion.milestoneName()}">Milestone</p>
+      <p class="hint" th:text="${criterion.milestone()}">Milestone</p>
       <div class="form-actions">
         <span th:class="'badge badge-' + ${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span>
       </div>
@@ -68,9 +68,8 @@
           <dt th:text="#{col.id}">ID</dt><dd class="code" th:text="${criterion.id()}">ID</dd>
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/(project=${criterion.projectId()})}" th:text="${@choices.projectName(criterion.projectId())}">p1</a></dd>
-          <th:block th:replace="~{fragments :: relatedVersions(${criterion.projectId()}, 'criterion')}"></th:block>
           <dt th:text="#{criteria.milestone}">Milestone</dt>
-          <dd><a th:href="@{/criteria(project=${criterion.projectId()}, milestone=${criterion.milestoneName()})}" th:text="${criterion.milestoneName()}">v1.0</a></dd>
+          <dd><a th:href="@{/criteria(project=${criterion.projectId()}, milestone=${criterion.milestone()})}" th:text="${criterion.milestone()}">v1.0</a></dd>
           <dt th:text="#{criteria.goal}">Goal</dt><dd th:text="${criterion.goalLabel() != null and !#strings.isEmpty(criterion.goalLabel())} ? ${criterion.goalLabel()} : #{common.noneValue}">—</dd>
           <dt th:text="#{criteria.code}">Code</dt><dd class="code" th:text="${criterion.code()}">C1</dd>
           <dt th:text="#{common.state}">State</dt><dd><span th:class="'badge badge-' + ${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span></dd>

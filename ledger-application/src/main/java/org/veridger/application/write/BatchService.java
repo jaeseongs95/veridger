@@ -43,7 +43,7 @@ public class BatchService {
     private final RecordCaseOperation recordCase;
     private final LinkOperation link;
     private final CorrectOperation correct;
-    private final ProjectVersionBatchOperation version;
+    private final MilestoneBatchOperation milestone;
     private final WriteGate gate;
     private final ReceiptService receipts;
     private final Validator validator;
@@ -54,7 +54,7 @@ public class BatchService {
 
     public BatchService(SaveOperation save, TransitionOperation transition,
             RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
-            CorrectOperation correct, ProjectVersionBatchOperation version, WriteGate gate, ReceiptService receipts, Validator validator,
+            CorrectOperation correct, MilestoneBatchOperation milestone, WriteGate gate, ReceiptService receipts, Validator validator,
             BatchLockPlanner lockPlanner, IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
         this.save = save;
         this.transition = transition;
@@ -62,7 +62,7 @@ public class BatchService {
         this.recordCase = recordCase;
         this.link = link;
         this.correct = correct;
-        this.version = version;
+        this.milestone = milestone;
         this.gate = gate;
         this.receipts = receipts;
         this.validator = validator;
@@ -135,8 +135,8 @@ public class BatchService {
         if (!violations.isEmpty()) {
             throw new ViolationTranslator("ops[" + index + "]").translate(violations);
         }
-        if (op instanceof BatchOpInput.ProjectVersion change) {
-            ProjectVersionLinks.from(change);
+        if (op instanceof BatchOpInput.Milestone change) {
+            MilestoneLinks.from(change);
         }
     }
 
@@ -148,7 +148,7 @@ public class BatchService {
             case BatchOpInput.RecordCase c -> BatchOpKind.RECORD_CASE;
             case BatchOpInput.Link l -> BatchOpKind.LINK;
             case BatchOpInput.Correct c -> BatchOpKind.CORRECT;
-            case BatchOpInput.ProjectVersion v -> BatchOpKind.PROJECT_VERSION;
+            case BatchOpInput.Milestone m -> BatchOpKind.MILESTONE;
         };
     }
 
@@ -157,7 +157,7 @@ public class BatchService {
         return switch (op) {
             case BatchOpInput.Save s -> save.run(actor, boundKey, Channel.AUTHOR,
                     new SaveCommand(id, s.entity(), s.id(), s.expectedVersion(), s.fields(), s.reason(),
-                            s.projectVersion()), batch);
+                            s.milestone()), batch);
             case BatchOpInput.Transition t -> transition.run(actor, boundKey, Channel.AUTHOR,
                     new TransitionCommand(id, t.entity(), t.id(), t.expectedVersion(), t.to(), t.reason(),
                             t.evidenceUri(), t.evidenceSha256(), t.mergedInto(), t.attachmentId()), batch);
@@ -172,7 +172,7 @@ public class BatchService {
                     new LinkCommand(id, l.kind(), l.a(), l.b(), l.reason(), l.remove()), batch);
             case BatchOpInput.Correct c -> correct.run(actor, boundKey, Channel.AUTHOR,
                     new CorrectCommand(id, c.historyId(), c.reason(), c.attachmentId()), batch);
-            case BatchOpInput.ProjectVersion v -> version.run(author, v, OperationKey.parse(id), batch);
+            case BatchOpInput.Milestone m -> milestone.run(author, m, OperationKey.parse(id), batch);
         };
     }
 }

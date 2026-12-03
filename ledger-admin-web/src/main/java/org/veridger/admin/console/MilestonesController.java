@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.console;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.domain.value.OwnerIdentity;
+
+@Controller
+public class MilestonesController {
+
+    public record MilestoneForm(String project, String originalName, String name, String description) {}
+
+    private final MilestoneScreens screens;
+    private final ChoiceLists choices;
+    private final Pages pages;
+
+    public MilestonesController(MilestoneScreens screens, ChoiceLists choices, Pages pages) {
+        this.screens = screens;
+        this.choices = choices;
+        this.pages = pages;
+    }
+
+    @GetMapping("/milestones")
+    String page(@RequestParam(required = false) String project,
+            @RequestParam(defaultValue = "ACTIVE") String status, Model model) {
+        pages.fill(model, screens.page(project, status));
+        return "milestones";
+    }
+
+    @GetMapping("/milestones/options")
+    @ResponseBody
+    List<String> options(@RequestParam("project") String project) {
+        return choices.milestoneNames(project);
+    }
+
+    @PostMapping("/milestones")
+    String add(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
+        screens.add(form.project(), form.name(), form.description(), form, pages.failure(request, "milestones"));
+        return saved(form.project(), "ACTIVE", "milestones.saved", flash);
+    }
+
+    @PostMapping("/milestones/edit")
+    String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
+        screens.update(form.project(), form.originalName(), form.name(), form.description(), form,
+                pages.failure(request, "milestones"));
+        return saved(form.project(), "ALL", "milestones.saved", flash);
+    }
+
+    @PostMapping("/milestones/status")
+    String status(@RequestParam String project, @RequestParam String name, @RequestParam String status,
+            @RequestParam(defaultValue = "ACTIVE") String tab, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        screens.changeStatus(project, name, status, tab, owner, pages.failure(request, "milestones"));
+        return saved(project, tab, "milestones.statusSaved", flash);
+    }
+
+    private static String saved(String project, String statusTab, String flashKey, RedirectAttributes flash) {
+        flash.addAttribute("project", project);
+        flash.addAttribute("status", statusTab);
+        flash.addFlashAttribute("flashKey", flashKey);
+        return "redirect:/milestones";
+    }
+}

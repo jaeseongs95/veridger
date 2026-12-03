@@ -72,6 +72,7 @@ class CaseInsensitiveDbmsTest {
             String criterion = s.code() + ":C1";
             s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", task, s.taskFields("t")));
             s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", spec, s.specFields("sp")));
+            s.ensureMilestone("r");
             s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", criterion, s.criterionFields("r", "c")));
             String lowerTask = task.toLowerCase(Locale.ROOT);
             String lowerSpec = spec.toLowerCase(Locale.ROOT);

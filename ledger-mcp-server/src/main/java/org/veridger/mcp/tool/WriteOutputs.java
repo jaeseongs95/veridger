@@ -21,7 +21,7 @@ public final class WriteOutputs {
 
     /** One result of a write; a batch lists one per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
-            ProjectVersionChanged {
+            MilestoneChanged {
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -68,8 +68,8 @@ public final class WriteOutputs {
             @JsonProperty("login") String login) implements Result {
     }
 
-    public record ProjectVersionChanged(@JsonProperty("project_id") String projectId,
-            @JsonProperty("version_id") String versionId, @JsonProperty("name") String name,
+    public record MilestoneChanged(@JsonProperty("project_id") String projectId,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
             @JsonProperty("created") boolean created, @JsonProperty("linked") int linked,
             @JsonProperty("unlinked") int unlinked) implements Result {
     }
@@ -136,7 +136,7 @@ public final class WriteOutputs {
             case WriteResult.RecordCaseResult r -> caseRecorded(r);
             case WriteResult.LinkResult r -> linked(r);
             case WriteResult.CorrectResult r -> corrected(r);
-            case WriteResult.ProjectVersionResult r -> new ProjectVersionChanged(r.projectId(), r.versionId(), r.name(),
+            case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
                     r.created(), r.linked(), r.unlinked());
         };
     }

@@ -49,7 +49,7 @@ class SchemaCatalogTest {
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
-            "project_version", "project_version_item", "milestone_archive",
+            "milestone", "milestone_item",
             "admin_session_policy", "admin_session_family", "admin_session_token");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */

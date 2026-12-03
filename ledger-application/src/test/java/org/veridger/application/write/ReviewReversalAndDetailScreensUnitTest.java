@@ -21,9 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
-import org.veridger.application.admin.ProjectVersionService;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.CriterionDetail;
@@ -194,14 +194,14 @@ class ReviewReversalAndDetailScreensUnitTest {
 
         // DetailScreens uses loaded details via ItemStatusService.choices(entity, id, state, version, delivered)
         DetailService details = mock(DetailService.class);
-        ProjectVersionService versions = mock(ProjectVersionService.class);
+        MilestoneService milestones = mock(MilestoneService.class);
         ItemStatusService itemStatus = mock(ItemStatusService.class);
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
-        DetailScreens screens = new DetailScreens(details, versions, itemStatus, pageSessions, attachmentPanels);
+        DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels);
 
         when(pageSessions.of(any())).thenReturn(List.of());
-        when(versions.list("p1")).thenReturn(List.of());
+        when(milestones.list("p1", true)).thenReturn(List.of());
 
         DeliverableView dv = new DeliverableView(1L, "code_change", "ref-1", null, "sum", null, null, null, null,
                 "claude:a", T1);
@@ -214,7 +214,7 @@ class ReviewReversalAndDetailScreensUnitTest {
         TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
                 "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
         CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "g", "c", "text", "UNKNOWN", 1L,
-                "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of(), T1);
+                "claude:a", null, List.of(), List.of(), List.of(), List.of(), T1);
 
         when(details.issue("PRJ-I-0001")).thenReturn(issueDetail);
         when(details.spec("PRJ-S-0001")).thenReturn(specDetail);
