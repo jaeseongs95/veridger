@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -95,8 +96,8 @@ class DriverRegistrarTest {
                 allowed.resolve("NUL .jar").toString(),
                 allowed.resolve("COM1 .jar").toString(),
                 allowed.resolve("LPT9   .jar").toString(),
-                allowed.resolve("CON   ").toString(),
-                allowed.resolve("CON.").toString(),
+                allowed + "/" + "CON   ",
+                allowed + "/" + "CON.",
                 allowed.resolve("${user.home}/driver.jar").toString(),
                 allowed.resolve("../allowed-evil/driver.jar").toString(),
                 evilJar.toString());
@@ -109,7 +110,7 @@ class DriverRegistrarTest {
         }
 
         DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(null, JDBC_URL, allowed);
-        for (String paddedDevice : List.of("CON .jar", "NUL .jar", "COM1 .jar", "LPT9   .jar", "CON   ", "CON.")) {
+        for (String paddedDevice : List.of("CON .jar", "NUL .jar", "COM1 .jar", "LPT9   .jar")) {
             Path resolved = allowed.resolve(paddedDevice).normalize();
             assertThat(DriverRegistrar.containsReservedDeviceName(resolved)).as(paddedDevice).isTrue();
             InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
@@ -118,6 +119,26 @@ class DriverRegistrarTest {
             assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
             assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
         }
+        for (String trailingBareDevice : List.of("CON   ", "CON.")) {
+            assertThat(DriverRegistrar.containsReservedDeviceName(syntheticSingleSegmentPath(trailingBareDevice)))
+                    .as(trailingBareDevice).isTrue();
+            InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
+                    () -> nullLoaderRegistrar.check(allowed + "/" + trailingBareDevice, FAKE_CLASS, NOW));
+            assertThat(ex).as(trailingBareDevice).isNotNull();
+            assertThat(ex.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
+            assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
+        }
+    }
+
+    private static Path syntheticSingleSegmentPath(String segmentName) {
+        Path segment = (Path) Proxy.newProxyInstance(
+                DriverRegistrarTest.class.getClassLoader(),
+                new Class<?>[] { Path.class },
+                (proxy, method, args) -> "toString".equals(method.getName()) ? segmentName : null);
+        return (Path) Proxy.newProxyInstance(
+                DriverRegistrarTest.class.getClassLoader(),
+                new Class<?>[] { Path.class },
+                (proxy, method, args) -> "iterator".equals(method.getName()) ? List.of(segment).iterator() : null);
     }
 
     @Test
