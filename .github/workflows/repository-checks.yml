@@ -259,7 +259,7 @@ jobs:
           $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
           $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
           $testTmpSlash = ($testTmp -replace '\\', '/')
-          .\gradlew.bat --no-daemon --parallel --max-workers=3 `
+          .\gradlew.bat --no-daemon --parallel --max-workers=2 `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
