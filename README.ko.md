@@ -49,4 +49,6 @@ Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다
 
 ## 라이선스
 
-[AGPL-3.0-or-later](LICENSE) · [추가 조건](ADDITIONAL-TERMS.ko.md) · [서드파티 고지](THIRD_PARTY_NOTICES.md) · [보안 정책](SECURITY.ko.md)
+[AGPL-3.0-or-later](LICENSE) · [추가 조건](ADDITIONAL-TERMS.ko.md) · [서드파티 고지](THIRD_PARTY_NOTICES.md) · [보안 정책](SECURITY.ko.md) · [기여 정책](CONTRIBUTING.ko.md)
+
+저작권자를 통해 별도의 상용 라이선스를 문의할 수 있습니다([추가 조건](ADDITIONAL-TERMS.ko.md#상용-라이선스)). 외부 Pull Request는 수령하지 않습니다([기여 정책](CONTRIBUTING.ko.md)).
