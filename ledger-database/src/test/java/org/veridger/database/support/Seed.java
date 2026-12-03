@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
@@ -99,8 +100,17 @@ public final class Seed {
     public Criterion criterion(Project project, String id, String milestone, String code) {
         CriterionFields fields = CriterionFields.of(Patch.set(project.id().value()), Patch.set(milestone),
                 Patch.absent(), Patch.set(code), Patch.set("criterion text"));
-        Criterion criterion = Criterion.open(CriterionId.of(id), fields);
-        return LedgerTestContext.as(ALICE, () -> transactions.run(() -> beans.get(CriterionRepository.class)
-                .save(criterion)));
+        MilestoneRepository milestones = beans.get(MilestoneRepository.class);
+        return LedgerTestContext.as(ALICE, () -> transactions.run(() -> {
+            String msId = milestones.find(project.id().value(), milestone)
+                    .map(MilestoneRepository.Stored::id)
+                    .orElseGet(() -> {
+                        String createdId = "ms:" + project.id().value() + ":" + milestone;
+                        milestones.insert(project.id().value(), createdId, milestone, null);
+                        return createdId;
+                    });
+            Criterion criterion = Criterion.open(CriterionId.of(id), fields, msId);
+            return beans.get(CriterionRepository.class).save(criterion);
+        }));
     }
 }

@@ -8,20 +8,20 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
 
 /**
- * The items that need a look, of one project or of all, optionally of one kind, in keyset pages ordered by kind and
- * id ({@code kind > ? OR (kind = ? AND id > ?)}). There are six kinds across issues, specs, and tasks.
+ * The items that need attention, of one project (and optionally one milestone) or of all, optionally of one kind,
+ * in keyset pages ordered by kind and id ({@code kind > ? OR (kind = ? AND id > ?)}).
  */
 @Repository
 public class AttentionQueryRepository {
 
-    /** One item: its kind, the id of the issue, spec, or task and its project. */
+    /** One item: its kind, the id of the issue, spec, task, or criterion and its project. */
     public record Item(AttentionKind kind, String id, String projectId) {
     }
 
@@ -42,9 +42,17 @@ public class AttentionQueryRepository {
     }
 
     public KeysetPage<Item> page(ProjectId project, AttentionKind kind, MaxRows maxRows, Position after) {
+        return page(project, kind, null, maxRows, after);
+    }
+
+    public KeysetPage<Item> page(ProjectId project, AttentionKind kind, String milestoneId, MaxRows maxRows,
+            Position after) {
         boolean hasProject = project != null;
+        boolean hasMilestone = milestoneId != null;
+        if (hasMilestone && !hasProject) {
+            throw new IllegalArgumentException("milestone filter requires a project");
+        }
         if (kind != null) {
-            // Single-kind path: query only the matching entity table with pushed project and keyset predicates
             boolean bindAfterId = false;
             if (after != null) {
                 int cmp = kind.name().compareTo(after.kind().name());
@@ -53,12 +61,10 @@ public class AttentionQueryRepository {
                 }
                 bindAfterId = (cmp == 0);
             }
-            String sql = AttentionSql.branch(kind, hasProject, bindAfterId) + " ORDER BY id";
+            String sql = AttentionSql.branch(kind, hasProject, hasMilestone, bindAfterId) + " ORDER BY id";
             JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                     .param("row_count", maxRows.value() + 1);
-            if (hasProject) {
-                spec = spec.param("project", project.value());
-            }
+            spec = bindScope(spec, project, milestoneId);
             if (bindAfterId) {
                 spec = spec.param("afterId", after.id());
             }
@@ -75,12 +81,12 @@ public class AttentionQueryRepository {
                     continue;
                 }
                 if (cmp == 0) {
-                    branches.add(AttentionSql.branch(candidate, hasProject, true));
+                    branches.add(AttentionSql.branch(candidate, hasProject, hasMilestone, true));
                     bindAfterId = true;
                     continue;
                 }
             }
-            branches.add(AttentionSql.branch(candidate, hasProject, false));
+            branches.add(AttentionSql.branch(candidate, hasProject, hasMilestone, false));
         }
         if (branches.isEmpty()) {
             return new KeysetPage<>(List.of(), false);
@@ -89,9 +95,7 @@ public class AttentionQueryRepository {
                 + ") a ORDER BY kind, id";
         JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("row_count", maxRows.value() + 1);
-        if (hasProject) {
-            spec = spec.param("project", project.value());
-        }
+        spec = bindScope(spec, project, milestoneId);
         if (bindAfterId) {
             spec = spec.param("afterId", after.id());
         }
@@ -101,15 +105,20 @@ public class AttentionQueryRepository {
     }
 
     /**
-     * Counts each attention kind up to {@code cap} without hydrating rows or building cursors. Each branch runs a
-     * bounded single-table count limited to {@code cap + 1} rows so large tables remain O(cap).
+     * Counts each attention kind up to {@code cap} without hydrating rows or building cursors.
      */
     public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap) {
-        return counts(project, cap, EnumSet.allOf(AttentionKind.class));
+        return counts(project, cap, EnumSet.allOf(AttentionKind.class), null);
     }
 
     /** Counts only the requested {@code kinds} up to {@code cap} without hydrating rows or building cursors. */
     public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap, Set<AttentionKind> kinds) {
+        return counts(project, cap, kinds, null);
+    }
+
+    /** Counts only the requested {@code kinds} up to {@code cap}, optionally filtered by milestone. */
+    public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap, Set<AttentionKind> kinds,
+            String milestoneId) {
         if (cap < 1) {
             throw new IllegalArgumentException("cap must be at least 1");
         }
@@ -117,20 +126,33 @@ public class AttentionQueryRepository {
             return Map.of();
         }
         boolean hasProject = project != null;
+        boolean hasMilestone = milestoneId != null;
+        if (hasMilestone && !hasProject) {
+            throw new IllegalArgumentException("milestone filter requires a project");
+        }
         Map<AttentionKind, BoundedCount> result = new EnumMap<>(AttentionKind.class);
         for (AttentionKind kind : AttentionKind.values()) {
             if (!kinds.contains(kind)) {
                 continue;
             }
-            JdbcClient.StatementSpec spec = jdbc.sql(AttentionSql.countLimited(sqlBuilder, kind, hasProject))
+            JdbcClient.StatementSpec spec = jdbc.sql(AttentionSql.countLimited(sqlBuilder, kind, hasProject, hasMilestone))
                     .param("row_count", cap + 1);
-            if (hasProject) {
-                spec = spec.param("project", project.value());
-            }
+            spec = bindScope(spec, project, milestoneId);
             long fetched = spec.query(Long.class).single();
             boolean truncated = fetched > cap;
             result.put(kind, new BoundedCount((int) Math.min(fetched, cap), truncated));
         }
         return result;
+    }
+
+    private static JdbcClient.StatementSpec bindScope(JdbcClient.StatementSpec spec, ProjectId project,
+            String milestoneId) {
+        if (project != null) {
+            spec = spec.param("project", project.value());
+        }
+        if (milestoneId != null) {
+            spec = spec.param("milestoneId", milestoneId);
+        }
+        return spec;
     }
 }

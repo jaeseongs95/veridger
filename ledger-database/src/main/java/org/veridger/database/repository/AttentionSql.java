@@ -8,20 +8,21 @@ import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 
 /**
- * What each kind of attention means in SQL, in one place: the condition on the row of the defect or the task that makes
- * it an item of the kind. The attention list (all kinds together), the defect list and the task list (one kind) are all
- * made from these conditions, so a kind cannot mean one thing in the list and another in the filter. Plain ANSI SQL on the
- * columns of the table the kind is about; the conditions are constants and hold no value.
+ * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
+ * criterion that makes it an item of the kind.
  */
 final class AttentionSql {
 
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
             + "WHERE x.target_entity = 'ISSUE' AND x.target_id = issue.id)";
 
+    private static final String CRITERION_NOT_ARCHIVED = "NOT EXISTS (SELECT 1 FROM milestone m "
+            + "WHERE m.id = milestone_criterion.milestone_id AND m.status = 'ARCHIVED')";
+
     private AttentionSql() {
     }
 
-    /** The condition on one row of the table the kind is about (an issue, spec, or task). */
+    /** The condition on one row of the table the kind is about (an issue, spec, task, or criterion). */
     static String condition(AttentionKind kind) {
         return switch (kind) {
             case OPEN_WITH_DELIVERABLE -> "status = 'OPEN' AND " + HAS_DELIVERABLE;
@@ -30,6 +31,8 @@ final class AttentionSql {
             case SPEC_COMPLETED_NOT_VERIFIED -> "status = 'COMPLETED'";
             case TASK_UNKNOWN -> "state = 'UNKNOWN'";
             case DONE_NOT_VERIFIED -> "state = 'COMPLETED'";
+            case CRITERION_NOT_MET -> "state = 'NOT_MET' AND " + CRITERION_NOT_ARCHIVED;
+            case CRITERION_COMPLETED_NOT_VERIFIED -> "state = 'COMPLETED' AND " + CRITERION_NOT_ARCHIVED;
         };
     }
 
@@ -45,12 +48,20 @@ final class AttentionSql {
         return condition(kind);
     }
 
-    /** Single-kind SELECT of {@code kind, id, project_id} with optional pushed {@code project} and {@code afterId} filters. */
+    /** Single-kind SELECT of {@code kind, id, project_id} with optional {@code project} and {@code afterId} filters. */
     static String branch(AttentionKind kind, boolean withProject, boolean withAfterId) {
+        return branch(kind, withProject, false, withAfterId);
+    }
+
+    /** Single-kind SELECT of {@code kind, id, project_id} with optional {@code project}, {@code milestone}, and {@code afterId} filters. */
+    static String branch(AttentionKind kind, boolean withProject, boolean withMilestone, boolean withAfterId) {
         StringBuilder sql = new StringBuilder(String.format("SELECT '%s' AS kind, id, project_id FROM %s WHERE %s",
-                kind.name(), kind.entity().token(), condition(kind)));
+                kind.name(), table(kind.entity()), condition(kind)));
         if (withProject) {
             sql.append(" AND project_id = :project");
+        }
+        if (withMilestone) {
+            sql.append(milestoneFilter(kind));
         }
         if (withAfterId) {
             sql.append(" AND id > :afterId");
@@ -60,29 +71,57 @@ final class AttentionSql {
 
     /** Single-kind SELECT of {@code id} only, for bounded count queries without row hydration. */
     static String idsBranch(AttentionKind kind, boolean withProject) {
+        return idsBranch(kind, withProject, false);
+    }
+
+    /** Single-kind SELECT of {@code id} only with optional milestone filter, for bounded count queries. */
+    static String idsBranch(AttentionKind kind, boolean withProject, boolean withMilestone) {
         StringBuilder sql = new StringBuilder(String.format("SELECT id FROM %s WHERE %s",
-                kind.entity().token(), condition(kind)));
+                table(kind.entity()), condition(kind)));
         if (withProject) {
             sql.append(" AND project_id = :project");
+        }
+        if (withMilestone) {
+            sql.append(milestoneFilter(kind));
         }
         return sql.toString();
     }
 
     /** Bounded single-kind row count SQL limited to {@code :row_count} rows so large tables remain O(cap). */
     static String countLimited(SqlBuilder sqlBuilder, AttentionKind kind, boolean withProject) {
-        String inner = sqlBuilder.applyLimit(idsBranch(kind, withProject) + " ORDER BY id", ":row_count");
+        return countLimited(sqlBuilder, kind, withProject, false);
+    }
+
+    /** Bounded single-kind row count SQL limited to {@code :row_count} rows with optional milestone filter. */
+    static String countLimited(SqlBuilder sqlBuilder, AttentionKind kind, boolean withProject,
+            boolean withMilestone) {
+        String inner = sqlBuilder.applyLimit(idsBranch(kind, withProject, withMilestone) + " ORDER BY id",
+                ":row_count");
         return "SELECT COUNT(*) FROM (" + inner + ") c";
     }
 
-    /**
-     * All kinds as one select list of {@code kind, id, project_id}, in the order the kinds are declared. The table of a
-     * kind is the token of the entity it is about ({@code defect}, {@code task}), which is also the name of the table.
-     */
+    /** All kinds as one union of {@code kind, id, project_id}, in declaration order. */
     static String items() {
-        // the kind and the table are names of constants of ours (an enum and a table name), never a value of a request;
-        // they are put into the text with a format, which is also what keeps them out of the ANSI-009 text scan
         return Arrays.stream(AttentionKind.values())
-                .map(kind -> branch(kind, false, false))
+                .map(kind -> branch(kind, false, false, false))
                 .collect(Collectors.joining(" UNION ALL "));
+    }
+
+    private static String table(HistoryEntity entity) {
+        return entity == HistoryEntity.CRITERION ? "milestone_criterion" : entity.token();
+    }
+
+    private static String milestoneFilter(AttentionKind kind) {
+        return switch (kind.entity()) {
+            case CRITERION -> " AND milestone_id = :milestoneId";
+            case ISSUE -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
+                    + " AND mi.item_kind = 'issue' AND mi.milestone_id = :milestoneId)";
+            case SPEC -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
+                    + " AND mi.item_kind = 'spec' AND mi.milestone_id = :milestoneId)";
+            case TASK -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
+                    + " AND mi.item_kind = 'task' AND mi.milestone_id = :milestoneId)";
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+                throw new IllegalArgumentException("Unsupported attention entity: " + kind.entity());
+        };
     }
 }

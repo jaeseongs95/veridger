@@ -102,12 +102,15 @@ class ValueKnowledgeTest {
         assertThat(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED.entity()).isEqualTo(HistoryEntity.SPEC);
         assertThat(AttentionKind.TASK_UNKNOWN.entity()).isEqualTo(HistoryEntity.TASK);
         assertThat(AttentionKind.DONE_NOT_VERIFIED.entity()).isEqualTo(HistoryEntity.TASK);
+        assertThat(AttentionKind.CRITERION_NOT_MET.entity()).isEqualTo(HistoryEntity.CRITERION);
+        assertThat(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED.entity()).isEqualTo(HistoryEntity.CRITERION);
         assertThat(AttentionKind.of(HistoryEntity.ISSUE)).containsExactly(AttentionKind.OPEN_WITH_DELIVERABLE,
                 AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER);
         assertThat(AttentionKind.of(HistoryEntity.SPEC)).containsExactly(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED);
         assertThat(AttentionKind.of(HistoryEntity.TASK)).containsExactly(AttentionKind.TASK_UNKNOWN,
                 AttentionKind.DONE_NOT_VERIFIED);
-        assertThat(AttentionKind.of(HistoryEntity.CRITERION)).isEmpty();
+        assertThat(AttentionKind.of(HistoryEntity.CRITERION)).containsExactly(AttentionKind.CRITERION_NOT_MET,
+                AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED);
         for (AttentionKind kind : AttentionKind.values()) {
             assertThat(AttentionKind.of(kind.entity())).contains(kind);
         }

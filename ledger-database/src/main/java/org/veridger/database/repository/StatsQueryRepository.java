@@ -5,14 +5,13 @@ package org.veridger.database.repository;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.ProjectId;
 
 /**
- * Counts for the statistics tool, of one project or (with a null project) of the whole ledger. Plain
- * {@code COUNT ... GROUP BY}; the keys are the stored texts. Days are cut from the UTC wall clock that the columns
- * hold ({@code CAST(created_at AS DATE)}), so a local midnight never moves a row to another day.
+ * Counts for the statistics tool, of one project (optionally filtered to one milestone) or of the whole ledger.
  */
 @Repository
 public class StatsQueryRepository {
@@ -27,16 +26,19 @@ public class StatsQueryRepository {
     public record IssueBreakdown(Map<String, Long> byStatus, Map<String, Long> bySeverity) {
     }
 
-    /**
-     * Issues by status and by severity with one {@code GROUP BY status, severity} (one scan of the issues instead of
-     * one per dimension). The severities are in the order of the database; the order of the statuses is not specified.
-     */
     public IssueBreakdown issueBreakdown(ProjectId project) {
-        JdbcClient.StatementSpec spec = project == null
-                ? jdbc.sql("SELECT severity, status, COUNT(*) AS n FROM issue GROUP BY severity, status "
-                        + "ORDER BY severity, status")
-                : jdbc.sql("SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id = :project "
-                        + "GROUP BY severity, status ORDER BY severity, status").param("project", project.value());
+        return issueBreakdown(project, null);
+    }
+
+    /**
+     * Issues by status and by severity with one {@code GROUP BY status, severity}, optionally filtered to one milestone.
+     */
+    public IssueBreakdown issueBreakdown(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT severity, status, COUNT(*) AS n FROM issue");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.ISSUE);
+        sql.append(" GROUP BY severity, status ORDER BY severity, status");
+        JdbcClient.StatementSpec spec = bindScope(jdbc.sql(sql.toString()), project, milestoneId);
         Map<String, Long> byStatus = new LinkedHashMap<>();
         Map<String, Long> bySeverity = new LinkedHashMap<>();
         spec.query(rs -> {
@@ -48,98 +50,172 @@ public class StatsQueryRepository {
     }
 
     public Map<String, Long> specsByStatus(ProjectId project) {
-        return counts(
-                "SELECT status AS bucket, COUNT(*) AS n FROM spec GROUP BY status ORDER BY status",
-                "SELECT status AS bucket, COUNT(*) AS n FROM spec WHERE project_id = :project GROUP BY status ORDER BY status",
-                project);
+        return specsByStatus(project, null);
+    }
+
+    public Map<String, Long> specsByStatus(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT status AS bucket, COUNT(*) AS n FROM spec");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.SPEC);
+        sql.append(" GROUP BY status ORDER BY status");
+        return counts(sql.toString(), project, milestoneId);
     }
 
     public Map<String, Long> tasksByState(ProjectId project) {
-        return counts(
-                "SELECT state AS bucket, COUNT(*) AS n FROM task GROUP BY state ORDER BY state",
-                "SELECT state AS bucket, COUNT(*) AS n FROM task WHERE project_id = :project GROUP BY state ORDER BY state",
-                project);
+        return tasksByState(project, null);
+    }
+
+    public Map<String, Long> tasksByState(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT state AS bucket, COUNT(*) AS n FROM task");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.TASK);
+        sql.append(" GROUP BY state ORDER BY state");
+        return counts(sql.toString(), project, milestoneId);
     }
 
     public Map<String, Long> criteriaByState(ProjectId project) {
-        return counts(
-                "SELECT state AS bucket, COUNT(*) AS n FROM milestone_criterion c WHERE " + MilestoneArchiveRepository.ACTIVE
-                        + " GROUP BY state ORDER BY state",
-                "SELECT state AS bucket, COUNT(*) AS n FROM milestone_criterion c WHERE c.project_id = :project AND "
-                        + MilestoneArchiveRepository.ACTIVE + " GROUP BY state ORDER BY state",
-                project);
+        return criteriaByState(project, null);
+    }
+
+    public Map<String, Long> criteriaByState(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT c.state AS bucket, COUNT(*) AS n FROM milestone_criterion c");
+        appendCriterionScope(sql, project, milestoneId);
+        sql.append(" GROUP BY c.state ORDER BY c.state");
+        return counts(sql.toString(), project, milestoneId);
     }
 
     /** New issues per UTC day, oldest day first. */
     public Map<LocalDate, Long> issuesCreatedPerDay(ProjectId project) {
-        return perDay(
-                "SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM issue GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)",
-                "SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM issue WHERE project_id = :project GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)",
-                project);
+        return issuesCreatedPerDay(project, null);
+    }
+
+    public Map<LocalDate, Long> issuesCreatedPerDay(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM issue");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.ISSUE);
+        sql.append(" GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)");
+        return perDay(sql.toString(), project, milestoneId);
     }
 
     /** New specs per UTC day, oldest day first. */
     public Map<LocalDate, Long> specsCreatedPerDay(ProjectId project) {
-        return perDay(
-                "SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM spec GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)",
-                "SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM spec WHERE project_id = :project GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)",
-                project);
+        return specsCreatedPerDay(project, null);
+    }
+
+    public Map<LocalDate, Long> specsCreatedPerDay(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM spec");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.SPEC);
+        sql.append(" GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)");
+        return perDay(sql.toString(), project, milestoneId);
     }
 
     /** New tasks per UTC day, oldest day first. */
     public Map<LocalDate, Long> tasksCreatedPerDay(ProjectId project) {
-        return perDay(
-                "SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM task GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)",
-                "SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM task WHERE project_id = :project GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)",
-                project);
+        return tasksCreatedPerDay(project, null);
+    }
+
+    public Map<LocalDate, Long> tasksCreatedPerDay(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM task");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.TASK);
+        sql.append(" GROUP BY CAST(created_at AS DATE) ORDER BY CAST(created_at AS DATE)");
+        return perDay(sql.toString(), project, milestoneId);
     }
 
     /** Single-table issue count for a project (or the whole ledger when {@code project} is null). */
     public long countIssues(ProjectId project) {
-        return countTable("SELECT COUNT(*) FROM issue", "SELECT COUNT(*) FROM issue WHERE project_id = :project", project);
+        return countIssues(project, null);
+    }
+
+    public long countIssues(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM issue");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.ISSUE);
+        return bindScope(jdbc.sql(sql.toString()), project, milestoneId).query(Long.class).single();
     }
 
     /** Single-table spec count for a project (or the whole ledger when {@code project} is null). */
     public long countSpecs(ProjectId project) {
-        return countTable("SELECT COUNT(*) FROM spec", "SELECT COUNT(*) FROM spec WHERE project_id = :project", project);
+        return countSpecs(project, null);
+    }
+
+    public long countSpecs(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM spec");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.SPEC);
+        return bindScope(jdbc.sql(sql.toString()), project, milestoneId).query(Long.class).single();
     }
 
     /** Single-table task count for a project (or the whole ledger when {@code project} is null). */
     public long countTasks(ProjectId project) {
-        return countTable("SELECT COUNT(*) FROM task", "SELECT COUNT(*) FROM task WHERE project_id = :project", project);
+        return countTasks(project, null);
+    }
+
+    public long countTasks(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM task");
+        appendItemScope(sql, project, milestoneId, HistoryEntity.TASK);
+        return bindScope(jdbc.sql(sql.toString()), project, milestoneId).query(Long.class).single();
     }
 
     /** Single-table milestone criterion count for a project (or the whole ledger when {@code project} is null). */
     public long countCriteria(ProjectId project) {
-        return countTable("SELECT COUNT(*) FROM milestone_criterion c WHERE " + MilestoneArchiveRepository.ACTIVE,
-                "SELECT COUNT(*) FROM milestone_criterion c WHERE c.project_id = :project AND "
-                        + MilestoneArchiveRepository.ACTIVE, project);
+        return countCriteria(project, null);
     }
 
-    private long countTable(String allSql, String byProjectSql, ProjectId project) {
-        JdbcClient.StatementSpec spec = project == null
-                ? jdbc.sql(allSql)
-                : jdbc.sql(byProjectSql).param("project", project.value());
-        return spec.query(Long.class).single();
+    public long countCriteria(ProjectId project, String milestoneId) {
+        requireProjectForMilestone(project, milestoneId);
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM milestone_criterion c");
+        appendCriterionScope(sql, project, milestoneId);
+        return bindScope(jdbc.sql(sql.toString()), project, milestoneId).query(Long.class).single();
     }
 
-    private Map<String, Long> counts(String allSql, String byProjectSql, ProjectId project) {
-        JdbcClient.StatementSpec spec = project == null
-                ? jdbc.sql(allSql)
-                : jdbc.sql(byProjectSql).param("project", project.value());
+    private Map<String, Long> counts(String sql, ProjectId project, String milestoneId) {
         Map<String, Long> counts = new LinkedHashMap<>();
-        spec.query((rs, n) -> Map.entry(rs.getString("bucket"), rs.getLong("n"))).list()
+        bindScope(jdbc.sql(sql), project, milestoneId)
+                .query((rs, n) -> Map.entry(rs.getString("bucket"), rs.getLong("n"))).list()
                 .forEach(e -> counts.put(e.getKey(), e.getValue()));
         return counts;
     }
 
-    private Map<LocalDate, Long> perDay(String allSql, String byProjectSql, ProjectId project) {
-        JdbcClient.StatementSpec spec = project == null
-                ? jdbc.sql(allSql)
-                : jdbc.sql(byProjectSql).param("project", project.value());
+    private Map<LocalDate, Long> perDay(String sql, ProjectId project, String milestoneId) {
         Map<LocalDate, Long> counts = new LinkedHashMap<>();
-        spec.query((rs, n) -> Map.entry(rs.getObject("bucket", LocalDate.class), rs.getLong("n"))).list()
+        bindScope(jdbc.sql(sql), project, milestoneId)
+                .query((rs, n) -> Map.entry(rs.getObject("bucket", LocalDate.class), rs.getLong("n"))).list()
                 .forEach(e -> counts.put(e.getKey(), e.getValue()));
         return counts;
+    }
+
+    private static void appendItemScope(StringBuilder sql, ProjectId project, String milestoneId, HistoryEntity entity) {
+        if (project != null) {
+            sql.append(" WHERE project_id = :project");
+            MilestoneRepository.appendItemFilter(sql, milestoneId, "id", entity);
+        }
+    }
+
+    private static void appendCriterionScope(StringBuilder sql, ProjectId project, String milestoneId) {
+        if (milestoneId != null) {
+            sql.append(" WHERE c.project_id = :project AND c.milestone_id = :milestoneId");
+        } else if (project != null) {
+            sql.append(" WHERE c.project_id = :project AND ").append(MilestoneRepository.CRITERION_NOT_ARCHIVED);
+        } else {
+            sql.append(" WHERE ").append(MilestoneRepository.CRITERION_NOT_ARCHIVED);
+        }
+    }
+
+    private static JdbcClient.StatementSpec bindScope(JdbcClient.StatementSpec spec, ProjectId project,
+            String milestoneId) {
+        if (project != null) {
+            spec = spec.param("project", project.value());
+        }
+        return MilestoneRepository.bindItemFilter(spec, milestoneId);
+    }
+
+    private static void requireProjectForMilestone(ProjectId project, String milestoneId) {
+        if (milestoneId != null && project == null) {
+            throw new IllegalArgumentException("milestone filter requires a project");
+        }
     }
 }

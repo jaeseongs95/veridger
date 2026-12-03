@@ -26,7 +26,7 @@ public record CriterionFields(Patch<ProjectId> projectId, Patch<String> mileston
     @Override
     public CriterionFields requireCreatable() {
         EntityFields.requireValue("project_id", projectId);
-        EntityFields.requireValue("milestone_name", milestone);
+        EntityFields.requireValue("milestone", milestone);
         EntityFields.requireValue("code", code);
         EntityFields.requireValue("criterion_text", criterionText);
         return this;

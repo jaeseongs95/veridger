@@ -26,7 +26,8 @@ public enum TextRule {
      */
     ORIGIN_REF(20000, false),
     ORIGIN_QUOTE(2000, false),
-    MILESTONE_NAME(100, false),
+    MILESTONE_NAME(100, true),
+    MILESTONE_DESCRIPTION(1000, true),
     GOAL_LABEL(200, false),
     /** 200: room for the long codes of imported milestone criteria. */
     CRITERION_CODE(200, false),
@@ -44,8 +45,6 @@ public enum TextRule {
     EVIDENCE_URI(2000, true),
     PROJECT_TITLE(200, true),
     PROJECT_NAME(200, true),
-    PROJECT_VERSION_NAME(120, true),
-    PROJECT_VERSION_DESCRIPTION(1000, true),
     CODE_NAME(200, true),
     CODE_DESCRIPTION(500, false);
 

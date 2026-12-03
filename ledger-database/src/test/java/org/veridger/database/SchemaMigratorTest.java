@@ -177,7 +177,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -218,25 +218,102 @@ class SchemaMigratorTest {
                         resource("db/V29__project_active_and_history_index.sql"), T0),
                 succeeded(30, 1, "V30__query_tuning_indexes_and_history_project.sql",
                         resource("db/V30__query_tuning_indexes_and_history_project.sql"), T0),
-                succeeded(31, 1, "V31__admin_sessions.sql", resource("db/V31__admin_sessions.sql"), T0)));
+                succeeded(31, 1, "V31__admin_sessions.sql", resource("db/V31__admin_sessions.sql"), T0),
+                succeeded(32, 1, "V32__unify_milestones.sql", resource("db/V32__unify_milestones.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
-        assertThat(tableExists("project_version")).isTrue();
+        assertThat(tableExists("milestone")).isTrue();
+        assertThat(tableExists("milestone_item")).isTrue();
+        assertThat(tableExists("project_version")).isFalse();
         assertThat(tableExists("issue_project_version")).isFalse();
-        assertThat(tableExists("project_version_item")).isTrue();
-        assertThat(tableExists("milestone_archive")).isTrue();
+        assertThat(tableExists("project_version_item")).isFalse();
+        assertThat(tableExists("milestone_archive")).isFalse();
         assertThat(tableExists("ledger_session")).isTrue();
         assertThat(tableExists("session_alias")).isFalse();
         JdbcClient jdbc = JdbcClient.create(pool);
         assertThat(jdbc.sql("""
                 SELECT COUNT(*) FROM information_schema.table_constraints
-                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item')
+                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item', 'milestone_archive')
                 """).param("schema", schema).query(Long.class).single()).isZero();
         assertThat(jdbc.sql("""
                 SELECT COUNT(*) FROM information_schema.columns
-                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item')
+                WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item', 'milestone_archive')
                   AND is_nullable = 'NO'
                 """).param("schema", schema).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void v31DataMigratesCleanlyIntoUnifiedMilestonesInV32() throws IOException {
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        Map<String, String> baseline = new LinkedHashMap<>();
+        for (var file : shipped) {
+            if (file.version() <= 31) {
+                baseline.put(file.fileName(), file.text());
+            }
+        }
+        migrator(files(baseline)).migrate();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        jdbc.sql("""
+                INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by)
+                VALUES ('pm', 'PM', 'Milestone Migration', 'Milestone Migration', 0, 1, 'user:owner')
+                """).update();
+        jdbc.sql("""
+                INSERT INTO project_version (id, project_id, name, description)
+                VALUES ('pv-1', 'pm', '1.0.0', 'First version'),
+                       ('pv-arch', 'pm', '0.9.0', 'Archived version')
+                """).update();
+        jdbc.sql("""
+                INSERT INTO milestone_archive (project_id, milestone_name, archived)
+                VALUES ('pm', '0.9.0', 1), ('pm', 'legacy-arch', 1)
+                """).update();
+        jdbc.sql("""
+                INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, version,
+                                   created_at, updated_at, created_by)
+                VALUES ('PM-I-0001', 'pm', 'Issue 1', 'BUG', 'HIGH', 'OPEN', 'sym', 'cause', 1,
+                        :ts, :ts, 'claude:a')
+                """).param("ts", java.sql.Timestamp.from(T0)).update();
+        jdbc.sql("""
+                INSERT INTO project_version_item (project_id, version_id, item_kind, item_id)
+                VALUES ('pm', 'pv-1', 'issue', 'PM-I-0001'),
+                       ('pm', 'pv-1', 'criterion', 'PM-C-0001')
+                """).update();
+        jdbc.sql("""
+                INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, criterion_text, state,
+                                                 version, created_by)
+                VALUES ('PM-C-0001', 'PM-C-0001', 'pm', '1.0.0', 'G-1', 'gate 1', 'UNKNOWN', 1, 'claude:a'),
+                       ('PM-C-0002', 'PM-C-0002', 'pm', 'orphan-ms', 'G-2', 'gate 2', 'UNKNOWN', 1, 'claude:a')
+                """).update();
+        jdbc.sql("""
+                INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, revoked_at,
+                                           active_key)
+                VALUES (101, 'claude:a', 'pm', 'VERSION_CREATE', 'user:owner', :ts, NULL, 'claude:a|pm|version_create'),
+                       (102, 'claude:a', 'pm', 'VERSION_UPDATE', 'user:owner', :ts, NULL, 'claude:a|pm|version_update')
+                """).param("ts", java.sql.Timestamp.from(T0)).update();
+
+        Map<String, String> withV32 = new LinkedHashMap<>(baseline);
+        for (var file : shipped) {
+            if (file.version() == 32) {
+                withV32.put(file.fileName(), file.text());
+            }
+        }
+        migrator(files(withV32)).migrate();
+
+        assertThat(jdbc.sql("SELECT name, status FROM milestone WHERE project_id = 'pm' ORDER BY name")
+                .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
+                .containsExactlyInAnyOrder("0.9.0:ARCHIVED", "1.0.0:ACTIVE", "legacy-arch:ARCHIVED",
+                        "orphan-ms:ACTIVE");
+        assertThat(jdbc.sql("SELECT item_kind, item_id FROM milestone_item WHERE project_id = 'pm'").query(
+                (rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
+                .containsExactly("issue:PM-I-0001");
+        assertThat(jdbc.sql("SELECT milestone_id FROM milestone_criterion WHERE id = 'PM-C-0001'").query(String.class)
+                .single()).isEqualTo("pv-1");
+        assertThat(jdbc.sql("SELECT milestone_id FROM milestone_criterion WHERE id = 'PM-C-0002'").query(String.class)
+                .single()).isEqualTo("ms:pm:orphan-ms");
+        assertThat(jdbc.sql("SELECT grant_scope FROM session_grant WHERE id IN (101, 102) ORDER BY id")
+                .query(String.class).list()).containsExactly("MILESTONE_CREATE", "MILESTONE_UPDATE");
+        jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
+                + "VALUES (999, :ts, 'token:owner', 'MILESTONE_CLOSED', 'pm|1.0.0')")
+                .param("ts", java.sql.Timestamp.from(T0)).update();
     }
 
     @Test
@@ -268,7 +345,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
