@@ -220,15 +220,19 @@ jobs:
             ""
           ) -join "`n"
           [System.IO.File]::AppendAllText($conf, $pgTuning, [System.Text.Encoding]::ASCII)
-          $pgCtlProc = Start-Process -FilePath "$pgBin\pg_ctl.exe" `
-            -ArgumentList @('-D', $pgData, '-l', "$env:RUNNER_TEMP\pg.log", '-w', '-t', '30', 'start') `
-            -Wait -PassThru `
-            -RedirectStandardOutput "$env:RUNNER_TEMP\pgctl.out" `
-            -RedirectStandardError "$env:RUNNER_TEMP\pgctl.err"
+          $pgLog = "$env:RUNNER_TEMP\pg.log"
+          $pgCtlArgs = "start -D `"$pgData`" -l `"$pgLog`" -w -t 30"
+          $pgCtlProc = Start-Process -FilePath "$pgBin\pg_ctl.exe" -ArgumentList $pgCtlArgs -WindowStyle Hidden -PassThru
+          $deadline = [DateTime]::UtcNow.AddSeconds(45)
+          while (-not $pgCtlProc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 200
+          }
+          if (-not $pgCtlProc.HasExited) {
+            if (Test-Path $pgLog) { Get-Content $pgLog }
+            throw "pg_ctl start timed out after 45s"
+          }
           if ($pgCtlProc.ExitCode -ne 0) {
-            foreach ($f in @("$env:RUNNER_TEMP\pgctl.out", "$env:RUNNER_TEMP\pgctl.err", "$env:RUNNER_TEMP\pg.log")) {
-              if (Test-Path $f) { Get-Content $f }
-            }
+            if (Test-Path $pgLog) { Get-Content $pgLog }
             throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
           }
           & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
