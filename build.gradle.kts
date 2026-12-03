@@ -18,7 +18,7 @@ plugins {
 }
 
 group = "org.veridger"
-version = "12.4.1"
+version = "12.4.2"
 
 spotless {
     java {
