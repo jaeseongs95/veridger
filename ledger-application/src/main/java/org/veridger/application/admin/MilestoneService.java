@@ -56,7 +56,28 @@ public class MilestoneService {
 
     public record Milestone(String id, String name, String description, MilestoneStatus status) {}
 
-    public record MilestoneItems(Milestone milestone, List<MilestoneRepository.Item> items, String next) {}
+    /** One issue, specification, task or criterion of a milestone workspace page. */
+    public record Item(String id, String title, String state) {}
+
+    public record MilestoneItems(Milestone milestone, List<Item> items, String next) {}
+
+    /**
+     * The readiness of one milestone as the console shows it: the counts of its open and linked items and of its release
+     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
+     * screens and the overview read this, not the row of the repository.
+     */
+    public record Readiness(String id, String name, String description, MilestoneStatus status,
+            long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+            long criteriaRemaining, MilestoneReadinessState readinessState) {
+
+        static Readiness of(MilestoneRepository.Readiness row) {
+            return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
+                    row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
+                    row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
+                    row.criteriaRemaining(), row.readinessState());
+        }
+    }
 
     public record BulkStatusResult(MilestoneStatus status, List<String> changed, int unchangedCount) {}
 
@@ -107,15 +128,16 @@ public class MilestoneService {
     }
 
     @Transactional(readOnly = true)
-    public List<MilestoneRepository.Readiness> readiness(String project, boolean includeInactive) {
-        return milestones.readiness(ProjectId.of(project).value(), includeInactive);
+    public List<Readiness> readiness(String project, boolean includeInactive) {
+        return milestones.readiness(ProjectId.of(project).value(), includeInactive).stream().map(Readiness::of).toList();
     }
 
     @Transactional(readOnly = true)
     public MilestoneItems items(String rawProject, String milestoneId, HistoryEntity kind, String after, int limit) {
         ProjectId project = ProjectId.of(rawProject);
         var milestone = requireMilestoneId(project, milestoneId);
-        var found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1);
+        List<Item> found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1).stream()
+                .map(row -> new Item(row.id(), row.title(), row.state())).toList();
         var page = found.size() > limit ? found.subList(0, limit) : found;
         return new MilestoneItems(
                 new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status()),

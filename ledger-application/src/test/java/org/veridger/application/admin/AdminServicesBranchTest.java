@@ -328,7 +328,7 @@ class AdminServicesBranchTest {
         MilestoneRepository.Item itemB = new MilestoneRepository.Item("PRJ-I-0002", "b", "OPEN");
         when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, null, 2)).thenReturn(List.of(itemA, itemB));
         MilestoneItems page1 = service.items("p1", "mid-1", HistoryEntity.ISSUE, null, 1);
-        assertThat(page1.items()).containsExactly(itemA);
+        assertThat(page1.items()).containsExactly(new MilestoneService.Item("PRJ-I-0001", "a", "OPEN"));
         assertThat(page1.next()).isEqualTo("PRJ-I-0001");
 
         when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 2)).thenReturn(List.of(itemB));
