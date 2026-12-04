@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,11 +25,15 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
+import org.veridger.database.schema.GrantApplier;
 
 @ExtendWith(OutputCaptureExtension.class)
 class UpdateMigrationCatalogTest {
+    private static final String TEMPLATE = GrantApplier.TEMPLATE;
     private static final String FIRST = "CREATE TABLE example (id BIGINT);";
     private static final String SECOND = "CREATE INDEX ix_example ON example (id);";
+    private static final String GRANTS = "GRANT SELECT, INSERT ON example TO ${dml_account};";
+    private static final String MORE_GRANTS = "GRANT SELECT, INSERT, DELETE ON example TO ${dml_account};";
 
     @TempDir
     Path directory;
@@ -50,12 +55,12 @@ class UpdateMigrationCatalogTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("remove or rewrite");
 
         candidate(FIRST, SECOND);
-        jar(candidate.resolve(DeployLayout.ADMIN_JAR), FIRST);
+        jar(candidate.resolve(DeployLayout.ADMIN_JAR), GRANTS, FIRST);
         assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
                 .isInstanceOf(IOException.class).hasMessageContaining("disagree");
 
         candidate(FIRST);
-        jar(installed.resolve(DeployLayout.CLI_JAR), FIRST, SECOND);
+        jar(installed.resolve(DeployLayout.CLI_JAR), GRANTS, FIRST, SECOND);
         assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
                 .isInstanceOf(IOException.class).hasMessageContaining("remove or rewrite");
     }
@@ -94,6 +99,64 @@ class UpdateMigrationCatalogTest {
         jar(archive, Map.of("db/V1__large.sql", " ".repeat(4 * 1024 * 1024 + 1)));
         assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
                 .isInstanceOf(IOException.class).hasMessageContaining("Oversized or duplicate migration");
+    }
+
+    @Test
+    @DisplayName("I0171-01 the same migration files with a changed grant template plan the database step, the same template does not")
+    void i0171_01_aChangedGrantTemplateAloneRequiresTheDatabaseStep(CapturedOutput output) throws IOException {
+        Path installed = installed();
+        Path candidate = candidateWithGrants(MORE_GRANTS, FIRST);
+        assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
+
+        String[] plan = {"host-update", "plan", installed.toString(), candidate.toString(), directory.resolve("settings").toString()};
+        assertThat(HostDatabaseUpdate.run(plan)).isOne();
+        assertThat(output.getOut()).doesNotContain("JARS_ONLY");
+        assertThat(output.getErr()).contains("Automatic schema migration is not configured");
+
+        candidate(FIRST);
+        assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isFalse();
+        candidateWithGrants(MORE_GRANTS, FIRST, SECOND);
+        assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
+    }
+
+    @Test
+    @DisplayName("I0171-02 an installed application without a grant template plans the database step; candidate JARs without one or disagreeing about it, and an oversized or doubled template, are refused")
+    void i0171_02_theGrantTemplateOfTheCandidateIsRequiredAndAgreed() throws IOException {
+        Path installed = installed();
+        jar(installed.resolve(DeployLayout.CLI_JAR), Map.of("db/V1__example.sql", FIRST));
+        Path candidate = candidate(FIRST);
+        assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
+
+        jar(installed.resolve(DeployLayout.CLI_JAR), GRANTS, FIRST);
+        jar(candidate.resolve(DeployLayout.MCP_JAR), MORE_GRANTS, FIRST);
+        assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
+                .isInstanceOf(IOException.class).hasMessageContaining("disagree");
+
+        for (String name : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
+            jar(candidate.resolve(name), Map.of("db/V1__example.sql", FIRST));
+        }
+        assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
+                .isInstanceOf(IOException.class).hasMessageContaining("no grant template");
+
+        jar(installed.resolve(DeployLayout.CLI_JAR), Map.of("db/V1__example.sql", FIRST,
+                TEMPLATE, " ".repeat(4 * 1024 * 1024 + 1)));
+        assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
+                .isInstanceOf(IOException.class).hasMessageContaining("Oversized or duplicate migration " + TEMPLATE);
+
+        // ZipOutputStream refuses a second entry of one name, so the second template gets its name after the archive is written
+        String other = TEMPLATE.substring(0, TEMPLATE.length() - 1) + "X";
+        var library = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(library)) {
+            entry(zip, "db/V1__example.sql", FIRST.getBytes(StandardCharsets.UTF_8));
+            entry(zip, TEMPLATE, GRANTS.getBytes(StandardCharsets.UTF_8));
+            entry(zip, other, MORE_GRANTS.getBytes(StandardCharsets.UTF_8));
+        }
+        String bytes = library.toString(StandardCharsets.ISO_8859_1).replace(other, TEMPLATE);
+        try (var zip = new ZipOutputStream(Files.newOutputStream(installed.resolve(DeployLayout.CLI_JAR)))) {
+            entry(zip, "BOOT-INF/lib/ledger-database-5.0.0.jar", bytes.getBytes(StandardCharsets.ISO_8859_1));
+        }
+        assertThatThrownBy(() -> UpdateMigrationCatalog.requiresMigration(installed, candidate))
+                .isInstanceOf(IOException.class).hasMessageContaining("Oversized or duplicate migration " + TEMPLATE);
     }
 
     @Test
@@ -139,20 +202,26 @@ class UpdateMigrationCatalogTest {
 
     private Path installed() throws IOException {
         Path path = Files.createDirectory(directory.resolve("installed"));
-        jar(path.resolve(DeployLayout.CLI_JAR), FIRST);
+        jar(path.resolve(DeployLayout.CLI_JAR), GRANTS, FIRST);
         return path;
     }
 
+    /** A candidate whose three JARs ship the grant template {@link #GRANTS} and the migration files. */
     private Path candidate(String... migrations) throws IOException {
+        return candidateWithGrants(GRANTS, migrations);
+    }
+
+    private Path candidateWithGrants(String grants, String... migrations) throws IOException {
         Path path = Files.createDirectories(directory.resolve("candidate"));
         for (String name : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
-            jar(path.resolve(name), migrations);
+            jar(path.resolve(name), grants, migrations);
         }
         return path;
     }
 
-    private static void jar(Path target, String... migrations) throws IOException {
+    private static void jar(Path target, String grants, String... migrations) throws IOException {
         var contents = new LinkedHashMap<String, String>();
+        contents.put(TEMPLATE, grants);
         for (int i = 0; i < migrations.length; i++) {
             contents.put("db/V" + (i + 1) + "__example.sql", migrations[i]);
         }

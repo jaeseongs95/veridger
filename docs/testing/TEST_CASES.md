@@ -3299,3 +3299,12 @@ Every file of `docs/release-notes/` (the first release to the one that is being 
 | ID | Level | Given | When | Then | Source | DBMS |
 |---|---|---|---|---|---|---|
 | T0060-01 | SERVICE | history entries across all 11 entity types, long deliverable keys exceeding `HistoryEntry.MAX_ENTITY_ID_LENGTH`, and legacy rows with `owner_key = NULL` across two projects with attached versions (`HistoryOwnerKeyTest`) | `HistoryService.pageMeta(page)` on populated `owner_key` rows and on `owner_key = NULL` rows | resolves identical owning project IDs and version names for every row via bounded page-scoped queries and returns `PageMeta.EMPTY` for an empty page | T-0060 | yes |
+
+## 55. CIU: the host updater, the Windows CI database, commit hygiene and the analysis criteria
+
+The host updater plans the database step when the grant template of the application account changes (I0171), the Windows job of the repository checks runs only PostgreSQL executables it has checked against the pinned SHA-256 in the same run (I0202 .. I0204), the control of the installer test does not depend on the environment of the parent process (I0196), commit messages are checked for host paths that an expanded variable leaves (I0175), and the release analysis is held to the quality criteria of the repository after it is processed (I0205).
+
+| ID | Level | Given | When | Then | Source | DBMS |
+|---|---|---|---|---|---|---|
+| I0171-01 | UNIT | an installed application and a candidate with the same migration files; the candidate's grant template differs, then equals the installed one, then differs with one more migration file | `UpdateMigrationCatalog.requiresMigration`; `host-update plan` on a host without automatic schema updates | a changed template alone needs the database step and the plan is no `JARS_ONLY` (it stops because the host is not provisioned); the same template and files are a JAR-only update; a changed template with a new file needs the step (`UpdateMigrationCatalogTest`) | I-0171 | no |
+| I0171-02 | UNIT | an installed application without a grant template; candidate JARs that disagree about the template; candidate JARs without one; an installed library with an oversized template and one with two templates | `UpdateMigrationCatalog.requiresMigration` | the missing installed template needs the database step; disagreement, a missing candidate template, an oversized and a doubled template are refused with an `IOException` (`UpdateMigrationCatalogTest`) | I-0171 | no |
