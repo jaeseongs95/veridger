@@ -29,7 +29,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.WriteOutputs;
-import org.veridger.mcp.tool.WriteOutputs.Grant;
+import org.veridger.mcp.tool.WriteOutputs.ProjectGrant;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 
 /** MCW cases about calling the write tools: attestation, arguments, forms, results, errors, channels. */
@@ -315,7 +315,7 @@ class WriteCallTest {
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(author), Whoami.class);
 
         assertThat(who).isEqualTo(new Whoami("ledger_author", author, true, false,
-                List.of(new Grant(scenario.projectId(), "issue", null))));
+                List.of(new ProjectGrant(scenario.projectId(), List.of("issue"), Map.of()))));
     }
 
     @Test
@@ -326,7 +326,7 @@ class WriteCallTest {
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(reviewer), Whoami.class);
 
         assertThat(who).isEqualTo(new Whoami("ledger_reviewer", reviewer, true, true,
-                List.of(new Grant(scenario.projectId(), "verify", null))));
+                List.of(new ProjectGrant(scenario.projectId(), List.of("verify"), Map.of()))));
         assertThat(session.tool("ledger_whoami").description()).contains("single MCP connection", "can_verify_login");
         assertThat(session.tool("ledger_review").description()).contains("single MCP connection", "verify");
     }

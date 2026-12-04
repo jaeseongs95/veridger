@@ -294,7 +294,8 @@ class AttestationWireTest {
         WriteOutputs.Whoami who = session.ok(WHOAMI, Args.of().with(ATTESTATION, author), WriteOutputs.Whoami.class);
         assertThat(who.author()).isEqualTo(author);
         assertThat(who.authorFormatOk()).isTrue();
-        assertThat(who.grants()).hasSize(2);
+        assertThat(who.grants()).containsExactly(
+                new WriteOutputs.ProjectGrant(scenario.projectId(), List.of("issue", "task"), Map.of()));
 
         WriteOutputs.Whoami ungranted = session.ok(WHOAMI, Args.of().with(ATTESTATION, Scenario.NOGRANT),
                 WriteOutputs.Whoami.class);

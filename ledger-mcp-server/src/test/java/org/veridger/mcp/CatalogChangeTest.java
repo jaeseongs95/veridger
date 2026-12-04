@@ -59,7 +59,7 @@ class CatalogChangeTest {
 
         assertThat(announced).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(issueSaveField(session, "category").allowed()).contains("UI_UX");
-        assertThat(issueSaveField(session, "category").description()).contains("UI_UX name UI_UX (Name UI_UX)");
+        assertThat(issueSaveField(session, "category").description()).contains("UI_UX (Name UI_UX)");
     }
 
     @Test
@@ -104,7 +104,7 @@ class CatalogChangeTest {
         assertThat(kinds).contains("issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
                 "criterion_spec", "BLOCKS_NEW");
         assertThat(severity.allowed()).contains("P1", "P2", "P3", "P7");
-        assertThat(severity.description()).contains("P7 name P7 (Name P7)");
+        assertThat(severity.description()).contains("P7 (Name P7)");
         assertThat(deliverableKind.allowed()).contains("code_change", "document", "media", "AUDIO_CUT");
     }
 
@@ -188,7 +188,7 @@ class CatalogChangeTest {
     @DisplayName("MCC-012: codes with quotes, a newline, a backslash and a template marker are listed verbatim, the inactive severity is omitted")
     void specialCharactersArePreserved(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
-                "say \"hi\"", "line one\nline two", "back\\slash"), TestOwners.OWNER);
+                "say \"hi\"\nline\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
                 "@CODES:ISSUE_SEVERITY@", "@CODES:ISSUE_CATEGORY@", "@CODES:ISSUE_CATEGORY@"), TestOwners.OWNER);
         session.awaitListChange(NOTIFICATION);
@@ -199,10 +199,8 @@ class CatalogChangeTest {
         assertThat(active).extracting(ReadOutputs.CodeRow::code).contains("QUOTED", "TEMPLATE");
         assertThat(category.description()).contains(active.stream().map(CodeListing::line).toList()
                 .toArray(new String[0]));
-        assertThat(category.description()).contains("QUOTED 따옴표 \"quoted\" (say \"hi\"): line one\nline "
-                + "two / back\\slash");
-        assertThat(category.description()).contains("TEMPLATE @CODES:ISSUE_CATEGORY@ (@CODES:ISSUE_SEVERITY@): "
-                + "@CODES:ISSUE_CATEGORY@ / @CODES:ISSUE_CATEGORY@");
+        assertThat(category.description()).contains("QUOTED (say \"hi\"\nline\\two)");
+        assertThat(category.description()).contains("TEMPLATE (@CODES:ISSUE_SEVERITY@)");
         assertThat(severity.allowed()).doesNotContain("UNRATED");
         assertThat(severity.description()).doesNotContain("UNRATED");
     }

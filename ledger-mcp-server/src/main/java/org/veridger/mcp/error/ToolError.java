@@ -12,22 +12,23 @@ import java.util.Map;
  * context. {@code details} is the context of the failure (for example the valid codes); {@code issues} lists what
  * is wrong with each argument when the call was refused as invalid.
  */
-@JsonInclude(JsonInclude.Include.ALWAYS)
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ToolError(@JsonProperty("code") String code, @JsonProperty("message") String message,
-        @JsonProperty("details") Map<String, List<String>> details, @JsonProperty("issues") List<Issue> issues) {
+        @JsonProperty("details") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> details,
+        @JsonProperty("issues") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Issue> issues) {
 
     public ToolError {
-        details = Map.copyOf(details);
-        issues = List.copyOf(issues);
+        details = details == null ? Map.of() : Map.copyOf(details);
+        issues = issues == null ? List.of() : List.copyOf(issues);
     }
 
     /** One thing wrong with an argument: where, why (in English) and the allowed values when the set is closed. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Issue(@JsonProperty("path") String path, @JsonProperty("reason") String reason,
-            @JsonProperty("allowed") List<String> allowed) {
+            @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> allowed) {
 
         public Issue {
-            allowed = List.copyOf(allowed);
+            allowed = allowed == null ? List.of() : List.copyOf(allowed);
         }
     }
 }

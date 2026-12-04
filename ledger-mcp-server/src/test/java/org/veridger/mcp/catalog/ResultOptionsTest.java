@@ -224,6 +224,27 @@ class ResultOptionsTest {
         // Selecting text when totalBytes is absent does NOT add byte-window fields
         Map<String, Object> plainTextPayload = Map.of("id", "N-1", "text", "plain");
         assertThat(textOption.fields().project(plainTextPayload, mapper)).isEqualTo(Map.of("text", "plain"));
+
+        // Attachment transfer plans preserve transferUrl even when fields narrows the response
+        SchemaDocument transferSchema = SchemaDocument.copyOf(Map.of("type", "object", "properties", Map.of(
+                "attachmentId", Map.of("type", "string"),
+                "downloadTicket", Map.of("type", "string"),
+                "files", Map.of("type", "array"),
+                "transferUrl", Map.of("type", "string"))));
+        ResultOptions ticketOnly = ResultOptions.parse(Map.of("fields", List.of("downloadTicket")), transferSchema);
+        Map<String, Object> downloadPlan = Map.of("downloadTicket", "tok", "transferUrl", "https://ledger.example");
+        assertThat(ticketOnly.fields().project(downloadPlan, mapper))
+                .isEqualTo(Map.of("downloadTicket", "tok", "transferUrl", "https://ledger.example"));
+
+        ResultOptions idOnlyTransfer = ResultOptions.parse(Map.of("fields", List.of("attachmentId")), transferSchema);
+        Map<String, Object> uploadPlan = Map.of("attachmentId", "att-1", "files", List.of(),
+                "transferUrl", "https://ledger.example");
+        assertThat(idOnlyTransfer.fields().project(uploadPlan, mapper))
+                .isEqualTo(Map.of("attachmentId", "att-1", "transferUrl", "https://ledger.example"));
+
+        // Non-transfer payload with transferUrl does not force transferUrl preservation
+        Map<String, Object> unrelated = Map.of("attachmentId", "att-1", "transferUrl", "https://ledger.example");
+        assertThat(idOnlyTransfer.fields().project(unrelated, mapper)).isEqualTo(Map.of("attachmentId", "att-1"));
     }
 
     @Test
