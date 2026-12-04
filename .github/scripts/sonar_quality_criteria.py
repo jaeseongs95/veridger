@@ -126,16 +126,22 @@ def hotspots_to_review(sonar, branch):
 
 
 def token_file(path):
-    """The one token held by the file, read without ever printing what it holds."""
+    """The token on the first line of the file, the line the Gradle property sonar.token-file reads, never printed."""
     file = Path(path)
+    too_large = CriteriaError(f"The SonarQube token file must be a regular file of at most {MAX_TOKEN_FILE_BYTES} bytes.")
     try:
-        if not file.is_file() or file.stat().st_size > MAX_TOKEN_FILE_BYTES:
-            raise CriteriaError(f"The SonarQube token file must be a regular file of at most {MAX_TOKEN_FILE_BYTES} bytes.")
-        token = file.read_text(encoding="utf-8").strip()
+        if not file.is_file():
+            raise too_large
+        with file.open("rb") as stream:
+            data = stream.read(MAX_TOKEN_FILE_BYTES + 1)
+        if len(data) > MAX_TOKEN_FILE_BYTES:
+            raise too_large
+        lines = data.decode("utf-8-sig").splitlines()
     except (OSError, ValueError):
         raise CriteriaError("The SonarQube token file cannot be read.") from None
+    token = lines[0].strip() if lines else ""
     if not token or any(character.isspace() for character in token):
-        raise CriteriaError("The SonarQube token file does not hold one token.")
+        raise CriteriaError("The SonarQube token file does not hold one token on its first line.")
     return token
 
 

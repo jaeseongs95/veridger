@@ -96,7 +96,8 @@ one exception is new code with nothing to measure: the new code coverage passes 
 exactly 0 new lines to cover (`new_lines_to_cover`), and the new code duplication when it reports exactly 0 new lines
 (`new_lines`). A failed check stops the run before the README badges are refreshed. The same check follows the development analysis on a local
 machine (`--project veridger --report-task build/sonar/report-task.txt`); it reads the token from `SONAR_TOKEN`, or from the
-file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it.
+file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the
+Gradle property, it takes the token from the first line of the file.
 
 1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
