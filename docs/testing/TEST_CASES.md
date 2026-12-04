@@ -3299,3 +3299,12 @@ Every file of `docs/release-notes/` (the first release to the one that is being 
 | ID | Level | Given | When | Then | Source | DBMS |
 |---|---|---|---|---|---|---|
 | T0060-01 | SERVICE | history entries across all 11 entity types, long deliverable keys exceeding `HistoryEntry.MAX_ENTITY_ID_LENGTH`, and legacy rows with `owner_key = NULL` across two projects with attached versions (`HistoryOwnerKeyTest`) | `HistoryService.pageMeta(page)` on populated `owner_key` rows and on `owner_key = NULL` rows | resolves identical owning project IDs and version names for every row via bounded page-scoped queries and returns `PageMeta.EMPTY` for an empty page | T-0060 | yes |
+
+## 55. ASH: ending the own session when a passkey is closed (I-0173)
+
+Closing a passkey on the Passkeys page ends every admin session that signed in with a passkey. When the session that closes it is one of them, the response itself ends it, as the revocation of the own session on `/sessions` does (`AdminSessionWebTest`).
+
+| ID | Level | Given | When | Then | Source | DBMS |
+|---|---|---|---|---|---|---|
+| I0173-01 | WEB | a second live passkey, a browser signed in with the owner's passkey (its session family and its `LEDGER_ADMIN_AUTH` cookie) | post `/passkeys/revoke` for the second passkey | the answer redirects to `/login?logout`, expires `LEDGER_ADMIN_SESSION` and `LEDGER_ADMIN_AUTH` (`Max-Age=0`, with the attributes of the issued cookie), invalidates the server session and writes no flash; the passkey and the session family are closed, and the old cookie in a new browser is sent to `/login` | I-0173 | yes |
+| I0173-02 | WEB | a second live passkey, a passkey session and a signed-in browser whose session family signed in with the admin token | post `/passkeys/revoke` from the token session | the answer redirects to `/passkeys` with the flash `flash.passkeyRevoked`, expires no cookie, the token session stays valid and opens `/passkeys`; the passkey session family is closed | I-0173 | yes |

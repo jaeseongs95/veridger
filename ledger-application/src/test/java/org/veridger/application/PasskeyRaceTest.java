@@ -100,8 +100,8 @@ class PasskeyRaceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 2);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.get(0), WEB),
-                () -> service.revoke(keys.get(1), WEB));
+        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.get(0), null, WEB),
+                () -> service.revoke(keys.get(1), null, WEB));
 
         assertThat(service.live()).as("the last live passkey is never closed").hasSize(1);
         assertThat(ended).filteredOn(failure -> failure == null).hasSize(1);
@@ -115,8 +115,8 @@ class PasskeyRaceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 3);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.get(0), WEB),
-                () -> service.revoke(keys.get(0), WEB));
+        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.get(0), null, WEB),
+                () -> service.revoke(keys.get(0), null, WEB));
 
         assertThat(service.live()).hasSize(2);
         assertThat(ended).filteredOn(failure -> failure == null).hasSize(1);

@@ -86,7 +86,10 @@ the service account of the installation and never as root.
   page shows: the server checks it where the credential is stored, so two registrations at the same moment still leave one live
   passkey, and a refusal writes no row, not even an audit row. The Passkeys page shows a note instead of the Register button. To
   replace the passkey (or after losing it) run `passkey-code --remove-existing`: it closes every live passkey first and then
-  issues the code; without the flag no passkey is touched. The last live passkey is never closed on the Passkeys page. An
+  issues the code; without the flag no passkey is touched. The last live passkey is never closed on the Passkeys page. Closing a
+  passkey there ends every admin session that signed in with a passkey; when the session that closes it is one of them, the same
+  response ends it (the server session is invalidated and both session cookies expire) and the browser returns to the sign-in page,
+  while a session that signed in with the admin token or OpenID Connect stays signed in. An
   installation that already holds several live passkeys keeps them: nothing is closed automatically, every one still signs in, and
   only a new registration is refused until the passkeys are closed down to none with `--remove-existing`. The rule holds
   whichever `ledger.admin.sign-in` is chosen. Each code and each reset is recorded in the audit trail of the owner. The passkey is bound to the host name

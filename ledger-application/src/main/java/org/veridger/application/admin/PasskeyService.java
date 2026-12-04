@@ -189,12 +189,16 @@ public class PasskeyService {
 
     /**
      * Closes a live passkey by a revocation row. The last live passkey is never closed here (the owner could lock himself out
-     * of the approval of every change): reset the passkeys from the shell instead.
+     * of the approval of every change): reset the passkeys from the shell instead. Closing a passkey ends every live admin
+     * session that signed in with a passkey, so it answers whether the session of the caller is one of them: the caller then
+     * has to end its own server session and cookies in the same response, as a sign-out does.
      *
+     * @param currentFamilyId the session family of the caller's admin session (none for a session without one)
+     * @return whether the caller's session family is closed after this change
      * @throws LookupException NOT_FOUND when no live passkey has this id
      * @throws AdminException PASSKEY_LAST_KEY
      */
-    public void revoke(String credentialId, OwnerIdentity actor) {
+    public boolean revoke(String credentialId, String currentFamilyId, OwnerIdentity actor) {
         // the fingerprint and the label of a credential never change (the history is append-only), so the audit row can be
         // written first, as the write that takes the row of the audit counter and serializes the owner's operations on the
         // passkeys; a refusal below rolls it back with the rest of the transaction
@@ -209,6 +213,8 @@ public class PasskeyService {
         Instant now = clock.instant();
         passkeys.revoke(credentialId, actor.value(), now);
         adminSessions.revokeLiveByMethod("PASSKEY", now, actor.value(), "PASSKEY_CHANGED");
+        return currentFamilyId != null && !currentFamilyId.isBlank() && adminSessions.findFamily(currentFamilyId)
+                .map(family -> family.revokedAt() != null).orElse(false);
     }
 
     /** The live passkey with this id. */

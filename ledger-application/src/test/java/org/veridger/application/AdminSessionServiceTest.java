@@ -202,8 +202,8 @@ class AdminSessionServiceTest {
         assertThat(service.verifyAndTouch(logoutSess.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
 
-        // Revoking one passkey immediately revokes PASSKEY admin sessions
-        passkeys.revoke(id1, OWNER);
+        // Revoking one passkey immediately revokes PASSKEY admin sessions; a caller on a TOKEN session keeps it
+        assertThat(passkeys.revoke(id1, tokenSess.familyId(), OWNER)).isFalse();
         assertThat(service.verifyAndTouch(passkeySess.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
         assertThat(service.verifyAndTouch(tokenSess.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);

@@ -175,9 +175,9 @@ class PasskeyServiceTest {
         NewPasskey two = passkey("two");
         service.save(one, WEB);
 
-        Expect.failure(() -> service.revoke(one.credentialId(), WEB), AdminCode.PASSKEY_LAST_KEY);
+        Expect.failure(() -> service.revoke(one.credentialId(), null, WEB), AdminCode.PASSKEY_LAST_KEY);
         LegacyPasskeys.insert(s, two);
-        service.revoke(one.credentialId(), WEB);
+        service.revoke(one.credentialId(), null, WEB);
 
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(two.credentialId()));
@@ -188,8 +188,8 @@ class PasskeyServiceTest {
                 .param("id", one.credentialId()).query(Integer.class).single()).as("the credential row stays").isEqualTo(1);
         assertThat(audit(s, "PASSKEY_REVOKED")).first().isEqualTo(WEB.value() + " "
                 + PasskeyService.fingerprint(one.publicKey()) + " label=one");
-        Expect.failure(() -> service.revoke(one.credentialId(), WEB), LookupCode.NOT_FOUND);
-        Expect.failure(() -> service.revoke("unknown", WEB), LookupCode.NOT_FOUND);
+        Expect.failure(() -> service.revoke(one.credentialId(), null, WEB), LookupCode.NOT_FOUND);
+        Expect.failure(() -> service.revoke("unknown", null, WEB), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -332,7 +332,7 @@ class PasskeyServiceTest {
         Expect.failure(() -> service.save(passkey("third"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
         assertThat(service.live()).as("a refusal closes nothing").hasSize(2);
 
-        service.revoke(one.credentialId(), WEB);
+        service.revoke(one.credentialId(), null, WEB);
         Expect.failure(() -> service.save(passkey("fourth"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(two.credentialId()));

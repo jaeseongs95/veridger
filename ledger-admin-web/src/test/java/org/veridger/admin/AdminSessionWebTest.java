@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.veridger.admin.session.AdminSessionCookies;
+import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -35,6 +36,12 @@ import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.AdminSessionService;
+import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.application.admin.AdminSessionService.VerifyStatus;
+import org.veridger.application.admin.PasskeyService;
+import org.veridger.database.repository.PasskeyRepository;
+import org.veridger.domain.model.OwnerPasskey;
+import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.SoftwarePasskey;
@@ -65,6 +72,12 @@ class AdminSessionWebTest {
 
     @Autowired
     private EnrolmentCodes enrolmentCodes;
+
+    @Autowired
+    private PasskeyService passkeys;
+
+    @Autowired
+    private PasskeyRepository passkeyRows;
 
     @AfterEach
     void restoreDefaultPolicy() {
@@ -396,6 +409,95 @@ class AdminSessionWebTest {
         expiredCookieBrowser.perform(withUa(expiredCookieBrowser.get("/login"), CHROME_WIN)
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionE.authToken())))
                 .andExpect(status().isOk()).andExpect(header().string("Content-Type", containsString("text/html")));
+    }
+
+    @Test
+    @DisplayName("I0173-01: closing a passkey from a session that signed in with a passkey ends that session in the same response: the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout, and neither the old session nor the old cookie opens a page")
+    void passkeyRevokeFromAPasskeySessionEndsItInTheResponse() throws Exception {
+        SoftwarePasskey extra = liveExtraPasskey("i0173-self");
+        SignedInState signedIn = signInWithPasskey(CHROME_WIN);
+        Browser browser = signedIn.browser();
+        String familyId = (String) browser.session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        assertThat(familyId).isNotBlank();
+        String csrf = csrfOf(browser, "/passkeys", CHROME_WIN);
+
+        MvcResult closed = browser.perform(withUa(browser.form("/passkeys/revoke",
+                Form.of("credentialId", extra.credentialId()), csrf), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")))
+                .andReturn();
+
+        List<String> setCookies = closed.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+        String expiredSession = cookieLine(setCookies, "LEDGER_ADMIN_SESSION");
+        String expiredAuth = cookieLine(setCookies, AdminSessionCookies.COOKIE_NAME);
+        assertThat(expiredSession).contains("Max-Age=0");
+        assertThat(expiredAuth).contains("Max-Age=0");
+        assertThat(attributes(expiredAuth)).as("the expired auth cookie has the attributes of the issued one")
+                .isEqualTo(attributes(signedIn.setCookieHeader()));
+        assertThat(attributes(expiredSession)).as("the expired session cookie has the same attributes")
+                .isEqualTo(attributes(signedIn.setCookieHeader()));
+        assertThat(browser.session().isInvalid()).isTrue();
+        assertThat((java.util.Map<String, Object>) closed.getFlashMap())
+                .as("no flash is written into the ended session").isEmpty();
+        assertThat(passkeys.findLive(extra.credentialId())).isEmpty();
+        assertThat(sessionService.verifyAndTouch(familyId, ClientFingerprint.classifyUserAgent(CHROME_WIN)).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        Browser replay = new Browser(mvc);
+        replay.perform(withUa(replay.get("/passkeys"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    @Test
+    @DisplayName("I0173-02: closing a passkey from a session that signed in otherwise (a TOKEN session family) keeps that session: the answer goes back to /passkeys with the flash, expires no cookie, and the session still opens pages, while the passkey sessions are closed")
+    void passkeyRevokeFromAnotherSignInKeepsTheSession() throws Exception {
+        SoftwarePasskey extra = liveExtraPasskey("i0173-other");
+        SignedInState passkeySession = signInWithPasskey(CHROME_WIN);
+        String passkeyFamily = (String) passkeySession.browser().session()
+                .getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        IssuedSession tokenFamily = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN",
+                null);
+        Browser tokenBrowser = Browser.signedIn(mvc);
+        tokenBrowser.session().setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, tokenFamily.familyId());
+
+        MvcResult closed = tokenBrowser.perform(tokenBrowser.form("/passkeys/revoke",
+                Form.of("credentialId", extra.credentialId()), tokenBrowser.csrfOf("/passkeys")))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/passkeys")))
+                .andReturn();
+
+        assertThat(closed.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).noneMatch(line -> line.contains("Max-Age=0"));
+        assertThat((java.util.Map<String, Object>) closed.getFlashMap())
+                .containsEntry("flashKey", "flash.passkeyRevoked");
+        assertThat(tokenBrowser.session().isInvalid()).isFalse();
+        tokenBrowser.perform(tokenBrowser.get("/passkeys")).andExpect(status().isOk());
+        assertThat(sessionService.verifyAndTouch(passkeyFamily, ClientFingerprint.classifyUserAgent(CHROME_WIN))
+                .status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+    }
+
+    /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */
+    private SoftwarePasskey liveExtraPasskey(String label) {
+        SoftwarePasskey key = new SoftwarePasskey();
+        PasskeyUser owner = passkeys.owner().orElseThrow();
+        passkeyRows.insert(new OwnerPasskey(key.credentialId(), owner.userId(), key.publicKey(), 0, 1, 0, 0, "",
+                key.attestationObject(TestPasskeys.RP_ID), label, PasskeyService.fingerprint(key.publicKey()),
+                "legacy", clock.instant()));
+        return key;
+    }
+
+    private static String cookieLine(List<String> setCookies, String name) {
+        return setCookies.stream().filter(line -> line.startsWith(name + "=")).findFirst()
+                .orElseThrow(() -> new AssertionError("no Set-Cookie for " + name + ": " + setCookies));
+    }
+
+    /** The attributes of a Set-Cookie line other than its value and its lifetime (Path, HttpOnly, Secure, SameSite). */
+    private static java.util.Set<String> attributes(String setCookie) {
+        return java.util.Arrays.stream(setCookie.split(";")).skip(1).map(String::strip)
+                .filter(part -> !part.startsWith("Max-Age=") && !part.startsWith("Expires="))
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     private record SignedInState(Browser browser, String authToken, String setCookieHeader) {
