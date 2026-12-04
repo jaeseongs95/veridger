@@ -2,21 +2,23 @@
 
 package org.veridger.application.admin;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -26,6 +28,7 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.EntityId;
@@ -42,9 +45,20 @@ import org.veridger.domain.value.TextRule;
 @Transactional
 public class MilestoneService {
 
+    /**
+     * Maximum number of milestones accepted in a single bulk status transition. Sized so even worst-case 200-character
+     * UTF-8 URL-encoded composite milestone IDs remain safely below the default 64 KB HTTP request body limit.
+     */
+    public static final int MAX_BULK_STATUS = 50;
+
+    private static final int MAX_MILESTONE_ID_LENGTH = 200;
+    private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
+
     public record Milestone(String id, String name, String description, MilestoneStatus status) {}
 
     public record MilestoneItems(Milestone milestone, List<MilestoneRepository.Item> items, String next) {}
+
+    public record BulkStatusResult(MilestoneStatus status, List<String> changed, int unchangedCount) {}
 
     public record ItemForm(String operationKey, String id, String title, String category, String severity,
             String symptom, String rootCause, String summary, String acceptanceCriteria, String purpose,
@@ -66,15 +80,15 @@ public class MilestoneService {
 
     public record Outcome(String id, String name, boolean created, List<ItemRef> linked, List<ItemRef> unlinked) {}
 
-    private final ProjectRepository projects;
+    private final ProjectPinner projectPinner;
     private final MilestoneRepository milestones;
     private final EntityLookupRepository lookup;
     private final SaveService saves;
     private final OwnerAuditWriter audit;
 
-    public MilestoneService(ProjectRepository projects, MilestoneRepository milestones,
+    public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
             EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit) {
-        this.projects = projects;
+        this.projectPinner = projectPinner;
         this.milestones = milestones;
         this.lookup = lookup;
         this.saves = saves;
@@ -119,7 +133,7 @@ public class MilestoneService {
     public void changeItemLink(String rawProject, String milestoneId, HistoryEntity kind, String id, boolean attach) {
         requireLinkableKind(kind);
         ProjectId project = ProjectId.of(rawProject);
-        lockProject(project);
+        projectPinner.pin(project);
         var milestone = requireMilestoneId(project, milestoneId);
         if (attach) {
             requireActiveForWork(milestone);
@@ -148,7 +162,7 @@ public class MilestoneService {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of(kind.token(), rawItemId)));
         ProjectId project = ProjectId.of(item.row().projectId());
         String name = TextRule.MILESTONE_NAME.required(rawName);
-        lockProject(project);
+        projectPinner.pin(project);
         var milestone = requireMilestone(project, name);
         if (attach) {
             requireActiveForWork(milestone);
@@ -175,7 +189,7 @@ public class MilestoneService {
         ProjectId project = ProjectId.of(rawProject);
         String name = TextRule.MILESTONE_NAME.required(rawName);
         String description = TextRule.MILESTONE_DESCRIPTION.optional(rawDescription);
-        lockProject(project);
+        projectPinner.pin(project);
         requireAvailableName(project, name);
         milestones.insert(project.value(), UUID.randomUUID().toString(), name, description);
     }
@@ -185,7 +199,7 @@ public class MilestoneService {
         String originalName = TextRule.MILESTONE_NAME.required(rawOriginalName);
         String name = TextRule.MILESTONE_NAME.required(rawName);
         String description = TextRule.MILESTONE_DESCRIPTION.optional(rawDescription);
-        lockProject(project);
+        projectPinner.pin(project);
         String milestoneId = requireMilestone(project, originalName).id();
         if (!Objects.equals(name, originalName)) {
             requireAvailableName(project, name);
@@ -193,25 +207,67 @@ public class MilestoneService {
         milestones.update(project.value(), milestoneId, name, description);
     }
 
-    /** Transitions milestone lifecycle status ({@code ACTIVE}, {@code CLOSED}, {@code ARCHIVED}) with owner audit. */
-    public boolean changeStatus(String rawProject, String idOrName, MilestoneStatus target, OwnerIdentity actor) {
+    /**
+     * Transitions a single milestone's lifecycle status ({@code ACTIVE}, {@code CLOSED}, {@code ARCHIVED}) by canonical
+     * {@code milestoneId}, enforcing the readiness guard unless {@code force} is {@code true} or {@code target} is
+     * {@code ACTIVE}.
+     */
+    public boolean changeStatus(String rawProject, String milestoneId, MilestoneStatus target, boolean force,
+            OwnerIdentity actor) {
+        String canonicalId = validateMilestoneId("milestone_id", milestoneId);
+        return !changeStatuses(rawProject, List.of(canonicalId), target, force, actor).changed().isEmpty();
+    }
+
+    /**
+     * Atomically transitions up to {@value #MAX_BULK_STATUS} milestones in one project under a single Tier-1 project
+     * pin, recording one {@code owner_audit} row per milestone whose status actually changed.
+     *
+     * <p>The readiness check under the Tier-1 project lock is an operational guardrail for owner lifecycle transitions;
+     * concurrent issue, specification, or task state transitions do not take the Tier-1 project lock.
+     */
+    public BulkStatusResult changeStatuses(String rawProject, List<String> rawIds, MilestoneStatus target,
+            boolean force, OwnerIdentity actor) {
         Objects.requireNonNull(target);
         Objects.requireNonNull(actor);
         ProjectId project = ProjectId.of(rawProject);
-        lockProject(project);
-        var current = milestones.findById(project.value(), idOrName)
-                .or(() -> milestones.find(project.value(), TextRule.MILESTONE_NAME.required(idOrName)))
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", idOrName)));
-        if (!milestones.updateStatus(project.value(), current.id(), target)) {
-            return false;
+        if (rawIds == null || rawIds.isEmpty() || rawIds.size() > MAX_BULK_STATUS) {
+            throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
+                    String.valueOf(MAX_BULK_STATUS));
         }
-        OwnerAction action = switch (target) {
-            case CLOSED -> OwnerAction.MILESTONE_CLOSED;
-            case ARCHIVED -> OwnerAction.MILESTONE_ARCHIVED;
-            case ACTIVE -> OwnerAction.MILESTONE_RESTORED;
-        };
-        audit.record(actor, action, project.value(), current.name());
-        return true;
+        Set<String> deduped = new LinkedHashSet<>(rawIds.size());
+        for (String rawId : rawIds) {
+            deduped.add(validateMilestoneId("milestone_ids", rawId));
+        }
+        List<String> sortedIds = deduped.stream().sorted().toList();
+        projectPinner.pin(project);
+        List<MilestoneRepository.Stored> resolved = new ArrayList<>(sortedIds.size());
+        for (String id : sortedIds) {
+            resolved.add(requireMilestoneId(project, id));
+        }
+        List<MilestoneRepository.Stored> toChange = resolved.stream()
+                .filter(milestone -> milestone.status() != target).toList();
+        int unchangedCount = resolved.size() - toChange.size();
+        if (toChange.isEmpty()) {
+            return new BulkStatusResult(target, List.of(), unchangedCount);
+        }
+        if (target != MilestoneStatus.ACTIVE && !force) {
+            requireAllReady(project, target, toChange);
+        }
+        List<String> changedNames = new ArrayList<>(toChange.size());
+        for (var milestone : toChange) {
+            if (milestones.updateStatus(project.value(), milestone.id(), target)) {
+                changedNames.add(milestone.name());
+            }
+        }
+        if (!changedNames.isEmpty()) {
+            OwnerAction action = switch (target) {
+                case CLOSED -> OwnerAction.MILESTONE_CLOSED;
+                case ARCHIVED -> OwnerAction.MILESTONE_ARCHIVED;
+                case ACTIVE -> OwnerAction.MILESTONE_RESTORED;
+            };
+            audit.recordAll(actor, action, project.value(), changedNames);
+        }
+        return new BulkStatusResult(target, List.copyOf(changedNames), resolved.size() - changedNames.size());
     }
 
     /** The author batch pins and authorizes this project before invoking the shared milestone mutation. */
@@ -267,12 +323,49 @@ public class MilestoneService {
         });
     }
 
-    private void lockProject(ProjectId id) {
-        var project = projects.findById(id).filter(row -> Objects.equals(row.id(), id))
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        if (!projects.pinVersion(id, project.version())) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+    private void requireAllReady(ProjectId project, MilestoneStatus target,
+            List<MilestoneRepository.Stored> candidates) {
+        Map<String, MilestoneRepository.Readiness> readinessById = milestones.readiness(project.value(), true).stream()
+                .collect(Collectors.toMap(MilestoneRepository.Readiness::id, Function.identity(),
+                        (existing, ignored) -> existing));
+        List<String> blocked = new ArrayList<>();
+        for (var milestone : candidates) {
+            var readiness = readinessById.get(milestone.id());
+            MilestoneReadinessState state = readiness == null ? MilestoneReadinessState.EMPTY
+                    : readiness.readinessState();
+            if (state != MilestoneReadinessState.READY_TO_CLOSE) {
+                blocked.add(milestone.name() + " (" + state.name() + ")");
+            }
         }
+        if (!blocked.isEmpty()) {
+            throw new TransitionException(TransitionCode.MILESTONE_NOT_READY,
+                    List.of(target.name(), String.valueOf(blocked.size()), summarizeBlocked(blocked)));
+        }
+    }
+
+    private static String summarizeBlocked(List<String> blocked) {
+        if (blocked.size() <= MAX_BLOCKED_SUMMARY_ITEMS) {
+            return String.join(", ", blocked);
+        }
+        String head = String.join(", ", blocked.subList(0, MAX_BLOCKED_SUMMARY_ITEMS));
+        return head + " +" + (blocked.size() - MAX_BLOCKED_SUMMARY_ITEMS) + " more";
+    }
+
+    private static String validateMilestoneId(String field, String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw ValidationException.invalid(field, ValidationReason.REQUIRED);
+        }
+        if (raw.length() > MAX_MILESTONE_ID_LENGTH) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    String.valueOf(MAX_MILESTONE_ID_LENGTH));
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            if (Character.isISOControl(raw.charAt(i))) {
+                throw ValidationException.invalid(field, ValidationReason.MUST_MATCH,
+                        "printable characters without control characters");
+            }
+        }
+        return raw;
     }
 
     private void requireAvailableName(ProjectId project, String name) {

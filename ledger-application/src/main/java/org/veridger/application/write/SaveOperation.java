@@ -548,6 +548,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                     pinProjectsInOrder(ctx, currentHint, f.projectId().orNull());
                 }
                 ProjectId currentProject = ctx.pinCriterion(rows, criterionId);
+                if (ctx.isBatched()) {
+                    ctx.pinProject(rows, currentProject);
+                    if (f.projectId().orNull() != null) {
+                        ctx.pinProject(rows, f.projectId().orNull());
+                    }
+                }
                 ctx.authorize(gate,
                         moveTargets(currentProject, f.projectId().orNull(), HistoryEntity.CRITERION.updateScope()));
                 if (!ctx.isBatched() && !Objects.equals(currentProject, currentHint)) {

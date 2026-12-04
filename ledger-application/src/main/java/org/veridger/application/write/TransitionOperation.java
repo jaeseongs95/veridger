@@ -28,6 +28,8 @@ import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -525,7 +527,17 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private TransitionResult criterion(WriteContext ctx, CriterionId id, long expected, CriterionState to,
             Evidence evidence, String attachment) {
+        ProjectId projectHint = rows.criterion(id).projectId();
+        if (!ctx.isBatched()) {
+            ctx.pinProject(rows, projectHint);
+        }
         ProjectId pinnedProject = ctx.pinCriterion(rows, id);
+        if (ctx.isBatched()) {
+            ctx.pinProject(rows, pinnedProject);
+        } else if (!Objects.equals(pinnedProject, projectHint)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                    List.of(HistoryEntity.CRITERION.token(), id.value()));
+        }
         Criterion row = rows.criterion(id);
         List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.CRITERION, id.value());
         Optional<String> reported = reportedBy(ctx, HistoryEntity.CRITERION, id.value(), row.state(), to, entries);

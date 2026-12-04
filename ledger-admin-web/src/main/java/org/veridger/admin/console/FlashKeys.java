@@ -2,9 +2,14 @@
 
 package org.veridger.admin.console;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.attachment.AttachmentLocations.Change;
+import org.veridger.domain.rule.MilestoneStatus;
 
 /**
  * The message a page of the console shows after an operation, chosen from what the operation answered. The choice is of
@@ -13,7 +18,55 @@ import org.veridger.application.attachment.AttachmentLocations.Change;
  */
 final class FlashKeys {
 
+    record FlashMessage(String key, List<Object> args) {
+        static FlashMessage of(String key) {
+            return new FlashMessage(key, List.of());
+        }
+    }
+
     private FlashKeys() {
+    }
+
+    static void apply(RedirectAttributes flash, FlashMessage message) {
+        flash.addFlashAttribute("flashKey", message.key());
+        if (!message.args().isEmpty()) {
+            flash.addFlashAttribute("flashArgs", message.args().toArray());
+        }
+    }
+
+    static FlashMessage milestoneStatus(BulkStatusResult result) {
+        int changed = result.changed().size();
+        if (changed == 0) {
+            return FlashMessage.of("milestones.statusUnchanged");
+        }
+        if (result.unchangedCount() > 0) {
+            return new FlashMessage("milestones.bulkStatusPartial." + result.status().name(),
+                    List.of(changed, result.unchangedCount()));
+        }
+        if (changed == 1) {
+            return FlashMessage.of("milestones.statusSaved");
+        }
+        return new FlashMessage("milestones.bulkStatusSaved." + result.status().name(), List.of(changed));
+    }
+
+    static String milestoneSingleStatus(boolean changed) {
+        return changed ? "milestones.statusSaved" : "milestones.statusUnchanged";
+    }
+
+    static String milestoneTab(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return MilestoneStatus.ACTIVE.name();
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if ("ALL".equals(upper)) {
+            return "ALL";
+        }
+        for (MilestoneStatus value : MilestoneStatus.values()) {
+            if (Objects.equals(value.name(), upper)) {
+                return value.name();
+            }
+        }
+        return MilestoneStatus.ACTIVE.name();
     }
 
     /** What a synchronization of the scopes of a session did: nothing, or something. */

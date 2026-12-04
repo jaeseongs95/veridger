@@ -157,7 +157,8 @@
 
   <div class="global-alerts">
     <p th:if="${@ui.setup() and active != 'login'}" class="alert alert-warning notice" role="status" th:text="#{setup.notice}">Setup mode.</p>
-    <p th:if="${flashKey != null}" class="alert alert-success" role="status" th:text="#{${flashKey}}">Saved.</p>
+    <p th:if="${flashKey != null}" class="alert alert-success" role="status"
+       th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
     <div th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
@@ -183,6 +184,70 @@
   <script th:src="@{/js/admin-ui.js}" defer></script>
   <script th:src="@{/js/admin-navigation.js}" defer></script>
 </th:block>
+
+<dialog th:fragment="milestoneLifecycleModal(bulkAction, singleAction, project, tab, kind)"
+        id="modal-milestone-lifecycle" class="modal-dialog" aria-labelledby="modal-milestone-lifecycle-title"
+        th:attr="data-bulk-action=${bulkAction},data-single-action=${singleAction},
+                 data-title-closed=#{milestones.modal.title.CLOSED},
+                 data-title-archived=#{milestones.modal.title.ARCHIVED},
+                 data-title-active=#{milestones.modal.title.ACTIVE},
+                 data-subtitle-closed=#{milestones.modal.subtitle.CLOSED('{0}')},
+                 data-subtitle-archived=#{milestones.modal.subtitle.ARCHIVED('{0}')},
+                 data-subtitle-active=#{milestones.modal.subtitle.ACTIVE('{0}')},
+                 data-group-ready=#{milestones.modal.group.READY_TO_CLOSE('{0}')},
+                 data-group-empty=#{milestones.modal.group.EMPTY('{0}')},
+                 data-group-blocked=#{milestones.modal.group.BLOCKED('{0}')},
+                 data-submit-closed=#{milestones.modal.submit.CLOSED},
+                 data-submit-archived=#{milestones.modal.submit.ARCHIVED},
+                 data-submit-active=#{milestones.modal.submit.ACTIVE}">
+  <div class="modal-header">
+    <div class="modal-title-group">
+      <h2 id="modal-milestone-lifecycle-title" data-ms-modal-title th:text="#{milestones.modal.title.CLOSED}">Confirm closing milestones</h2>
+      <p class="hint" data-ms-modal-subtitle></p>
+    </div>
+    <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12"></path>
+      </svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <p class="alert alert-warning" role="status" data-ms-archive-warning hidden
+       th:text="#{milestones.modal.archiveHidesCriteria}">Warning: archiving hides unverified or not-met release criteria.</p>
+    <p class="alert alert-warning" role="status" data-ms-force-notice hidden
+       th:text="#{milestones.modal.forceNotice}">Empty or blocked milestones are included.</p>
+    <div class="milestone-modal-groups">
+      <section class="milestone-modal-group" data-ms-group="READY_TO_CLOSE" hidden>
+        <h3 data-ms-group-title>Ready to close</h3>
+        <ul class="milestone-modal-list" data-ms-group-list></ul>
+      </section>
+      <section class="milestone-modal-group" data-ms-group="EMPTY" hidden>
+        <h3 data-ms-group-title>Empty</h3>
+        <ul class="milestone-modal-list" data-ms-group-list></ul>
+      </section>
+      <section class="milestone-modal-group" data-ms-group="BLOCKED" hidden>
+        <h3 data-ms-group-title>Blocked</h3>
+        <ul class="milestone-modal-list" data-ms-group-list></ul>
+      </section>
+    </div>
+    <form id="milestone-lifecycle-modal-form" method="post" th:action="${bulkAction}" class="form-wide"
+          data-spa-preserve-scroll>
+      <input type="hidden" name="project" th:value="${project}">
+      <input th:if="${tab != null}" type="hidden" name="tab" th:value="${tab}">
+      <input th:if="${kind != null}" type="hidden" name="kind" th:value="${kind}">
+      <input type="hidden" name="status" value="" data-ms-modal-status>
+      <input type="hidden" name="force" value="false" data-ms-modal-force>
+      <div data-ms-modal-inputs></div>
+      <div class="modal-footer">
+        <span class="muted"></span>
+        <div class="modal-footer-actions">
+          <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+          <button type="submit" data-ms-modal-submit th:text="#{milestones.modal.submit.CLOSED}">Confirm</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <div th:fragment="milestoneFilter(project, selected)" class="filter-field">
   <label for="project-milestone" th:text="#{milestones.column}">Milestone</label>

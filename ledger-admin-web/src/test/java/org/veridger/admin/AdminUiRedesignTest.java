@@ -209,10 +209,17 @@ class AdminUiRedesignTest {
         String otherTarget = seeds.criterion(other, "1", milestone, "OTHER-1");
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/milestones?project=" + project.project());
-        var archive = Form.of("project", project.project(), "name", milestone, "status", "ARCHIVED", "tab", "ACTIVE");
+        String milestoneId = jdbc.sql("SELECT id FROM milestone WHERE project_id = :p AND name = :n")
+                .param("p", project.project()).param("n", milestone).query(String.class).single();
+        var unforcedArchive = Form.of("project", project.project(), "milestoneId", milestoneId, "status", "ARCHIVED",
+                "tab", "ACTIVE");
+        browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
+                .andExpect(status().isConflict());
+        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "status", "ARCHIVED",
+                "force", "true", "tab", "ACTIVE");
         browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
-        browser.perform(browser.form("/milestones/status", archive, csrf))
+        browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
@@ -228,12 +235,14 @@ class AdminUiRedesignTest {
         browser.perform(browser.get("/criteria/detail").param("id", target)).andExpect(status().isOk());
         assertThat(browser.perform(browser.get("/history").param("project", project.project()).param("entityId", target))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target);
-        var restore = Form.of("project", project.project(), "name", milestone, "status", "ACTIVE", "tab", "ARCHIVED");
+        var restore = Form.of("project", project.project(), "milestoneId", milestoneId, "status", "ACTIVE",
+                "tab", "ARCHIVED");
         browser.perform(browser.form("/milestones/status", restore, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ARCHIVED"));
         assertThat(browser.perform(browser.get("/criteria").param("project", project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains(target, remaining);
-        var missing = Form.of("project", project.project(), "name", "missing", "status", "ARCHIVED", "tab", "ACTIVE");
+        var missing = Form.of("project", project.project(), "milestoneId", "missing", "status", "ARCHIVED",
+                "force", "true", "tab", "ACTIVE");
         browser.perform(browser.form("/milestones/status", missing, csrf)).andExpect(status().isNotFound());
     }
 

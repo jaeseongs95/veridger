@@ -68,6 +68,9 @@
     pending?.controller.abort();
     const request = { controller: new AbortController(), write: Boolean(body) };
     pending = request;
+    const preservedScroll = body && form?.hasAttribute("data-spa-preserve-scroll")
+      ? [window.scrollX, window.scrollY]
+      : undefined;
     scrollPositions.set(currentEntry, [window.scrollX, window.scrollY]);
     setBusy(true);
     try {
@@ -105,7 +108,9 @@
         }
       }
       displayed = destination;
-      focusPage(destination, entry === undefined ? undefined : scrollPositions.get(entry));
+      const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
+        : (response.redirected ? preservedScroll : undefined);
+      focusPage(destination, restoreScroll);
     } catch (failure) {
       if (pending !== request || failure.name === "AbortError") { return; }
       if (body) {

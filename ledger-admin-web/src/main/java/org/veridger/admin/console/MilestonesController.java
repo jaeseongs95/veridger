@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,28 +48,40 @@ public class MilestonesController {
     @PostMapping("/milestones")
     String add(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
         screens.add(form.project(), form.name(), form.description(), form, pages.failure(request, "milestones"));
-        return saved(form.project(), "ACTIVE", "milestones.saved", flash);
+        return saved(form.project(), "ACTIVE", FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/edit")
     String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
         screens.update(form.project(), form.originalName(), form.name(), form.description(), form,
                 pages.failure(request, "milestones"));
-        return saved(form.project(), "ALL", "milestones.saved", flash);
+        return saved(form.project(), "ALL", FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/status")
-    String status(@RequestParam String project, @RequestParam String name, @RequestParam String status,
-            @RequestParam(defaultValue = "ACTIVE") String tab, OwnerIdentity owner, HttpServletRequest request,
-            RedirectAttributes flash) {
-        screens.changeStatus(project, name, status, tab, owner, pages.failure(request, "milestones"));
-        return saved(project, tab, "milestones.statusSaved", flash);
+    String status(@RequestParam String project, @RequestParam String milestoneId, @RequestParam String status,
+            @RequestParam(defaultValue = "false") boolean force, @RequestParam(defaultValue = "ACTIVE") String tab,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+        var result = screens.changeStatus(project, milestoneId, status, force, tab, owner,
+                pages.failure(request, "milestones"));
+        return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
     }
 
-    private static String saved(String project, String statusTab, String flashKey, RedirectAttributes flash) {
+    @PostMapping("/milestones/status/bulk")
+    String bulkStatus(@RequestParam String project, @RequestParam MultiValueMap<String, String> params,
+            @RequestParam String status, @RequestParam(defaultValue = "false") boolean force,
+            @RequestParam(defaultValue = "ACTIVE") String tab, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        var result = screens.changeStatuses(project, params.get("milestoneIds"), status, force, tab, owner,
+                pages.failure(request, "milestones"));
+        return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
+    }
+
+    private static String saved(String project, String statusTab, FlashKeys.FlashMessage message,
+            RedirectAttributes flash) {
         flash.addAttribute("project", project);
         flash.addAttribute("status", statusTab);
-        flash.addFlashAttribute("flashKey", flashKey);
+        FlashKeys.apply(flash, message);
         return "redirect:/milestones";
     }
 }

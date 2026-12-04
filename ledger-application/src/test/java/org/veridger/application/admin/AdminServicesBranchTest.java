@@ -53,6 +53,8 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -298,16 +300,15 @@ class AdminServicesBranchTest {
     }
 
     @Test
-    @DisplayName("MilestoneService covers CRUD, lifecycle transitions, paging, pin conflicts, item links, and authorized changes")
+    @DisplayName("MilestoneService covers CRUD, bulk lifecycle guards, paging, pin conflicts, item links, and authorized changes")
     void milestoneServiceBranches() {
-        ProjectRepository projects = mock(ProjectRepository.class);
+        ProjectPinner projectPinner = mock(ProjectPinner.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         SaveService saves = mock(SaveService.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        MilestoneService service = new MilestoneService(projects, milestones, lookup, saves, audit);
+        MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit);
 
-        Project project = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "PRJ", 0L, 0L, 0L, 1, 1L, AuthorId.OWNER);
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
 
         // Read queries: list, namesForItems, readiness, items (truncated, non-truncated, missing)
@@ -337,19 +338,18 @@ class AdminServicesBranchTest {
         MilestoneItems page2 = service.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 1);
         assertThat(page2.next()).isNull();
 
-        // lockProject: missing project and pinVersion returning false -> NOT_FOUND and CONCURRENT_MODIFICATION
-        when(projects.findById(PROJECT)).thenReturn(Optional.empty());
+        // projectPinner failures propagate NOT_FOUND and CONCURRENT_MODIFICATION
+        doThrow(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")))
+                .doThrow(new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", "p1")))
+                .doNothing()
+                .when(projectPinner).pin(PROJECT);
         assertThatThrownBy(() -> service.add("p1", "1.0.0", null))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-
-        when(projects.findById(PROJECT)).thenReturn(Optional.of(project));
-        when(projects.pinVersion(PROJECT, 1L)).thenReturn(false);
         assertThatThrownBy(() -> service.add("p1", "1.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 
         // add, update (same name vs rename conflict vs rename ok)
-        when(projects.pinVersion(PROJECT, 1L)).thenReturn(true);
         when(milestones.find("p1", "1.0.0")).thenReturn(Optional.empty());
         service.add("p1", "1.0.0", "First");
         verify(milestones).insert(eq("p1"), anyString(), eq("1.0.0"), eq("First"));
@@ -370,12 +370,88 @@ class AdminServicesBranchTest {
         service.update("p1", "1.0.0", "1.1.0", "Renamed");
         verify(milestones).update("p1", "mid-1", "1.1.0", "Renamed");
 
-        // Lifecycle transitions: changeStatus
+        // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
+        assertThatThrownBy(() -> service.changeStatuses("p1", null, MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        assertThatThrownBy(() -> service.changeStatuses("p1", List.of(), MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        List<String> overCap = java.util.stream.IntStream.rangeClosed(1, MilestoneService.MAX_BULK_STATUS + 1)
+                .mapToObj(i -> "mid-" + i).toList();
+        assertThatThrownBy(() -> service.changeStatuses("p1", overCap, MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        assertThatThrownBy(() -> service.changeStatus("p1", null, MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        assertThatThrownBy(() -> service.changeStatus("p1", "x".repeat(201), MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        assertThatThrownBy(() -> service.changeStatus("p1", "bad\u0007id", MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        assertThatThrownBy(() -> service.changeStatus("p1", "   ", MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+
+        // Blocked readiness rejects when force=false; summarizes when > 5 blocked
+        List<String> sixIds = List.of("b-1", "b-2", "b-3", "b-4", "b-5", "b-6");
+        for (String id : sixIds) {
+            when(milestones.findById("p1", id))
+                    .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE)));
+        }
+        when(milestones.readiness("p1", true)).thenReturn(List.of());
+        assertThatThrownBy(() -> service.changeStatuses("p1", sixIds, MilestoneStatus.CLOSED, false, OWNER))
+                .isInstanceOfSatisfying(TransitionException.class, e -> {
+                    assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY);
+                    assertThat(e.args().get(2)).contains("+1 more");
+                });
+
+        // Ready milestone transitions without force and records batched owner audit
+        when(milestones.readiness("p1", true)).thenReturn(List.of(new MilestoneRepository.Readiness(
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0)));
         when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
-        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.CLOSED, OWNER)).isTrue();
-        verify(audit).record(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", "1.0.0");
-        when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.ACTIVE)).thenReturn(false);
-        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.ACTIVE, OWNER)).isFalse();
+        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.CLOSED, false, OWNER)).isTrue();
+        verify(audit).recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of("1.0.0"));
+
+        // Conditional update returning false writes no audit row
+        when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.ARCHIVED)).thenReturn(false);
+        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.ARCHIVED, false, OWNER)).isFalse();
+        verify(audit, never()).recordAll(OWNER, OwnerAction.MILESTONE_ARCHIVED, "p1", List.of("1.0.0"));
+
+        // Already ACTIVE -> no-op without calling updateStatus or audit
+        assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.ACTIVE, false, OWNER)).isFalse();
+        verify(audit, never()).recordAll(OWNER, OwnerAction.MILESTONE_RESTORED, "p1", List.of("1.0.0"));
+
+        // OwnerAuditWriter.recordAll boundary behavior (null/empty skip, null detail, >1000 char truncation)
+        var auditRepo = mock(org.veridger.database.repository.OwnerAuditRepository.class);
+        var auditIds = mock(IdAllocator.class);
+        OwnerAuditWriter writer = new OwnerAuditWriter(auditRepo, auditIds, CLOCK);
+        writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", null);
+        writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of());
+        verify(auditIds, never()).reserveRange(any(), org.mockito.ArgumentMatchers.anyInt());
+        when(auditIds.reserveRange(Counter.OWNER_AUDIT, 2)).thenReturn(100L);
+        String longName = "m".repeat(1050);
+        writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", java.util.Arrays.asList(null, longName));
+        verify(auditRepo).insert(new org.veridger.domain.model.OwnerAuditEntry(
+                100L, NOW, OWNER.value(), OwnerAction.MILESTONE_CLOSED, "p1", null));
+        verify(auditRepo).insert(new org.veridger.domain.model.OwnerAuditEntry(
+                101L, NOW, OWNER.value(), OwnerAction.MILESTONE_CLOSED, "p1", "m".repeat(1000)));
+
+        // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
+        ChoiceLists choiceLists = mock(ChoiceLists.class);
+        when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
+        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service);
+        java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
+        FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
+        assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())
+                .isEqualTo(1);
+        msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, "   ", OWNER, captureTab);
+        msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, "all", OWNER, captureTab);
+        msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, "closed", OWNER, captureTab);
+        msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, "NOT_A_TAB", OWNER, captureTab);
+        assertThat(recoveredTabs).containsExactly("ACTIVE", "ACTIVE", "ALL", "CLOSED", "ACTIVE");
 
         // changeItemLink validation, missing target, attach and detach
         assertThatThrownBy(() -> service.changeItemLink("p1", "mid-1", HistoryEntity.ISSUE, "  ", true))

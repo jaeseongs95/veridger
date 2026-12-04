@@ -167,12 +167,21 @@
     <section class="card" th:if="${!milestoneReadiness.isEmpty()}">
       <div class="card-header">
         <h2 th:text="#{overview.milestones}">Active milestones</h2>
-        <a th:href="@{/milestones(project=${overview.project()})}" class="button secondary btn-sm"
-           th:text="#{milestones.title}">Milestones</a>
+        <div class="form-actions">
+          <a th:if="${hiddenMilestoneCount != null and hiddenMilestoneCount > 0}"
+             th:href="@{/milestones(project=${overview.project()},status='ACTIVE')}" class="button secondary btn-sm"
+             th:text="#{overview.milestones.more(${hiddenMilestoneCount})}">+1 more — Manage milestones</a>
+          <a th:href="@{/milestones(project=${overview.project()})}" class="button secondary btn-sm"
+             th:text="#{milestones.title}">Milestones</a>
+        </div>
       </div>
       <div class="version-readiness-grid">
         <article class="version-readiness" th:each="m : ${milestoneReadiness}">
-          <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
+          <div class="milestone-card-head">
+            <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${overview.project()})}" th:text="${m.name()}">1.0.0</a>
+            <span th:class="'badge badge-' + ${m.readinessState().name()}"
+                  th:text="#{${'milestones.readiness.' + m.readinessState().name()}}">Ready</span>
+          </div>
           <div class="version-readiness-gates">
             <span th:if="${m.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
             <th:block th:if="${m.criteriaTotal() > 0}">

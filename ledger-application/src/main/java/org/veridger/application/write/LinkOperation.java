@@ -18,6 +18,8 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -234,8 +236,12 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case CRITERION_TASK -> {
                 CriterionId criterion = CriterionId.of(a);
                 TaskId task = TaskId.of(b);
+                ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
                 ProjectId taskProject = ctx.pinTask(rows, task);
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
+                if (!remove) {
+                    verifyPinnedCriterionProject(ctx, criterion, projectHint, criterionProject);
+                }
                 ctx.authorize(gate, List.of(new Target(taskProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
                 if (!remove) {
@@ -246,9 +252,13 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case CRITERION_ISSUE -> {
                 CriterionId criterion = CriterionId.of(a);
                 IssueId issue = IssueId.of(b);
+                ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
                 ctx.requirePinnedIssue(issue);
                 ProjectId issueProject = rows.issue(issue).projectId();
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
+                if (!remove) {
+                    verifyPinnedCriterionProject(ctx, criterion, projectHint, criterionProject);
+                }
                 ctx.authorize(gate, List.of(new Target(issueProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
                 if (!remove) {
@@ -259,8 +269,12 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case CRITERION_SPEC -> {
                 CriterionId criterion = CriterionId.of(a);
                 SpecId spec = SpecId.of(b);
+                ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
                 ProjectId specProject = ctx.pinSpec(rows, spec);
                 ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
+                if (!remove) {
+                    verifyPinnedCriterionProject(ctx, criterion, projectHint, criterionProject);
+                }
                 ctx.authorize(gate, List.of(new Target(specProject, Scope.CRITERION_UPDATE),
                         new Target(criterionProject, Scope.CRITERION_UPDATE)));
                 if (!remove) {
@@ -331,6 +345,22 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case IssueRelation l -> links.remove(l);
             case CriterionLink l -> links.remove(l);
         };
+    }
+
+    private ProjectId pinCriterionProjectHint(WriteContext ctx, CriterionId criterion) {
+        ProjectId hint = rows.criterion(criterion).projectId();
+        ctx.pinProject(rows, hint);
+        return hint;
+    }
+
+    private void verifyPinnedCriterionProject(WriteContext ctx, CriterionId criterion, ProjectId hint,
+            ProjectId pinnedProject) {
+        if (ctx.isBatched()) {
+            ctx.pinProject(rows, pinnedProject);
+        } else if (!Objects.equals(pinnedProject, hint)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                    List.of(HistoryEntity.CRITERION.token(), criterion.value()));
+        }
     }
 
     private Optional<Snapshot> stored(WriteContext ctx, Link link) {
