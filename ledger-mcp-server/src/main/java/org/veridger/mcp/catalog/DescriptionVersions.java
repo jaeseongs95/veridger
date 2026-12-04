@@ -24,6 +24,9 @@ public class DescriptionVersions {
     /** The end of the bundle key that declares the version of the description of a tool. */
     public static final String KEY_SUFFIX = ".descriptionVersion";
 
+    /** The end of the bundle key that pins the SHA-256 fingerprint of a tool's class and I/O contract. */
+    public static final String SHA256_KEY_SUFFIX = ".descriptionSha256";
+
     /** What the marker shows for a tool that declares no version (a test fails for it; the server still starts). */
     static final String UNDECLARED = "undeclared";
 

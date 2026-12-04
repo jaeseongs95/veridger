@@ -28,6 +28,7 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.spring.SyncMcpAnnotationProviders;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -100,16 +101,38 @@ public class ToolCatalog implements SmartInitializingSingleton {
     @Override
     public void afterSingletonsInstantiated() {
         synchronized (this) {
-            adapters.forEach(this::take);
+            adapters.stream()
+                    .sorted(Comparator.comparing(ToolAdapter::toolName, Comparator.nullsFirst(Comparator.naturalOrder())))
+                    .forEach(this::take);
             registerAll();
         }
     }
 
-    /** The definitions that the annotations of the adapter give, and how to call each of its tools. */
+    /** The single tool definition that the adapter's {@code @McpTool} gives, verified against {@link ToolAdapter#toolName()}. */
     private void take(ToolAdapter adapter) {
-        SyncMcpAnnotationProviders.toolSpecifications(List.of(adapter))
-                .forEach(spec -> base.put(spec.tool().name(), spec.tool()));
-        bindings.bind(adapter).forEach(binding -> bound.put(binding.name(), binding));
+        String adapterType = AopUtils.getTargetClass(adapter).getName();
+        String expectedName = Objects.requireNonNull(adapter.toolName(),
+                "toolName of " + adapterType);
+        List<SyncToolSpecification> specs = SyncMcpAnnotationProviders.toolSpecifications(List.of(adapter));
+        if (specs.size() != 1) {
+            throw new IllegalStateException("tool adapter " + adapterType
+                    + " must declare exactly one @McpTool method, found " + specs.size());
+        }
+        Tool specTool = specs.getFirst().tool();
+        if (!Objects.equals(expectedName, specTool.name())) {
+            throw new IllegalStateException("tool adapter " + adapterType
+                    + " declares toolName()=" + expectedName + " but @McpTool name=" + specTool.name());
+        }
+        if (base.containsKey(expectedName)) {
+            throw new IllegalStateException("duplicate MCP tool adapter for " + expectedName);
+        }
+        List<ToolBinding> adapterBindings = bindings.bind(adapter);
+        if (adapterBindings.size() != 1 || !Objects.equals(expectedName, adapterBindings.getFirst().name())) {
+            throw new IllegalStateException("tool adapter " + adapterType
+                    + " bound unexpected tool name for " + expectedName);
+        }
+        base.put(expectedName, specTool);
+        bound.put(expectedName, adapterBindings.getFirst());
     }
 
     /** Registers the tools again when the common codes changed since the last registration. */

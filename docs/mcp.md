@@ -126,6 +126,13 @@ the new version. A test fails for a tool without a declaration and for a tool wh
 tool that nobody read again cannot ship. The marker is added by the server (`ToolCatalog`), never typed into a description, and a
 registration again after a change of the common codes keeps it.
 
+Each MCP tool also lives in its own single-tool `ToolAdapter` class and pins its SHA-256 fingerprint under `<tool>.descriptionSha256`
+directly below `tool.<tool>` in `ledger-mcp-server/src/main/resources/messages/mcp.properties` (English bundle only). The fingerprint
+hashes both the tool class source (line-ending normalized) and its reflected input/output contract (parameters, annotations, and reachable
+DTO records and enums). Whenever a tool implementation or any schema type it exposes changes, only that tool's fingerprint test fails
+without printing the new hash directly—run `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>` to review its current
+English and Korean descriptions alongside the live contract before updating `<tool>.descriptionSha256`.
+
 ## Project permissions
 
 Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone closing, archiving and restoration, and session grant administration are owner operations.
