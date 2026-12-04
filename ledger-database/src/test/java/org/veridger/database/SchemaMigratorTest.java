@@ -177,7 +177,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -219,7 +219,8 @@ class SchemaMigratorTest {
                 succeeded(30, 1, "V30__query_tuning_indexes_and_history_project.sql",
                         resource("db/V30__query_tuning_indexes_and_history_project.sql"), T0),
                 succeeded(31, 1, "V31__admin_sessions.sql", resource("db/V31__admin_sessions.sql"), T0),
-                succeeded(32, 1, "V32__unify_milestones.sql", resource("db/V32__unify_milestones.sql"), T0)));
+                succeeded(32, 1, "V32__unify_milestones.sql", resource("db/V32__unify_milestones.sql"), T0),
+                succeeded(33, 1, "V33__milestone_project_keys.sql", resource("db/V33__milestone_project_keys.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("milestone")).isTrue();
@@ -257,10 +258,12 @@ class SchemaMigratorTest {
                 INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by)
                 VALUES ('pm', 'PM', 'Milestone Migration', 'Milestone Migration', 0, 1, 'user:owner')
                 """).update();
+        // the duplicate row of 1.0.0 has no description of its own: a different one is a row V32 would drop, and the data
+        // checks refuse it before V32 (MilestoneMigrationIntegrityTest)
         jdbc.sql("""
                 INSERT INTO project_version (id, project_id, name, description)
                 VALUES ('pv-1', 'pm', '1.0.0', 'First version'),
-                       ('pv-1-dup', 'pm', '1.0.0', 'Duplicate legacy row'),
+                       ('pv-1-dup', 'pm', '1.0.0', NULL),
                        ('pv-arch', 'pm', '0.9.0', 'Archived version')
                 """).update();
         jdbc.sql("""
@@ -353,7 +356,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")

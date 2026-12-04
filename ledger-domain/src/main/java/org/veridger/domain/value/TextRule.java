@@ -3,6 +3,7 @@
 package org.veridger.domain.value;
 
 import java.util.Locale;
+import java.util.Objects;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -88,6 +89,16 @@ public enum TextRule {
     /** Stores NULL for an empty string (portability across DBMSes that distinguish '' vs NULL). */
     public static String emptyToNull(String text) {
         return text == null || text.isEmpty() ? null : text;
+    }
+
+    /**
+     * Whether a stored value is exactly what {@link #required} would store for it: not blank, stripped when the rule trims, and at
+     * most {@link #max()} characters. A value that fails this cannot be found again by a lookup that normalises its input with
+     * this rule.
+     */
+    public boolean isNormalized(String value) {
+        return value != null && !value.isBlank() && (!trimmed || Objects.equals(value.strip(), value))
+                && value.codePointCount(0, value.length()) <= max;
     }
 
     /** The value, or {@code null} when it is absent or blank; too long fails validation. */

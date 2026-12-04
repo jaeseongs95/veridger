@@ -225,6 +225,11 @@ public class MilestoneRepository {
                 .filter(row -> Objects.equals(row.name(), name)).findFirst();
     }
 
+    /** The projects that have at least one milestone, in the order of their ids. */
+    public List<String> projectsWithMilestones() {
+        return jdbc.sql("SELECT DISTINCT project_id FROM milestone ORDER BY project_id").query(String.class).list();
+    }
+
     public Optional<Stored> findById(String project, String id) {
         return jdbc.sql("SELECT id, name, description, status FROM milestone WHERE project_id = :project AND id = :id")
                 .param("project", project).param("id", id)

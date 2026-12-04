@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
+import org.veridger.database.repository.MigrationDataCheckRepository;
+import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -43,6 +45,11 @@ import org.springframework.transaction.TransactionException;
  *     the database and then gets the duplicate key. It reads the history once: the version SUCCEEDED with the digest of its
  *     file means the other runner did it, so it goes on; otherwise it stops with {@code SCHEMA_MIGRATION_FAILED} and the next run
  *     tries again. The runners themselves never wait, poll or retry.
+ * <li>A file that moves rows from one shape into another has data checks ({@link MigrationDataCheckRepository}). They run
+ *     right before its attempt, and when one finds rows the file would drop or orphan the run stops with
+ *     {@code SCHEMA_DATA_CONFLICT} before the file is claimed: nothing is changed and no row is added (a refused file is no
+ *     attempt). Released files are never edited (their digest is recorded), so this is how a released file is kept from losing
+ *     rows on data it was not written for.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
  *     the long text type of the files is the one the dialect of {@link SqlBuilder} names (edition 4).
  * </ul>
@@ -69,12 +76,14 @@ public class SchemaMigrator {
     private final Clock clock;
     private final SqlBuilder sqlBuilder;
     private final DatabaseEncodingRepository encodings;
+    private final MigrationDataCheckRepository dataChecks;
 
     public SchemaMigrator(SchemaHistoryRepository repository, SchemaFileApplier applier,
             ResourcePatternResolver resolver, SchemaProperties properties, Clock clock, SqlBuilder sqlBuilder,
-            DatabaseEncodingRepository encodings) {
+            DatabaseEncodingRepository encodings, MigrationDataCheckRepository dataChecks) {
         this.sqlBuilder = sqlBuilder;
         this.encodings = encodings;
+        this.dataChecks = dataChecks;
         this.repository = repository;
         this.applier = applier;
         this.resolver = resolver;
@@ -107,7 +116,10 @@ public class SchemaMigrator {
             for (MigrationFile file : files) {
                 SchemaHistory history = new SchemaHistory(repository.rows());
                 history.requireFileForEveryVersion(files);
-                if (!settle(history, file) && apply(file, history.nextAttemptOf(file.version()), longTextType)) {
+                if (settle(history, file) || !passesDataChecks(file)) {
+                    continue;
+                }
+                if (apply(file, history.nextAttemptOf(file.version()), longTextType)) {
                     applied.add(file.version());
                 }
             }
@@ -182,6 +194,37 @@ public class SchemaMigrator {
             case LATEST_FAILED -> throw SchemaHistory.recordedFailed(file);
             case INTACT -> true;
         };
+    }
+
+    /**
+     * Runs the data checks of a pending file (most files have none) and stops the run when one of them finds rows that the file
+     * would drop or orphan. The checks only read and run before the attempt is claimed, so a refusal changes nothing and records
+     * nothing; the next run checks again. Returns true when the file is to be applied, false when a check could not run because
+     * another runner applied the file in the meantime (the file may drop the tables its checks read): the history is read once
+     * then, as for the duplicate key of a claim, and a version applied with the digest of this file is skipped.
+     *
+     * @throws InfrastructureException SCHEMA_DATA_CONFLICT when a check finds rows
+     */
+    private boolean passesDataChecks(MigrationFile file) {
+        List<Conflict> conflicts;
+        try {
+            conflicts = dataChecks.conflictsBefore(file.fileName());
+        } catch (DataAccessException e) {
+            if (new SchemaHistory(repository.rows()).isAppliedWithDigestOf(file)) {
+                LOG.info("V{} was applied by another migration process while its data checks ran", file.version(), e);
+                return false;
+            }
+            throw e;
+        }
+        if (conflicts.isEmpty()) {
+            return true;
+        }
+        String checks = String.join(", ", conflicts.stream().map(c -> c.check() + "=" + c.rows()).toList());
+        long rows = conflicts.stream().mapToLong(Conflict::rows).sum();
+        LOG.warn("V{} {} not applied: data checks found rows it would drop or orphan: {}", file.version(), file.fileName(),
+                checks);
+        throw new InfrastructureException(InfrastructureCode.SCHEMA_DATA_CONFLICT,
+                List.of(String.valueOf(file.version()), file.fileName(), checks, String.valueOf(rows)));
     }
 
     /**

@@ -25,6 +25,8 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
@@ -206,7 +208,8 @@ class SchemaFailureCodesTest {
         UncreatableHistory history = new UncreatableHistory(dataSource);
         SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history),
                 new PathMatchingResourcePatternResolver(), new SchemaProperties(locationOf(directory), true, null),
-                Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
+                Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder),
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource)));
 
         InfrastructureException failure = failureOf(migrator::migrate);
 

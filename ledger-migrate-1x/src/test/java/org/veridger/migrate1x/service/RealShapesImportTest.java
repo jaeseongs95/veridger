@@ -213,6 +213,22 @@ class RealShapesImportTest {
     }
 
     @Test
+    @DisplayName("I0190-01 a 1.x release with white space at its start or end or of white space only is refused as the milestone name it would become (MUST_BE_TRIMMED, MUST_NOT_BE_BLANK): reported, nothing written, no milestone made")
+    void i0190_untrimmedReleasesAreRefused() {
+        withRig(LegacyFixtures.withUntrimmedReleases(LegacyFixtures.rich()), ctx -> {
+            ValidationException refused = refused(ctx);
+
+            assertThat(refused.issues()).extracting(issue -> issue.path() + " " + issue.reason().name())
+                    .containsExactlyInAnyOrder(
+                            "milestone_criterion[OLD-C-LEAD].milestone_name MUST_BE_TRIMMED",
+                            "milestone_criterion[OLD-C-TRAIL].milestone_name MUST_BE_TRIMMED",
+                            "milestone_criterion[OLD-C-BLANK].milestone_name MUST_NOT_BE_BLANK");
+            assertNothingWritten(ctx);
+            assertThat(count(ctx, "SELECT COUNT(*) FROM milestone")).isZero();
+        });
+    }
+
+    @Test
     @DisplayName("REH3-ID-03 an imported task is read, edited, moved and linked by the id 1.x gave it (AGS:A07-a); the id in the other case is NOT_FOUND and nothing is written")
     void id03_exactIdsAfterTheImport() {
         withRig(LegacyFixtures.withRealShapes(LegacyFixtures.rich()), ctx -> {

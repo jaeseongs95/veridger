@@ -24,6 +24,8 @@ public enum OwnerAction {
     MILESTONE_CLOSED,
     MILESTONE_ARCHIVED,
     MILESTONE_RESTORED,
+    /** A milestone name that the name rule cannot address was replaced by the upgrade; the detail keeps the old name. */
+    MILESTONE_RENAMED,
     DRIVER_REGISTERED,
     IMPORT,
     PASSKEY_CODE_ISSUED,
