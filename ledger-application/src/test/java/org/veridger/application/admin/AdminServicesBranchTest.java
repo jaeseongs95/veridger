@@ -39,6 +39,7 @@ import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -307,7 +308,8 @@ class AdminServicesBranchTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         SaveService saves = mock(SaveService.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit);
+        MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
+                mock(ConsoleMilestoneHistory.class));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
 
@@ -515,7 +517,8 @@ class AdminServicesBranchTest {
     void awm12_milestoneIdLengthCountsCharacters() {
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
-                mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class));
+                mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
+                mock(ConsoleMilestoneHistory.class));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());

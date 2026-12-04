@@ -14,7 +14,9 @@
   the admin web). Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
-  the matching grant on both projects. Existing bundled grants retain their permissions and can be narrowed in the admin web.
+  the matching grant on both projects. A milestone belongs to one project: moving a specification or task to another project
+  removes its links to the milestones of the project it leaves and records one `UNLINK` history entry for each of those milestones.
+  Existing bundled grants retain their permissions and can be narrowed in the admin web.
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
   `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec`, `task` or criterion). `VERIFIED`,
   `MET` and `NOT_MET` are set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope

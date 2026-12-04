@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -429,6 +430,34 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
     }
 
+    /**
+     * Pins a task for an edit. An edit that names a project may move the task, and a move deletes the milestone links of the
+     * project the task leaves: it pins both projects first (Tier 1, in the order of {@code LockOrder}), so that it waits for a
+     * milestone link of either project and a link waits for it, and then the task (Tier 4). Inside a batch the projects were pinned
+     * in Phase 1 and are only checked here. Any other edit pins the task alone.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when the task moved to another project before its pin
+     */
+    private ProjectId pinTaskForEdit(WriteContext ctx, TaskId id, ProjectId targetProject) {
+        if (targetProject == null) {
+            return ctx.pinTask(rows, id);
+        }
+        if (ctx.isBatched()) {
+            ProjectId currentProject = ctx.pinTask(rows, id);
+            ctx.pinProject(rows, currentProject);
+            ctx.pinProject(rows, targetProject);
+            return currentProject;
+        }
+        ProjectId currentHint = rows.task(id).projectId();
+        pinProjectsInOrder(ctx, currentHint, targetProject);
+        ProjectId currentProject = ctx.pinTask(rows, id);
+        if (!Objects.equals(currentProject, currentHint)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                    List.of(HistoryEntity.TASK.token(), id.value()));
+        }
+        return currentProject;
+    }
+
     private static List<Target> moveTargets(ProjectId current, ProjectId target, Scope scope) {
         List<Target> targets = new ArrayList<>(2);
         targets.add(new Target(current, scope));
@@ -461,6 +490,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         Snapshot before;
         long version;
         ProjectId savedProject;
+        MovedOut movedOut = MovedOut.NONE;
         switch (fields) {
             case IssueFields f -> {
                 IssueId issueId = IssueId.of(id);
@@ -518,14 +548,16 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 before = Snapshot.SpecRow.of(row);
                 version = rows.saveSpec(after).version();
                 if (!Objects.equals(row.projectId(), after.projectId())) {
-                    milestones.unlinkAllForItem(row.projectId().value(), HistoryEntity.SPEC, row.id().value());
+                    movedOut = unlinkMilestones(row.projectId(), HistoryEntity.SPEC, row.id().value());
                 }
                 savedProject = after.projectId();
             }
             case TaskFields f -> {
-                ProjectId currentProject = ctx.pinTask(rows, TaskId.of(id));
-                ctx.authorize(gate, moveTargets(currentProject, f.projectId().orNull(), HistoryEntity.TASK.updateScope()));
-                Task row = rows.taskForWrite(TaskId.of(id), expectedVersion);
+                TaskId taskId = TaskId.of(id);
+                ProjectId targetProject = f.projectId().orNull();
+                ProjectId currentProject = pinTaskForEdit(ctx, taskId, targetProject);
+                ctx.authorize(gate, moveTargets(currentProject, targetProject, HistoryEntity.TASK.updateScope()));
+                Task row = rows.taskForWrite(taskId, expectedVersion);
                 row.requireNotVerified();
                 Task after = row.edited(f, now);
                 if (!Objects.equals(row.projectId(), after.projectId()) && row.id().number().isPresent()) {
@@ -537,7 +569,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 before = Snapshot.TaskRow.of(row);
                 version = rows.saveTask(after).version();
                 if (!Objects.equals(row.projectId(), after.projectId())) {
-                    milestones.unlinkAllForItem(row.projectId().value(), HistoryEntity.TASK, row.id().value());
+                    movedOut = unlinkMilestones(row.projectId(), HistoryEntity.TASK, row.id().value());
                 }
                 savedProject = after.projectId();
             }
@@ -610,8 +642,34 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         long historyId = ctx.appendHistory(history,
                 HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before)
                         .withProject(savedProject.value()));
+        for (String milestone : movedOut.milestones()) {
+            ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.UNLINK,
+                    ChangeSet.empty().with("milestone", milestone, null)).withProject(movedOut.project().value()));
+        }
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());
+    }
+
+    /** The milestones of the project that a moved spec or task left, whose links the move removed. */
+    private record MovedOut(ProjectId project, List<String> milestones) {
+        static final MovedOut NONE = new MovedOut(null, List.of());
+    }
+
+    /**
+     * Removes the milestone links of a spec or task that moves out of {@code project} (a milestone belongs to one project). Each
+     * removed link is answered by the name of its milestone, in the order of the names, so that the move records one
+     * {@code UNLINK} history row per milestone, in the form of an unlink by {@code op=milestone}.
+     */
+    private MovedOut unlinkMilestones(ProjectId project, HistoryEntity entity, String id) {
+        List<MilestoneRepository.Stored> linked = new ArrayList<>(milestones.milestonesForItem(project.value(), entity, id));
+        linked.sort(Comparator.comparing(MilestoneRepository.Stored::name));
+        List<String> removed = new ArrayList<>(linked.size());
+        for (MilestoneRepository.Stored milestone : linked) {
+            if (milestones.unlinkItem(project.value(), entity, id, milestone.id())) {
+                removed.add(milestone.name());
+            }
+        }
+        return new MovedOut(project, List.copyOf(removed));
     }
 
     private static void requireChange(Map<String, String> mentioned, Map<String, String> before,

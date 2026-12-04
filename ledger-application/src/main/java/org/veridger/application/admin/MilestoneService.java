@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -116,14 +117,16 @@ public class MilestoneService {
     private final EntityLookupRepository lookup;
     private final SaveService saves;
     private final OwnerAuditWriter audit;
+    private final ConsoleMilestoneHistory linkHistory;
 
     public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
-            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit) {
+            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory) {
         this.projectPinner = projectPinner;
         this.milestones = milestones;
         this.lookup = lookup;
         this.saves = saves;
         this.audit = audit;
+        this.linkHistory = linkHistory;
     }
 
     @Transactional(readOnly = true)
@@ -169,11 +172,7 @@ public class MilestoneService {
                 .filter(row -> row.entity() == kind && Objects.equals(project.value(), row.row().projectId()))
                 .map(row -> row.row().id()).findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of(kind.token(), id)));
-        if (attach) {
-            milestones.linkItem(project.value(), kind, canonicalId, milestone.id());
-        } else {
-            milestones.unlinkItem(project.value(), kind, canonicalId, milestone.id());
-        }
+        changeLink(project, kind, canonicalId, milestone, attach);
     }
 
     /** Attaches or detaches an issue, spec, or task from a milestone by name (used in Admin Web detail panels). */
@@ -187,12 +186,21 @@ public class MilestoneService {
         ProjectId project = ProjectId.of(item.row().projectId());
         String name = TextRule.MILESTONE_NAME.required(rawName);
         projectPinner.pin(project);
+        requireStillIn(project, kind, validatedId);
         var milestone = requireMilestone(project, name);
         if (attach) {
             requireActiveForWork(milestone);
-            milestones.linkItem(project.value(), kind, item.row().id(), milestone.id());
-        } else {
-            milestones.unlinkItem(project.value(), kind, item.row().id(), milestone.id());
+        }
+        changeLink(project, kind, item.row().id(), milestone, attach);
+    }
+
+    /** Links or unlinks the item and, when the link changed, records it in the history of the item. */
+    private void changeLink(ProjectId project, HistoryEntity kind, String itemId, MilestoneRepository.Stored milestone,
+            boolean attach) {
+        boolean changed = attach ? milestones.linkItem(project.value(), kind, itemId, milestone.id())
+                : milestones.unlinkItem(project.value(), kind, itemId, milestone.id());
+        if (changed) {
+            linkHistory.record(project.value(), kind, itemId, milestone.name(), attach);
         }
     }
 
@@ -406,6 +414,21 @@ public class MilestoneService {
     private MilestoneRepository.Stored requireMilestoneId(ProjectId project, String milestoneId) {
         return milestones.findById(project.value(), milestoneId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
+    }
+
+    /**
+     * The item was looked up before the project was pinned. A move of a spec or a task pins the project it leaves and the
+     * project it enters (Tier 1), so after the pin of {@code project} no move into or out of it runs; one that committed before
+     * the pin is seen here. Linking the item in the project it has left would leave a link to a milestone of another project.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when the item is in another project now
+     */
+    private void requireStillIn(ProjectId project, HistoryEntity kind, String id) {
+        boolean stillIn = lookup.findAny(Set.of(id)).stream().anyMatch(row -> row.entity() == kind
+                && Objects.equals(id, row.row().id()) && Objects.equals(project.value(), row.row().projectId()));
+        if (!stillIn) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of(kind.token(), id));
+        }
     }
 
     private static void requireActiveForWork(MilestoneRepository.Stored milestone) {
