@@ -288,21 +288,45 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCR-014: the attention kinds of param attention_kind are all AttentionKind values, each under the record type that owns it")
+    @DisplayName("MCR-014: the attention kinds of param attention_kind are all AttentionKind values, the kinds of the list tools each under the record type that owns it")
     void attentionKindsAreListedByRecordType() {
         Set<String> all = Arrays.stream(AttentionKind.values()).map(Enum::name).collect(Collectors.toCollection(TreeSet::new));
         assertThat(matches("[A-Z][A-Z_]{5,}", en("param.attention_kind"))).isEqualTo(all);
         assertThat(matches("[A-Z][A-Z_]{5,}", ko("param.attention_kind"))).isEqualTo(all);
         String english = en("param.attention_kind");
         Map<HistoryEntity, String> labels = Map.of(HistoryEntity.ISSUE, "Issues accept", HistoryEntity.SPEC,
-                "specs accept", HistoryEntity.TASK, "tasks accept", HistoryEntity.CRITERION, "criteria accept");
+                "specs accept", HistoryEntity.TASK, "tasks accept");
         for (HistoryEntity entity : labels.keySet()) {
             int start = english.indexOf(labels.get(entity));
             assertThat(start).as(labels.get(entity)).isNotNegative();
-            int end = english.indexOf(';', start);
-            String segment = english.substring(start, end < 0 ? english.length() : end);
+            String segment = english.substring(start).split("[;.]", 2)[0];
             assertThat(matches("[A-Z][A-Z_]{5,}", segment)).as(entity.name())
                     .isEqualTo(AttentionKind.of(entity).stream().map(Enum::name).collect(Collectors.toCollection(TreeSet::new)));
+        }
+    }
+
+    @Test
+    @DisplayName("I0185-01: param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
+    void attentionKindNamesOnlyTheToolsThatTakeIt() {
+        Set<String> taking = toolMethods().entrySet().stream()
+                .filter(tool -> Arrays.stream(tool.getValue().getParameters())
+                        .map(parameter -> parameter.getAnnotation(McpToolParam.class))
+                        .anyMatch(param -> param != null && "param.attention_kind".equals(param.description())))
+                .map(Map.Entry::getKey).collect(Collectors.toCollection(TreeSet::new));
+        assertThat(taking).containsExactly("ledger_issues", "ledger_specs", "ledger_tasks");
+        assertThat(argumentNames("ledger_criteria")).doesNotContain("attention");
+        Set<String> criterionKinds = AttentionKind.of(HistoryEntity.CRITERION).stream().map(Enum::name)
+                .collect(Collectors.toCollection(TreeSet::new));
+        assertThat(criterionKinds).isNotEmpty();
+
+        for (String text : List.of(en("param.attention_kind"), ko("param.attention_kind"))) {
+            assertThat(text).contains(taking.toArray(new String[0])).contains("ledger_criteria", "ledger_attention")
+                    .doesNotContain("criteria accept", "기준:");
+            int pointer = text.indexOf("ledger_attention");
+            for (String kind : criterionKinds) {
+                assertThat(text.indexOf(kind)).as("%s is named only where the text sends it to ledger_attention", kind)
+                        .isGreaterThan(pointer);
+            }
         }
     }
 
