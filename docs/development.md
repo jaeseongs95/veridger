@@ -91,8 +91,10 @@ the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQ
 checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
 overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, and no open security, reliability
 or maintainability issue, neither in all the code nor in the new code. The check judges only the analysis of that run (its task,
-its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed; a
-failed check stops the run before the README badges are refreshed. The same check follows the development analysis on a local
+its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed. The
+one exception is new code with nothing to measure: the new code coverage passes as not applicable when the analysis reports
+exactly 0 new lines to cover (`new_lines_to_cover`), and the new code duplication when it reports exactly 0 new lines
+(`new_lines`). A failed check stops the run before the README badges are refreshed. The same check follows the development analysis on a local
 machine (`--project veridger --report-task build/sonar/report-task.txt`).
 
 1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers

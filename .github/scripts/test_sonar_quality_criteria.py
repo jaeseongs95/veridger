@@ -74,6 +74,50 @@ class JudgeTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(["coverage missing (at least 95.0)"], self.failed(coverage=text))
 
+    def without(self, *metrics, **changes):
+        values = {**PASSING, **changes}
+        for metric in metrics:
+            del values[metric]
+        return criteria.judge(values)
+
+    def test_new_code_without_lines_to_cover_passes_new_coverage_as_not_applicable(self):
+        results = self.without("new_coverage", new_lines_to_cover="0")
+        self.assertIn((True, "new_coverage not applicable (new_lines_to_cover 0)"), results)
+        self.assertTrue(all(passed for passed, _ in results), results)
+        # an explicit 0 also stands when SonarQube reports a coverage of the empty new code
+        self.assertIn((True, "new_coverage not applicable (new_lines_to_cover 0)"),
+                      criteria.judge({**PASSING, "new_lines_to_cover": "0", "new_coverage": "0.0"}))
+
+    def test_new_code_without_lines_passes_new_duplication_as_not_applicable(self):
+        results = self.without("new_duplicated_lines_density", new_lines="0")
+        self.assertIn((True, "new_duplicated_lines_density not applicable (new_lines 0)"), results)
+        self.assertTrue(all(passed for passed, _ in results), results)
+
+    def test_new_coverage_is_required_when_the_count_is_missing_unreadable_or_not_0(self):
+        cases = {
+            "the count is missing": {},
+            "the count is unreadable": {"new_lines_to_cover": ""},
+            "one line to cover": {"new_lines_to_cover": "1"},
+            "lines to cover under new_lines only": {"new_lines": "0"},
+        }
+        for case, changes in cases.items():
+            with self.subTest(case=case):
+                failed = [d for passed, d in self.without("new_coverage", **changes) if not passed]
+                self.assertEqual(["new_coverage missing (at least 95.0)"], failed)
+        failed = [d for passed, d in self.without(new_lines_to_cover="1", new_coverage="94.9") if not passed]
+        self.assertEqual(["new_coverage 94.9 (at least 95.0)"], failed)
+
+    def test_new_duplication_is_required_when_the_count_is_missing_or_not_0(self):
+        for changes in ({}, {"new_lines": "3"}, {"new_lines_to_cover": "0"}):
+            with self.subTest(changes=changes):
+                failed = [d for passed, d in self.without("new_duplicated_lines_density", **changes) if not passed]
+                self.assertEqual(["new_duplicated_lines_density missing (below 1.0)"], failed)
+
+    def test_no_count_exempts_the_overall_criteria(self):
+        failed = [d for passed, d in self.without("coverage", "duplicated_lines_density", new_lines_to_cover="0",
+                                                  new_lines="0") if not passed]
+        self.assertEqual(["coverage missing (at least 95.0)", "duplicated_lines_density missing (below 1.0)"], failed)
+
 
 class CheckTest(unittest.TestCase):
     def setUp(self):
@@ -102,7 +146,8 @@ class CheckTest(unittest.TestCase):
                 return {"queue": self.queue, "current": {"analysisId": "analysis", "status": "SUCCESS"}}
             case "api/measures/component":
                 self.assertEqual("read-token", token)
-                self.assertEqual(list(criteria.METRICS), params["metricKeys"].split(","))
+                self.assertEqual(list(criteria.METRICS) + ["new_lines_to_cover", "new_lines"],
+                                 params["metricKeys"].split(","))
                 return {"component": {"key": PROJECT, "measures": self.measures}}
             case _:
                 self.fail(f"Unexpected endpoint {path}")
@@ -126,6 +171,18 @@ class CheckTest(unittest.TestCase):
         self.measures.append({"metric": "ncloc"})
         failed = [description for passed, description in criteria.check(self.sonar, "task", SHA) if not passed]
         self.assertEqual(["new_coverage 94.9 (at least 95.0)"], failed)
+
+    def test_empty_new_code_reported_by_period_passes_as_not_applicable(self):
+        self.measures = [m for m in self.measures if m["metric"] not in ("new_coverage", "new_duplicated_lines_density")]
+        self.measures += [{"metric": "new_lines_to_cover", "period": {"index": 1, "value": "0"}},
+                          {"metric": "new_lines", "period": {"index": 1, "value": "0"}}]
+        results = criteria.check(self.sonar, "task", SHA)
+        self.assertTrue(all(passed for passed, _ in results), results)
+        self.assertIn((True, "new_coverage not applicable (new_lines_to_cover 0)"), results)
+
+        self.measures[-2] = {"metric": "new_lines_to_cover", "period": {"index": 1, "value": "1"}}
+        failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+        self.assertEqual(["new_coverage missing (at least 95.0)"], failed)
 
     def test_a_task_of_another_project_or_without_an_analysis_fails(self):
         analysis = dict(self.task)

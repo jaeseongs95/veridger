@@ -6,7 +6,10 @@ and no open security, reliability or maintainability issue, neither in all the c
 the analysis that the given Compute Engine task produced are judged. The task must be a successful analysis of the project;
 that analysis must be the latest one of the project, of the given commit, with no other task queued or running, both before
 and after the measures are read, because the measures endpoint returns the live values and takes no analysis ID (the same
-check as the badge publication). A measure that is missing or unreadable, or an analysis that cannot be confirmed, fails.
+check as the badge publication). A measure that is missing or unreadable, or an analysis that cannot be confirmed, fails,
+with one exception: the new code coverage does not apply when the analysis reports exactly 0 new lines to cover, and the new
+code duplication does not apply when it reports exactly 0 new lines; such a criterion passes as not applicable. When that
+count is missing or is not 0, the measure itself is required.
 
 Credentials come from the environment only: ``SONAR_TOKEN`` reads the Compute Engine task, ``SONAR_READ_TOKEN`` (when set,
 otherwise ``SONAR_TOKEN``) reads the analyses and the measures. ``SONAR_HOST_URL`` must be an HTTPS endpoint.
@@ -32,6 +35,9 @@ ISSUES = tuple(
     for quality in ("security", "reliability", "maintainability")
 )
 METRICS = COVERAGE + DUPLICATION + ISSUES
+# A criterion of the new code that does not apply when the analysis reports exactly 0 of the measure named here.
+NOT_APPLICABLE_WHEN = {"new_coverage": "new_lines_to_cover", "new_duplicated_lines_density": "new_lines"}
+REQUESTED = METRICS + tuple(NOT_APPLICABLE_WHEN.values())
 TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
 REVISION = re.compile(r"[0-9a-f]{40}")
 
@@ -56,16 +62,26 @@ def judge(values):
     results = []
     for metric in COVERAGE:
         value = number(values.get(metric))
-        results.append((value is not None and value >= MINIMUM_COVERAGE,
-                        f"{metric} {describe(values, metric)} (at least {MINIMUM_COVERAGE})"))
+        results.append(not_applicable(values, metric) or (
+            value is not None and value >= MINIMUM_COVERAGE,
+            f"{metric} {describe(values, metric)} (at least {MINIMUM_COVERAGE})"))
     for metric in DUPLICATION:
         value = number(values.get(metric))
-        results.append((value is not None and value < DUPLICATION_LIMIT,
-                        f"{metric} {describe(values, metric)} (below {DUPLICATION_LIMIT})"))
+        results.append(not_applicable(values, metric) or (
+            value is not None and value < DUPLICATION_LIMIT,
+            f"{metric} {describe(values, metric)} (below {DUPLICATION_LIMIT})"))
     for metric in ISSUES:
         value = number(values.get(metric))
         results.append((value is not None and value == 0, f"{metric} {describe(values, metric)} (exactly 0)"))
     return results
+
+
+def not_applicable(values, metric):
+    """A passed result when the new code has exactly 0 of what the criterion measures, else None."""
+    basis = NOT_APPLICABLE_WHEN.get(metric)
+    if basis is None or number(values.get(basis)) != 0:
+        return None
+    return True, f"{metric} not applicable ({basis} 0)"
 
 
 def describe(values, metric):
@@ -82,7 +98,7 @@ def check(sonar, task_id, sha):
         project["branch"] = task["branch"]
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
-    values = sonar.measures(METRICS, task.get("branch"))
+    values = sonar.measures(REQUESTED, task.get("branch"))
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
     return judge(values)
