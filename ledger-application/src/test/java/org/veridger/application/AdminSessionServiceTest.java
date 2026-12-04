@@ -331,6 +331,32 @@ class AdminSessionServiceTest {
     }
 
     @Test
+    @DisplayName("I0209-03: hasEnded is false for a blank or unknown family and a live one, true for a revoked family and for one older than a lowered policy, and changes nothing (the live family still verifies, the old one is not revoked)")
+    void hasEndedReadsRevocationAndPolicyExpiry(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        IssuedSession old = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        IssuedSession revoked = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        service.revokeFamily(revoked.familyId(), OWNER);
+        clock.set(clock.instant().plus(Duration.ofMinutes(20)));
+        IssuedSession fresh = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+
+        assertThat(service.hasEnded(null)).isFalse();
+        assertThat(service.hasEnded(" ")).isFalse();
+        assertThat(service.hasEnded(UUID.randomUUID().toString())).isFalse();
+        assertThat(service.hasEnded(old.familyId())).isFalse();
+        assertThat(service.hasEnded(revoked.familyId())).isTrue();
+
+        service.updatePolicy(15, "minutes", OWNER);
+        assertThat(service.hasEnded(old.familyId())).isTrue();
+        assertThat(service.hasEnded(fresh.familyId())).isFalse();
+        assertThat(repo.findFamily(old.familyId()).orElseThrow().revokedAt()).isNull();
+        assertThat(service.verifyAndTouch(fresh.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+    }
+
+    @Test
     @DisplayName("pruneExpiredAndRevoked removes only sessions past retention grace while preserving active, unexpired, and recent reuse-detection sessions")
     void pruneRemovesOnlyStaleSessionsPastRetention(Scenario scenario) {
         AdminSessionService service = scenario.bean(AdminSessionService.class);

@@ -478,6 +478,69 @@ class AdminSessionWebTest {
                 .status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
     }
 
+    @Test
+    @DisplayName("I0209-01: lowering the session lifetime below the age of the caller's own session ends that session in the same response: the policy is saved, the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout with no flash, and neither the old session nor the old cookie opens a page")
+    void loweringThePolicyBelowTheOwnSessionAgeEndsItInTheResponse() throws Exception {
+        SignedInState signedIn = signInWithPasskey(CHROME_WIN);
+        Browser browser = signedIn.browser();
+        String familyId = (String) browser.session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        clock.advance(Duration.ofMinutes(20));
+        String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
+
+        MvcResult lowered = browser.perform(withUa(browser.form("/sessions/policy",
+                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrf), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")))
+                .andReturn();
+
+        List<String> setCookies = lowered.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+        String expiredSession = cookieLine(setCookies, "LEDGER_ADMIN_SESSION");
+        String expiredAuth = cookieLine(setCookies, AdminSessionCookies.COOKIE_NAME);
+        assertThat(expiredSession).contains("Max-Age=0");
+        assertThat(expiredAuth).contains("Max-Age=0");
+        assertThat(attributes(expiredAuth)).isEqualTo(attributes(signedIn.setCookieHeader()));
+        assertThat(attributes(expiredSession)).isEqualTo(attributes(signedIn.setCookieHeader()));
+        assertThat(browser.session().isInvalid()).isTrue();
+        assertThat((java.util.Map<String, Object>) lowered.getFlashMap())
+                .as("no flash is written into the ended session").isEmpty();
+        assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(15);
+        assertThat(sessionService.verifyAndTouch(familyId, ClientFingerprint.classifyUserAgent(CHROME_WIN)).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+
+        Browser replay = new Browser(mvc);
+        replay.perform(withUa(replay.get("/sessions"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    @Test
+    @DisplayName("I0209-02: lowering the session lifetime to a limit the caller's own session is still inside keeps that session: the answer goes back to /sessions with the flash, expires no cookie, and the session still opens /sessions; an older session of another browser is ended")
+    void loweringThePolicyAboveTheOwnSessionAgeKeepsIt() throws Exception {
+        SignedInState older = signInWithPasskey(FIREFOX_LINUX);
+        clock.advance(Duration.ofMinutes(20));
+        SignedInState signedIn = signInWithPasskey(CHROME_WIN);
+        Browser browser = signedIn.browser();
+        String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
+
+        MvcResult lowered = browser.perform(withUa(browser.form("/sessions/policy",
+                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrf), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")))
+                .andReturn();
+
+        assertThat(lowered.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).noneMatch(line -> line.contains("Max-Age=0"));
+        assertThat((java.util.Map<String, Object>) lowered.getFlashMap())
+                .containsEntry("flashKey", "flash.sessionPolicyUpdated");
+        assertThat(browser.session().isInvalid()).isFalse();
+        browser.perform(withUa(browser.get("/sessions"), CHROME_WIN)).andExpect(status().isOk());
+        older.browser().perform(withUa(older.browser().get("/sessions"), FIREFOX_LINUX))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
     /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */
     private SoftwarePasskey liveExtraPasskey(String label) {
         SoftwarePasskey key = new SoftwarePasskey();

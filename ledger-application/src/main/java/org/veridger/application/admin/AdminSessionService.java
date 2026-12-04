@@ -141,6 +141,23 @@ public class AdminSessionService {
         return new IssuedSession(familyId, rawToken, expiresAt, ttl.getSeconds());
     }
 
+    /**
+     * Whether the session family has ended: it was revoked, or it is past its effective expiry under the current policy (a
+     * policy that was just lowered ends the families older than the new limit at once). Reads only: nothing is touched or
+     * revoked. A blank id (a session without a family) and an unknown one have not ended here; the session filter refuses
+     * an unknown family on the next request anyway.
+     */
+    public boolean hasEnded(String familyId) {
+        if (familyId == null || familyId.isBlank()) {
+            return false;
+        }
+        Instant now = clock.instant();
+        PolicyRow policy = repository.readPolicy();
+        return repository.findFamily(familyId)
+                .map(family -> family.revokedAt() != null || !now.isBefore(effectiveExpiresAt(family, policy)))
+                .orElse(false);
+    }
+
     public VerifyResult verifyAndTouch(String familyId, String clientFamily) {
         if (familyId == null || familyId.isBlank()) {
             return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, null);

@@ -107,6 +107,15 @@ public class AdminSessionCookies {
         return complete(callerClosed, request, response, flash, "flash.passkeyRevoked", "redirect:/passkeys");
     }
 
+    /**
+     * Finalizes a change of the session policy: a lower limit may have ended the caller's own session, which then ends on
+     * this response like a self-revocation; otherwise the caller stays on the sessions page.
+     */
+    public String completePolicyUpdate(boolean callerEnded, HttpServletRequest request, HttpServletResponse response,
+            RedirectAttributes flash) {
+        return complete(callerEnded, request, response, flash, "flash.sessionPolicyUpdated", "redirect:/sessions");
+    }
+
     /** Finalizes global revocation by invalidating the caller's own session and expiring both cookies on the response. */
     public String completeRevokeAll(HttpServletRequest request, HttpServletResponse response) {
         invalidateCurrent(request, response);
