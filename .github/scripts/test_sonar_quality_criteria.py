@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for ``sonar_quality_criteria.py``."""
+
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest.mock import patch
+
+import sonar_badges
+import sonar_quality_criteria as criteria
+
+
+SHA = "a" * 40
+PROJECT = "veridger-release"
+PASSING = {
+    "coverage": "95.0",
+    "new_coverage": "99.6",
+    "duplicated_lines_density": "0.9",
+    "new_duplicated_lines_density": "0.0",
+    "software_quality_security_issues": "0",
+    "software_quality_reliability_issues": "0",
+    "software_quality_maintainability_issues": "0",
+    "new_software_quality_security_issues": "0",
+    "new_software_quality_reliability_issues": "0",
+    "new_software_quality_maintainability_issues": "0",
+}
+
+
+class JudgeTest(unittest.TestCase):
+    def failed(self, **changes):
+        values = {**PASSING, **changes}
+        return [description for passed, description in criteria.judge(values) if not passed]
+
+    def test_every_criterion_at_its_passing_bound_passes(self):
+        results = criteria.judge(PASSING)
+        self.assertEqual(len(criteria.METRICS), len(results))
+        self.assertTrue(all(passed for passed, _ in results), results)
+
+    def test_coverage_below_95_fails_and_95_passes(self):
+        self.assertEqual(["coverage 94.9 (at least 95.0)"], self.failed(coverage="94.9"))
+        self.assertEqual(["new_coverage 94.9 (at least 95.0)"], self.failed(new_coverage="94.9"))
+        self.assertEqual([], self.failed(coverage="95.0", new_coverage="95"))
+        self.assertEqual([], self.failed(coverage="100.0"))
+
+    def test_duplication_of_1_fails_and_below_passes(self):
+        self.assertEqual(["duplicated_lines_density 1.0 (below 1.0)"], self.failed(duplicated_lines_density="1.0"))
+        self.assertEqual(["new_duplicated_lines_density 1 (below 1.0)"], self.failed(new_duplicated_lines_density="1"))
+        self.assertEqual([], self.failed(duplicated_lines_density="0.9", new_duplicated_lines_density="0.99"))
+
+    def test_one_issue_of_any_quality_in_all_or_new_code_fails(self):
+        for metric in criteria.ISSUES:
+            with self.subTest(metric=metric):
+                self.assertEqual([f"{metric} 1 (exactly 0)"], self.failed(**{metric: "1"}))
+        self.assertEqual(6, len(criteria.ISSUES))
+        self.assertEqual(
+            {"security", "reliability", "maintainability"},
+            {metric.split("_")[-2] for metric in criteria.ISSUES},
+        )
+        self.assertEqual(3, sum(metric.startswith("new_") for metric in criteria.ISSUES))
+
+    def test_a_missing_or_unreadable_measure_fails(self):
+        for metric in criteria.METRICS:
+            with self.subTest(metric=metric):
+                values = dict(PASSING)
+                del values[metric]
+                failed = [description for passed, description in criteria.judge(values) if not passed]
+                self.assertEqual(1, len(failed))
+                self.assertTrue(failed[0].startswith(f"{metric} missing ("), failed)
+        for text in ("", "NaN", "Infinity", "n/a", None, 95):
+            with self.subTest(text=text):
+                self.assertEqual(["coverage missing (at least 95.0)"], self.failed(coverage=text))
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        self.sonar = sonar_badges.Sonar(
+            urllib.parse.urlsplit("https://sonar.example.invalid"), "analysis-token", "read-token", PROJECT,
+        )
+        self.request = self.enterContext(patch.object(sonar_badges, "request", side_effect=self.response))
+        self.task = {"id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS", "componentKey": PROJECT}
+        self.latest = [[{"key": "analysis", "revision": SHA}]]
+        self.queue = []
+        self.measures = [{"metric": metric, "value": value} for metric, value in PASSING.items()]
+        self.calls = []
+
+    def response(self, base, path, token, *, params, accept="application/json"):
+        self.calls.append(path)
+        match path:
+            case "api/ce/task":
+                self.assertEqual(("analysis-token", {"id": "task"}), (token, params))
+                return {"task": self.task}
+            case "api/project_analyses/search":
+                self.assertEqual("read-token", token)
+                self.assertEqual({"project": PROJECT, "ps": 1}, params)
+                return {"analyses": self.latest[0] if len(self.latest) == 1 else self.latest.pop(0)}
+            case "api/ce/component":
+                self.assertEqual(("read-token", {"component": PROJECT}), (token, params))
+                return {"queue": self.queue, "current": {"analysisId": "analysis", "status": "SUCCESS"}}
+            case "api/measures/component":
+                self.assertEqual("read-token", token)
+                self.assertEqual(list(criteria.METRICS), params["metricKeys"].split(","))
+                return {"component": {"key": PROJECT, "measures": self.measures}}
+            case _:
+                self.fail(f"Unexpected endpoint {path}")
+
+    def test_the_measures_of_the_current_analysis_are_judged_between_two_confirmations(self):
+        results = criteria.check(self.sonar, "task", SHA)
+        self.assertTrue(all(passed for passed, _ in results), results)
+        self.assertEqual(
+            ["api/ce/task", "api/project_analyses/search", "api/ce/component", "api/measures/component",
+             "api/project_analyses/search", "api/ce/component"],
+            self.calls,
+        )
+
+    def test_new_code_measures_are_read_from_their_period(self):
+        self.measures = [
+            {"metric": metric, "period": {"index": 1, "value": "94.9" if metric == "new_coverage" else value}}
+            if metric.startswith("new_") else {"metric": metric, "value": value}
+            for metric, value in PASSING.items()
+        ]
+        self.measures.append({"metric": "new_lines", "periods": [{"index": 1, "value": "12"}]})
+        self.measures.append({"metric": "ncloc"})
+        failed = [description for passed, description in criteria.check(self.sonar, "task", SHA) if not passed]
+        self.assertEqual(["new_coverage 94.9 (at least 95.0)"], failed)
+
+    def test_a_task_of_another_project_or_without_an_analysis_fails(self):
+        analysis = dict(self.task)
+        for change in ({"componentKey": "veridger"}, {"status": "FAILED"}, {"analysisId": None}, {"type": "ISSUE_SYNC"}):
+            with self.subTest(change=change):
+                self.task = {**analysis, **change}
+                self.calls.clear()
+                with self.assertRaisesRegex(sonar_badges.BadgeError, "did not successfully analyze"):
+                    criteria.check(self.sonar, "task", SHA)
+                self.assertEqual(["api/ce/task"], self.calls)
+
+    def test_another_latest_analysis_or_commit_fails_before_the_measures_are_read(self):
+        for latest in ([{"key": "other-analysis", "revision": SHA}], [{"key": "analysis", "revision": "b" * 40}], []):
+            with self.subTest(latest=latest):
+                self.latest = [latest]
+                self.calls.clear()
+                with self.assertRaisesRegex(criteria.CriteriaError, "current and idle"):
+                    criteria.check(self.sonar, "task", SHA)
+                self.assertNotIn("api/measures/component", self.calls)
+
+    def test_a_queued_task_fails(self):
+        self.queue = [{"id": "next", "status": "PENDING"}]
+        with self.assertRaisesRegex(criteria.CriteriaError, "current and idle"):
+            criteria.check(self.sonar, "task", SHA)
+        self.assertNotIn("api/measures/component", self.calls)
+
+    def test_an_analysis_that_is_replaced_while_the_measures_are_read_fails(self):
+        self.latest = [[{"key": "analysis", "revision": SHA}], [{"key": "later", "revision": SHA}]]
+        with self.assertRaisesRegex(criteria.CriteriaError, "current and idle"):
+            criteria.check(self.sonar, "task", SHA)
+        self.assertIn("api/measures/component", self.calls)
+
+    def test_the_branch_of_the_task_is_used(self):
+        self.task = {**self.task, "branch": "release/v1.0.0"}
+        seen = []
+
+        def response(base, path, token, *, params, accept="application/json"):
+            seen.append((path, params.get("branch")))
+            return self.response(base, path, token, params={k: v for k, v in params.items() if k != "branch"},
+                                 accept=accept)
+
+        self.request.side_effect = response
+        criteria.check(self.sonar, "task", SHA)
+        self.assertEqual(
+            {"release/v1.0.0"},
+            {branch for path, branch in seen if path in ("api/project_analyses/search", "api/measures/component")},
+        )
+
+
+class CommandTest(unittest.TestCase):
+    def setUp(self):
+        self.environment = self.enterContext(patch.dict(os.environ, {
+            "SONAR_HOST_URL": "https://sonar.example.invalid",
+            "SONAR_TOKEN": "analysis-token",
+        }, clear=False))
+        os.environ.pop("SONAR_READ_TOKEN", None)
+        self.results = [(True, "coverage 96.5 (at least 95.0)")]
+        self.check = self.enterContext(patch.object(criteria, "check", side_effect=lambda *args: self.results))
+
+    def run_command(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = criteria.run(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_passing_measures_exit_0_and_are_listed(self):
+        code, out, err = self.run_command("--project", PROJECT, "--task-id", "task-1", "--revision", SHA)
+        self.assertEqual((0, "PASS coverage 96.5 (at least 95.0)\n", ""), (code, out, err))
+        sonar, task_id, sha = self.check.call_args.args
+        self.assertEqual(("task-1", SHA, PROJECT), (task_id, sha, sonar.project))
+        self.assertEqual(("analysis-token", "analysis-token"), (sonar.analysis_token, sonar.read_token))
+
+    def test_a_failing_criterion_exits_1_and_names_it(self):
+        os.environ["SONAR_READ_TOKEN"] = "read-token"
+        self.results = [(True, "coverage 96.5 (at least 95.0)"), (False, "new_coverage 94.9 (at least 95.0)")]
+        code, out, err = self.run_command("--project", PROJECT, "--task-id", "task-1", "--revision", SHA)
+        self.assertEqual(1, code)
+        self.assertIn("FAIL new_coverage 94.9 (at least 95.0)", out)
+        self.assertIn("does not meet the quality criteria", err)
+        self.assertEqual("read-token", self.check.call_args.args[0].read_token)
+
+    def test_the_task_id_comes_from_the_scanner_metadata_of_the_project(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "report-task.txt"
+            report.write_text(f"# written by the scanner\nprojectKey={PROJECT}\nserverUrl=https://sonar.example.invalid\nceTaskId=AZ-task_1\n",
+                              encoding="utf-8")
+            code, _, _ = self.run_command("--project", PROJECT, "--report-task", str(report), "--revision", SHA)
+            self.assertEqual(0, code)
+            self.assertEqual("AZ-task_1", self.check.call_args.args[1])
+
+            report.write_text("projectKey=veridger\nceTaskId=AZ-task_1\n", encoding="utf-8")
+            code, _, err = self.run_command("--project", PROJECT, "--report-task", str(report), "--revision", SHA)
+            self.assertEqual((1, "The scanner metadata file does not belong to this project.\n"), (code, err))
+
+            code, _, err = self.run_command("--project", PROJECT, "--report-task", str(Path(directory) / "missing.txt"),
+                                            "--revision", SHA)
+            self.assertEqual(1, code)
+            self.assertIn("required data was unavailable", err)
+
+    def test_an_invalid_task_id_or_revision_and_a_missing_credential_fail_before_any_request(self):
+        for argv in (("--task-id", "task 1", "--revision", SHA), ("--task-id", "", "--revision", SHA),
+                     ("--task-id", "task", "--revision", "HEAD"), ("--task-id", "task", "--revision", SHA.upper())):
+            with self.subTest(argv=argv):
+                code, _, err = self.run_command("--project", PROJECT, *argv)
+                self.assertEqual((1, "The analysis task ID or the commit SHA is missing or invalid.\n"), (code, err))
+        os.environ["SONAR_TOKEN"] = ""
+        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
+        self.assertEqual((1, "The SonarQube credential is missing.\n"), (code, err))
+        del os.environ["SONAR_TOKEN"]
+        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
+        self.assertEqual(1, code)
+        self.assertIn("required data was unavailable", err)
+        self.check.assert_not_called()
+
+    def test_a_plain_http_endpoint_fails(self):
+        os.environ["SONAR_HOST_URL"] = "http://sonar.example.invalid"
+        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
+        self.assertEqual((1, "SonarQube requires a valid HTTPS endpoint.\n"), (code, err))
+        self.check.assert_not_called()
+
+    def test_an_unconfirmed_analysis_exits_1_without_response_data(self):
+        self.check.side_effect = criteria.CriteriaError("SonarQube could not confirm that this analysis is current.")
+        code, out, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
+        self.assertEqual((1, "", "SonarQube could not confirm that this analysis is current.\n"), (code, out, err))
+        self.check.side_effect = KeyError("body")
+        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
+        self.assertEqual(1, code)
+        self.assertNotIn("body", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -152,6 +153,41 @@ class CiWorkflowTest {
                     .as("cache steps of %s", name).isEmpty();
         }
         assertThat(Repository.read(REPOSITORY_CHECKS)).doesNotContain("win-pg-binaries");
+    }
+
+    @Test
+    @DisplayName("I0205-01 release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs, before the badges job")
+    void releaseVerificationChecksTheQualityCriteriaAfterTheAnalysis() {
+        String rc = ".github/workflows/release-candidate-verification.yml";
+        List<Map<?, ?>> steps = steps(rc, "sonar");
+        int analysis = IntStream.range(0, steps.size()).filter(i -> "analysis".equals(steps.get(i).get("id"))).findFirst()
+                .orElseThrow();
+        assertThat(text(steps.get(analysis), "run")).contains("-Dsonar.qualitygate.wait=true",
+                "echo \"task_id=$task_id\" >> \"$GITHUB_OUTPUT\"");
+        assertThat(steps).as("the analysis is followed by the check").hasSizeGreaterThan(analysis + 1);
+        Map<?, ?> check = steps.get(analysis + 1);
+
+        assertThat(check.keySet().stream().map(String::valueOf).toList()).as("no condition and no tolerance of failure")
+                .containsExactlyInAnyOrder("name", "env", "run");
+        assertThat(text(check, "run")).contains("python3 -B .github/scripts/sonar_quality_criteria.py",
+                "--project \"$SONAR_PROJECT_KEY\"", "--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$GITHUB_SHA\"")
+                .doesNotContain("${{", "||", "continue-on-error");
+        Map<String, String> env = new TreeMap<>();
+        if (check.get("env") instanceof Map<?, ?> map) {
+            map.forEach((key, value) -> env.put(String.valueOf(key), String.valueOf(value)));
+        }
+        assertThat(env).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "SONAR_CE_TASK_ID", "${{ steps.analysis.outputs.task_id }}",
+                "SONAR_HOST_URL", "${{ secrets.SONAR_HOST_URL }}",
+                "SONAR_TOKEN", "${{ secrets.SONAR_RELEASE_TOKEN }}",
+                "SONAR_READ_TOKEN", "${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}"));
+        assertThat(job(rc, "sonar").containsKey("continue-on-error")).isFalse();
+        assertThat(job(rc, "badges").get("needs")).isEqualTo("sonar");
+        assertThat(Repository.read(rc)).contains(",.github/scripts/sonar_quality_criteria.py \\");
+        assertThat(Repository.read("AGENTS.md")).contains(
+                "  .\\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'\n"
+                        + "  python -B .github/scripts/sonar_quality_criteria.py --project veridger"
+                        + " --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)\n");
     }
 
     private static final Pattern POSTGRES_EXECUTABLE = Pattern.compile("\\b(?:initdb|pg_ctl|pg_isready|psql)\\.exe\\b");

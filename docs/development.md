@@ -86,6 +86,15 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
+A release candidate is verified on its `release/**` branch by `.github/workflows/release-candidate-verification.yml`. It reuses
+the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
+checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
+overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, and no open security, reliability
+or maintainability issue, neither in all the code nor in the new code. The check judges only the analysis of that run (its task,
+its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed; a
+failed check stops the run before the README badges are refreshed. The same check follows the development analysis on a local
+machine (`--project veridger --report-task build/sonar/report-task.txt`).
+
 1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
