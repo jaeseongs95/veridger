@@ -325,14 +325,14 @@ public class ListService {
                 : Tokens.parseName("state", q.state(), CriterionState.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String milestoneId = milestoneId(project, q.milestone());
-        if (q.milestone() != null && milestoneId == null) {
-            return new Page<>(List.of(), false, null, countMatches ? 0L : null);
-        }
-        Boolean archivedFilter = (q.milestone() != null && !q.archived()) ? null : Boolean.valueOf(q.archived());
+        Boolean archivedFilter = archivedFilter(q.milestone(), q.archived());
         CriterionQueryRepository.Filter filter = new CriterionQueryRepository.Filter(state, milestoneId, archivedFilter);
         Object criteriaKey = dates.cursorCriteria(milestoneKey(project, filter, q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.CRITERIA, criteriaKey)
                 .map(pos -> criterionPosition(pos, dates));
+        if (q.milestone() != null && milestoneId == null) {
+            return new Page<>(List.of(), false, null, countMatches ? 0L : null);
+        }
         var page = after.map(position -> criteria.page(project, filter, maxRows, dates, position))
                 .orElseGet(() -> criteria.page(project, filter, maxRows, dates, null));
         var result = cursors.page(page, PageCursor.Kind.CRITERIA, criteriaKey,
@@ -356,7 +356,7 @@ public class ListService {
         if (name != null && milestoneId == null) {
             return List.of();
         }
-        return criteria.milestoneRollups(projectId, archived, milestoneId).stream()
+        return criteria.milestoneRollups(projectId, archivedFilter(name, archived), milestoneId).stream()
                 .map(r -> new MilestoneRollup(r.milestone(), r.total(), r.met(), r.completed(), r.active(),
                         r.planned(), r.notMet(), r.unknown()))
                 .toList();
@@ -381,6 +381,14 @@ public class ListService {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED);
         }
         return ProjectId.of(raw);
+    }
+
+    /**
+     * The archive narrowing of the criteria and of their roll-ups: a milestone named explicitly is shown whatever its
+     * lifecycle (an archived milestone is reachable by its name), otherwise {@code archived} picks one side.
+     */
+    private static Boolean archivedFilter(String milestone, boolean archived) {
+        return milestone != null && !archived ? null : Boolean.valueOf(archived);
     }
 
     private String milestoneId(ProjectId project, String name) {

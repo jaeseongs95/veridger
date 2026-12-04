@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * The data checks that run before a schema file that moves rows from one shape into another: each counts the rows that the file
+ * would drop, leave unreachable or orphan. A schema file that was released stays as it was applied (its digest is in
+ * {@code schema_history}), so a file that would lose rows on some data cannot be corrected in place; its checks stop the run before
+ * the file starts instead, and the operator decides what happens to those rows. The checks only read; they are plain ANSI queries on
+ * the tables that exist just before their file.
+ *
+ * <ul>
+ * <li>{@code V32__unify_milestones.sql} moves the project versions, their item links and the milestone archive flags into
+ *     {@code milestone} and {@code milestone_item} and then drops the old tables. It keeps one row per version id and project and
+ *     one name per version id; it carries links of issues, specs and tasks only, and the archive flags of known projects. The
+ *     checks count every row it would not carry: a version id in two projects, a version id with two names in one project, a
+ *     version without project, id or name (or of a project that does not exist), a description that is not the one it keeps, a
+ *     link it cannot carry (a criterion link counts only when it names another milestone than the criterion's own), and an
+ *     archive flag of a project that does not exist. Rows that hold no item or no version (a link without item id or version id)
+ *     carry nothing and are not counted.
+ * <li>{@code V33__milestone_project_keys.sql} makes a milestone link and a release criterion refer to a milestone of their own
+ *     project. The checks count the rows that already refer to a milestone of another project, which the new keys would refuse.
+ * </ul>
+ */
+@Repository
+public class MigrationDataCheckRepository {
+
+    /** A check that found rows: its name and how many. */
+    public record Conflict(String check, long rows) {
+    }
+
+    private record Check(String name, String sql) {
+    }
+
+    private static final Map<String, List<Check>> CHECKS = Map.of(
+            "V32__unify_milestones.sql", List.of(
+                    new Check("project_version.id_in_two_projects", """
+                            SELECT COUNT(*) FROM project_version pv
+                            WHERE pv.id IS NOT NULL AND EXISTS (
+                              SELECT 1 FROM project_version o WHERE o.id = pv.id AND o.project_id <> pv.project_id
+                            )
+                            """),
+                    new Check("project_version.id_with_two_names", """
+                            SELECT COUNT(*) FROM project_version pv
+                            WHERE pv.id IS NOT NULL AND EXISTS (
+                              SELECT 1 FROM project_version o
+                              WHERE o.project_id = pv.project_id AND o.id = pv.id AND o.name <> pv.name
+                            )
+                            """),
+                    new Check("project_version.incomplete", """
+                            SELECT COUNT(*) FROM project_version pv
+                            WHERE pv.project_id IS NULL OR pv.id IS NULL OR pv.name IS NULL
+                               OR NOT EXISTS (SELECT 1 FROM project p WHERE p.id = pv.project_id)
+                            """),
+                    new Check("project_version.description_dropped", """
+                            SELECT COUNT(*) FROM project_version pv
+                            WHERE pv.description IS NOT NULL AND NOT EXISTS (
+                              SELECT 1 FROM project_version k
+                              WHERE k.project_id = pv.project_id AND k.name = pv.name AND k.description = pv.description
+                                AND k.id = (
+                                  SELECT MIN(m.id) FROM project_version m
+                                  WHERE m.project_id = pv.project_id AND m.name = pv.name
+                                )
+                                AND NOT EXISTS (
+                                  SELECT 1 FROM project_version h
+                                  WHERE h.project_id = k.project_id AND h.name = k.name AND h.id = k.id
+                                    AND h.description > k.description
+                                )
+                            )
+                            """),
+                    new Check("project_version_item.not_carried", """
+                            SELECT COUNT(*) FROM project_version_item pvi
+                            WHERE pvi.item_id IS NOT NULL AND pvi.version_id IS NOT NULL
+                              AND NOT EXISTS (
+                                SELECT 1 FROM project_version pv
+                                WHERE pv.project_id = pvi.project_id AND pv.id = pvi.version_id AND pv.name IS NOT NULL
+                                  AND pvi.item_kind IN ('issue', 'spec', 'task')
+                              )
+                              AND NOT EXISTS (
+                                SELECT 1 FROM project_version pv
+                                JOIN milestone_criterion c ON c.project_id = pv.project_id AND c.milestone_name = pv.name
+                                WHERE pv.project_id = pvi.project_id AND pv.id = pvi.version_id AND c.id = pvi.item_id
+                                  AND pvi.item_kind = 'criterion'
+                              )
+                            """),
+                    new Check("milestone_archive.unknown_project", """
+                            SELECT COUNT(*) FROM milestone_archive ma
+                            WHERE NOT EXISTS (SELECT 1 FROM project p WHERE p.id = ma.project_id)
+                            """)),
+            "V33__milestone_project_keys.sql", List.of(
+                    new Check("milestone_item.other_project", """
+                            SELECT COUNT(*) FROM milestone_item mi
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = mi.project_id AND m.id = mi.milestone_id
+                            )
+                            """),
+                    new Check("milestone_criterion.other_project", """
+                            SELECT COUNT(*) FROM milestone_criterion c
+                            WHERE c.milestone_id IS NOT NULL AND NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.id = c.milestone_id
+                            )
+                            """)));
+
+    private final JdbcClient jdbc;
+
+    public MigrationDataCheckRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */
+    public List<Conflict> conflictsBefore(String fileName) {
+        List<Conflict> found = new ArrayList<>();
+        for (Check check : CHECKS.getOrDefault(fileName, List.of())) {
+            long rows = jdbc.sql(check.sql()).query(Long.class).single();
+            if (rows > 0) {
+                found.add(new Conflict(check.name(), rows));
+            }
+        }
+        return found;
+    }
+}

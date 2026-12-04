@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.support;
+
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
+import java.util.EnumSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+/**
+ * Finds and runs the headless Chrome, Chromium or Edge of the script tests of the admin web.
+ *
+ * <p>The browser is looked up in a fixed list of the operating system the tests run on: absolute local paths only (a drive
+ * letter and backslashes on Windows, a slash first elsewhere), so that no entry is resolved against the current drive or
+ * folder. A run always ends with the whole process tree of the browser stopped and its profile removed, also when it
+ * fails, times out or is interrupted; the first failure is the one reported.
+ */
+public final class HeadlessBrowser {
+
+    private static final List<String> WINDOWS = List.of(
+            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe");
+    private static final List<String> POSIX = List.of("/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
+            "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium",
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of("CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3",
+            "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+            "LPT9");
+    private static final String WINDOWS_NAME_REFUSED = "<>:\"/\\|?*";
+    private static final Duration GRACE = Duration.ofSeconds(30);
+
+    private HeadlessBrowser() {}
+
+    /** The browser of this machine; fails (the tests are not skipped) when there is none. */
+    public static String executable() {
+        boolean windows = windowsPaths();
+        return choose(windows, candidates(windows), candidate -> Files.isExecutable(Path.of(candidate)))
+                .orElseThrow(() -> new AssertionError("no Chrome, Chromium or Edge at " + candidates(windows)
+                        + ": the script tests of the admin web need one"));
+    }
+
+    /**
+     * Whether paths of this machine are written as on Windows (a backslash between names), which picks the list of
+     * candidates and the way they are read; the default file system says it, no name of the system is read.
+     */
+    static boolean windowsPaths() {
+        return "\\".equals(FileSystems.getDefault().getSeparator());
+    }
+
+    static List<String> candidates(boolean windows) {
+        return windows ? WINDOWS : POSIX;
+    }
+
+    /** The first candidate that can be run; a candidate that is not an absolute local path of the system is an error. */
+    static Optional<String> choose(boolean windows, List<String> candidates, Predicate<String> executable) {
+        for (String candidate : candidates) {
+            if (!isAbsoluteFor(windows, candidate)) {
+                throw new IllegalArgumentException("not an absolute local path: " + candidate);
+            }
+        }
+        return candidates.stream().filter(executable).findFirst();
+    }
+
+    /**
+     * Whether the text is an absolute local path of the system, read as text (not resolved): on Windows a drive letter, a
+     * colon, a backslash and names separated by single backslashes; elsewhere a slash and names separated by single slashes.
+     * A name is never empty, {@code .} or {@code ..}; on Windows it holds no character a file name cannot hold and is no
+     * reserved device name, so shares, device paths, drive-relative and folder-relative paths are all refused.
+     */
+    static boolean isAbsoluteFor(boolean windows, String candidate) {
+        if (candidate == null || candidate.indexOf('\0') >= 0) {
+            return false;
+        }
+        if (windows) {
+            if (candidate.length() < 4 || !isAsciiLetter(candidate.charAt(0)) || candidate.charAt(1) != ':'
+                    || candidate.charAt(2) != '\\') {
+                return false;
+            }
+            for (String name : candidate.substring(3).split("\\\\", -1)) {
+                if (!isWindowsName(name)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (candidate.length() < 2 || candidate.charAt(0) != '/' || candidate.indexOf('\\') >= 0) {
+            return false;
+        }
+        for (String name : candidate.substring(1).split("/", -1)) {
+            if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    }
+
+    private static boolean isWindowsName(String name) {
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c < ' ' || WINDOWS_NAME_REFUSED.indexOf(c) >= 0) {
+                return false;
+            }
+        }
+        int dot = name.indexOf('.');
+        String stem = (dot < 0 ? name : name.substring(0, dot)).strip().toUpperCase(Locale.ROOT);
+        return !RESERVED_WINDOWS_NAMES.contains(stem);
+    }
+
+    /**
+     * Runs the browser (no shell: the command is a list) with its output in {@code out} and {@code err}, and waits at most
+     * {@code timeout}. Whatever the outcome, every process of its tree is stopped and waited for, then {@code profile} is
+     * removed; a failure of that clean-up is added to the failure of the run, or thrown when the run passed.
+     */
+    public static void run(List<String> command, Path out, Path err, Path profile, Duration timeout)
+            throws IOException, InterruptedException {
+        Set<ProcessHandle> tree = new LinkedHashSet<>();
+        Throwable failure = null;
+        try {
+            Process process = new ProcessBuilder(command).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
+            tree.add(process.toHandle());
+            long deadline = System.nanoTime() + timeout.toNanos();
+            while (!process.waitFor(50, TimeUnit.MILLISECONDS)) {
+                process.descendants().forEach(tree::add);
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("the browser did not finish within " + timeout.toSeconds() + " seconds");
+                }
+            }
+            // The helpers of the browser outlive it for a moment and close the files of the profile; they may end on their own.
+            for (ProcessHandle helper : tree) {
+                helper.onExit().completeOnTimeout(helper, GRACE.toSeconds(), TimeUnit.SECONDS).join();
+            }
+        } catch (IOException | InterruptedException | AssertionError thrown) {
+            failure = thrown;
+            throw thrown;
+        } finally {
+            try {
+                stop(tree);
+                if (Files.exists(profile, LinkOption.NOFOLLOW_LINKS)) {
+                    deleteTree(profile);
+                }
+            } catch (IOException cleanUp) {
+                if (failure == null) {
+                    throw cleanUp;
+                }
+                failure.addSuppressed(cleanUp);
+            }
+        }
+    }
+
+    /** Stops every process of the tree (with the descendants it has now) and waits for each to end. */
+    private static void stop(Set<ProcessHandle> tree) {
+        Set<ProcessHandle> all = new LinkedHashSet<>(tree);
+        for (ProcessHandle handle : tree) {
+            handle.descendants().forEach(all::add);
+        }
+        all.forEach(ProcessHandle::destroyForcibly);
+        for (ProcessHandle handle : all) {
+            handle.onExit().completeOnTimeout(handle, GRACE.toSeconds(), TimeUnit.SECONDS).join();
+        }
+    }
+
+    /**
+     * Removes a folder of the browser and what it holds. A link (a symbolic link, or on Windows any other reparse point such
+     * as an NTFS junction, which the file system reports as "other") is removed as a link: never followed, its target and
+     * its access list are left as they are. On Windows the browser gives its cache folders an access list for its sandboxed
+     * network process only, without the user; the owner of a file may still change its access list, so the owner takes full
+     * control back before it lists and deletes the folder.
+     */
+    static void deleteTree(Path path) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (attributes.isSymbolicLink() || attributes.isOther()) {
+            Files.delete(path);
+            return;
+        }
+        AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (acl != null) {
+            acl.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(acl.getOwner())
+                    .setPermissions(EnumSet.allOf(AclEntryPermission.class)).build()));
+        }
+        if (attributes.isDirectory()) {
+            try (DirectoryStream<Path> children = Files.newDirectoryStream(path)) {
+                for (Path child : children) {
+                    deleteTree(child);
+                }
+            }
+        }
+        Files.delete(path);
+    }
+}

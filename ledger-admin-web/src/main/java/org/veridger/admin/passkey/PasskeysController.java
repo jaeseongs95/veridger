@@ -2,6 +2,9 @@
 
 package org.veridger.admin.passkey;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.security.core.Authentication;
@@ -10,6 +13,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -19,17 +23,21 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * offers the registration to that session and tells any other how to get one) and the closing of one. Only one passkey may be
  * registered: while one is live the page offers no registration and says so instead ({@code registrationOpen} is false), and the
  * server refuses a registration whatever the page shows (see {@code PasskeyService}). Closing a passkey requires an
- * authenticated owner session with CSRF protection, and the last live passkey is never closed here.
+ * authenticated owner session with CSRF protection, and the last live passkey is never closed here. Closing a passkey ends every
+ * session that signed in with a passkey; when the caller's session is one of them, the response itself ends the server session
+ * and expires both cookies and sends the browser to the sign-in page, as a sign-out does.
  */
 @Controller
 public class PasskeysController {
 
     private final PasskeyService passkeys;
     private final PasskeyPages view;
+    private final AdminSessionCookies cookies;
 
-    public PasskeysController(PasskeyService passkeys, PasskeyPages view) {
+    public PasskeysController(PasskeyService passkeys, PasskeyPages view, AdminSessionCookies cookies) {
         this.passkeys = passkeys;
         this.view = view;
+        this.cookies = cookies;
     }
 
     @GetMapping("/passkeys")
@@ -40,9 +48,10 @@ public class PasskeysController {
     }
 
     @PostMapping("/passkeys/revoke")
-    String revoke(@RequestParam("credentialId") String credentialId, OwnerIdentity actor, RedirectAttributes flash) {
-        passkeys.revoke(credentialId, actor);
-        flash.addFlashAttribute("flashKey", "flash.passkeyRevoked");
-        return "redirect:/passkeys";
+    String revoke(@RequestParam("credentialId") String credentialId,
+            @SessionAttribute(name = AdminSessionCookies.FAMILY_ID_ATTR, required = false) String currentFamilyId,
+            OwnerIdentity actor, HttpServletRequest request, HttpServletResponse response, RedirectAttributes flash) {
+        boolean callerClosed = passkeys.revoke(credentialId, currentFamilyId, actor);
+        return cookies.completePasskeyRevoke(callerClosed, request, response, flash);
     }
 }

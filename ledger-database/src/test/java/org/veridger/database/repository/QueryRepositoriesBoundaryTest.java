@@ -656,6 +656,12 @@ class QueryRepositoriesBoundaryTest {
         assertThat(archivedRollups).containsExactly(new MilestoneRollup("m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
         List<MilestoneRollup> milestoneFilteredRollups = critQueries.milestoneRollups(project.id(), false, activeId);
         assertThat(milestoneFilteredRollups).containsExactly(new MilestoneRollup("m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
+        // No archive narrowing (null): the archived milestone named explicitly is rolled up (as the criteria list shows it)
+        assertThat(critQueries.milestoneRollups(project.id(), null, archId))
+                .containsExactly(new MilestoneRollup("m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
+        assertThat(critQueries.milestoneRollups(project.id(), Boolean.FALSE, archId)).isEmpty();
+        assertThat(critQueries.milestoneRollups(project.id(), null, null)).extracting(MilestoneRollup::milestone)
+                .containsExactly("m-active", "m-archived");
 
         // Dated page & count (sort != null, from != null, until != null) + nullable date seek
         DateQuery createdDesc = new DateQuery(DateQuery.Column.CREATED, null, null, DateQuery.Column.CREATED, false);

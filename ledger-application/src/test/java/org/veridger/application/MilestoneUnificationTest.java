@@ -341,8 +341,8 @@ class MilestoneUnificationTest {
         s.newCriterion("blk-plan", "blocked-4", "G-PLAN");
 
         Map<String, MilestoneReadinessState> states = milestones.readiness(s.projectId(), true).stream()
-                .collect(java.util.stream.Collectors.toMap(MilestoneRepository.Readiness::id,
-                        MilestoneRepository.Readiness::readinessState));
+                .collect(java.util.stream.Collectors.toMap(MilestoneService.Readiness::id,
+                        MilestoneService.Readiness::readinessState));
         assertThat(states)
                 .containsEntry(readyId, MilestoneReadinessState.READY_TO_CLOSE)
                 .containsEntry(readyId2, MilestoneReadinessState.READY_TO_CLOSE)

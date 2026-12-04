@@ -3,16 +3,22 @@
 package org.veridger.application;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -114,6 +120,29 @@ class ArchitectureTest {
     @MethodSource("rules")
     void theRuleHolds(Rule rule) {
         rule.rule().check(MAIN);
+    }
+
+    /** A public method whose return or parameter types (with their type arguments) name a record of the milestone repository. */
+    private static final ArchCondition<JavaMethod> EXPOSE_NO_MILESTONE_REPOSITORY_TYPE = new ArchCondition<>(
+            "expose no type of MilestoneRepository in the return type or a parameter type") {
+        @Override
+        public void check(JavaMethod method, ConditionEvents events) {
+            Stream.concat(method.getReturnType().getAllInvolvedRawTypes().stream(),
+                    method.getParameterTypes().stream().flatMap(type -> type.getAllInvolvedRawTypes().stream()))
+                    .filter(type -> MILESTONE_REPOSITORY_TYPE.matcher(type.getName()).matches()).distinct()
+                    .forEach(type -> events.add(SimpleConditionEvent.violated(method,
+                            method.getFullName() + " exposes " + type.getName())));
+        }
+    };
+
+    private static final Pattern MILESTONE_REPOSITORY_TYPE = Pattern.compile(
+            "org\\.veridger\\.database\\.repository\\.MilestoneRepository(\\$.*)?");
+
+    @Test
+    @DisplayName("AWM-05: no public method of the application module (services, screens and their records) exposes a record of the milestone repository; the console reads the readiness and the items of a milestone as application records")
+    void awm05_noPublicMethodExposesAMilestoneRepositoryRecord() {
+        methods().that().arePublic().and().areDeclaredInClassesThat().arePublic()
+                .should(EXPOSE_NO_MILESTONE_REPOSITORY_TYPE).check(MAIN);
     }
 
     @Test

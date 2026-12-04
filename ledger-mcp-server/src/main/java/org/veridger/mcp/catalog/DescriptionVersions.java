@@ -3,17 +3,17 @@
 package org.veridger.mcp.catalog;
 
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
-import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.stereotype.Component;
 
 /**
- * The version of the description of each tool, as the model reads it in front of the description: {@code [Veridger 14.0.0]}.
+ * The version marker that stands in front of every tool description, as the model reads it: {@code [Veridger 14.0.1]}.
  *
- * <p>Each tool declares the version of its own description in the English message bundle ({@code <tool>.descriptionVersion},
- * one place; the Korean bundle has no such key). A release moves every declaration by hand after the description of the tool
- * was read again, and a test fails for a tool whose declared version is not the version of the build, so a description that
- * nobody looked at is found before it ships. The server states its own version in its instructions; a client that holds a
- * description with another version holds a stale definition and has to connect again.
+ * <p>The marker is the version of the server, which is the version of the build, so it moves with every release by itself
+ * and no tool declares a version of its own. It tells a client that holds a description with another version that it holds a
+ * stale definition and has to connect again; it does not say that anybody read the description again. The review of the
+ * descriptions is held by the SHA-256 fingerprint of each tool ({@code <tool>.descriptionSha256} in the English message
+ * bundle): it changes only when the class of that tool or the input and output contract it reaches changes, and a test fails
+ * for that tool alone until its descriptions were read again against the new contract.
  */
 @Component
 public class DescriptionVersions {
@@ -21,21 +21,13 @@ public class DescriptionVersions {
     /** The name that stands in front of the version. */
     public static final String PRODUCT = "Veridger";
 
-    /** The end of the bundle key that declares the version of the description of a tool. */
-    public static final String KEY_SUFFIX = ".descriptionVersion";
-
     /** The end of the bundle key that pins the SHA-256 fingerprint of a tool's class and I/O contract. */
     public static final String SHA256_KEY_SUFFIX = ".descriptionSha256";
 
-    /** What the marker shows for a tool that declares no version (a test fails for it; the server still starts). */
-    static final String UNDECLARED = "undeclared";
-
     private final String serverVersion;
-    private final MessageSourceAccessor messages;
 
-    public DescriptionVersions(McpServerProperties server, MessageSourceAccessor modelMessages) {
+    public DescriptionVersions(McpServerProperties server) {
         this.serverVersion = server.getVersion();
-        this.messages = modelMessages;
     }
 
     /** The version of the server (the version of the build). */
@@ -43,14 +35,9 @@ public class DescriptionVersions {
         return serverVersion;
     }
 
-    /** The version that the tool declares for its description, or {@code undeclared}. */
-    public String declared(String tool) {
-        return messages.getMessage(tool + KEY_SUFFIX, UNDECLARED);
-    }
-
-    /** The marker that stands in front of the description: the product and the declared version. */
+    /** The marker that stands in front of the description of the tool: the product and the version of the server. */
     public String marker(String tool) {
-        return "[" + PRODUCT + " " + declared(tool) + "] ";
+        return "[" + PRODUCT + " " + serverVersion + "] ";
     }
 
     /** The description of the tool with the marker in front. */

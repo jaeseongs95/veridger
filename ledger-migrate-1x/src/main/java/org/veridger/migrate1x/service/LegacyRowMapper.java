@@ -335,9 +335,27 @@ final class LegacyRowMapper {
         copy(s, t, "id", "project_id", "goal_label", "code", "state", "version", "created_by");
         t.put("milestone_name", s.text("release"));
         t.put("criterion_text", s.text("condition_text"));
+        milestoneName(v, "milestone_name", s.text("release"));
         entityId(v, "id", s.text("id"));
         t.put("id_key", idKey(s.text("id")));
         oneOf(v, "state", s.text("state"), CRITERION_STATES);
+    }
+
+    /**
+     * The release of a 1.x criterion becomes the name of a milestone, which every read and write finds by the name it normalises
+     * ({@link org.veridger.domain.value.TextRule#MILESTONE_NAME}: stripped). A release of white space only or with white space
+     * at either end would make a milestone that nothing can address, so it is reported (the length and the absence are the
+     * checks of the columns).
+     */
+    private static void milestoneName(Violations v, String column, String release) {
+        if (release == null || release.isEmpty()) {
+            return;
+        }
+        if (release.isBlank()) {
+            v.add(column, ValidationReason.MUST_NOT_BE_BLANK);
+        } else if (!Objects.equals(release.strip(), release)) {
+            v.add(column, ValidationReason.MUST_BE_TRIMMED);
+        }
     }
 
     /** An id of a task or criterion that has the form of 1.x (the id of an issue is {@link IssueId}); it is never case-folded. */

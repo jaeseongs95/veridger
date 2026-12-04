@@ -34,7 +34,13 @@ public class SessionScreens {
         return PageModel.of(model(currentFamilyId, null));
     }
 
-    public void updatePolicy(PolicyForm form, String currentFamilyId, OwnerIdentity actor,
+    /**
+     * Sets the absolute session lifetime from the form. A lower limit ends at once every session older than it, which may be
+     * the caller's own: the answer says so, and the caller then ends its server session and cookies in the same response.
+     *
+     * @return whether the caller's session family has ended under the new policy
+     */
+    public boolean updatePolicy(PolicyForm form, String currentFamilyId, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(currentFamilyId, form)));
         if (form.ttlValue() == null || form.ttlValue().isBlank()) {
@@ -47,6 +53,7 @@ public class SessionScreens {
             throw ValidationException.invalid("ttlValue", ValidationReason.NOT_AN_INTEGER, invalid);
         }
         sessions.updatePolicy(parsed, form.ttlUnit(), actor);
+        return sessions.hasEnded(currentFamilyId);
     }
 
     public boolean revokeFamily(String familyId, String currentFamilyId, OwnerIdentity actor,

@@ -3,6 +3,7 @@
 package org.veridger.domain.value;
 
 import java.util.Locale;
+import java.util.Objects;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -90,15 +91,37 @@ public enum TextRule {
         return text == null || text.isEmpty() ? null : text;
     }
 
+    /**
+     * Whether a stored value is exactly what {@link #required} would store for it: not blank, stripped when the rule trims, and at
+     * most {@link #max()} characters. A value that fails this cannot be found again by a lookup that normalises its input with
+     * this rule.
+     */
+    public boolean isNormalized(String value) {
+        return value != null && !value.isBlank() && (!trimmed || Objects.equals(value.strip(), value))
+                && value.codePointCount(0, value.length()) <= max;
+    }
+
     /** The value, or {@code null} when it is absent or blank; too long fails validation. */
     public String optional(String raw) {
-        if (raw == null || raw.isBlank()) {
+        String value = normalized(raw);
+        if (value == null) {
             return null;
         }
-        String value = trimmed ? raw.strip() : raw;
         if (value.codePointCount(0, value.length()) > max) {
             throw ValidationException.invalid(path(), ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(max));
         }
         return value;
+    }
+
+    /**
+     * The value as {@link #optional} stores it, without the check of its length: {@code null} when it is absent or blank, else
+     * stripped of white space ({@link String#strip}, so also of Unicode white space such as U+3000) when the field is trimmed.
+     * For a caller that only looks a stored value up by it; a value that is too long matches no stored value.
+     */
+    public String normalized(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return trimmed ? raw.strip() : raw;
     }
 }

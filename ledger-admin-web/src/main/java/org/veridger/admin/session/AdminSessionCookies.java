@@ -95,17 +95,40 @@ public class AdminSessionCookies {
     /** Finalizes single-session revocation, expiring local cookies and session state immediately on self-revocation. */
     public String completeRevoke(boolean selfRevoked, HttpServletRequest request, HttpServletResponse response,
             RedirectAttributes flash) {
-        if (selfRevoked) {
-            invalidateCurrent(request, response);
-            return "redirect:/login?logout";
-        }
-        flash.addFlashAttribute("flashKey", "flash.sessionRevoked");
-        return "redirect:/sessions";
+        return complete(selfRevoked, request, response, flash, "flash.sessionRevoked", "redirect:/sessions");
+    }
+
+    /**
+     * Finalizes the closing of a passkey: it ends every passkey session, so when the caller's own session was one of them
+     * the session and both cookies end on this response, as with a self-revocation; any other session stays on the page.
+     */
+    public String completePasskeyRevoke(boolean callerClosed, HttpServletRequest request, HttpServletResponse response,
+            RedirectAttributes flash) {
+        return complete(callerClosed, request, response, flash, "flash.passkeyRevoked", "redirect:/passkeys");
+    }
+
+    /**
+     * Finalizes a change of the session policy: a lower limit may have ended the caller's own session, which then ends on
+     * this response like a self-revocation; otherwise the caller stays on the sessions page.
+     */
+    public String completePolicyUpdate(boolean callerEnded, HttpServletRequest request, HttpServletResponse response,
+            RedirectAttributes flash) {
+        return complete(callerEnded, request, response, flash, "flash.sessionPolicyUpdated", "redirect:/sessions");
     }
 
     /** Finalizes global revocation by invalidating the caller's own session and expiring both cookies on the response. */
     public String completeRevokeAll(HttpServletRequest request, HttpServletResponse response) {
         invalidateCurrent(request, response);
         return "redirect:/login?logout";
+    }
+
+    private String complete(boolean callerEnded, HttpServletRequest request, HttpServletResponse response,
+            RedirectAttributes flash, String flashKey, String page) {
+        if (callerEnded) {
+            invalidateCurrent(request, response);
+            return "redirect:/login?logout";
+        }
+        flash.addFlashAttribute("flashKey", flashKey);
+        return page;
     }
 }

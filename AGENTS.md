@@ -26,16 +26,18 @@
   ```powershell
   .\gradlew.bat --no-daemon --continue clean check jacocoAggregateReport
   if ($LASTEXITCODE -ne 0) { throw '테스트 또는 JaCoCo 보고서 생성 실패' }
-  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py -m unittest discover -s .github/scripts
+  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py -m unittest discover -s .github/scripts
   if ($LASTEXITCODE -ne 0) { throw '배지 테스트 실패' }
   python -B -m coverage xml --data-file=build/.coverage-badges --fail-under=90 -o build/reports/coverage/sonar-badges.xml
   if ($LASTEXITCODE -ne 0) { throw 'Python 커버리지 보고서 생성 실패' }
   .\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'
+  python -B .github/scripts/sonar_quality_criteria.py --project veridger --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)
+  if ($LASTEXITCODE -ne 0) { throw '품질 기준 미달 또는 분석 확인 실패' }
   ```
 
 ## 릴리스
 
-1. 이번 릴리스에 포함할 변경을 `develop`에 모은다. `develop`에서 `release/vX.Y.Z`를 분기해 버전 번호, 배포·설치 설정, 릴리스 노트를 확정한다.
+1. 이번 릴리스에 포함할 변경을 `develop`에 모은다. `develop`에서 `release/vX.Y.Z`를 분기해 버전 번호, 배포·설치 설정, 릴리스 노트를 확정한다. MCP 도구 설명의 판본 표기는 빌드 판본을 따르므로 도구별로 판본을 고치지 않는다. 설명 검토는 SHA-256 지문 시험이 실패한 도구만 한다(`docs/mcp.ko.md`의 설명 검토 게이트).
 2. 검증할 릴리스 후보를 확정하고 브랜치를 푸시한다. `release-candidate-verification.yml`에서 그 커밋의 Ubuntu·Windows 테스트와 SonarQube Quality Gate를 확인한다. 저장소 검증 워크플로우의 테스트 정의를 재사용한다. 릴리스 분석은 `veridger-release` 프로젝트와 GitHub Actions 시크릿 `SONAR_RELEASE_TOKEN`, `SONAR_HOST_URL`을 사용한다.
 3. 릴리스 후보의 내용이 바뀌면 바뀐 커밋을 다시 검증한다. 배지 자동 커밋은 직전 분석 커밋의 자식이며 `docs/badges/` 내 공식 SVG와 최초 발행 시 README 이미지 참조만 변경했는지 확인한다.
 4. 통과한 후보를 PR로 `main`에 병합한다. 병합 결과가 검증한 후보와 배지 관련 변경 외에 동일한지 확인하고 그 소스에서 빌드한 산출물을 태그와 함께 공개한다. 다른 변경이 섞이면 해당 소스를 검증한 뒤 공개한다. 릴리스 후 `main`의 변경을 `develop`에 통합한다.

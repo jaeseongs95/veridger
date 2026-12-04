@@ -170,6 +170,9 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
 - An empty text of 1.x (`purpose`, `success_condition`, `behavior`, `root_cause` and `condition_text` allowed `''`) is stored as NULL and
   the tools return an empty string for it, as 1.x did. The `code` of a condition (200 characters) and the `ci_ref` (2000 characters) are
   longer than in the earlier 2.0 builds, and the `origin_ref` of a task is a long text (up to 20000 characters when written), so every value of 1.x fits.
+- The `release` of a condition becomes the name of a milestone, and the ledger finds a milestone by its name without white space at either
+  end. The import refuses and lists a `release` that has white space at its start or end (`MUST_BE_TRIMMED`) or is white space only
+  (`MUST_NOT_BE_BLANK`), because such a milestone could never be found by its name. Correct the `release` in 1.x and import again.
 - 1.x stored every relation with its smaller id first and kept nowhere which defect the caller named first, so the import copies the
   relations of the directed kinds (`caused_by`, `blocks`) as they are stored and never guesses; it lists them (the count and the ids,
   also in the audit row and with `--verify-only`). Check each one and, where it is the wrong way round, remove it and link it again with

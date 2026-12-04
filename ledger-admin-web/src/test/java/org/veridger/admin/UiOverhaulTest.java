@@ -3,7 +3,10 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,6 +49,27 @@ class UiOverhaulTest {
         assertThat(overview).contains("id=\"sidebar\"", "id=\"theme-toggle\"", "/css/tokens.css", "/js/admin-ui.js")
                 .contains("Work &amp; Monitoring", "Governance &amp; Access", "System &amp; Security");
         assertThat(overview.indexOf("id=\"passkey-status\"")).isLessThan(overview.indexOf("<main id=\"main\""));
+    }
+
+    @Test
+    @DisplayName("AWM-11: every page declares the icon of the console in its head (the sign-in page, a page of the console and an error page), so a browser asks for that icon and not for the undeclared /favicon.ico; the icon is served to a client that is not signed in, within the content security policy")
+    void awm11_theIconIsDeclaredAndServed() throws Exception {
+        Browser anonymous = new Browser(mvc);
+        String declaration = "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">";
+
+        String svg = anonymous.perform(anonymous.get("/favicon.svg").accept(MediaType.ALL)).andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
+                .andExpect(header().string("Content-Security-Policy", containsString("img-src 'self'")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(svg).startsWith("<svg").doesNotContain("<script", "href=\"http");
+        assertThat(anonymous.perform(anonymous.get("/login")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString()).contains(declaration);
+
+        Browser browser = Browser.signedIn(mvc);
+        assertThat(browser.perform(browser.get("/")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString()).contains(declaration);
+        assertThat(browser.perform(browser.get("/issues/ZZZ-I-9999").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString()).contains(declaration);
     }
 
     @Test

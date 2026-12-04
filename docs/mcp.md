@@ -115,23 +115,34 @@ definitions without a restart. A change made by another process (the admin web, 
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 14.0.0]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 14.0.1]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
-Each tool declares the version of its own description in `ledger-mcp-server/src/main/resources/messages/mcp.properties` (the key
-`<tool>.descriptionVersion`; the Korean bundle has no such key, so the version is written in one place). The version of the server is the
-version of the build. At every release, read the description of each tool against what the tool does and move its `descriptionVersion` to
-the new version. A test fails for a tool without a declaration and for a tool whose declared version is not the version of the build, so a
-tool that nobody read again cannot ship. The marker is added by the server (`ToolCatalog`), never typed into a description, and a
-registration again after a change of the common codes keeps it.
+The marker is the version of the build. The server (`ToolCatalog`) adds it in front of every description, so it is never typed into a
+description and no tool declares a version of its own; a registration again after a change of the common codes keeps it. The marker tells
+a client which version of the definitions it holds. It does not say that anybody read a description again.
 
-Each MCP tool also lives in its own single-tool `ToolAdapter` class and pins its SHA-256 fingerprint under `<tool>.descriptionSha256`
-directly below `tool.<tool>` in `ledger-mcp-server/src/main/resources/messages/mcp.properties` (English bundle only). The fingerprint
-hashes both the tool class source (line-ending normalized) and its reflected input/output contract (parameters, annotations, and reachable
-DTO records and enums). Whenever a tool implementation or any schema type it exposes changes, only that tool's fingerprint test fails
-without printing the new hash directly—run `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>` to review its current
-English and Korean descriptions alongside the live contract before updating `<tool>.descriptionSha256`.
+### Description review gate
+
+The SHA-256 fingerprint of each tool is the only gate for reviewing the descriptions. Each MCP tool lives in its own single-tool
+`ToolAdapter` class and pins its fingerprint under `<tool>.descriptionSha256` directly below `tool.<tool>` in
+`ledger-mcp-server/src/main/resources/messages/mcp.properties` (English bundle only). The fingerprint hashes the tool class source
+(line-ending normalized) and the input and output contract that the tool reaches: its parameters, the records, enums and sealed types it
+exposes, and every runtime annotation on them, including the Jackson annotations that change how a value is serialized or deserialized.
+
+| | Version marker | Fingerprint |
+|---|---|---|
+| Source | the version of the build, added by `ToolCatalog` | `<tool>.descriptionSha256` in `messages/mcp.properties` |
+| Changes when | every release | the tool class or its input and output contract changes |
+| Ensures | a client can tell a stale definition from the current one | a changed tool fails its test until its descriptions are read against the new contract |
+| Does not ensure | that a description was read again | that a description still matches a change made only in the services behind the tool |
+
+When a tool class or a type it exposes changes, only that tool's fingerprint test fails, and the failure does not print the new hash.
+Run `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>` to read its English and Korean descriptions beside the live
+contract, correct the descriptions where they no longer match, and then update `<tool>.descriptionSha256`. Editing only the text of a
+description is a review in itself and changes no fingerprint. At every release, move the version of the build and nothing per tool: the
+marker follows the build, and only the tools whose fingerprint test fails need a review.
 
 ## Project permissions
 

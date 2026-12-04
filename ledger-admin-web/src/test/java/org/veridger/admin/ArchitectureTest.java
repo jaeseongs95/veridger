@@ -146,6 +146,10 @@ class ArchitectureTest {
                 new Rule("the controllers call services only: no class of the console depends on a repository",
                         noClasses().that().resideInAPackage("org.veridger.admin.console..").should().dependOnClassesThat()
                                 .haveSimpleNameEndingWith("Repository")),
+                new Rule("AWM-06 no class of the admin depends on the milestone repository or its records (a nested record is "
+                        + "not named ...Repository, so the rule above does not see it): the console reads the application records",
+                        noClasses().that().resideInAPackage("org.veridger.admin..").should().dependOnClassesThat()
+                                .haveNameMatching("org\\.veridger\\.database\\.repository\\.MilestoneRepository(\\$.*)?")),
                 new Rule("ARC-020 the security package compares nothing with String.equals or Arrays.equals",
                         noClasses().that().resideInAPackage("org.veridger.admin.security..")
                                 .should().callMethodWhere(COMPARES_TEXT_OR_BYTES)),

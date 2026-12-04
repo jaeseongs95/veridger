@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -46,17 +47,48 @@ import org.veridger.domain.value.TextRule;
 public class MilestoneService {
 
     /**
-     * Maximum number of milestones accepted in a single bulk status transition. Sized so even worst-case 200-character
-     * UTF-8 URL-encoded composite milestone IDs remain safely below the default 64 KB HTTP request body limit.
+     * Maximum number of milestones accepted in a single bulk status transition.
+     *
+     * <p>What the limit guarantees against the request size limit of the admin web (64 KB by default): a milestone
+     * identifier is either a UUID (every milestone made by the console or by an author) or a composite that the schema
+     * migration of the milestones made from a project ({@code [A-Za-z0-9_-]}, at most 64 characters) and the name of an
+     * older milestone record (at most 100 characters), {@code msc:<project>:<name>}. Percent-encoded as a browser sends a
+     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them with the
+     * other fields of the form take about 64,600 of the 65,536 bytes, so the widest selection fits the default limit. The
+     * 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters would take 2,400
+     * bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused as too large,
+     * as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
      */
     public static final int MAX_BULK_STATUS = 50;
 
+    /** The length of {@code milestone.id} ({@code VARCHAR(200)}), in characters (code points) as the database counts them. */
     private static final int MAX_MILESTONE_ID_LENGTH = 200;
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
     public record Milestone(String id, String name, String description, MilestoneStatus status) {}
 
-    public record MilestoneItems(Milestone milestone, List<MilestoneRepository.Item> items, String next) {}
+    /** One issue, specification, task or criterion of a milestone workspace page. */
+    public record Item(String id, String title, String state) {}
+
+    public record MilestoneItems(Milestone milestone, List<Item> items, String next) {}
+
+    /**
+     * The readiness of one milestone as the console shows it: the counts of its open and linked items and of its release
+     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
+     * screens and the overview read this, not the row of the repository.
+     */
+    public record Readiness(String id, String name, String description, MilestoneStatus status,
+            long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+            long criteriaRemaining, MilestoneReadinessState readinessState) {
+
+        static Readiness of(MilestoneRepository.Readiness row) {
+            return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
+                    row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
+                    row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
+                    row.criteriaRemaining(), row.readinessState());
+        }
+    }
 
     public record BulkStatusResult(MilestoneStatus status, List<String> changed, int unchangedCount) {}
 
@@ -85,14 +117,16 @@ public class MilestoneService {
     private final EntityLookupRepository lookup;
     private final SaveService saves;
     private final OwnerAuditWriter audit;
+    private final ConsoleMilestoneHistory linkHistory;
 
     public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
-            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit) {
+            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory) {
         this.projectPinner = projectPinner;
         this.milestones = milestones;
         this.lookup = lookup;
         this.saves = saves;
         this.audit = audit;
+        this.linkHistory = linkHistory;
     }
 
     @Transactional(readOnly = true)
@@ -107,23 +141,16 @@ public class MilestoneService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, List<String>> namesForItems(String project, HistoryEntity kind, List<String> ids) {
-        if (kind != HistoryEntity.ISSUE && kind != HistoryEntity.SPEC && kind != HistoryEntity.TASK) {
-            return Map.of();
-        }
-        return milestones.namesForItems(ProjectId.of(project).value(), kind, ids);
-    }
-
-    @Transactional(readOnly = true)
-    public List<MilestoneRepository.Readiness> readiness(String project, boolean includeInactive) {
-        return milestones.readiness(ProjectId.of(project).value(), includeInactive);
+    public List<Readiness> readiness(String project, boolean includeInactive) {
+        return milestones.readiness(ProjectId.of(project).value(), includeInactive).stream().map(Readiness::of).toList();
     }
 
     @Transactional(readOnly = true)
     public MilestoneItems items(String rawProject, String milestoneId, HistoryEntity kind, String after, int limit) {
         ProjectId project = ProjectId.of(rawProject);
         var milestone = requireMilestoneId(project, milestoneId);
-        var found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1);
+        List<Item> found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1).stream()
+                .map(row -> new Item(row.id(), row.title(), row.state())).toList();
         var page = found.size() > limit ? found.subList(0, limit) : found;
         return new MilestoneItems(
                 new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status()),
@@ -145,11 +172,7 @@ public class MilestoneService {
                 .filter(row -> row.entity() == kind && Objects.equals(project.value(), row.row().projectId()))
                 .map(row -> row.row().id()).findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of(kind.token(), id)));
-        if (attach) {
-            milestones.linkItem(project.value(), kind, canonicalId, milestone.id());
-        } else {
-            milestones.unlinkItem(project.value(), kind, canonicalId, milestone.id());
-        }
+        changeLink(project, kind, canonicalId, milestone, attach);
     }
 
     /** Attaches or detaches an issue, spec, or task from a milestone by name (used in Admin Web detail panels). */
@@ -163,12 +186,21 @@ public class MilestoneService {
         ProjectId project = ProjectId.of(item.row().projectId());
         String name = TextRule.MILESTONE_NAME.required(rawName);
         projectPinner.pin(project);
+        requireStillIn(project, kind, validatedId);
         var milestone = requireMilestone(project, name);
         if (attach) {
             requireActiveForWork(milestone);
-            milestones.linkItem(project.value(), kind, item.row().id(), milestone.id());
-        } else {
-            milestones.unlinkItem(project.value(), kind, item.row().id(), milestone.id());
+        }
+        changeLink(project, kind, item.row().id(), milestone, attach);
+    }
+
+    /** Links or unlinks the item and, when the link changed, records it in the history of the item. */
+    private void changeLink(ProjectId project, HistoryEntity kind, String itemId, MilestoneRepository.Stored milestone,
+            boolean attach) {
+        boolean changed = attach ? milestones.linkItem(project.value(), kind, itemId, milestone.id())
+                : milestones.unlinkItem(project.value(), kind, itemId, milestone.id());
+        if (changed) {
+            linkHistory.record(project.value(), kind, itemId, milestone.name(), attach);
         }
     }
 
@@ -355,7 +387,7 @@ public class MilestoneService {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        if (raw.length() > MAX_MILESTONE_ID_LENGTH) {
+        if (raw.codePointCount(0, raw.length()) > MAX_MILESTONE_ID_LENGTH) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
                     String.valueOf(MAX_MILESTONE_ID_LENGTH));
         }
@@ -382,6 +414,21 @@ public class MilestoneService {
     private MilestoneRepository.Stored requireMilestoneId(ProjectId project, String milestoneId) {
         return milestones.findById(project.value(), milestoneId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
+    }
+
+    /**
+     * The item was looked up before the project was pinned. A move of a spec or a task pins the project it leaves and the
+     * project it enters (Tier 1), so after the pin of {@code project} no move into or out of it runs; one that committed before
+     * the pin is seen here. Linking the item in the project it has left would leave a link to a milestone of another project.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when the item is in another project now
+     */
+    private void requireStillIn(ProjectId project, HistoryEntity kind, String id) {
+        boolean stillIn = lookup.findAny(Set.of(id)).stream().anyMatch(row -> row.entity() == kind
+                && Objects.equals(id, row.row().id()) && Objects.equals(project.value(), row.row().projectId()));
+        if (!stillIn) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of(kind.token(), id));
+        }
     }
 
     private static void requireActiveForWork(MilestoneRepository.Stored milestone) {

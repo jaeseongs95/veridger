@@ -4,7 +4,6 @@ package org.veridger.application.admin;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import org.veridger.application.read.CatalogService;
@@ -14,7 +13,6 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
@@ -119,11 +117,6 @@ public class ChoiceLists {
 
     public List<String> milestoneNames(String project) {
         return milestones.list(project, true).stream().map(MilestoneService.Milestone::name).toList();
-    }
-
-    /** The milestone names of each of the items (by id) of one kind in a project. */
-    public Map<String, List<String>> itemMilestones(String project, HistoryEntity kind, List<String> ids) {
-        return milestones.namesForItems(project, kind, ids);
     }
 
     /** The display name for a detail page linked to a single project. */

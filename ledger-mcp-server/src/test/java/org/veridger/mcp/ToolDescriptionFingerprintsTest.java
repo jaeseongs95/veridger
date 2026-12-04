@@ -5,15 +5,20 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -23,17 +28,25 @@ import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.application.json.PatchText;
+import org.veridger.domain.value.Patch;
 import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.mcp.tool.SaveFields;
 import org.veridger.mcp.tool.ToolAdapter;
+import tools.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 /**
  * Per-tool SHA-256 change detection for MCP tool descriptions.
@@ -59,7 +72,7 @@ class ToolDescriptionFingerprintsTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("tools")
-    @DisplayName("Every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
+    @DisplayName("T0074-01: every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
     void everyToolMatchesItsRecordedSha256(String tool) throws IOException {
         ResourceBundle english = bundle("/messages/mcp.properties");
         Map<String, Class<?>> toolClasses = ToolDescriptionFingerprints.productionTools();
@@ -79,7 +92,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("The SHA-256 declarations match the 34 registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
+    @DisplayName("T0074-02: the SHA-256 declarations match the registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
         List<String> declared = bundle("/messages/mcp.properties").keySet().stream()
                 .filter(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
@@ -217,7 +230,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("Editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
+    @DisplayName("T0074-03: editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
     void sourceChangeAndLineEndingNormalization() throws IOException {
         Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
         Class<?> statsClass = tools.get("ledger_stats");
@@ -240,7 +253,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("Contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
+    @DisplayName("T0074-04: contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
     void outputDtoAndChoiceMutationsChangeContractIndependentlyOfClassName() {
         String beforeContract = ToolDescriptionFingerprints.canonicalIoContract(ToolBeforeDtoChange.class);
         String sameContract = ToolDescriptionFingerprints.canonicalIoContract(ToolSameContractDifferentClass.class);
@@ -266,7 +279,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("Mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
+    @DisplayName("T0074-05: mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
     void mismatchDiagnosticAndSingleToolInspector() throws IOException {
         Class<?> statsClass = ToolDescriptionFingerprints.productionTools().get("ledger_stats");
         String actual = ToolDescriptionFingerprints.compute(statsClass, ToolDescriptionFingerprints.MAIN_JAVA);
@@ -293,5 +306,134 @@ class ToolDescriptionFingerprintsTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ToolDescriptionInspector.main(new String[] {"ledger_stats", "ledger_codes"}))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ------------------------------------------------------------------ (de)serialization annotations (I-0194)
+
+    record PatchedBefore(@JsonProperty("title") @JsonDeserialize(using = PatchText.class) Patch<String> title) {
+    }
+
+    record PatchedAfter(@JsonProperty("title") Patch<String> title) {
+    }
+
+    record PlainTwin(@JsonProperty("title") Patch<String> title) {
+    }
+
+    record FormatBefore(@JsonProperty("at") Instant at) {
+    }
+
+    record FormatAfter(@JsonProperty("at") @JsonFormat(shape = JsonFormat.Shape.NUMBER) Instant at) {
+    }
+
+    record AccessBefore(@JsonProperty("id") String id) {
+    }
+
+    record AccessAfter(@JsonProperty(value = "id", access = JsonProperty.Access.READ_ONLY) String id) {
+    }
+
+    record SerializedBefore(@JsonProperty("n") long n) {
+    }
+
+    record SerializedAfter(@JsonProperty("n") @JsonSerialize(using = ToStringSerializer.class) long n) {
+    }
+
+    record IncludeBefore(@JsonProperty("tags") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> tags) {
+    }
+
+    record IncludeAfter(@JsonProperty("tags") @JsonInclude(value = JsonInclude.Include.NON_NULL,
+            content = JsonInclude.Include.NON_EMPTY) List<String> tags) {
+    }
+
+    record ClassLevelBefore(@JsonProperty("a") String a) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ClassLevelAfter(@JsonProperty("a") String a) {
+    }
+
+    enum ConstantBefore {
+        ALPHA, BETA
+    }
+
+    enum ConstantAfter {
+        @JsonProperty("alpha") ALPHA, BETA
+    }
+
+    record CreatorBefore(@JsonProperty("a") String a) {
+    }
+
+    record CreatorAfter(@JsonProperty("a") String a) {
+        @JsonCreator
+        static CreatorAfter of(@JsonProperty("a") String a) {
+            return new CreatorAfter(a);
+        }
+    }
+
+    record ExplicitDefault(@JsonProperty(value = "id", required = false) String id) {
+    }
+
+    record ImplicitDefault(@JsonProperty("id") String id) {
+    }
+
+    /** The canonical form of the type graph under {@code root}, with the name of the root written as {@code ROOT}. */
+    private static String typesOf(Class<?> root) {
+        return ToolDescriptionFingerprints.canonicalTypes(root).replace(root.getName(), "ROOT");
+    }
+
+    static Stream<Arguments> serializationMutations() {
+        return Stream.of(
+                Arguments.of("@JsonDeserialize(using) removed", PatchedBefore.class, PatchedAfter.class),
+                Arguments.of("@JsonFormat(shape) added", FormatBefore.class, FormatAfter.class),
+                Arguments.of("@JsonProperty(access) set", AccessBefore.class, AccessAfter.class),
+                Arguments.of("@JsonSerialize(using) added", SerializedBefore.class, SerializedAfter.class),
+                Arguments.of("@JsonInclude(content) set", IncludeBefore.class, IncludeAfter.class),
+                Arguments.of("class-level @JsonIgnoreProperties added", ClassLevelBefore.class, ClassLevelAfter.class),
+                Arguments.of("enum constant renamed with @JsonProperty", ConstantBefore.class, ConstantAfter.class),
+                Arguments.of("@JsonCreator factory added", CreatorBefore.class, CreatorAfter.class));
+    }
+
+    @ParameterizedTest(name = "I0194-01: {0}")
+    @MethodSource("serializationMutations")
+    @DisplayName("I0194-01: an annotation that changes the JSON (de)serialization of a reachable type changes the canonical contract")
+    void serializationAnnotationsChangeTheContract(String mutation, Class<?> before, Class<?> after) {
+        assertThat(typesOf(after)).as(mutation).isNotEqualTo(typesOf(before));
+    }
+
+    @Test
+    @DisplayName("I0194-02: the canonical contract of an annotation does not depend on the name of the type or on members written with their default value")
+    void theCanonicalFormIgnoresNamesAndDefaults() {
+        assertThat(typesOf(PlainTwin.class)).isEqualTo(typesOf(PatchedAfter.class));
+        assertThat(typesOf(ExplicitDefault.class)).isEqualTo(typesOf(ImplicitDefault.class));
+        assertThat(typesOf(PatchedBefore.class)).contains(JsonDeserialize.class.getName(), PatchText.class.getName());
+    }
+
+    @Test
+    @DisplayName("I0194-03: the deserializer of every field of SaveFields is in the contract of ledger_batch, the one tool that reaches SaveFields")
+    void theDeserializersOfSaveFieldsAreInTheContractOfLedgerBatchOnly() throws NoSuchFieldException {
+        Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
+        String record = "RECORD:" + SaveFields.class.getName();
+        List<String> reaching = tools.entrySet().stream()
+                .filter(tool -> ToolDescriptionFingerprints.canonicalContract(tool.getValue()).contains(record))
+                .map(Map.Entry::getKey).toList();
+        assertThat(reaching).containsExactly("ledger_batch");
+
+        List<String> lines = Arrays.asList(ToolDescriptionFingerprints.canonicalContract(tools.get("ledger_batch")).split("\n"));
+        int start = lines.indexOf(lines.stream().filter(line -> line.startsWith(record)).findFirst().orElseThrow());
+        int deserialized = 0;
+        for (RecordComponent component : SaveFields.class.getRecordComponents()) {
+            JsonDeserialize annotation = SaveFields.class.getDeclaredField(component.getName())
+                    .getAnnotation(JsonDeserialize.class);
+            if (annotation == null) {
+                continue;
+            }
+            deserialized++;
+            String field = lines.subList(start + 1, lines.size()).stream()
+                    .takeWhile(line -> line.startsWith("  "))
+                    .filter(line -> line.startsWith("  FIELD:" + component.getName() + "|"))
+                    .findFirst().orElseThrow();
+            assertThat(field).as(component.getName())
+                    .contains(JsonDeserialize.class.getName(), annotation.using().getName());
+        }
+        assertThat(deserialized).as("the fields of SaveFields that name a deserializer").isPositive();
     }
 }
