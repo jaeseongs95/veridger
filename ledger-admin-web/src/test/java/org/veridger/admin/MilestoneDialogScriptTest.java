@@ -8,21 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.AclEntry;
-import java.nio.file.attribute.AclEntryPermission;
-import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.AclFileAttributeView;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +25,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.domain.rule.HistoryEntity;
@@ -48,8 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
  * not sent: {@code fetch} answers nothing, and a form that the scripts do not stop is stopped and recorded. What the server
  * does with the requests is tested in {@link MilestoneWorkspaceTest}.
  *
- * <p>The browser is looked up at the usual places of Chrome, Chromium and Edge (the GitHub runners and the development PCs have
- * one); the test fails, it is not skipped, when there is none.
+ * <p>The browser is looked up at the usual places of Chrome, Chromium and Edge of the operating system ({@link HeadlessBrowser};
+ * the GitHub runners and the development PCs have one); the test fails, it is not skipped, when there is none.
  */
 @AdminTest
 class MilestoneDialogScriptTest {
@@ -57,13 +49,6 @@ class MilestoneDialogScriptTest {
     private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
             "admin-navigation.js");
     private static final List<String> STYLES = List.of("tokens.css", "admin.css");
-    private static final List<String> BROWSERS = List.of(
-            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-            "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser",
-            "/snap/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -293,64 +278,23 @@ class MilestoneDialogScriptTest {
 
     /**
      * Opens the page in the headless browser (its own empty profile in the temporary directory, no extension, no network
-     * resource: every file is on the disk) and answers the text of the results the scenario wrote into the page.
+     * resource: every file is on the disk) and answers the text of the results the scenario wrote into the page. The run
+     * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#run}).
      */
     private String results(Path page) throws IOException, InterruptedException {
-        String browser = BROWSERS.stream().filter(candidate -> Files.isExecutable(Path.of(candidate))).findFirst()
-                .orElseThrow(() -> new AssertionError("no Chrome, Chromium or Edge at " + BROWSERS
-                        + ": the script tests of the admin web need one"));
         Path out = work.resolve("dom.html");
         Path err = work.resolve("browser.log");
         // --no-sandbox: the page is the test's own file, and the sandbox of a headless browser is not available on every
         // runner (unprivileged user namespaces); nothing from the network is loaded.
-        Process process = new ProcessBuilder(browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run",
-                "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
+        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
                 "--user-data-dir=" + work.resolve("profile"), "--virtual-time-budget=5000", "--dump-dom",
-                page.toUri().toString())
-                .redirectOutput(out.toFile()).redirectError(err.toFile()).start();
-        // The browser starts helper processes that outlive it for a moment and keep files of the profile open; they are
-        // collected while it runs and waited for, so the temporary directory can be removed after the test.
-        Set<ProcessHandle> helpers = new HashSet<>();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120);
-        while (!process.waitFor(50, TimeUnit.MILLISECONDS)) {
-            process.descendants().forEach(helpers::add);
-            if (System.nanoTime() > deadline) {
-                helpers.forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
-                throw new AssertionError("the browser did not finish within 120 seconds");
-            }
-        }
-        for (ProcessHandle helper : helpers) {
-            helper.onExit().completeOnTimeout(helper, 30, TimeUnit.SECONDS).join();
-            helper.destroyForcibly();
-        }
-        deleteProfile(work.resolve("profile"));
+                page.toUri().toString()), out, err, work.resolve("profile"), Duration.ofSeconds(120));
         String dom = Files.readString(out, StandardCharsets.UTF_8);
         Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of the scenario (exit %d, log %s)", process.exitValue(),
-                Files.readString(err, StandardCharsets.UTF_8)).isTrue();
+        assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
+                .isTrue();
         return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
-    }
-
-    /**
-     * Removes the profile of the browser. On Windows the browser gives its cache folders an access list for its sandboxed
-     * network process only, without the user; the owner of a file may still change its access list, so the owner takes full
-     * control back before it lists and deletes the folder. A link is deleted as a link, never followed.
-     */
-    private static void deleteProfile(Path path) throws IOException {
-        AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (acl != null && !Files.isSymbolicLink(path)) {
-            acl.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(acl.getOwner())
-                    .setPermissions(EnumSet.allOf(AclEntryPermission.class)).build()));
-        }
-        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-            try (DirectoryStream<Path> children = Files.newDirectoryStream(path)) {
-                for (Path child : children) {
-                    deleteProfile(child);
-                }
-            }
-        }
-        Files.delete(path);
     }
 
     private static void copy(String resource, Path target) throws IOException {
