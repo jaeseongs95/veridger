@@ -684,12 +684,11 @@ class ToolDescriptionsTest {
     }
 
     /**
-     * The keys that are texts. The declared version and SHA-256 fingerprint of a description are not text: they stand in
-     * the English bundle only, so that each metadata line is written in one place.
+     * The keys that are texts. The SHA-256 fingerprint of a tool is not text: it stands in the English bundle only, so that
+     * each fingerprint is written in one place.
      */
     private static Set<String> texts(ResourceBundle bundle) {
         return bundle.keySet().stream()
-                .filter(key -> !key.endsWith(DescriptionVersions.KEY_SUFFIX))
                 .filter(key -> !key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
                 .collect(Collectors.toCollection(TreeSet::new));
     }

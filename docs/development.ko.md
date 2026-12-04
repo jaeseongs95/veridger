@@ -78,7 +78,8 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 
 1. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
-   스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다.
+   스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
+   SHA-256 지문 시험이 실패한 도구만 검토합니다([설명 검토 게이트](mcp.ko.md#설명-검토-게이트) 참조).
 2. 검증한 릴리스 후보를 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는

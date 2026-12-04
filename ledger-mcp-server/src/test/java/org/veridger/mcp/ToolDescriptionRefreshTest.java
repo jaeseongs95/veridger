@@ -17,7 +17,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.test.context.TestPropertySource;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.catalog.DescriptionVersions;
@@ -28,9 +27,9 @@ import org.veridger.testing.TestOwners;
 
 /**
  * S-0010, criterion 4: {@code ToolCatalog.refreshIfChanged} used to switch only the input schema of a tool it already
- * registered, so a description that changed (the version marker included) stayed as it was registered. Here the declared
- * version of one tool changes while the server runs, then the common codes change; the registration that follows has to show
- * the new description of that tool and leave the descriptions of the others as they are.
+ * registered, so a description that changed (the version marker included) stayed as it was registered. Here the marker of
+ * one tool changes while the server runs, then the common codes change; the registration that follows has to show the new
+ * description of that tool and leave the descriptions of the others as they are.
  */
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-description-refresh")
@@ -40,13 +39,13 @@ class ToolDescriptionRefreshTest {
     private static final Duration NOTIFICATION = Duration.ofSeconds(5);
     private static final String CHANGED = "ledger_get";
 
-    /** A declaration that the test can move while the server runs; the other tools declare what the bundle says. */
+    /** A marker that the test can move for one tool while the server runs; the other tools keep the version of the server. */
     static final class Declared extends DescriptionVersions {
 
         private volatile String version;
 
-        Declared(McpServerProperties server, MessageSourceAccessor messages) {
-            super(server, messages);
+        Declared(McpServerProperties server) {
+            super(server);
         }
 
         void declare(String moved) {
@@ -54,9 +53,9 @@ class ToolDescriptionRefreshTest {
         }
 
         @Override
-        public String declared(String tool) {
+        public String marker(String tool) {
             String moved = version;
-            return CHANGED.equals(tool) && moved != null ? moved : super.declared(tool);
+            return CHANGED.equals(tool) && moved != null ? "[" + PRODUCT + " " + moved + "] " : super.marker(tool);
         }
     }
 
@@ -65,8 +64,8 @@ class ToolDescriptionRefreshTest {
 
         @Bean
         @Primary
-        Declared movableDeclarations(McpServerProperties server, MessageSourceAccessor messages) {
-            return new Declared(server, messages);
+        Declared movableDeclarations(McpServerProperties server) {
+            return new Declared(server);
         }
     }
 
@@ -75,7 +74,7 @@ class ToolDescriptionRefreshTest {
     }
 
     @Test
-    @DisplayName("S0010-07: a registration again replaces the description of a tool whose declared version moved, and keeps the others")
+    @DisplayName("S0010-07: a registration again replaces the description of a tool whose marker moved, and keeps the others")
     void aRefreshShowsTheNewDescription(McpSession session, ApplicationContext context) {
         Map<String, String> before = descriptions(session.tools());
         context.getBean(Declared.class).declare("0.0.1-moved");
