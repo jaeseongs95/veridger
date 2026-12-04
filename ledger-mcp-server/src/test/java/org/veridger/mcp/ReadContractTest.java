@@ -12,8 +12,10 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -422,6 +424,61 @@ class ReadContractTest {
     }
 
     @Test
+    @DisplayName("I0195-01: ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks and its criteria counts")
+    void projectMilestonesCountTheirItemsExactly(McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        String name = "Counted Scope";
+        scenario.bean(MilestoneService.class).add(seed.project(), name, null);
+        var link = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name)
+                .with("link_items", Map.of("issue", List.of(seed.issue(), seed.verified())));
+        assertThat(session.call("ledger_batch", Args.of().with("operationKey", Calls.freshKey())
+                .with("default_reason", Scenario.REASON).with("ops", List.of(link))
+                .with("_hostAttestation", Scenario.AUTHOR)).isError()).isFalse();
+        // issues: 1 open of 2 (the seed's verified issue is closed); specs: 3 open of 4; tasks: 5 open of 6
+        List<WriteOutputs.Saved> specs = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            specs.add(session.ok("ledger_spec_save", Args.from(session.mapper(),
+                    Calls.SpecSave.create(seed.project(), "counted spec " + i, Scenario.AUTHOR)).with("milestone", name),
+                    WriteOutputs.Saved.class));
+        }
+        List<WriteOutputs.Saved> tasks = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            tasks.add(session.ok("ledger_task_save", Args.from(session.mapper(),
+                    Calls.TaskSave.create(seed.project(), "counted task " + i, Scenario.AUTHOR)).with("milestone", name),
+                    WriteOutputs.Saved.class));
+        }
+        session.ok("ledger_transition", Calls.Transition.of("spec", specs.getFirst().id(), specs.getFirst().version(),
+                "CANCELLED", Scenario.AUTHOR), WriteOutputs.Transitioned.class);
+        session.ok("ledger_transition", Calls.Transition.of("task", tasks.getFirst().id(), tasks.getFirst().version(),
+                "CANCELLED", Scenario.AUTHOR), WriteOutputs.Transitioned.class);
+
+        CallToolResult listed = session.call("ledger_projects",
+                Args.of().with("project", seed.project()).with("include_milestones", true));
+        assertThat(listed.isError()).isFalse();
+        Map<String, JsonNode> milestones = new TreeMap<>();
+        session.mapper().valueToTree(listed.structuredContent()).path("data").path("items").get(0).path("milestones")
+                .forEach(milestone -> milestones.put(milestone.path("name").asString(), milestone));
+        assertThat(milestones).containsOnlyKeys("M1", name);
+        Map<String, Long> expected = new LinkedHashMap<>();
+        expected.put("open_issues", 1L);
+        expected.put("total_issues", 2L);
+        expected.put("open_specs", 3L);
+        expected.put("total_specs", 4L);
+        expected.put("open_tasks", 5L);
+        expected.put("total_tasks", 6L);
+        expected.put("criteria_total", 0L);
+        expected.put("criteria_met", 0L);
+        expected.put("criteria_not_met", 0L);
+        expected.put("criteria_awaiting_verification", 0L);
+        expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
+        expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).asLong()).as(field).isEqualTo(count));
+        // M1 holds the seed's criterion (UNKNOWN) and no item
+        expected.replaceAll((field, count) -> "criteria_total".equals(field) ? 1L : 0L);
+        expected.forEach((field, count) -> assertThat(milestones.get("M1").path(field).asLong()).as("M1 " + field)
+                .isEqualTo(count));
+    }
+
+    @Test
     void inactiveMilestonesAreHiddenUnlessRequestedAndRejectNewWorkAndFlatSaveLinks(
             McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -439,10 +496,11 @@ class ReadContractTest {
                 Args.of().with("project", seed.project()).with("include_milestones", true)), ReadOutputs.ProjectRow.class);
         assertThat(activeOnly.items().getFirst().milestones()).extracting(ReadOutputs.MilestoneSummary::name)
                 .containsExactlyInAnyOrder("M1", activeName);
+        // no item is linked to either milestone yet (the exact counts of linked items: I0195-01)
         assertThat(activeOnly.items().getFirst().milestones()).allSatisfy(summary -> {
-            assertThat(summary.totalIssues()).isGreaterThanOrEqualTo(0L);
-            assertThat(summary.totalSpecs()).isGreaterThanOrEqualTo(0L);
-            assertThat(summary.totalTasks()).isGreaterThanOrEqualTo(0L);
+            assertThat(summary.totalIssues()).as(summary.name()).isZero();
+            assertThat(summary.totalSpecs()).as(summary.name()).isZero();
+            assertThat(summary.totalTasks()).as(summary.name()).isZero();
         });
 
         var withInactive = session.readItems(session.call("ledger_projects",

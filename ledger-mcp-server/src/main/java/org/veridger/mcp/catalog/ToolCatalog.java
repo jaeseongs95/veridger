@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The tools of the server as the model sees them. Once the context is up, the catalog takes the tool definitions
  * that Spring AI makes from the {@code @McpTool} methods of the adapters and registers each one on the server, built for
  * this server: every object of its input schema closed (an unknown argument is refused), the descriptions resolved from the
- * message bundle with the declared version of the description in front ({@link DescriptionVersions}), the closed sets of the
+ * message bundle with the version marker of the server in front ({@link DescriptionVersions}), the closed sets of the
  * domain as enumerations, and the places that hold a common code filled with the active codes of the group. The handler of a
  * registered tool binds the arguments and calls the adapter method
  * through {@link ToolBinding}, so the errors become the tool result in one place.

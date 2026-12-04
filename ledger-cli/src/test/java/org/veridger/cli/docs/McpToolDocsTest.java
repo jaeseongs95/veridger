@@ -13,9 +13,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.domain.rule.ToolContract;
 
 /**
- * I-0113 and S-0010: the attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the file
- * content (not {@code artifact_read}, which answers the plan and the ticket only), and the documents tell the version marker of the
- * tool descriptions and how a release moves it. The text is read as it is written (a wrapped line is one sentence).
+ * I-0113, S-0010 and I-0191: the attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the
+ * file content (not {@code artifact_read}, which answers the plan and the ticket only), and the documents tell the version marker of
+ * the tool descriptions, which follows the build, and the SHA-256 fingerprint, the one review gate of the descriptions. The text is
+ * read as it is written (a wrapped line is one sentence).
  */
 class McpToolDocsTest {
 
@@ -77,16 +78,36 @@ class McpToolDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("S0010-08: the reference tells the version marker of the tool descriptions, the stale rule and the release step that moves the declared versions")
-    void theVersionMarkerAndTheReleaseStepAreDocumented(Language language) {
+    @DisplayName("S0010-08: the reference tells the version marker of the tool descriptions, the stale rule and that the marker comes from the version of the build")
+    void theVersionMarkerIsDocumented(Language language) {
         String text = String.join("\n", paragraphs(language));
 
-        assertThat(text).contains("[Veridger ", "`<tool>.descriptionVersion`", "`<tool>.descriptionSha256`",
-                "`ToolAdapter`", "ledger-mcp-server/src/main/resources/messages/mcp.properties", "`ToolCatalog`",
-                "`tools/list`");
+        assertThat(text).contains("[Veridger ", "`ToolCatalog`", "`tools/list`");
         assertThat(text).contains(language == Language.KO ? "낡은 정의" : "stale definition");
         assertThat(text).contains(language == Language.KO ? "다시 연결하거나 새 세션을 여세요" : "connect again or open a new session");
-        assertThat(text).contains(language == Language.KO ? "릴리스마다" : "At every release");
-        assertThat(text).contains("SHA-256", "inspectToolDescription");
+        assertThat(text).contains(language == Language.KO ? "표기는 빌드 판본입니다" : "The marker is the version of the build");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Language.class)
+    @DisplayName("I0191-03: the reference makes the SHA-256 fingerprint the only review gate of the descriptions, says what the marker and the fingerprint do not ensure, and names no per-tool version key")
+    void theFingerprintIsTheOnlyReviewGate(Language language) {
+        String document = Repository.read(file(language));
+        String text = String.join("\n", paragraphs(language));
+
+        assertThat(document).doesNotContain("descriptionVersion");
+        assertThat(text).contains("`<tool>.descriptionSha256`", "`ToolAdapter`",
+                "ledger-mcp-server/src/main/resources/messages/mcp.properties", "SHA-256",
+                "inspectToolDescription -Ptool=<name>");
+        if (language == Language.KO) {
+            assertThat(text).contains("유일한 게이트", "도구마다 판본을 선언하지도 않습니다", "릴리스마다 빌드 판본만",
+                    "설명 문구만 고치는 것은 그 자체가 검토", "새 해시를 출력하지 않습니다");
+            assertThat(document).contains("| 보장하지 않는 것 | 설명을 다시 읽었다는 사실 | 도구 뒤 서비스만 바뀐 경우");
+        } else {
+            assertThat(text).contains("only gate for reviewing the descriptions", "no tool declares a version of its own",
+                    "move the version of the build and nothing per tool", "Editing only the text of a description is a review",
+                    "does not print the new hash");
+            assertThat(document).contains("| Does not ensure | that a description was read again | that a description still matches a change made only in the services");
+        }
     }
 }

@@ -101,6 +101,8 @@ file that the Gradle property `sonar.token-file` names when that file is given w
 1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
+   The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
+   SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).
 2. Merge the verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release

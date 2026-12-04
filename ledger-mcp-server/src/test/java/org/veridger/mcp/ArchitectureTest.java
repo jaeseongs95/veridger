@@ -202,7 +202,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("Each production MCP tool lives in its own ToolAdapter class declaring exactly one @McpTool method")
+    @DisplayName("T0074-12: each production MCP tool lives in its own ToolAdapter class declaring exactly one @McpTool method")
     void oneClassPerMcpToolImplementingToolAdapter() {
         List<JavaClass> adapters = MAIN.stream()
                 .filter(type -> type.isAssignableTo(ToolAdapter.class))

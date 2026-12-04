@@ -18,9 +18,9 @@ The screens show a demo project with fictional records.
 
 ### Project overview
 
-Track issues, specifications, tasks, and release readiness for each version. The action queue highlights records that need a decision.
+Track issues, specifications, tasks, and release readiness for each milestone. The action queue highlights records that need a decision.
 
-![Project overview with version progress and an action queue](docs/screenshots/project-overview.png)
+![Project overview with milestone progress and an action queue](docs/screenshots/project-overview.png)
 
 ### Issue detail
 
