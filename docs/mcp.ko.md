@@ -81,7 +81,8 @@
 `ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`을 지정합니다. 출시 기준은
 `ledger_criterion_save`의 `milestone`으로 하나의 마일스톤에 속합니다.
 
-활성 마일스톤 목록과 미완료 항목·기준 준비 현황 요약은 `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
+활성 마일스톤 목록과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) 및
+기준 준비 현황 요약은 `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
 (`include_inactive=true`로 `CLOSED`·`ARCHIVED` 마일스톤도 함께 조회). 준비 현황과 차단 요인(`CRITERION_NOT_MET`,
 `CRITERION_COMPLETED_NOT_VERIFIED`)은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
 여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. ID를 알고 있으면

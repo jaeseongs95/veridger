@@ -232,9 +232,10 @@ public final class ReadOutputs {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record ReadinessSummary(@JsonProperty("name") String name, @JsonProperty("description") String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
-            @JsonProperty("open_specs") long openSpecs, @JsonProperty("open_tasks") long openTasks,
-            @JsonProperty("criteria_total") long criteriaTotal, @JsonProperty("criteria_met") long criteriaMet,
-            @JsonProperty("criteria_not_met") long criteriaNotMet,
+            @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
+            @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
+            @JsonProperty("total_tasks") long totalTasks, @JsonProperty("criteria_total") long criteriaTotal,
+            @JsonProperty("criteria_met") long criteriaMet, @JsonProperty("criteria_not_met") long criteriaNotMet,
             @JsonProperty("criteria_awaiting_verification") long criteriaAwaitingVerification) {
     }
 
@@ -260,9 +261,10 @@ public final class ReadOutputs {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record MilestoneSummary(@JsonProperty("name") String name, @JsonProperty("description") String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
-            @JsonProperty("open_specs") long openSpecs, @JsonProperty("open_tasks") long openTasks,
-            @JsonProperty("criteria_total") long criteriaTotal, @JsonProperty("criteria_met") long criteriaMet,
-            @JsonProperty("criteria_not_met") long criteriaNotMet,
+            @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
+            @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
+            @JsonProperty("total_tasks") long totalTasks, @JsonProperty("criteria_total") long criteriaTotal,
+            @JsonProperty("criteria_met") long criteriaMet, @JsonProperty("criteria_not_met") long criteriaNotMet,
             @JsonProperty("criteria_awaiting_verification") long criteriaAwaitingVerification) {
     }
 
@@ -401,15 +403,16 @@ public final class ReadOutputs {
 
     private static ReadinessSummary readiness(StatsService.ReadinessSummary r) {
         return r == null ? null : new ReadinessSummary(r.name(), r.description(), r.status(), r.openIssues(),
-                r.openSpecs(), r.openTasks(), r.criteriaTotal(), r.criteriaMet(), r.criteriaNotMet(),
-                r.criteriaAwaitingVerification());
+                r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(), r.criteriaTotal(),
+                r.criteriaMet(), r.criteriaNotMet(), r.criteriaAwaitingVerification());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {
         return new ProjectRow(p.id(), p.code(), p.displayName(), p.title(), milestones == null ? null
                 : milestones.stream().map(m -> new MilestoneSummary(m.name(), m.description(), m.status(),
-                        m.openIssues(), m.openSpecs(), m.openTasks(), m.criteriaTotal(), m.criteriaMet(),
-                        m.criteriaNotMet(), m.criteriaAwaitingVerification())).toList());
+                        m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
+                        m.totalTasks(), m.criteriaTotal(), m.criteriaMet(), m.criteriaNotMet(),
+                        m.criteriaAwaitingVerification())).toList());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectListing listing) {

@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /**
@@ -34,7 +35,17 @@ public class MilestoneRepository {
 
     public record Readiness(String id, String name, String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {}
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {
+
+        public long criteriaRemaining() {
+            return Math.max(0L, criteriaTotal - criteriaMet - criteriaNotMet - criteriaAwaitingVerification);
+        }
+
+        public MilestoneReadinessState readinessState() {
+            return MilestoneReadinessState.classify(totalIssues, openIssues, totalSpecs, openSpecs,
+                    totalTasks, openTasks, criteriaTotal, criteriaMet);
+        }
+    }
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;

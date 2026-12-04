@@ -12,22 +12,35 @@
       <h1 th:text="${milestone.name()}">Milestone</h1>
       <div class="form-actions">
         <span th:class="'badge badge-' + ${milestone.status().name()}" th:text="#{${'milestones.status.' + milestone.status().name()}}">Active</span>
-        <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}">
+        <span th:if="${readiness != null}" th:class="'badge badge-' + ${readiness.readinessState().name()}"
+              th:text="#{${'milestones.readiness.' + readiness.readinessState().name()}}">Ready</span>
+        <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}"
+              data-milestone-single-form
+              th:attr="data-target-status='CLOSED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
+                       data-readiness-state=${readiness != null ? readiness.readinessState().name() : 'EMPTY'},
+                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)}">
           <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="CLOSED">
+          <input type="hidden" name="force" value="false">
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.close}">Close</button>
         </form>
-        <form th:if="${milestone.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/workspace/status}">
+        <form th:if="${milestone.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/workspace/status}"
+              data-milestone-single-form
+              th:attr="data-target-status='ARCHIVED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
+                       data-readiness-state=${readiness != null ? readiness.readinessState().name() : 'EMPTY'},
+                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)}">
           <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="ARCHIVED">
+          <input type="hidden" name="force" value="false">
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.archive}">Archive</button>
         </form>
         <form th:if="${milestone.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}">
           <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="ACTIVE">
+          <input type="hidden" name="force" value="false">
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
         </form>
       </div>
@@ -51,6 +64,7 @@
       <span><th:block th:text="#{nav.tasks}">Tasks</th:block> <b th:text="${readiness.openTasks()} + ' / ' + ${readiness.totalTasks()}">0 / 0</b></span>
       <span th:if="${readiness.criteriaNotMet() > 0}" class="badge badge-NOT_MET" th:text="#{criteria.rollup.notMet(${readiness.criteriaNotMet()})}">0 not met</span>
       <span th:if="${readiness.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${readiness.criteriaAwaitingVerification()})}">0 awaiting</span>
+      <span th:if="${readiness.criteriaRemaining() > 0}" class="badge badge-PENDING" th:text="#{criteria.rollup.remaining(${readiness.criteriaRemaining()})}">0 remaining</span>
     </div>
   </section>
 
@@ -184,6 +198,7 @@
       <button type="submit" class="secondary" th:text="#{milestones.linkExisting}">Link an existing item</button>
     </form>
   </section>
+  <th:block th:replace="~{fragments :: milestoneLifecycleModal(@{/milestones/workspace/status}, @{/milestones/workspace/status}, ${project}, null, ${kind})}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 <template th:remove="all">

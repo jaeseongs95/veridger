@@ -48,9 +48,9 @@ public class StatsService {
     public record DayCount(LocalDate day, long issues, long specs, long tasks) {
     }
 
-    public record ReadinessSummary(String name, String description, String status, long openIssues, long openSpecs,
-            long openTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
-            long criteriaAwaitingVerification) {
+    public record ReadinessSummary(String name, String description, String status, long openIssues, long totalIssues,
+            long openSpecs, long totalSpecs, long openTasks, long totalTasks, long criteriaTotal, long criteriaMet,
+            long criteriaNotMet, long criteriaAwaitingVerification) {
     }
 
     public record Stats(long issues, long specs, long tasks, long criteria,
@@ -105,8 +105,9 @@ public class StatsService {
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {
                     readiness = new ReadinessSummary(r.name(), r.description(), r.status().name(),
-                            r.openIssues(), r.openSpecs(), r.openTasks(), r.criteriaTotal(), r.criteriaMet(),
-                            r.criteriaNotMet(), r.criteriaAwaitingVerification());
+                            r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(),
+                            r.totalTasks(), r.criteriaTotal(), r.criteriaMet(), r.criteriaNotMet(),
+                            r.criteriaAwaitingVerification());
                     break;
                 }
             }

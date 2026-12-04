@@ -876,6 +876,188 @@ function initializeAdminPage() {
     });
     cell.replaceChildren(btn);
   });
+  // 12. Milestone bulk selection & lifecycle confirmation modal (strict CSP, zero innerHTML)
+  const msModal = document.getElementById("modal-milestone-lifecycle");
+  const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");
+
+  function openMilestoneLifecycleModal(targetStatus, items, mode, triggerEl) {
+    if (!msModal || !items || items.length === 0) { return; }
+    const form = msModal.querySelector("#milestone-lifecycle-modal-form");
+    const statusInput = msModal.querySelector("[data-ms-modal-status]");
+    const forceInput = msModal.querySelector("[data-ms-modal-force]");
+    const inputsBox = msModal.querySelector("[data-ms-modal-inputs]");
+    const titleEl = msModal.querySelector("[data-ms-modal-title]");
+    const subtitleEl = msModal.querySelector("[data-ms-modal-subtitle]");
+    const submitBtn = msModal.querySelector("[data-ms-modal-submit]");
+    const archiveWarn = msModal.querySelector("[data-ms-archive-warning]");
+    const forceNotice = msModal.querySelector("[data-ms-force-notice]");
+    if (!form || !statusInput || !forceInput || !inputsBox) { return; }
+
+    const key = targetStatus.toLowerCase();
+    const titleMap = {
+      closed: msModal.dataset.titleClosed,
+      archived: msModal.dataset.titleArchived,
+      active: msModal.dataset.titleActive
+    };
+    const subtitleMap = {
+      closed: msModal.dataset.subtitleClosed,
+      archived: msModal.dataset.subtitleArchived,
+      active: msModal.dataset.subtitleActive
+    };
+    const submitMap = {
+      closed: msModal.dataset.submitClosed,
+      archived: msModal.dataset.submitArchived,
+      active: msModal.dataset.submitActive
+    };
+
+    if (titleEl && titleMap[key]) { titleEl.textContent = titleMap[key]; }
+    if (subtitleEl && subtitleMap[key]) {
+      subtitleEl.textContent = subtitleMap[key].replace("{0}", String(items.length));
+    }
+    if (submitBtn && submitMap[key]) { submitBtn.textContent = submitMap[key]; }
+
+    const groups = { READY_TO_CLOSE: [], EMPTY: [], BLOCKED: [] };
+    let hasNonReady = false;
+    let hidesCriteria = false;
+    items.forEach((item) => {
+      const bucket = groups[item.state] ? item.state : "BLOCKED";
+      groups[bucket].push(item);
+      if (bucket !== "READY_TO_CLOSE") { hasNonReady = true; }
+      if (item.hidesCriteria) { hidesCriteria = true; }
+    });
+
+    const groupLabels = {
+      READY_TO_CLOSE: msModal.dataset.groupReady || "Ready ({0})",
+      EMPTY: msModal.dataset.groupEmpty || "Empty ({0})",
+      BLOCKED: msModal.dataset.groupBlocked || "Blocked ({0})"
+    };
+    ["READY_TO_CLOSE", "EMPTY", "BLOCKED"].forEach((state) => {
+      const section = msModal.querySelector(`[data-ms-group="${state}"]`);
+      if (!section) { return; }
+      const list = section.querySelector("[data-ms-group-list]");
+      const heading = section.querySelector("[data-ms-group-title]");
+      const entries = groups[state];
+      section.hidden = entries.length === 0;
+      if (heading) { heading.textContent = groupLabels[state].replace("{0}", String(entries.length)); }
+      if (list) {
+        list.replaceChildren(...entries.map((entry) => {
+          const li = document.createElement("li");
+          li.textContent = entry.name;
+          return li;
+        }));
+      }
+    });
+
+    const needsForce = targetStatus !== "ACTIVE" && hasNonReady;
+    if (forceNotice) { forceNotice.hidden = !needsForce; }
+    if (archiveWarn) { archiveWarn.hidden = !(targetStatus === "ARCHIVED" && hidesCriteria); }
+
+    form.setAttribute("action", mode === "single" ? msModal.dataset.singleAction : msModal.dataset.bulkAction);
+    statusInput.value = targetStatus;
+    forceInput.value = needsForce ? "true" : "false";
+
+    const fieldName = mode === "single" ? "milestoneId" : "milestoneIds";
+    inputsBox.replaceChildren(...items.map((item) => {
+      const hidden = document.createElement("input");
+      hidden.type = "hidden";
+      hidden.name = fieldName;
+      hidden.value = item.id;
+      return hidden;
+    }));
+
+    openModal(msModal, triggerEl);
+  }
+
+  if (msBulkRoot) {
+    const maxBulk = Number(msBulkRoot.dataset.maxBulk) || 50;
+    const countEl = msBulkRoot.querySelector("[data-milestone-selected-count]");
+    const actionButtons = Array.from(msBulkRoot.querySelectorAll("[data-milestone-bulk-action]"));
+    const checkboxes = () => Array.from(msBulkRoot.querySelectorAll("input.milestone-select-box"));
+
+    function syncMilestoneSelection() {
+      const selected = checkboxes().filter((box) => box.checked);
+      if (countEl) {
+        const pattern = msBulkRoot.dataset.selectedPattern || "{0} / {1} selected";
+        countEl.textContent = pattern.replace("{0}", String(selected.length)).replace("{1}", String(maxBulk));
+      }
+      actionButtons.forEach((btn) => { btn.disabled = selected.length === 0; });
+    }
+
+    msBulkRoot.addEventListener("change", (event) => {
+      const box = event.target;
+      if (!box.matches("input.milestone-select-box")) { return; }
+      if (box.checked) {
+        const selected = checkboxes().filter((item) => item.checked);
+        if (selected.length > maxBulk) {
+          box.checked = false;
+          const pattern = msBulkRoot.dataset.limitPattern || "Maximum {0} selected.";
+          showToast(pattern.replace("{0}", String(maxBulk)));
+        }
+      }
+      syncMilestoneSelection();
+    });
+
+    msBulkRoot.addEventListener("click", (event) => {
+      const selectBtn = event.target.closest("[data-milestone-select]");
+      if (selectBtn) {
+        const mode = selectBtn.dataset.milestoneSelect;
+        let count = 0;
+        let capped = false;
+        checkboxes().forEach((box) => {
+          if (mode === "CLEAR") {
+            box.checked = false;
+            return;
+          }
+          const matches = box.dataset.readinessState === mode;
+          if (matches && count < maxBulk) {
+            box.checked = true;
+            count += 1;
+          } else {
+            box.checked = false;
+            if (matches) { capped = true; }
+          }
+        });
+        if (capped) {
+          const pattern = msBulkRoot.dataset.limitPattern || "Maximum {0} selected.";
+          showToast(pattern.replace("{0}", String(maxBulk)));
+        }
+        syncMilestoneSelection();
+        return;
+      }
+
+      const bulkBtn = event.target.closest("[data-milestone-bulk-action]");
+      if (bulkBtn) {
+        const selected = checkboxes().filter((box) => box.checked).map((box) => ({
+          id: box.value,
+          name: box.dataset.milestoneName || box.value,
+          state: box.dataset.readinessState || "BLOCKED",
+          hidesCriteria: box.dataset.hidesCriteria === "true"
+        }));
+        if (selected.length === 0) { return; }
+        openMilestoneLifecycleModal(bulkBtn.dataset.milestoneBulkAction, selected, "bulk", bulkBtn);
+      }
+    });
+
+    syncMilestoneSelection();
+  }
+
+  if (msModal) {
+    document.addEventListener("submit", (event) => {
+      const form = event.target;
+      if (!form || !form.matches("form[data-milestone-single-form]")) { return; }
+      const state = form.dataset.readinessState || "BLOCKED";
+      const targetStatus = form.dataset.targetStatus || "CLOSED";
+      if (targetStatus === "ACTIVE" || state === "READY_TO_CLOSE") { return; }
+      event.preventDefault();
+      openMilestoneLifecycleModal(targetStatus, [{
+        id: form.dataset.milestoneId || "",
+        name: form.dataset.milestoneName || "",
+        state,
+        hidesCriteria: form.dataset.hidesCriteria === "true"
+      }], "single", event.submitter || form);
+    }, { capture: true, signal: pageListeners.signal });
+  }
+
   document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
 }
 

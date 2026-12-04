@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -20,8 +21,10 @@ import org.veridger.application.read.Page;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -32,6 +35,8 @@ import org.springframework.util.StringUtils;
  */
 @Service
 public class OverviewService {
+
+    public static final int OVERVIEW_MILESTONE_LIMIT = 6;
 
     private static final int SHOWN = 25;
     private static final int COUNTED = 1000;
@@ -170,8 +175,25 @@ public class OverviewService {
         model.put("overview", console.base());
         model.put("projectNames", projectNames(console.base().projects()));
         String scope = console.base().project();
-        model.put("milestoneReadiness", scope == null ? List.of() : milestones.readiness(scope, false));
+        List<MilestoneRepository.Readiness> sorted = scope == null ? List.of()
+                : sortForOverview(milestones.readiness(scope, false));
+        List<MilestoneRepository.Readiness> shown = sorted.size() > OVERVIEW_MILESTONE_LIMIT
+                ? sorted.subList(0, OVERVIEW_MILESTONE_LIMIT)
+                : sorted;
+        model.put("milestoneReadiness", shown);
+        model.put("totalActiveMilestones", sorted.size());
+        model.put("hiddenMilestoneCount", Math.max(0, sorted.size() - shown.size()));
         return model;
+    }
+
+    private static List<MilestoneRepository.Readiness> sortForOverview(List<MilestoneRepository.Readiness> entries) {
+        return entries.stream()
+                .sorted(Comparator
+                        .comparingInt((MilestoneRepository.Readiness m) -> m.readinessState() == MilestoneReadinessState.BLOCKED
+                                ? 0
+                                : 1)
+                        .thenComparing(MilestoneRepository.Readiness::name, Comparator.reverseOrder()))
+                .toList();
     }
 
     /** The display name of each project by its id. */

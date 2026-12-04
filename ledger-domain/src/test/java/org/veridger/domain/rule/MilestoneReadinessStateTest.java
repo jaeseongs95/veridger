@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.rule;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class MilestoneReadinessStateTest {
+
+    @Test
+    @DisplayName("Classifies EMPTY, READY_TO_CLOSE, and BLOCKED across item and criterion boundaries")
+    void classifiesAllReadinessBoundaries() {
+        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 0, 0, 0, 0))
+                .isEqualTo(MilestoneReadinessState.EMPTY);
+
+        // Closed work only, no criteria -> READY_TO_CLOSE
+        assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 0, 0))
+                .isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
+        // Criteria only, all met -> READY_TO_CLOSE
+        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 0, 0, 2, 2))
+                .isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
+
+        // Open issue, spec, or task blocks readiness
+        assertThat(MilestoneReadinessState.classify(2, 1, 0, 0, 0, 0, 0, 0))
+                .isEqualTo(MilestoneReadinessState.BLOCKED);
+        assertThat(MilestoneReadinessState.classify(0, 0, 1, 1, 0, 0, 0, 0))
+                .isEqualTo(MilestoneReadinessState.BLOCKED);
+        assertThat(MilestoneReadinessState.classify(0, 0, 0, 0, 1, 1, 0, 0))
+                .isEqualTo(MilestoneReadinessState.BLOCKED);
+
+        // Unmet / remaining criterion (e.g., PLANNED/ACTIVE/UNKNOWN) blocks readiness even when open items == 0
+        assertThat(MilestoneReadinessState.classify(1, 0, 0, 0, 0, 0, 2, 1))
+                .isEqualTo(MilestoneReadinessState.BLOCKED);
+    }
+}

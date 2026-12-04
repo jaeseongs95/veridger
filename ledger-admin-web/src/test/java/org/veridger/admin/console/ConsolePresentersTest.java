@@ -20,13 +20,16 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.validation.MapBindingResult;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
+import org.veridger.domain.rule.MilestoneStatus;
 
 /**
  * I0133-08 .. I0133-11: what the console does with the answer of the one service call of a handler (ARC-021): the choice of the
@@ -47,6 +50,28 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.storageSaved(Change.SAVED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNCHANGED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNAVAILABLE)).isFalse();
+        assertThat(FlashKeys.milestoneSingleStatus(true)).isEqualTo("milestones.statusSaved");
+        assertThat(FlashKeys.milestoneSingleStatus(false)).isEqualTo("milestones.statusUnchanged");
+        assertThat(FlashKeys.milestoneTab(null)).isEqualTo("ACTIVE");
+        assertThat(FlashKeys.milestoneTab("   ")).isEqualTo("ACTIVE");
+        assertThat(FlashKeys.milestoneTab("all")).isEqualTo("ALL");
+        assertThat(FlashKeys.milestoneTab("closed")).isEqualTo("CLOSED");
+        assertThat(FlashKeys.milestoneTab("TAMPERED")).isEqualTo("ACTIVE");
+        assertThat(FlashKeys.milestoneStatus(new BulkStatusResult(MilestoneStatus.CLOSED, List.of(), 2)))
+                .isEqualTo(FlashKeys.FlashMessage.of("milestones.statusUnchanged"));
+        assertThat(FlashKeys.milestoneStatus(new BulkStatusResult(MilestoneStatus.CLOSED, List.of("1.0"), 0)))
+                .isEqualTo(FlashKeys.FlashMessage.of("milestones.statusSaved"));
+        assertThat(FlashKeys.milestoneStatus(new BulkStatusResult(MilestoneStatus.ARCHIVED, List.of("1.0", "2.0"), 0)))
+                .isEqualTo(new FlashKeys.FlashMessage("milestones.bulkStatusSaved.ARCHIVED", List.of(2)));
+        assertThat(FlashKeys.milestoneStatus(new BulkStatusResult(MilestoneStatus.ACTIVE, List.of("1.0"), 1)))
+                .isEqualTo(new FlashKeys.FlashMessage("milestones.bulkStatusPartial.ACTIVE", List.of(1, 1)));
+        RedirectAttributesModelMap flash = new RedirectAttributesModelMap();
+        FlashKeys.apply(flash, FlashKeys.FlashMessage.of("milestones.saved"));
+        assertThat(flash.getFlashAttributes().get("flashKey")).isEqualTo("milestones.saved");
+        assertThat(flash.getFlashAttributes()).doesNotContainKey("flashArgs");
+        FlashKeys.apply(flash, new FlashKeys.FlashMessage("milestones.bulkStatusSaved.CLOSED", List.of(3)));
+        assertThat(flash.getFlashAttributes().get("flashKey")).isEqualTo("milestones.bulkStatusSaved.CLOSED");
+        assertThat((Object[]) flash.getFlashAttributes().get("flashArgs")).containsExactly(3);
     }
 
     @Test

@@ -85,8 +85,9 @@ or `default_reason` on the batch. To create a record and attach it to an `ACTIVE
 `ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`. Every release criterion belongs
 to one milestone set via `milestone` on `ledger_criterion_save`.
 
-Use `ledger_projects(project=..., include_milestones=true)` to list active milestones with their open-item and criterion
-readiness summaries (add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). Use `ledger_stats` and
+Use `ledger_projects(project=..., include_milestones=true)` to list active milestones with their open/total item counts
+(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) and criterion readiness summaries
+(add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). Use `ledger_stats` and
 `ledger_attention` with `project` and `milestone` to inspect readiness and blockers (`CRITERION_NOT_MET`,
 `CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
 without keywords. Retrieve known IDs and their milestone links (`milestones` on issues, specs, tasks; `milestone` on

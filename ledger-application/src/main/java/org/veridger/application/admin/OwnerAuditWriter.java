@@ -3,6 +3,8 @@
 package org.veridger.application.admin;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OwnerAuditRepository;
@@ -32,8 +34,26 @@ public class OwnerAuditWriter {
 
     /** Appends one row; {@code detail} is cut to the length of its column. */
     public void record(OwnerIdentity actor, OwnerAction operation, String subject, String detail) {
-        String text = detail == null || detail.length() <= DETAIL_MAX ? detail : detail.substring(0, DETAIL_MAX);
         audit.insert(new OwnerAuditEntry(ids.next(Counter.OWNER_AUDIT), clock.instant(), actor.value(), operation,
-                subject, text));
+                subject, truncate(detail)));
+    }
+
+    /**
+     * Appends one row per detail entry using a single {@link IdAllocator#reserveRange} call so bulk owner operations
+     * preserve 1:1 audit granularity without truncating concatenated names or multiplying {@code id_counter} round-trips.
+     */
+    public void recordAll(OwnerIdentity actor, OwnerAction operation, String subject, List<String> details) {
+        if (details == null || details.isEmpty()) {
+            return;
+        }
+        long nextId = ids.reserveRange(Counter.OWNER_AUDIT, details.size());
+        Instant now = clock.instant();
+        for (String detail : details) {
+            audit.insert(new OwnerAuditEntry(nextId++, now, actor.value(), operation, subject, truncate(detail)));
+        }
+    }
+
+    private static String truncate(String detail) {
+        return detail == null || detail.length() <= DETAIL_MAX ? detail : detail.substring(0, DETAIL_MAX);
     }
 }
