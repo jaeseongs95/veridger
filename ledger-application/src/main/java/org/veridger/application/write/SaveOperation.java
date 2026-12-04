@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -489,6 +490,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         Snapshot before;
         long version;
         ProjectId savedProject;
+        MovedOut movedOut = MovedOut.NONE;
         switch (fields) {
             case IssueFields f -> {
                 IssueId issueId = IssueId.of(id);
@@ -546,7 +548,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 before = Snapshot.SpecRow.of(row);
                 version = rows.saveSpec(after).version();
                 if (!Objects.equals(row.projectId(), after.projectId())) {
-                    milestones.unlinkAllForItem(row.projectId().value(), HistoryEntity.SPEC, row.id().value());
+                    movedOut = unlinkMilestones(row.projectId(), HistoryEntity.SPEC, row.id().value());
                 }
                 savedProject = after.projectId();
             }
@@ -567,7 +569,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 before = Snapshot.TaskRow.of(row);
                 version = rows.saveTask(after).version();
                 if (!Objects.equals(row.projectId(), after.projectId())) {
-                    milestones.unlinkAllForItem(row.projectId().value(), HistoryEntity.TASK, row.id().value());
+                    movedOut = unlinkMilestones(row.projectId(), HistoryEntity.TASK, row.id().value());
                 }
                 savedProject = after.projectId();
             }
@@ -640,8 +642,34 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         long historyId = ctx.appendHistory(history,
                 HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before)
                         .withProject(savedProject.value()));
+        for (String milestone : movedOut.milestones()) {
+            ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.UNLINK,
+                    ChangeSet.empty().with("milestone", milestone, null)).withProject(movedOut.project().value()));
+        }
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());
+    }
+
+    /** The milestones of the project that a moved spec or task left, whose links the move removed. */
+    private record MovedOut(ProjectId project, List<String> milestones) {
+        static final MovedOut NONE = new MovedOut(null, List.of());
+    }
+
+    /**
+     * Removes the milestone links of a spec or task that moves out of {@code project} (a milestone belongs to one project). Each
+     * removed link is answered by the name of its milestone, in the order of the names, so that the move records one
+     * {@code UNLINK} history row per milestone, in the form of an unlink by {@code op=milestone}.
+     */
+    private MovedOut unlinkMilestones(ProjectId project, HistoryEntity entity, String id) {
+        List<MilestoneRepository.Stored> linked = new ArrayList<>(milestones.milestonesForItem(project.value(), entity, id));
+        linked.sort(Comparator.comparing(MilestoneRepository.Stored::name));
+        List<String> removed = new ArrayList<>(linked.size());
+        for (MilestoneRepository.Stored milestone : linked) {
+            if (milestones.unlinkItem(project.value(), entity, id, milestone.id())) {
+                removed.add(milestone.name());
+            }
+        }
+        return new MovedOut(project, List.copyOf(removed));
     }
 
     private static void requireChange(Map<String, String> mentioned, Map<String, String> before,
