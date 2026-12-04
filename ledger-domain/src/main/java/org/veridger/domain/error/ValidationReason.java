@@ -74,6 +74,8 @@ public enum ValidationReason {
     /** {0} = the id of the same kind that this id equals when the case is ignored (an import reports the later one). */
     ID_DIFFERS_ONLY_IN_CASE,
     MUST_NOT_BE_BLANK,
+    /** The text starts or ends with white space where the field is stored stripped. */
+    MUST_BE_TRIMMED,
     MUST_BE_UUID,
     MUST_BE_ISO_8601_INSTANT,
     MUST_NAME_A_SCOPE,

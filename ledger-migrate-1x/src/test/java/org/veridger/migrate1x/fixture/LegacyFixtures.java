@@ -206,6 +206,20 @@ public final class LegacyFixtures {
         return l;
     }
 
+    /**
+     * Adds conditions whose release has white space at its start, at its end, or is white space only: NOT NULL and short
+     * enough for the column, but a milestone of that name could never be found by its name.
+     */
+    public static LegacyLedger withUntrimmedReleases(LegacyLedger l) {
+        l.insert("condition", "id", "OLD-C-LEAD", "project_id", "old", "release", " 1.0", "code", "WL", "condition_text",
+                "text", "state", "UNKNOWN", "version", 1, "created_by", SEED);
+        l.insert("condition", "id", "OLD-C-TRAIL", "project_id", "old", "release", "1.0 ", "code", "WT", "condition_text",
+                "text", "state", "UNKNOWN", "version", 1, "created_by", SEED);
+        l.insert("condition", "id", "OLD-C-BLANK", "project_id", "old", "release", "   ", "code", "WB", "condition_text",
+                "text", "state", "UNKNOWN", "version", 1, "created_by", SEED);
+        return l;
+    }
+
     /** The ids of the real shapes of {@link #withRealShapes}: the examples of the production ledger of 1.x. */
     public static final String REAL_TASK_A01 = "AGS:A01";
     public static final String REAL_TASK_LOWER_SUFFIX = "AGS:A07-a";
