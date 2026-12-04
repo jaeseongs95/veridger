@@ -493,8 +493,29 @@ class InstallHookCmdTest {
         assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
     }
 
+    /** When set, cmd.exe leaves the current directory out of the search for an executable named without a path. */
+    private static final String NO_CURRENT_DIRECTORY = "NoDefaultCurrentDirectoryInExePath";
+
+    /**
+     * {@code cmd.exe /d /s /c <command>} in the folder with the input file, its environment that of this process without
+     * {@link #NO_CURRENT_DIRECTORY} (compared without case, as Windows does), and with the variable set to 1 when asked. So
+     * the result does not depend on whether the process that runs the tests has the variable.
+     */
+    private static String runCmdIn(Path folder, Path input, String command, boolean noCurrentDirectory) throws Exception {
+        var builder = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", command).directory(folder.toFile())
+                .redirectInput(input.toFile()).redirectErrorStream(true);
+        builder.environment().keySet().removeIf(name -> name.equalsIgnoreCase(NO_CURRENT_DIRECTORY));
+        if (noCurrentDirectory) {
+            builder.environment().put(NO_CURRENT_DIRECTORY, "1");
+        }
+        Process process = builder.start();
+        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).as(output).isTrue();
+        return output + "\nexit=" + process.exitValue();
+    }
+
     @Test
-    @DisplayName("Stored PowerShell hook command resists CWD powershell.exe planting and upgrades legacy bare entries without duplication")
+    @DisplayName("I0196-01 Stored PowerShell hook command resists CWD powershell.exe planting and upgrades legacy bare entries without duplication; the control runs the decoy whatever the environment of the test process, and the stored command signs with and without NoDefaultCurrentDirectoryInExePath")
     void storedCommandResistsCwdPlantingAndUpgradesLegacyBareEntries(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -527,19 +548,24 @@ class InstallHookCmdTest {
         Files.copy(Path.of(System.getenv("SystemRoot"), "System32", "where.exe"), decoyCwd.resolve("powershell.exe"));
 
         Path inFile = Files.writeString(tmp.resolve("decoy-in.json"), WHOAMI, StandardCharsets.UTF_8);
+        Path empty = Files.writeString(tmp.resolve("empty-in.txt"), "", StandardCharsets.UTF_8);
+
+        // The premise of the control: in this environment a bare powershell.exe is the decoy of the folder (where.exe lists
+        // the files that match its argument, the folder first), not the PowerShell of the system.
+        String premise = runCmdIn(decoyCwd, empty, "powershell.exe powershell.exe", false);
+        assertThat(premise.toLowerCase(Locale.ROOT)).as(premise)
+                .contains(decoyCwd.resolve("powershell.exe").toString().toLowerCase(Locale.ROOT));
+
         String bareCommand = stored.replaceFirst("(?i)^[A-Za-z]:\\\\[^\\s\"]+?\\\\powershell\\.exe", "powershell.exe");
-        Process hijacked = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", bareCommand)
-                .directory(decoyCwd.toFile()).redirectInput(inFile.toFile()).redirectErrorStream(true).start();
-        String hijackedOut = hijacked.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
-        assertThat(hijacked.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(bareCommand).isNotEqualTo(stored);
+        String hijackedOut = runCmdIn(decoyCwd, inFile, bareCommand, false);
         assertThat(hijackedOut).doesNotContain("\"_hostAttestation\"");
 
-        Process hardened = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", stored)
-                .directory(decoyCwd.toFile()).redirectInput(inFile.toFile()).redirectErrorStream(true).start();
-        String hardenedOut = hardened.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
-        assertThat(hardened.waitFor(30, TimeUnit.SECONDS)).as(hardenedOut).isTrue();
-        assertThat(hardened.exitValue()).as(hardenedOut).isZero();
-        assertThat(hardenedOut).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
+        for (boolean noCurrentDirectory : List.of(false, true)) {
+            String hardenedOut = runCmdIn(decoyCwd, inFile, stored, noCurrentDirectory);
+            assertThat(hardenedOut).as("%s=%s", NO_CURRENT_DIRECTORY, noCurrentDirectory)
+                    .contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".").endsWith("\nexit=0");
+        }
     }
 
     @Test
