@@ -56,7 +56,7 @@ A host key proves the PC (the PC account and the MCP server name), and the grant
 
 ## Admin web
 
-The overview shows items awaiting verification, blocked work, and release-criterion progress for each version of the selected project.
+The overview shows items awaiting verification, blocked work, and release-criterion progress for each milestone of the selected project.
 Records show both the number matching the filters and how many are on the page. Project names and descriptions can be edited together.
 Issues, specifications, tasks, release gates, and history show their milestones and can be filtered by a milestone. History shows the target’s current milestone links, and related records follow the milestones of their parent.
 Milestones move through `ACTIVE`, `CLOSED`, and `ARCHIVED` states in the **Milestones** view, preserving their criteria, links, and history when closed or archived and allowing restoration back to `ACTIVE`.
