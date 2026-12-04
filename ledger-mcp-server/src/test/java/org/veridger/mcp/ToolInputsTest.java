@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.domain.value.Patch;
-import org.veridger.mcp.tool.AttachmentTools.BeginFileInput;
+import org.veridger.mcp.tool.BeginFileInput;
 import org.veridger.mcp.tool.BatchOp;
 import org.veridger.mcp.tool.SaveFields;
 

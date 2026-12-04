@@ -30,6 +30,11 @@ public final class ProbeTools {
     /** A tool that works. */
     public static class Working implements ToolAdapter {
 
+        @Override
+        public String toolName() {
+            return "probe_ping";
+        }
+
         @McpTool(name = "probe_ping", description = "Answers pong. A tool added while the server runs.",
                 generateOutputSchema = true)
         public Pong ping() {
@@ -40,6 +45,11 @@ public final class ProbeTools {
     /** A tool whose method throws a RuntimeException. */
     public static class Defective implements ToolAdapter {
 
+        @Override
+        public String toolName() {
+            return "probe_defect";
+        }
+
         @McpTool(name = "probe_defect", description = "Fails with an unexpected exception.",
                 generateOutputSchema = true)
         public Pong fail() {
@@ -49,6 +59,11 @@ public final class ProbeTools {
 
     /** A tool whose method throws the exception of a database integrity violation. */
     public static class Violating implements ToolAdapter {
+
+        @Override
+        public String toolName() {
+            return "probe_integrity";
+        }
 
         @McpTool(name = "probe_integrity", description = "Fails with a database integrity violation.",
                 generateOutputSchema = true)
