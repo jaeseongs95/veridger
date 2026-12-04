@@ -327,15 +327,29 @@ class CommandTest(unittest.TestCase):
             argv = ("--project", PROJECT, "--task-id", "task", "--revision", SHA, "--token-file", str(file))
             code, out, err = self.run_command(*argv)
             self.assertEqual(0, code)
+            self.assertNotIn(secret, out + err, "a token read from the file is never printed")
             sonar = self.check.call_args.args[0]
             self.assertEqual((secret, secret), (sonar.analysis_token, sonar.read_token), "the file wins over SONAR_TOKEN")
             del os.environ["SONAR_TOKEN"]
-            self.assertEqual(0, self.run_command(*argv)[0])
+            code, out, err = self.run_command(*argv)
+            self.assertEqual(0, code)
+            self.assertNotIn(secret, out + err)
 
+            # The first line holds the token, as the Gradle property sonar.token-file reads it; a byte order mark is not part of it.
+            for content in (f"{secret}\nsecond line\n", f"﻿{secret}\n", f"  {secret}  \r\n\r\n"):
+                with self.subTest(content=content):
+                    file.write_text(content, encoding="utf-8")
+                    code, out, err = self.run_command(*argv)
+                    self.assertEqual(0, code)
+                    self.assertEqual(secret, self.check.call_args.args[0].analysis_token)
+                    self.assertNotIn(secret, out + err)
+
+            refused = "The SonarQube token file does not hold one token on its first line.\n"
             cases = {
-                "": "The SonarQube token file does not hold one token.\n",
-                "  \n": "The SonarQube token file does not hold one token.\n",
-                f"{secret} {secret}\n": "The SonarQube token file does not hold one token.\n",
+                "": refused,
+                "  \n": refused,
+                f"{secret} {secret}\n": refused,
+                f"\n{secret}\n": refused,
             }
             for content, message in cases.items():
                 with self.subTest(content=content):
