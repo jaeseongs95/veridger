@@ -100,6 +100,59 @@ class ReadServicesBranchTest {
     private static final Instant T2 = Instant.parse("2026-11-05T11:00:00Z");
 
     @Test
+    @DisplayName("AWM-01: a damaged or foreign cursor is refused by the criteria list as by its sibling lists, also when the milestone named does not exist; an unknown milestone with no cursor is still an empty page")
+    void criteriaCheckTheCursorBeforeAnUnknownMilestone() {
+        CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
+        MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
+        Cursors cursors = new Cursors();
+        ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
+                mock(TaskQueryRepository.class), criterionRepo, cursors, milestoneRepo);
+        when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
+        String foreign = cursors.encode(PageCursor.Kind.SPECS, List.of("p1"), T1.toString(), "PRJ-S-0001");
+
+        for (String bad : List.of("not-a-cursor", foreign)) {
+            ValidationReason sibling = refusalOf(() -> service.issues(new IssuesQuery("p1", null, null, null, null, null,
+                    null, null, null, null, null, bad, "9.9.9"), DateQuery.NONE, true));
+            ValidationReason criteria = refusalOf(() -> service.criteria(
+                    new CriteriaQuery("p1", null, "9.9.9", null, bad, false), DateQuery.NONE, true));
+            assertThat(criteria).as("criteria refusal of cursor " + bad).isEqualTo(sibling).isNotNull();
+        }
+        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false), DateQuery.NONE, true)
+                .items()).isEmpty();
+        verify(criterionRepo, never()).page(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AWM-02: the roll-ups of a milestone named explicitly are not narrowed by the archive, as its criteria are not; without a name the archive side is kept")
+    void rollupsOfANamedMilestoneIgnoreTheArchiveSide() {
+        CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
+        MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
+        ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
+                mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo);
+        when(milestoneRepo.find("p1", "old")).thenReturn(
+                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED)));
+
+        service.milestoneRollups("p1", false, "old");
+        service.milestoneRollups("p1", true, "old");
+        service.milestoneRollups("p1", false, null);
+        service.milestoneRollups("p1", true, null);
+
+        verify(criterionRepo).milestoneRollups(eq(ProjectId.of("p1")), isNull(), eq("ms-old"));
+        verify(criterionRepo).milestoneRollups(ProjectId.of("p1"), Boolean.TRUE, "ms-old");
+        verify(criterionRepo).milestoneRollups(ProjectId.of("p1"), Boolean.FALSE, null);
+        verify(criterionRepo).milestoneRollups(ProjectId.of("p1"), Boolean.TRUE, null);
+    }
+
+    private static ValidationReason refusalOf(Runnable call) {
+        try {
+            call.run();
+            return null;
+        } catch (ValidationException e) {
+            return e.issues().getFirst().reason();
+        }
+    }
+
+    @Test
     @DisplayName("ListService covers version filters, countMatches, rollups, link counts, attention mismatches, and damaged cursors")
     void listServiceBranches() {
         IssueQueryRepository issueRepo = mock(IssueQueryRepository.class);

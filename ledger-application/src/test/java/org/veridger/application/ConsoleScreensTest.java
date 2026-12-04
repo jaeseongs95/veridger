@@ -49,6 +49,7 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.IssueItem;
+import org.veridger.application.read.ListService.MilestoneRollup;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
 import org.veridger.application.support.LedgerServiceTest;
@@ -59,6 +60,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -331,6 +333,29 @@ class ConsoleScreensTest {
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
         assertThat(history.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
         assertThat(history.sessions()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("AWM-04: the criteria screen of an archived milestone named in the filter shows its roll-up beside its criteria and does not call it a custom milestone")
+    void awm04_archivedMilestoneKeepsItsRollup(Scenario s) {
+        ListScreens screens = s.bean(ListScreens.class);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        SaveResult criterion = s.newCriterion("old1", "OLD", "C-OLD");
+        String oldId = milestones.list(s.projectId(), true).stream().filter(m -> "OLD".equals(m.name())).findFirst()
+                .orElseThrow().id();
+        milestones.changeStatus(s.projectId(), oldId, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+
+        var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
+        var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);
+
+        assertThat(archived.page().items()).extracting(item -> item.id()).containsExactly(criterion.id());
+        assertThat((List<?>) archived.data().get("rollups")).singleElement()
+                .isInstanceOfSatisfying(MilestoneRollup.class, rollup -> {
+                    assertThat(rollup.milestone()).isEqualTo("OLD");
+                    assertThat(rollup.total()).isEqualTo(1L);
+                });
+        assertThat(archived.data()).containsEntry("customMilestone", false);
+        assertThat((List<?>) unnamed.data().get("rollups")).isEmpty();
     }
 
     @Test
