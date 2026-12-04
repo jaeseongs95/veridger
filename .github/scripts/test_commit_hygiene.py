@@ -55,6 +55,56 @@ class CommitHygieneTest(unittest.TestCase):
                 f"Expected category {expected_category!r} in {findings!r} for {message!r}",
             )
 
+    def test_detects_host_paths_left_by_an_expanded_variable(self) -> None:
+        samples = [
+            # a shell expanded the system root variable inside a path (the published message this rule was added for)
+            ("Default Invoke-Schtasks to Join-Path \\C:\\WINDOWS 'System32\\schtasks.exe'.", "\\C:\\WINDOWS"),
+            ("Pin C:\\Windows\\System32\\schtasks.exe.", "C:\\Windows"),
+            ("Pin c:/windows/system32/schtasks.exe.", "c:/windows"),
+            ("Pin C:\\WINNT\\system32.", "C:\\WINNT"),
+            # a drive path glued after a separator: a variable expanded inside a path
+            ("Copy into $root\\D:\\work\\out.", "\\D:\\"),
+            ("Copy into $root/E:/build.", "/E:/"),
+            # the home folder of root, the temporary folder of macOS, and profiles reached through a drive mount
+            ("Read /root/.m2/settings.xml.", "/root/"),
+            ("Wrote /var/folders/xy/T/report and /private/var/folders/ab/T/x.", "/var/folders/"),
+            ("Ran in /c/Users/alice/repo.", "/c/Users/"),
+            ("Ran in /mnt/d/home/bob/repo.", "/mnt/d/home/"),
+        ]
+        for message, token in samples:
+            findings = commit_hygiene.check_message(message)
+            self.assertIn(
+                commit_hygiene.Finding(category="expanded host path", token=token),
+                findings,
+                f"{message!r} gave {findings!r}",
+            )
+
+    def test_documented_locations_are_not_host_paths(self) -> None:
+        clean_messages = [
+            "fix(deploy): call %SystemRoot%\\System32\\schtasks.exe instead of a PATH lookup",
+            "fix(deploy): call $env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "docs: settings live in C:/ProgramData/veridger/etc and /etc/veridger",
+            "docs: the Windows runner and WindowsPowerShell stay supported",
+            "docs: build/root/ and src/var/folders/ are relative folders",
+            "docs: see https://example.com/root/docs and https://example.com/c/Users/guide",
+            "fix(cli): accept C: and D:relative paths only after normalising them",
+        ]
+        for msg in clean_messages:
+            self.assertEqual([], commit_hygiene.check_message(msg), msg)
+
+    def test_published_exceptions_cover_exactly_what_the_rules_find(self) -> None:
+        published = (
+            "fix(deploy): pin System32 schtasks executable path in Windows hook installer\n\n"
+            "Default Invoke-Schtasks to Join-Path \\C:\\WINDOWS 'System32\\schtasks.exe', route test sandboxing via "
+            "VERIDGER_TEST_SCHTASKS, and verify PATH decoys are ignored.\n"
+        )
+        accepted = commit_hygiene.PUBLISHED_EXCEPTIONS["7565c9ebb2ed9e4fa4eee6637974c1723b274f6f"]
+        found = {(f.category, f.token) for f in commit_hygiene.check_message(published)}
+        self.assertEqual(found, set(accepted))
+        for sha, findings in commit_hygiene.PUBLISHED_EXCEPTIONS.items():
+            self.assertRegex(sha, r"^[0-9a-f]{40}$")
+            self.assertTrue(findings, sha)
+
     def test_strip_commit_comments_and_scissors(self) -> None:
         raw = (
             "fix(ui): show inactive display label\n"
@@ -142,6 +192,37 @@ class CommitHygieneTest(unittest.TestCase):
             violations = commit_hygiene.check_git_range("HEAD", exclude_ancestors=baseline, cwd=repo)
             self.assertEqual(1, len(violations))
             self.assertEqual("T-0065", violations[0][1][0].token)
+
+            # a published commit keeps the findings it was accepted with; nothing else of it or of another commit is accepted
+            messages = [
+                "fix(deploy): pin schtasks to Join-Path \\C:\\WINDOWS 'System32' and cache /root/.m2",
+                "fix(deploy): repeat Join-Path \\C:\\WINDOWS 'System32'",
+            ]
+            published: list[str] = []
+            for number, message in enumerate(messages, start=4):
+                (repo / "a.txt").write_text(f"{number}\n", encoding="utf-8")
+                subprocess.run(["git", "add", "a.txt"], cwd=repo, env=env, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", message], cwd=repo, env=env, check=True, capture_output=True)
+                published.append(
+                    subprocess.run(
+                        ["git", "rev-parse", "HEAD"], cwd=repo, env=env, check=True, capture_output=True, text=True
+                    ).stdout.strip()
+                )
+            accepted = {published[0]: frozenset({("expanded host path", "\\C:\\WINDOWS")})}
+            violations = commit_hygiene.check_git_range(
+                "HEAD", exclude_ancestors=baseline, cwd=repo, published_exceptions=accepted
+            )
+            self.assertEqual(
+                [
+                    (published[1], ["\\C:\\WINDOWS"]),
+                    (published[0], ["/root/"]),
+                    (violations[2][0], ["T-0065"]),
+                ],
+                [(sha, [f.token for f in findings]) for sha, findings in violations],
+            )
+            self.assertEqual(
+                3, len(commit_hygiene.check_git_range("HEAD", exclude_ancestors=baseline, cwd=repo, published_exceptions={}))
+            )
 
             old_cwd = Path.cwd()
             try:
