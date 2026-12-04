@@ -49,8 +49,13 @@ public class AdminSessionService {
     public static final Duration DEFAULT_RETENTION = Duration.ofDays(30);
     /** Minimum allowed retention grace period to preserve auditability and recent reuse detection. */
     public static final Duration MIN_RETENTION = Duration.ofDays(1);
-    /** Maximum session families pruned per database batch. */
-    static final int PRUNE_BATCH_SIZE = 500;
+    /** Maximum session families pruned per database batch (one transaction). */
+    public static final int PRUNE_BATCH_SIZE = 500;
+    /**
+     * Maximum batches of one pruning run: at most {@code PRUNE_BATCH_SIZE * PRUNE_MAX_BATCHES} families per run, far above
+     * the sign-ins of the one owner between two runs; what is left waits for the next run.
+     */
+    public static final int PRUNE_MAX_BATCHES = 20;
 
     private static final int TOKEN_BYTES = 32;
     private static final int TOKEN_TEXT_LENGTH = 43;
@@ -245,40 +250,25 @@ public class AdminSessionService {
         return new SessionsOverview(toPolicy(policyRow), active);
     }
 
-    /** Prunes expired and revoked session families older than the default 30-day retention period. */
-    public PruneResult pruneExpiredAndRevoked() {
-        return pruneExpiredAndRevoked(DEFAULT_RETENTION);
-    }
-
     /**
-     * Prunes expired and revoked session families whose cutoff timestamp precedes {@code now - retention}, deleting in
-     * bounded batches while leaving active sessions and recent records intact.
+     * One batch of the pruning of the session records, in one short transaction (the transaction of this method: its caller
+     * {@link AdminSessionPruner} runs none of its own): deletes at most {@code batchSize} session families (and their tokens)
+     * that were revoked, or that expired, before {@code cutoff}. A live family is never among them (its expiry is after now and it has no revocation), and nothing makes a family that
+     * expired or was revoked before the cutoff live again, so the rows of a batch are only ever dead ones. A whole run is
+     * {@link AdminSessionPruner}: it calls this once per batch, so each batch commits on its own, holds the locks of its
+     * rows only until then, and a failure rolls back only its own batch.
+     *
+     * @param cutoff the instant before which an expiry or a revocation makes a family prunable ({@code now - retention})
+     * @param batchSize the most families this transaction deletes (at least 1)
      */
-    public PruneResult pruneExpiredAndRevoked(Duration retention) {
-        return pruneExpiredAndRevoked(retention, PRUNE_BATCH_SIZE);
-    }
-
-    /**
-     * Prunes expired and revoked session families whose cutoff timestamp precedes {@code now - retention}, deleting in
-     * bounded batches while leaving active sessions and recent records intact.
-     */
-    public PruneResult pruneExpiredAndRevoked(Duration retention, int batchSize) {
-        if (retention == null || retention.compareTo(MIN_RETENTION) < 0) {
-            throw new IllegalArgumentException("retention must be at least " + MIN_RETENTION);
+    public PruneResult pruneBatch(Instant cutoff, int batchSize) {
+        if (cutoff == null) {
+            throw new IllegalArgumentException("cutoff is required");
         }
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be at least 1");
         }
-        Instant cutoff = clock.instant().minus(retention);
-        int deletedFamilies = 0;
-        int deletedTokens = 0;
-        PruneResult batch;
-        do {
-            batch = repository.pruneExpiredAndRevoked(cutoff, batchSize);
-            deletedFamilies += batch.deletedFamilies();
-            deletedTokens += batch.deletedTokens();
-        } while (batch.deletedFamilies() == batchSize);
-        return new PruneResult(deletedFamilies, deletedTokens);
+        return repository.pruneExpiredAndRevoked(cutoff, batchSize);
     }
 
     private RestoreResult handleAlreadyRotated(TokenRow token, FamilyRow family, Instant now, Instant effectiveExpires) {

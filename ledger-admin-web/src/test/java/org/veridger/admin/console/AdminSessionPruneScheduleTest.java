@@ -16,21 +16,20 @@ import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.util.ErrorHandler;
-import org.veridger.application.admin.AdminSessionService;
-import org.veridger.database.repository.AdminSessionRepository.PruneResult;
+import org.veridger.application.admin.AdminSessionPruner;
 
 class AdminSessionPruneScheduleTest {
 
     @Test
     @DisplayName("AdminSessionPruneSchedule registers fixed-delay cleanup task, invokes prune service, and configures error handlers")
     void configuresPruneTaskAndErrorHandlers() {
-        AdminSessionService service = mock(AdminSessionService.class);
+        AdminSessionPruner pruner = mock(AdminSessionPruner.class);
         AdminSessionProperties properties = new AdminSessionProperties(Duration.ofDays(30), Duration.ofHours(6));
-        AdminSessionPruneSchedule schedule = new AdminSessionPruneSchedule(service, properties);
+        AdminSessionPruneSchedule schedule = new AdminSessionPruneSchedule(pruner, properties);
 
-        when(service.pruneExpiredAndRevoked(Duration.ofDays(30)))
-                .thenReturn(new PruneResult(0, 0))
-                .thenReturn(new PruneResult(3, 5));
+        when(pruner.prune(Duration.ofDays(30)))
+                .thenReturn(new AdminSessionPruner.Run(0, 0, 1, false))
+                .thenReturn(new AdminSessionPruner.Run(1000, 1500, 2, true));
 
         ScheduledTaskRegistrar registrar = new ScheduledTaskRegistrar();
         schedule.configureTasks(registrar);
@@ -39,7 +38,7 @@ class AdminSessionPruneScheduleTest {
             task.getRunnable().run();
             task.getRunnable().run();
         });
-        verify(service, times(2)).pruneExpiredAndRevoked(Duration.ofDays(30));
+        verify(pruner, times(2)).prune(Duration.ofDays(30));
 
         AtomicReference<ErrorHandler> poolHandler = new AtomicReference<>();
         ThreadPoolTaskScheduler poolScheduler = new ThreadPoolTaskScheduler() {
