@@ -3,15 +3,21 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -26,6 +32,8 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectService;
+import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -33,6 +41,7 @@ import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.testing.TestOwners;
 
 @AdminTest
 class MilestoneWorkspaceTest {
@@ -53,6 +62,8 @@ class MilestoneWorkspaceTest {
     private OwnerAuditRepository audits;
     @Autowired
     private JdbcClient jdbc;
+    @Autowired
+    private ProjectService projects;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -470,6 +481,72 @@ class MilestoneWorkspaceTest {
         String anonCsrf = anonymous.csrfOf("/login");
         anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, anonCsrf))
                 .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    @DisplayName("AWM-09: a bulk change of the most milestones a selection holds, each with the widest identifier a milestone can have (a migrated composite of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), fits the default request limit and is applied")
+    void awm09_widestBulkSelectionFitsTheRequestLimit() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String project = ("awm-" + suffix + "-" + suffix).substring(0, 64);
+        projects.add(new ProjectCommand(project, "AWM" + suffix.substring(0, 8).toUpperCase(Locale.ROOT),
+                "Widest identifiers"), TestOwners.OWNER);
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < MilestoneService.MAX_BULK_STATUS; i++) {
+            String name = Character.toString(0x1F600 + i).repeat(100);
+            String id = "msc:" + project + ":" + name;
+            jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status) "
+                    + "VALUES (:id, :project, :name, NULL, 'ACTIVE')")
+                    .param("id", id).param("project", project).param("name", name).update();
+            ids.add(id);
+        }
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/milestones?project=" + project);
+        StringBuilder body = new StringBuilder("_csrf=").append(encode(csrf)).append("&project=").append(encode(project))
+                .append("&tab=ARCHIVED&status=ARCHIVED&force=true");
+        ids.forEach(id -> body.append("&milestoneIds=").append(encode(id)));
+        byte[] bytes = body.toString().getBytes(StandardCharsets.US_ASCII);
+
+        assertThat(bytes.length).as("the encoded body of the widest selection").isGreaterThan(60_000)
+                .isLessThanOrEqualTo(64 * 1024);
+        browser.perform(browser.form("/milestones/status/bulk", Form.of(), null).content(bytes))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.bulkStatusSaved.ARCHIVED"));
+        assertThat(milestones.list(project, true)).hasSize(MilestoneService.MAX_BULK_STATUS)
+                .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
+    }
+
+    @Test
+    @DisplayName("AWM-10: the close button of a row posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by the active tab after the change, never by a refused page")
+    void awm10_singleChangeNamesItsMilestoneByIdentifier() throws Exception {
+        var project = seeds.project();
+        milestones.add(project.project(), "victim", null);
+        String victimId = milestones.list(project.project(), true).getFirst().id();
+        milestones.add(project.project(), victimId, null);
+        String decoyId = milestones.list(project.project(), true).stream().filter(m -> victimId.equals(m.name()))
+                .findFirst().orElseThrow().id();
+        Browser browser = Browser.signedIn(mvc);
+        String page = html(browser, "/milestones?project=" + project.project());
+        String formStart = "data-milestone-id=\"" + decoyId + "\"";
+        int form = page.indexOf(formStart);
+        assertThat(form).as("the close form of the decoy row").isPositive();
+        String posted = page.substring(page.indexOf("name=\"milestoneId\" value=\"", form) + 26);
+        posted = posted.substring(0, posted.indexOf('"'));
+        assertThat(posted).isEqualTo(decoyId);
+
+        browser.perform(browser.form("/milestones/status", Form.of("project", project.project(), "milestoneId", posted,
+                "status", "CLOSED", "force", "true", "tab", "TAMPERED_TAB"), browser.csrfOf("/milestones?project="
+                + project.project())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
+        assertThat(milestones.list(project.project(), true)).extracting(MilestoneService.Milestone::name,
+                MilestoneService.Milestone::status).containsExactlyInAnyOrder(
+                        tuple("victim", MilestoneStatus.ACTIVE),
+                        tuple(victimId, MilestoneStatus.CLOSED));
+        html(browser, "/milestones?project=" + project.project() + "&status=ACTIVE");
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private MilestoneService.Milestone milestone(Seeds.Seeded project) {

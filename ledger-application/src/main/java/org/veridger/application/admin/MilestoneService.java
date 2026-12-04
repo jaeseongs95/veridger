@@ -46,11 +46,21 @@ import org.veridger.domain.value.TextRule;
 public class MilestoneService {
 
     /**
-     * Maximum number of milestones accepted in a single bulk status transition. Sized so even worst-case 200-character
-     * UTF-8 URL-encoded composite milestone IDs remain safely below the default 64 KB HTTP request body limit.
+     * Maximum number of milestones accepted in a single bulk status transition.
+     *
+     * <p>What the limit guarantees against the request size limit of the admin web (64 KB by default): a milestone
+     * identifier is either a UUID (every milestone made by the console or by an author) or a composite that the schema
+     * migration of the milestones made from a project ({@code [A-Za-z0-9_-]}, at most 64 characters) and the name of an
+     * older milestone record (at most 100 characters), {@code msc:<project>:<name>}. Percent-encoded as a browser sends a
+     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them with the
+     * other fields of the form take about 64,600 of the 65,536 bytes, so the widest selection fits the default limit. The
+     * 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters would take 2,400
+     * bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused as too large,
+     * as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
      */
     public static final int MAX_BULK_STATUS = 50;
 
+    /** The length of {@code milestone.id} ({@code VARCHAR(200)}), in characters (code points) as the database counts them. */
     private static final int MAX_MILESTONE_ID_LENGTH = 200;
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
@@ -369,7 +379,7 @@ public class MilestoneService {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        if (raw.length() > MAX_MILESTONE_ID_LENGTH) {
+        if (raw.codePointCount(0, raw.length()) > MAX_MILESTONE_ID_LENGTH) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
                     String.valueOf(MAX_MILESTONE_ID_LENGTH));
         }

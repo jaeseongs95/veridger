@@ -511,6 +511,25 @@ class AdminServicesBranchTest {
     }
 
     @Test
+    @DisplayName("AWM-12: the length of a milestone identifier is counted in characters as the database counts them: 200 four-byte characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
+    void awm12_milestoneIdLengthCountsCharacters() {
+        MilestoneRepository milestones = mock(MilestoneRepository.class);
+        MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
+                mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class));
+        String grinning = Character.toString(0x1F600);
+        String widest = grinning.repeat(200);
+        when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
+
+        assertThat(widest).hasSize(400);
+        assertThatThrownBy(() -> service.changeStatuses("p1", List.of(widest), MilestoneStatus.CLOSED, true, OWNER))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.changeStatuses("p1", List.of(widest + grinning), MilestoneStatus.CLOSED,
+                true, OWNER)).isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
+        verify(milestones).findById("p1", widest);
+    }
+
+    @Test
     @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and listing")
     void projectServiceAndProjectModelBranches() {
         // Project 9-arg constructor defaults active=1; out-of-range active values are rejected
