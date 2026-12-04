@@ -172,7 +172,7 @@ class AttachmentCatalogTest {
         assertThat(finish.required()).doesNotContain("operationKey");
         assertThat(session.tool("artifact_begin").description()).contains("operationKey");
         assertThat(session.tool("artifact_chunk").description()).contains("Retry by uploadId, sequence and chunkSha256");
-        assertThat(session.tool("artifact_finish").description()).contains("Retry with the same ID");
+        assertThat(session.tool("artifact_finish").description()).contains("idempotent retry");
     }
 
     @Test

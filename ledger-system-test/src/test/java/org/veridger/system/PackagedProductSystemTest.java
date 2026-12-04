@@ -909,7 +909,7 @@ class PackagedProductSystemTest {
         JsonNode envelope = mapper.valueToTree(result.structuredContent());
         assertThat(envelope.path("schemaVersion").asString()).isEqualTo("1.0.0");
         assertThat(envelope.path("ok").asBoolean()).isFalse();
-        assertThat(envelope.path("data").isNull()).isTrue();
+        assertThat(envelope.path("data").isMissingNode()).isTrue();
         assertThat(envelope.path("error").path("code").asString()).isEqualTo("HOST_ATTESTATION_REQUIRED");
         assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
         assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
@@ -1361,7 +1361,7 @@ class PackagedProductSystemTest {
         JsonNode envelope = mapper.valueToTree(result.structuredContent());
         assertThat(envelope.path("schemaVersion").asString()).isEqualTo("1.0.0");
         assertThat(envelope.path("ok").asBoolean()).isTrue();
-        assertThat(envelope.path("error").isNull()).isTrue();
+        assertThat(envelope.path("error").isMissingNode()).isTrue();
         return envelope.path("data");
     }
 

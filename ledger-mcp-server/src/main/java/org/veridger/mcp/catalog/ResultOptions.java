@@ -82,6 +82,10 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             if (source.containsKey("totalBytes") && (children.containsKey("text") || children.containsKey("data"))) {
                 keep(source, selected, "offsetBytes", "size", "totalBytes");
             }
+            if (source.containsKey("transferUrl") && (source.containsKey("downloadTicket")
+                    || (source.containsKey("attachmentId") && source.containsKey("files")))) {
+                keep(source, selected, "transferUrl");
+            }
             return selected;
         }
 

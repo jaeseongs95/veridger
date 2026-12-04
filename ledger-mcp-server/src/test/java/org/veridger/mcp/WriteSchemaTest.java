@@ -172,9 +172,9 @@ class WriteSchemaTest {
         SchemaView properties = input(session, "ledger_link");
         String kinds = properties.properties().get("kind").description();
 
-        assertThat(description).contains("directed").contains("caused_by = a is caused by b")
-                .contains("blocks = a blocks b").contains("(a, b) and (b, a) are two different relations")
-                .contains("one relation in either order").contains("ledger_batch with op=milestone");
+        assertThat(description).contains("Directed").contains("caused_by: a caused by b")
+                .contains("blocks: a blocks b").contains("order-sensitive")
+                .contains("undirected").contains("ledger_batch(op=milestone)");
         assertThat(properties.properties().get("a").description()).contains("subject").contains("caused_by")
                 .contains("blocks");
         assertThat(properties.properties().get("b").description()).contains("object");
@@ -182,8 +182,7 @@ class WriteSchemaTest {
             boolean directed = "caused_by".equals(row.code()) || "blocks".equals(row.code());
             assertThat(kinds).as(row.code()).contains(row.code() + " ").contains(CodeListing.line(row));
             assertThat(CodeListing.line(row)).as(row.code())
-                    .endsWith(directed ? "[directed: a is the subject, b the object]"
-                            : "[no direction: a and b are interchangeable]");
+                    .endsWith(directed ? "[directed: a->b]" : "[undirected]");
         }
         // the six fixed kinds are no relation kind and carry no direction
         assertThat(kinds).doesNotContain("issue_task [").doesNotContain("criterion_task [");
@@ -194,7 +193,7 @@ class WriteSchemaTest {
         assertThat(List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save"))
                 .allSatisfy(tool -> assertThat(session.tool(tool).description()).as(tool)
                         .contains("ledger_projects(include_milestones=true)", "milestone"));
-        assertThat(session.tool("ledger_batch").description()).contains("register a milestone", "link existing records");
+        assertThat(session.tool("ledger_batch").description()).contains("op=milestone", "link/unlink existing records");
     }
 
     @Test
@@ -203,10 +202,10 @@ class WriteSchemaTest {
     void reviewDescriptionStatesTheReviewRules(McpSession session) {
         String description = session.tool("ledger_review").description();
 
-        assertThat(description).contains("optional metadata").contains("actual deliverable")
-                .contains("resolved_by of ledger_issue").contains("completed_by of ledger_spec")
-                .contains("project verify", "RESOLVED issue to OPEN", "COMPLETED spec/task/criterion to ACTIVE",
-                        "ledger_transition for author-side changes");
+        assertThat(description).contains("optional metadata").contains("actual deliverables")
+                .contains("resolved_by (ledger_issue)").contains("completed_by (ledger_spec/ledger_task)")
+                .contains("project verify", "RESOLVED issue->OPEN", "COMPLETED spec/task/criterion->ACTIVE",
+                        "ledger_transition");
     }
 
     @Test

@@ -9,12 +9,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * Standard {@code ApiResult.v1} envelope returned by every MCP tool call.
  *
  * @param schemaVersion contract schema version ({@code "1.0.0"})
- * @param ok            {@code true} when the call succeeded and {@code data} holds the payload; {@code false} when
- *                      {@code error} holds the structured refusal
- * @param data          tool output record on success, or {@code null} on failure
- * @param error         structured {@link ToolError} on failure, or {@code null} on success
+ * @param ok            {@code true} when the call succeeded and {@code data} holds the payload ({@code error} omitted);
+ *                      {@code false} when {@code error} holds the structured refusal ({@code data} omitted)
+ * @param data          tool output record on success, omitted on failure
+ * @param error         structured {@link ToolError} on failure, omitted on success
  */
-@JsonInclude(JsonInclude.Include.ALWAYS)
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ApiResult<T>(
         @JsonProperty("schemaVersion") String schemaVersion,
         @JsonProperty("ok") boolean ok,

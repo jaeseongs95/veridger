@@ -275,7 +275,7 @@ class AttachmentRecordWireTest {
     }
 
     @Test
-    @DisplayName("ATA-012: the history output holds the key attachment_id, null for a row without one")
+    @DisplayName("ATA-012: the history output omits attachment_id when absent and includes it when attached")
     void readOutputHoldsTheKey(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String attachment = attachmentOf(scenario, Scenario.AUTHOR);
@@ -286,10 +286,7 @@ class AttachmentRecordWireTest {
                 Calls.History.of(seed.project())).structuredContent()).path("data").get("items");
 
         assertThat(items.size()).isPositive();
-        for (JsonNode row : items) {
-            assertThat(row.has("attachment_id")).as("every row has the key: %s", row).isTrue();
-        }
-        assertThat(items.get(0).get("attachment_id").isNull()).isTrue();
+        assertThat(items.get(0).has("attachment_id")).isFalse();
         assertThat(items.get(items.size() - 1).get("attachment_id").asString()).isEqualTo(attachment);
     }
 

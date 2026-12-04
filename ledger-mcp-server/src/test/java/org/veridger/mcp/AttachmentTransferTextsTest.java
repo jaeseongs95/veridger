@@ -40,9 +40,9 @@ class AttachmentTransferTextsTest {
 
         assertThat(english.getString("tool.artifact_chunk")).startsWith("Only for clients that have no HTTP path to the server.")
                 .contains("ARTIFACT_MCP_CHUNK_DISABLED", SETTING, "stores nothing");
-        assertThat(english.getString("tool.artifact_begin")).contains("transferUrl", "only when transferUrl is null",
+        assertThat(english.getString("tool.artifact_begin")).contains("transferUrl", "only when transferUrl is omitted",
                 "--url=<server address>", "the server refuses artifact_chunk unless its owner allows it");
-        assertThat(english.getString("tool.artifact_read")).contains("transferUrl", "only when transferUrl is null",
+        assertThat(english.getString("tool.artifact_read")).contains("transferUrl", "only when transferUrl is omitted",
                 "--url=<server address>", "attachments-download");
         assertThat(english.getString("tool.artifact_finish")).contains("rerun attachments-upload send")
                 .doesNotContain("artifact_chunk", "unless the server runs on this machine");

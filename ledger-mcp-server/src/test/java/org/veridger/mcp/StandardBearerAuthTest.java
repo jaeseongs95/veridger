@@ -64,7 +64,9 @@ class StandardBearerAuthTest {
                 WriteOutputs.Whoami.class);
         assertThat(who.author()).isEqualTo(author);
         assertThat(who.authorFormatOk()).isTrue();
-        assertThat(who.grants()).hasSize(5);
+        assertThat(who.grants()).hasSize(1);
+        assertThat(who.grants().getFirst().scopes())
+                .containsExactlyInAnyOrder("deliverable", "issue", "spec", "task", "verify");
 
         String authorAttachment = Ledger.uploadEvidence(session, author);
         String reviewerAttachment = Ledger.uploadEvidence(session, reviewer);

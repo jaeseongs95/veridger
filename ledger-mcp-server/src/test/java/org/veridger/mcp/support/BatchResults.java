@@ -13,10 +13,11 @@ import tools.jackson.databind.annotation.JsonNaming;
  */
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record BatchResults(@JsonProperty("status") WriteStatus status, @JsonProperty("count") int count,
+        @JsonProperty("author") String author, @JsonProperty("login") String login,
         @JsonProperty("results") List<Entry> results) {
 
     public BatchResults {
-        results = List.copyOf(results);
+        results = results == null ? List.of() : List.copyOf(results);
     }
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)

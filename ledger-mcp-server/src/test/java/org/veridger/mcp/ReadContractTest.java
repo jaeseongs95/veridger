@@ -96,7 +96,15 @@ class ReadContractTest {
                 .valid()).isTrue();
         JsonNode selected = session.mapper().valueToTree(projected.structuredContent()).path("data");
         assertThat(selected.get(field)).isEqualTo(fullData.get(field));
-        int expectedFields = "items".equals(field) && fullData.has("next_cursor") ? 3 : 1;
+        int expectedFields = 1;
+        if ("items".equals(field)) {
+            if (fullData.has("truncated")) {
+                expectedFields++;
+            }
+            if (fullData.has("next_cursor")) {
+                expectedFields++;
+            }
+        }
         if (fullData.has("not_found") && !"not_found".equals(field)) {
             expectedFields++;
         }
@@ -602,7 +610,7 @@ class ReadContractTest {
         var whoami = Args.from(session.mapper(), Calls.Whoami.as(Scenario.REVIEWER));
         var project = session.ok("ledger_whoami", whoami.with("project", seed.project()),
                 org.veridger.mcp.tool.WriteOutputs.Whoami.class);
-        assertThat(project.grants()).extracting(org.veridger.mcp.tool.WriteOutputs.Grant::project)
+        assertThat(project.grants()).extracting(org.veridger.mcp.tool.WriteOutputs.ProjectGrant::project)
                 .containsOnly(seed.project());
         var elsewhere = session.ok("ledger_whoami", whoami.with("project", seed.project() + "-elsewhere"),
                 org.veridger.mcp.tool.WriteOutputs.Whoami.class);
@@ -621,7 +629,7 @@ class ReadContractTest {
         SchemaView history = SchemaView.of(session.mapper(), session.tool("ledger_history").inputSchema());
 
         assertThat(declaring).containsExactly("ledger_history");
-        assertThat(history.properties().get("author_id").description()).isEqualTo("Author of the history entry.");
+        assertThat(history.properties().get("author_id").description()).isEqualTo("Filter history by author ID.");
     }
 
     static Stream<String> removedSqlTools() {

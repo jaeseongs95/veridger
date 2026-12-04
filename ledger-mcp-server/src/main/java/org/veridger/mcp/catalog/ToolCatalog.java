@@ -238,13 +238,12 @@ public class ToolCatalog implements SmartInitializingSingleton {
     }
 
     /**
-     * {@code CODE name_ko (name_en): description_ko / description_en}, the texts exactly as stored; a relation kind ends with
-     * whether its two ends are ordered (its direction), so a kind that is added later says it too.
+     * Compact schema summary: {@code CODE (name_en)} ({@link CommonCode} guarantees non-blank {@code nameEn} with
+     * fallback to {@code nameKo}); a relation kind appends its direction note. Full bilingual descriptions live in
+     * {@code ledger_codes}.
      */
     private String line(CommonCode code) {
-        String description = code.descriptionKo() == null || code.descriptionKo().isBlank() ? ""
-                : ": " + code.descriptionKo() + " / " + code.descriptionEn();
-        return code.code().value() + " " + code.nameKo() + " (" + code.nameEn() + ")" + description + directionNote(code);
+        return code.code().value() + " (" + code.nameEn() + ")" + directionNote(code);
     }
 
     /** What the line of a relation kind ends with: the order of its two ends matters (a is the subject), or does not. */

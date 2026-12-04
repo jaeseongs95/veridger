@@ -20,7 +20,7 @@ public final class AttachmentOutputs {
     }
 
     /** One staged file upload created by {@code artifact_begin}. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record BegunFile(@JsonProperty("seq") int seq, @JsonProperty("uploadId") String uploadId,
             @JsonProperty("uploadTicket") String uploadTicket) {
         @Override
@@ -34,7 +34,7 @@ public final class AttachmentOutputs {
      * {@code ledger-cli attachments-upload send} that follows ({@code ledger.attachments.transfer.url}); it is null when the
      * server does not know its address, and then the client gives {@code --url} or uses the local server.
      */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Begun(
             @JsonProperty("attachmentId") String attachmentId,
             @JsonProperty("files") List<BegunFile> files,
@@ -44,12 +44,12 @@ public final class AttachmentOutputs {
     }
 
     /** What {@code artifact_chunk} answers: the number of the chunk and the plain bytes the upload holds now. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Received(@JsonProperty("sequence") long sequence, @JsonProperty("received") long received) {
     }
 
     /** One verified file entry inside a kept attachment bundle. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record KeptFile(
             @JsonProperty("seq") int seq,
             @JsonProperty("fileName") String fileName,
@@ -59,7 +59,7 @@ public final class AttachmentOutputs {
     }
 
     /** What {@code artifact_finish} answers. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Finished(
             @JsonProperty("attachmentId") String attachmentId,
             @JsonProperty("files") List<KeptFile> files) {
@@ -90,7 +90,7 @@ public final class AttachmentOutputs {
      * A single-file plan for the local client. It carries no content or server path. {@code transferUrl} is as in {@link Begun}: the
      * address for the {@code ledger-cli attachments-download} that follows, or null.
      */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Download(
             @JsonProperty("attachmentId") String attachmentId,
             @JsonProperty("seq") int seq,
@@ -108,7 +108,7 @@ public final class AttachmentOutputs {
     }
 
     /** One verified page returned to the standalone local download client. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DownloadChunk(
             @JsonProperty("attachmentId") String attachmentId,
             @JsonProperty("seq") int seq,
