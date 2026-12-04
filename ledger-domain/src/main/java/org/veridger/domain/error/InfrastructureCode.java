@@ -41,6 +41,11 @@ public enum InfrastructureCode implements ErrorCode {
     SCHEMA_PENDING,
     /** A migration failed (its cause is the database failure); {0} = the version, {1} = the file name. */
     SCHEMA_MIGRATION_FAILED,
+    /**
+     * A pending migration would drop or orphan rows that the database holds, so it is not applied and nothing is changed;
+     * {0} = the version, {1} = the file name, {2} = the data checks that found rows, each as {@code name=rows}, {3} = how many rows in all.
+     */
+    SCHEMA_DATA_CONFLICT,
     /** The database does not store UTF-8 (the probe of the encoding failed); {0} = what the database reports. */
     SCHEMA_ENCODING_NOT_UTF8,
     /** The grants cannot be applied to the account. */

@@ -179,4 +179,36 @@ class MigrateCommandTest {
         assertThat(captured.getAll()).contains("SCHEMA_DIGEST_MISMATCH").contains("V1");
         assertThat(database.rows(HISTORY)).as("a changed file is no attempt: no row is added or changed").isEqualTo(before);
     }
+
+    @Test
+    @DisplayName("I0176-01 migrate gives every milestone carried over with a name the name rule cannot address (over 100 characters, white space at an end) a unique name the rule addresses, prints each rename and audits it under the CLI actor; a second migrate renames nothing")
+    void migrateRepairsCarriedOverMilestoneNames(Cli cli) {
+        assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
+        assertThat(run(cli, new RecordingOutput(), "project-add", "legacy", "LEG", "Carried milestones").exitCode()).isZero();
+        String longName = "v".repeat(110);
+        database.update("INSERT INTO milestone (id, project_id, name, description, status) VALUES "
+                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE'), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE'), "
+                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE'), ('ms-d', 'legacy', ?, NULL, 'ACTIVE')", longName,
+                " ev\u001b[2Jil");
+        RecordingOutput output = new RecordingOutput();
+
+        Outcome result = run(cli, output, "migrate");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(database.rows("SELECT id, name FROM milestone WHERE project_id = 'legacy' ORDER BY id"))
+                .extracting(row -> row.get("id") + "=" + row.get("name"))
+                .containsExactly("ms-a=" + "v".repeat(100), "ms-b=1.0 (2)", "ms-c=1.0", "ms-d=ev\u001b[2Jil");
+        assertThat(output.info()).contains("ms-a", "ms-b", "1.0 (2)").contains(longName)
+                .as("a control character of a name is printed as ?").contains("ev?[2Jil").doesNotContain("\u001b");
+        assertThat(database.rows("SELECT actor, detail FROM owner_audit WHERE operation = 'MILESTONE_RENAMED' ORDER BY id"))
+                .extracting(row -> row.get("actor") + " " + row.get("detail"))
+                .containsExactly("cli:" + USER + " milestone_id=ms-a old_name=\"" + longName + "\" new_name=\""
+                        + "v".repeat(100) + "\"", "cli:" + USER + " milestone_id=ms-b old_name=\" 1.0\" new_name=\"1.0 (2)\"",
+                        "cli:" + USER + " milestone_id=ms-d old_name=\" ev\u001b[2Jil\" new_name=\"ev\u001b[2Jil\"");
+
+        RecordingOutput again = new RecordingOutput();
+        assertThat(run(cli, again, "migrate").exitCode()).isZero();
+        assertThat(again.info()).doesNotContain("ms-a").contains("up to date");
+        assertThat(database.rows("SELECT id FROM owner_audit WHERE operation = 'MILESTONE_RENAMED'")).hasSize(3);
+    }
 }

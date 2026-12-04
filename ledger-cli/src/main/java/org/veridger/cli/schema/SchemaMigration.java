@@ -6,14 +6,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.database.CliActor;
 import org.veridger.cli.database.DatabaseBeans;
 import org.veridger.cli.driver.PendingDriverAudit;
+import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.UtcSessionCheck;
@@ -29,7 +32,9 @@ import org.springframework.transaction.TransactionException;
  * run, the password on standard input, the application account that gets the grants) read and checked in one place, and the
  * migration itself, the schema files {@code V{n}__*.sql} with the history table {@code schema_history}, followed by the grant
  * template of the application account when one is given. It is the one path that changes the schema; the server applications
- * only verify it. It does not check the schema first (a database that is not up to date is what it is for).
+ * only verify it. It does not check the schema first (a database that is not up to date is what it is for). Once the schema is
+ * ready it also gives every milestone a name the name rule can address ({@link MilestoneNameRepairService}): names carried over
+ * by the upgrade that unified project versions and milestones may not be, and each rename is printed and audited.
  */
 @Component
 public class SchemaMigration {
@@ -47,14 +52,19 @@ public class SchemaMigration {
     private final ObjectProvider<SchemaMigrator> migrator;
     private final ObjectProvider<GrantApplier> grants;
     private final ObjectProvider<PendingDriverAudit> pendingDriver;
+    private final ObjectProvider<MilestoneNameRepairService> milestoneNames;
+    private final CliActor actor;
     private final CliOutput output;
     private final CliMessages messages;
 
     SchemaMigration(ObjectProvider<SchemaMigrator> migrator, ObjectProvider<GrantApplier> grants,
-            ObjectProvider<PendingDriverAudit> pendingDriver, CliOutput output, CliMessages messages) {
+            ObjectProvider<PendingDriverAudit> pendingDriver, ObjectProvider<MilestoneNameRepairService> milestoneNames,
+            CliActor actor, CliOutput output, CliMessages messages) {
         this.migrator = migrator;
         this.grants = grants;
         this.pendingDriver = pendingDriver;
+        this.milestoneNames = milestoneNames;
+        this.actor = actor;
         this.output = output;
         this.messages = messages;
     }
@@ -106,6 +116,29 @@ public class SchemaMigration {
                     applied.stream().map(version -> "V" + version).collect(Collectors.joining(", "))));
         }
         recordPendingDriver();
+        repairMilestoneNames();
+    }
+
+    /**
+     * The schema is ready now: a milestone whose name the name rule cannot address (carried over by the upgrade that unified
+     * project versions and milestones) gets one it can, and each rename is printed. A schema that has been through it changes
+     * nothing.
+     */
+    private void repairMilestoneNames() {
+        MilestoneNameRepairService repair = milestoneNames.getIfAvailable();
+        if (repair == null) {
+            return;
+        }
+        try {
+            for (MilestoneNameRepairService.Renamed renamed : repair.repair(actor.current())) {
+                // the names come from the data: a control character is shown as ? so that it cannot steer the terminal
+                output.info(messages.get("migrate.milestone-renamed", renamed.projectId(),
+                        DriverRegistrar.printable(renamed.milestoneId()), DriverRegistrar.printable(renamed.oldName()),
+                        DriverRegistrar.printable(renamed.newName())));
+            }
+        } catch (DataAccessException | TransactionException failure) {
+            throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
+        }
     }
 
     /**

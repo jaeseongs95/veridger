@@ -5,6 +5,7 @@ package org.veridger.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.Criterion;
@@ -107,5 +108,18 @@ class EmptyTextTest {
         ValidationException refused = (ValidationException) Expect.invalid(
                 () -> TextRule.CHECK_REF.optional("r".repeat(2001)));
         assertThat(refused.issues().getFirst().reasonArgs()).containsExactly("2000");
+    }
+
+    @Test
+    @DisplayName("I0176-05: a stored milestone name holds the rule exactly when required() would store it unchanged")
+    void aStoredNameHoldsTheRuleExactlyWhenRequiredKeepsIt() {
+        for (String name : new String[] {"1.0", "v 1.0", "m".repeat(100), "\uD83D\uDE80".repeat(100)}) {
+            assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(name).isTrue();
+            assertThat(TextRule.MILESTONE_NAME.required(name)).isEqualTo(name);
+        }
+        for (String name : new String[] {null, "", "   ", " 1.0", "1.0 ", "1.0\u3000", "\t1.0", "m".repeat(101)}) {
+            assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(String.valueOf(name)).isFalse();
+        }
+        assertThat(TextRule.CRITERION_TEXT.isNormalized(" kept as typed ")).as("a rule that does not trim").isTrue();
     }
 }

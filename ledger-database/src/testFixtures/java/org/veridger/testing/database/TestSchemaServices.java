@@ -5,6 +5,7 @@ package org.veridger.testing.database;
 import java.time.Clock;
 import javax.sql.DataSource;
 import org.veridger.database.repository.DatabaseEncodingRepository;
+import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
@@ -66,7 +67,7 @@ public final class TestSchemaServices {
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
         SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
         return new SchemaMigrator(history, applier, new PathMatchingResourcePatternResolver(), properties, clock, sqlBuilder,
-                encodings(dataSource, sqlBuilder));
+                encodings(dataSource, sqlBuilder), new MigrationDataCheckRepository(JdbcClient.create(dataSource)));
     }
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
