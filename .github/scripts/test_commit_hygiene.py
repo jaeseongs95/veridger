@@ -65,11 +65,9 @@ class CommitHygieneTest(unittest.TestCase):
             # a drive path glued after a separator: a variable expanded inside a path
             ("Copy into $root\\D:\\work\\out.", "\\D:\\"),
             ("Copy into $root/E:/build.", "/E:/"),
-            # the home folder of root, the temporary folder of macOS, and profiles reached through a drive mount
+            # the home folder of root and the temporary folder of macOS
             ("Read /root/.m2/settings.xml.", "/root/"),
             ("Wrote /var/folders/xy/T/report and /private/var/folders/ab/T/x.", "/var/folders/"),
-            ("Ran in /c/Users/alice/repo.", "/c/Users/"),
-            ("Ran in /mnt/d/home/bob/repo.", "/mnt/d/home/"),
         ]
         for message, token in samples:
             findings = commit_hygiene.check_message(message)
@@ -78,6 +76,30 @@ class CommitHygieneTest(unittest.TestCase):
                 findings,
                 f"{message!r} gave {findings!r}",
             )
+
+    def test_detects_workstation_folders_reached_through_a_drive_mount(self) -> None:
+        samples = [
+            # Git Bash and MSYS
+            ("Ran in /d/gemini/work/repo.", "/d/gemini/"),
+            ("Ran in /c/Users/alice/repo.", "/c/Users/"),
+            # WSL
+            ("Ran in /mnt/d/gemini/work.", "/mnt/d/gemini/"),
+            ("Ran in /mnt/c/users/alice/repo.", "/mnt/c/users/"),
+            ("Ran in /mnt/d/home/bob/repo.", "/mnt/d/home/"),
+            # Cygwin
+            ("Ran in /cygdrive/c/Users/alice/repo.", "/cygdrive/c/Users/"),
+            ("Ran in /cygdrive/d/gemini/work.", "/cygdrive/d/gemini/"),
+        ]
+        for message, token in samples:
+            findings = commit_hygiene.check_message(message)
+            self.assertEqual(
+                [commit_hygiene.Finding(category="workstation path", token=token)],
+                findings,
+                f"{message!r} gave {findings!r}",
+            )
+        for clean in ("docs: /mnt/data/gemini and /cygdrive/c/ProgramData/veridger are not profiles",
+                      "docs: see https://example.com/d/gemini/guide and src/cygdrive/c/Users/x"):
+            self.assertEqual([], commit_hygiene.check_message(clean), clean)
 
     def test_documented_locations_are_not_host_paths(self) -> None:
         clean_messages = [

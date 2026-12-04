@@ -27,6 +27,9 @@ class Finding:
     token: str
 
 
+# The folders of a workstation that a path in a public message must not name, on a drive or through a drive mount.
+_WORKSTATION_FOLDERS = "(?:Users|gemini)"
+
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
@@ -54,24 +57,28 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
     (
+        # A workstation folder on a drive (C:\Users\..., D:/gemini/...), the same folder reached through the drive mount of
+        # Git Bash or MSYS (/d/gemini/...), WSL (/mnt/c/Users/...) or Cygwin (/cygdrive/c/Users/...), and a POSIX home
+        # folder (/Users/<name>, /home/<name>).
         "workstation path",
         re.compile(
-            r"[A-Za-z]:[/\\](?:Users|gemini)[/\\]|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)",
+            r"[A-Za-z]:[/\\]" + _WORKSTATION_FOLDERS + r"[/\\]"
+            r"|(?<![A-Za-z0-9._-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?:" + _WORKSTATION_FOLDERS + r"|home)/"
+            r"|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)",
             re.IGNORECASE,
         ),
     ),
     (
         # What a shell leaves when it expands a variable of the host where the message meant the variable itself: the
-        # system root (%SystemRoot%, %windir%), a drive path glued after a separator, the home folder of root, the
-        # temporary folder of macOS, and a profile folder reached through a drive mount (Git Bash, MSYS, WSL). Documented
-        # product locations such as C:/ProgramData/<name> or /etc/<name> are not host paths of this kind.
+        # system root (%SystemRoot%, %windir%), a drive path glued after a separator, the home folder of root and the
+        # temporary folder of macOS. Documented product locations such as C:/ProgramData/<name> or /etc/<name> are not host
+        # paths of this kind.
         "expanded host path",
         re.compile(
             r"(?<![A-Za-z0-9])[/\\]?[A-Za-z]:[/\\](?:Windows|WINNT)(?![A-Za-z0-9])"
             r"|[/\\][A-Za-z]:[/\\]"
             r"|(?<![A-Za-z0-9._-])/root/"
-            r"|(?<![A-Za-z0-9._-])/(?:private/)?var/folders/"
-            r"|(?<![A-Za-z0-9._-])(?:/mnt)?/[A-Za-z]/(?:Users|home)/",
+            r"|(?<![A-Za-z0-9._-])/(?:private/)?var/folders/",
             re.IGNORECASE,
         ),
     ),
