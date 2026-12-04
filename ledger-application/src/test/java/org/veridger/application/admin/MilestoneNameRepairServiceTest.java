@@ -7,21 +7,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneNameRepairService.Renamed;
+import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.LockWaits;
 
 /**
  * The repair of milestone names that the name rule cannot address, on the rows the upgrade that unified project versions and
@@ -34,10 +45,15 @@ class MilestoneNameRepairServiceTest {
     private static final String LONG = "L".repeat(110);
 
     private static void insertMilestone(Scenario s, String id, String name, String description, String status) {
+        insertMilestone(s, s.projectId(), id, name, description, status);
+    }
+
+    private static void insertMilestone(Scenario s, String project, String id, String name, String description,
+            String status) {
         s.ctx().jdbc().sql("""
                 INSERT INTO milestone (id, project_id, name, description, status)
                 VALUES (:id, :project, :name, :description, :status)
-                """).param("id", id).param("project", s.projectId()).param("name", name)
+                """).param("id", id).param("project", project).param("name", name)
                 .param("description", description).param("status", status).update();
     }
 
@@ -73,7 +89,8 @@ class MilestoneNameRepairServiceTest {
         List<Renamed> renamed = s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER);
 
         String cutLong = "L".repeat(96) + " (2)";
-        assertThat(renamed).containsExactly(
+        // the repair covers every project of the database; the renames of this one, in the order of the ids
+        assertThat(renamed).filteredOn(rename -> Objects.equals(rename.projectId(), project)).containsExactly(
                 new Renamed(project, "ms-blank", "   ", "milestone"),
                 new Renamed(project, "ms-ideo", "2.0　", "2.0"),
                 new Renamed(project, "ms-long", LONG, cutLong),
@@ -128,5 +145,57 @@ class MilestoneNameRepairServiceTest {
         String unique = MilestoneNameRepairService.uniqueName(hundred, Set.of(hundred));
         assertThat(unique).isEqualTo("x".repeat(96) + " (2)");
         assertThat(TextRule.MILESTONE_NAME.isNormalized(unique)).isTrue();
+    }
+
+    @Test
+    @DisplayName("I0176-06: the repair of two projects and an owner command that pins the second project and then takes the counter of the audit trail both complete: the repair pins every project before it takes the counter, so the two never wait for each other")
+    void repairTakesTheLocksInTheOrderOfTheOwnerCommands(Scenario s)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        List<String> projects = List.of(s.otherProject(), s.otherProject()).stream().sorted().toList();
+        String first = projects.get(0);
+        String second = projects.get(1);
+        String suffix = Scenario.uuid().substring(0, 8);
+        insertMilestone(s, first, "ms-first-" + suffix, " 1.0", null, "ACTIVE");
+        insertMilestone(s, second, "ms-second-" + suffix, " 2.0", null, "ACTIVE");
+        MilestoneService service = s.bean(MilestoneService.class);
+        service.add(second, "3.0", null);
+        String closing = s.bean(MilestoneRepository.class).find(second, "3.0").orElseThrow().id();
+
+        // the owner command: pins the second project, holds it until the repair waits for it, then changes a status, which
+        // takes the counter of the audit trail; the order of every owner command (project, then counter)
+        CountDownLatch pinned = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        AtomicInteger holder = new AtomicInteger();
+        Future<MilestoneService.BulkStatusResult> command = Parallel.start(() -> s.ctx().tx(() -> {
+            s.bean(ProjectPinner.class).pin(ProjectId.of(second));
+            holder.set(LockWaits.backendPid(s.ctx().jdbc()));
+            pinned.countDown();
+            try {
+                if (!proceed.await(60, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("the owner command was not let go on");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+            return service.changeStatuses(second, List.of(closing), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        }));
+        assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
+
+        Future<List<Renamed>> repair = Parallel.start(() -> s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER));
+        // the repair has reached the second project and waits for its lock
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
+        proceed.countDown();
+
+        // a repair that held the counter while it waited would deadlock here and one of the two would be aborted
+        assertThat(command.get(60, TimeUnit.SECONDS).changed()).containsExactly("3.0");
+        assertThat(repair.get(60, TimeUnit.SECONDS)).contains(
+                new Renamed(first, "ms-first-" + suffix, " 1.0", "1.0"),
+                new Renamed(second, "ms-second-" + suffix, " 2.0", "2.0"));
+        OwnerAuditRepository audit = s.bean(OwnerAuditRepository.class);
+        assertThat(audit.findBySubjectOrderById(first)).extracting(OwnerAuditEntry::operation)
+                .containsOnlyOnce(OwnerAction.MILESTONE_RENAMED);
+        assertThat(audit.findBySubjectOrderById(second)).extracting(OwnerAuditEntry::operation)
+                .contains(OwnerAction.MILESTONE_RENAMED, OwnerAction.MILESTONE_CLOSED);
     }
 }

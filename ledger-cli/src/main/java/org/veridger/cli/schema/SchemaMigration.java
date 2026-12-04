@@ -15,12 +15,14 @@ import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliActor;
 import org.veridger.cli.database.DatabaseBeans;
+import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.cli.driver.PendingDriverAudit;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LedgerException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.dao.DataAccessException;
@@ -54,17 +56,19 @@ public class SchemaMigration {
     private final ObjectProvider<PendingDriverAudit> pendingDriver;
     private final ObjectProvider<MilestoneNameRepairService> milestoneNames;
     private final CliActor actor;
+    private final LedgerRefusals refusals;
     private final CliOutput output;
     private final CliMessages messages;
 
     SchemaMigration(ObjectProvider<SchemaMigrator> migrator, ObjectProvider<GrantApplier> grants,
             ObjectProvider<PendingDriverAudit> pendingDriver, ObjectProvider<MilestoneNameRepairService> milestoneNames,
-            CliActor actor, CliOutput output, CliMessages messages) {
+            CliActor actor, LedgerRefusals refusals, CliOutput output, CliMessages messages) {
         this.migrator = migrator;
         this.grants = grants;
         this.pendingDriver = pendingDriver;
         this.milestoneNames = milestoneNames;
         this.actor = actor;
+        this.refusals = refusals;
         this.output = output;
         this.messages = messages;
     }
@@ -122,7 +126,9 @@ public class SchemaMigration {
     /**
      * The schema is ready now: a milestone whose name the name rule cannot address (carried over by the upgrade that unified
      * project versions and milestones) gets one it can, and each rename is printed. A schema that has been through it changes
-     * nothing.
+     * nothing. A refusal of the ledger on the way (a project gone or changing under the run) ends the command as every
+     * refusal of the ledger does (LEDGER_REFUSED with its code), a database failure as DATABASE_FAILED; both leave the names
+     * as they were, the repair being one transaction.
      */
     private void repairMilestoneNames() {
         MilestoneNameRepairService repair = milestoneNames.getIfAvailable();
@@ -136,6 +142,8 @@ public class SchemaMigration {
                         DriverRegistrar.printable(renamed.milestoneId()), DriverRegistrar.printable(renamed.oldName()),
                         DriverRegistrar.printable(renamed.newName())));
             }
+        } catch (LedgerException refused) {
+            throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
         } catch (DataAccessException | TransactionException failure) {
             throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
         }

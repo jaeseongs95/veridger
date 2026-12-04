@@ -5,12 +5,15 @@ package org.veridger.application.admin;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
@@ -23,14 +26,16 @@ import org.veridger.domain.value.TextRule;
  * that unified project versions and milestones carried names of earlier releases as they were: version names of up to 120
  * characters, and release criterion milestone names with leading or trailing white space or of white space only.
  *
- * <p>The repair is deterministic: per project (in the order of the ids), the names that already hold stay as they are; each other
- * milestone (in the order of its id) gets its name stripped and cut to the limit, {@value #BLANK_NAME} when nothing is left, and a
- * suffix {@code " (n)"} with the lowest n from 2 that makes it unique in the project. The criteria of a renamed milestone get the
+ * <p>The repair is deterministic: per project (in the order of the locks, {@link LockOrder#PROJECT}), the names that already
+ * hold stay as they are; each other milestone (in the order of its id) gets its name stripped and cut to the limit,
+ * {@value #BLANK_NAME} when nothing is left, and a suffix {@code " (n)"} with the lowest n from 2 that makes it unique in the
+ * project. The criteria of a renamed milestone get the
  * new name too (as an owner rename does), and every rename is one {@link OwnerAction#MILESTONE_RENAMED} row of the owner's audit
  * trail whose detail keeps the milestone id and the old name, so no name is lost. A second run finds nothing to do.
  *
- * <p>The operator's {@code migrate} runs it after the schema files; one transaction, each project pinned before its names are
- * read again and changed.
+ * <p>The operator's {@code migrate} runs it after the schema files; one transaction in the order of the locks of every owner
+ * command: all projects to repair are pinned first (in {@link LockOrder#PROJECT}), their names are read again and changed, and
+ * the rows of the audit trail, which take the counter of its ids, are written last.
  */
 @Service
 @Transactional
@@ -55,19 +60,30 @@ public class MilestoneNameRepairService {
 
     /** Renames every milestone whose name the rule cannot address and returns the renames, in order; empty when none. */
     public List<Renamed> repair(OwnerIdentity actor) {
+        List<ProjectId> targets = milestones.projectsWithMilestones().stream()
+                .filter(project -> !milestones.list(List.of(project), true).stream()
+                        .allMatch(row -> TextRule.MILESTONE_NAME.isNormalized(row.name())))
+                .map(ProjectId::of)
+                .sorted(LockOrder.PROJECT)
+                .toList();
+        // the order of the locks: every project first (sorted, as every other path pins them), the counter of the audit trail
+        // last; pinning the next project while the counter is held would wait in the opposite order of an owner command
+        targets.forEach(projectPinner::pin);
         List<Renamed> renamed = new ArrayList<>();
-        for (String project : milestones.projectsWithMilestones()) {
-            if (milestones.list(List.of(project), true).stream()
-                    .allMatch(row -> TextRule.MILESTONE_NAME.isNormalized(row.name()))) {
-                continue;
-            }
-            projectPinner.pin(ProjectId.of(project));
-            renamed.addAll(repairProject(actor, project));
+        for (ProjectId project : targets) {
+            renamed.addAll(repairProject(project.value()));
         }
+        Map<String, List<String>> details = new LinkedHashMap<>();
+        for (Renamed rename : renamed) {
+            details.computeIfAbsent(rename.projectId(), project -> new ArrayList<>())
+                    .add("milestone_id=" + rename.milestoneId() + " old_name=\"" + rename.oldName() + "\" new_name=\""
+                            + rename.newName() + "\"");
+        }
+        details.forEach((project, lines) -> audit.recordAll(actor, OwnerAction.MILESTONE_RENAMED, project, lines));
         return List.copyOf(renamed);
     }
 
-    private List<Renamed> repairProject(OwnerIdentity actor, String project) {
+    private List<Renamed> repairProject(String project) {
         List<MilestoneRepository.Entry> rows = new ArrayList<>(milestones.list(List.of(project), true));
         rows.sort(Comparator.comparing(MilestoneRepository.Entry::id));
         Set<String> taken = new HashSet<>();
@@ -84,8 +100,6 @@ public class MilestoneNameRepairService {
             String name = uniqueName(normalized(row.name()), taken);
             taken.add(name);
             milestones.update(project, row.id(), name, row.description());
-            audit.record(actor, OwnerAction.MILESTONE_RENAMED, project,
-                    "milestone_id=" + row.id() + " old_name=\"" + row.name() + "\" new_name=\"" + name + "\"");
             renamed.add(new Renamed(project, row.id(), row.name(), name));
         }
         return renamed;
