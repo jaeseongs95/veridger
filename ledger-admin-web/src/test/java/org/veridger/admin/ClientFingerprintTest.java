@@ -174,7 +174,7 @@ class ClientFingerprintTest {
         AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies);
         AtomicInteger chainCalls = new AtomicInteger();
         FilterChain chain = (r, s) -> chainCalls.incrementAndGet();
-        for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" },
+        for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },
                 { "GET", "/admin/css/admin.css" }, { "GET", "/admin/js/admin-ui.js" },
                 { "GET", "/admin/oauth2/authorization/idp" }, { "GET", "/admin/login/oauth2/code/idp" },
                 { "POST", "/admin/login" } }) {
@@ -184,6 +184,6 @@ class ClientFingerprintTest {
             filter.doFilter(assetReq, assetRes, chain);
             assertThat(assetRes.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
         }
-        assertThat(chainCalls.get()).isEqualTo(7);
+        assertThat(chainCalls.get()).isEqualTo(8);
     }
 }

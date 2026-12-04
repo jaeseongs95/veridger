@@ -89,7 +89,7 @@
           <tr th:each="s : ${page.items()}">
             <td class="cell-id"><a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id()}">ID</a></td>
             <td class="cell-title" th:text="${s.title()}">Title</td>
-            <td th:replace="~{fragments :: milestoneCell(${itemMilestones[s.id()]}, '/specs', ${choice.selected()})}"></td>
+            <td th:replace="~{fragments :: milestoneCell(${s.milestones()}, '/specs', ${choice.selected()})}"></td>
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span></td>
             <td class="cell-nowrap">
               <span th:if="${s.priority() != null}" th:class="'badge badge-' + ${s.priority()}" th:text="${s.priority()}">P1</span>

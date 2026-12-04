@@ -21,7 +21,6 @@ import org.veridger.application.read.Page;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.MilestoneReadinessState;
@@ -175,9 +174,9 @@ public class OverviewService {
         model.put("overview", console.base());
         model.put("projectNames", projectNames(console.base().projects()));
         String scope = console.base().project();
-        List<MilestoneRepository.Readiness> sorted = scope == null ? List.of()
+        List<MilestoneService.Readiness> sorted = scope == null ? List.of()
                 : sortForOverview(milestones.readiness(scope, false));
-        List<MilestoneRepository.Readiness> shown = sorted.size() > OVERVIEW_MILESTONE_LIMIT
+        List<MilestoneService.Readiness> shown = sorted.size() > OVERVIEW_MILESTONE_LIMIT
                 ? sorted.subList(0, OVERVIEW_MILESTONE_LIMIT)
                 : sorted;
         model.put("milestoneReadiness", shown);
@@ -186,13 +185,17 @@ public class OverviewService {
         return model;
     }
 
-    private static List<MilestoneRepository.Readiness> sortForOverview(List<MilestoneRepository.Readiness> entries) {
+    /**
+     * Blocked milestones first, then the newest names first: names are compared as release names (digits by their number,
+     * {@link MilestoneNameOrder}), so {@code 1.0.10} is ahead of {@code 1.0.9} and the newest stays within the cap.
+     */
+    private static List<MilestoneService.Readiness> sortForOverview(List<MilestoneService.Readiness> entries) {
         return entries.stream()
                 .sorted(Comparator
-                        .comparingInt((MilestoneRepository.Readiness m) -> m.readinessState() == MilestoneReadinessState.BLOCKED
+                        .comparingInt((MilestoneService.Readiness m) -> m.readinessState() == MilestoneReadinessState.BLOCKED
                                 ? 0
                                 : 1)
-                        .thenComparing(MilestoneRepository.Readiness::name, Comparator.reverseOrder()))
+                        .thenComparing(MilestoneService.Readiness::name, MilestoneNameOrder.ASCENDING.reversed()))
                 .toList();
     }
 

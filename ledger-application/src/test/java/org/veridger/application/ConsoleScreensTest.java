@@ -49,6 +49,7 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.IssueItem;
+import org.veridger.application.read.ListService.MilestoneRollup;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
 import org.veridger.application.support.LedgerServiceTest;
@@ -59,6 +60,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -117,7 +119,6 @@ class ConsoleScreensTest {
         assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CodeView::code).doesNotContain("RETIRED_X");
         assertThat(choices.allCodes()).extracting(CodeView::code).contains("RETIRED_X");
         assertThat(choices.projectName(s.projectId())).isNotBlank();
-        assertThat(choices.itemMilestones(s.projectId(), HistoryEntity.ISSUE, List.of(s.issueId(1)))).isNotNull();
     }
 
     @Test
@@ -316,10 +317,10 @@ class ConsoleScreensTest {
                 .containsEntry("milestoneOptions", List.of("1.0.0", "M1")).doesNotContainKey("itemMilestones");
         assertThat(issues.sessions()).isNotNull();
         assertThat(specs.page().items()).extracting(SpecItem::id).contains(spec.id());
-        assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
+        assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(specs.sessions()).isNotNull();
         assertThat(tasks.page().items()).extracting(TaskItem::id).contains(task.id());
-        assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
+        assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(tasks.sessions()).isNotNull();
         assertThat(known.page().items()).extracting(item -> item.id()).contains(criterion.id());
         assertThat(known.data()).containsKeys("rollups", "linkCounts", "milestoneOptions", "milestoneListed")
@@ -331,6 +332,63 @@ class ConsoleScreensTest {
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
         assertThat(history.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
         assertThat(history.sessions()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("AWM-03: the specification and task list screens read the milestones of their rows once (the list query), not again beside the rows, and each row still names its milestones")
+    void awm03_rowMilestonesAreReadOnce(Scenario s) {
+        ListScreens screens = s.bean(ListScreens.class);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.add(s.projectId(), "1.0.0", null);
+        String milestoneId = milestones.list(s.projectId(), true).getFirst().id();
+        SaveResult spec = s.newSpec("spec in a milestone");
+        SaveResult task = s.newTask("task in a milestone");
+        milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), true);
+        milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true);
+
+        s.ctx().spy().clear();
+        ListScreen<SpecItem> specs = screens.specs(new SpecRequest(s.projectId(), null, null, null, null, null, 50, null),
+                NO_DATES);
+        long specReads = rowMilestoneReads(s);
+        s.ctx().spy().clear();
+        ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null),
+                NO_DATES);
+        long taskReads = rowMilestoneReads(s);
+
+        assertThat(specReads).as("reads of the milestones of the spec rows").isEqualTo(1L);
+        assertThat(taskReads).as("reads of the milestones of the task rows").isEqualTo(1L);
+        assertThat(specs.page().items()).filteredOn(item -> Objects.equals(item.id(), spec.id())).singleElement()
+                .satisfies(item -> assertThat(item.milestones()).containsExactly("1.0.0"));
+        assertThat(tasks.page().items()).filteredOn(item -> Objects.equals(item.id(), task.id())).singleElement()
+                .satisfies(item -> assertThat(item.milestones()).containsExactly("1.0.0"));
+    }
+
+    private static long rowMilestoneReads(Scenario s) {
+        return s.ctx().spy().statements().stream()
+                .filter(sql -> sql.contains("SELECT mi.item_id, m.name FROM milestone m")).count();
+    }
+
+    @Test
+    @DisplayName("AWM-04: the criteria screen of an archived milestone named in the filter shows its roll-up beside its criteria and does not call it a custom milestone")
+    void awm04_archivedMilestoneKeepsItsRollup(Scenario s) {
+        ListScreens screens = s.bean(ListScreens.class);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        SaveResult criterion = s.newCriterion("old1", "OLD", "C-OLD");
+        String oldId = milestones.list(s.projectId(), true).stream().filter(m -> "OLD".equals(m.name())).findFirst()
+                .orElseThrow().id();
+        milestones.changeStatus(s.projectId(), oldId, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+
+        var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
+        var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);
+
+        assertThat(archived.page().items()).extracting(item -> item.id()).containsExactly(criterion.id());
+        assertThat((List<?>) archived.data().get("rollups")).singleElement()
+                .isInstanceOfSatisfying(MilestoneRollup.class, rollup -> {
+                    assertThat(rollup.milestone()).isEqualTo("OLD");
+                    assertThat(rollup.total()).isEqualTo(1L);
+                });
+        assertThat(archived.data()).containsEntry("customMilestone", false);
+        assertThat((List<?>) unnamed.data().get("rollups")).isEmpty();
     }
 
     @Test

@@ -34,6 +34,8 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
 
 /**
  * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
@@ -160,5 +162,38 @@ class OverviewServiceAndControllerTest {
         ExtendedModelMap legacyModel = new ExtendedModelMap();
         assertThat(legacyController.page(null, legacyModel)).isEqualTo("overview");
         assertThat(legacyModel.asMap()).containsEntry("milestoneReadiness", List.of());
+    }
+
+    @Test
+    @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest names compared as release numbers (v1.0.10 before v1.0.9, 10.0.0 before 9.0.0, 1.0.10 before 1.0.9), and the cap of six hides the oldest")
+    void awm07_overviewOrdersNamesAsReleaseNumbers() {
+        McpHealthClient mcp = mock(McpHealthClient.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        MilestoneService milestones = mock(MilestoneService.class);
+        StatsService stats = mock(StatsService.class);
+        AttentionService attention = mock(AttentionService.class);
+        when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
+        when(choices.orderedProjects()).thenReturn(List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
+        when(stats.stats(new StatsQuery("p1", null))).thenReturn(
+                new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+        when(attention.counts("p1", 1000, ISSUE_KINDS)).thenReturn(Map.of());
+        when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0"), ready("1.0.9"), ready("10.0.0"),
+                ready("v1.0.9"), blocked("b-blocked"), ready("1.0.10"), ready("v1.0.10")));
+
+        Map<String, Object> model = new OverviewService(mcp, choices, milestones, stats, attention).pageModel("p1");
+
+        assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
+                .containsExactly("b-blocked", "v1.0.10", "v1.0.9", "10.0.0", "9.0.0", "1.0.10");
+        assertThat(model).containsEntry("totalActiveMilestones", 7).containsEntry("hiddenMilestoneCount", 1);
+    }
+
+    private static MilestoneService.Readiness ready(String name) {
+        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                MilestoneReadinessState.READY_TO_CLOSE);
+    }
+
+    private static MilestoneService.Readiness blocked(String name) {
+        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                MilestoneReadinessState.BLOCKED);
     }
 }

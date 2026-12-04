@@ -48,7 +48,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = path(request);
         if ("/healthz".equals(path) || "/logout".equals(path) || "/login/ott".equals(path)
-                || "/login/webauthn".equals(path) || "/favicon.ico".equals(path)
+                || "/login/webauthn".equals(path) || "/favicon.ico".equals(path) || "/favicon.svg".equals(path)
                 || path.startsWith("/css/") || path.startsWith("/js/")
                 || path.startsWith("/oauth2/") || path.startsWith("/login/oauth2/")) {
             return true;

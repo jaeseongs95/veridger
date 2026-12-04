@@ -311,15 +311,12 @@ class AdminServicesBranchTest {
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
 
-        // Read queries: list, namesForItems, readiness, items (truncated, non-truncated, missing)
+        // Read queries: list, readiness, items (truncated, non-truncated, missing)
         when(milestones.list(List.of("p1"), false))
                 .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
-        when(milestones.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001")))
-                .thenReturn(Map.of("PRJ-I-0001", List.of("1.0.0")));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
                 "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
-        assertThat(service.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001"))).containsKey("PRJ-I-0001");
         assertThat(service.readiness("p1", false)).hasSize(1);
 
         when(milestones.findById("p1", "mid-1")).thenReturn(Optional.of(m1));
@@ -331,7 +328,7 @@ class AdminServicesBranchTest {
         MilestoneRepository.Item itemB = new MilestoneRepository.Item("PRJ-I-0002", "b", "OPEN");
         when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, null, 2)).thenReturn(List.of(itemA, itemB));
         MilestoneItems page1 = service.items("p1", "mid-1", HistoryEntity.ISSUE, null, 1);
-        assertThat(page1.items()).containsExactly(itemA);
+        assertThat(page1.items()).containsExactly(new MilestoneService.Item("PRJ-I-0001", "a", "OPEN"));
         assertThat(page1.next()).isEqualTo("PRJ-I-0001");
 
         when(milestones.items("p1", "mid-1", HistoryEntity.ISSUE, "PRJ-I-0001", 2)).thenReturn(List.of(itemB));
@@ -511,6 +508,25 @@ class AdminServicesBranchTest {
         assertThatThrownBy(() -> service.applyAuthorizedChange(
                 new Change("p1", "1.0.0", false, null, null, Set.of(new ItemRef(HistoryEntity.ISSUE, "PRJ-I-9999")), Set.of())))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("AWM-12: the length of a milestone identifier is counted in characters as the database counts them: 200 four-byte characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
+    void awm12_milestoneIdLengthCountsCharacters() {
+        MilestoneRepository milestones = mock(MilestoneRepository.class);
+        MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
+                mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class));
+        String grinning = Character.toString(0x1F600);
+        String widest = grinning.repeat(200);
+        when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
+
+        assertThat(widest).hasSize(400);
+        assertThatThrownBy(() -> service.changeStatuses("p1", List.of(widest), MilestoneStatus.CLOSED, true, OWNER))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.changeStatuses("p1", List.of(widest + grinning), MilestoneStatus.CLOSED,
+                true, OWNER)).isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
+        verify(milestones).findById("p1", widest);
     }
 
     @Test

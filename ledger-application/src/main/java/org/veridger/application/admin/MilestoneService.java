@@ -46,17 +46,48 @@ import org.veridger.domain.value.TextRule;
 public class MilestoneService {
 
     /**
-     * Maximum number of milestones accepted in a single bulk status transition. Sized so even worst-case 200-character
-     * UTF-8 URL-encoded composite milestone IDs remain safely below the default 64 KB HTTP request body limit.
+     * Maximum number of milestones accepted in a single bulk status transition.
+     *
+     * <p>What the limit guarantees against the request size limit of the admin web (64 KB by default): a milestone
+     * identifier is either a UUID (every milestone made by the console or by an author) or a composite that the schema
+     * migration of the milestones made from a project ({@code [A-Za-z0-9_-]}, at most 64 characters) and the name of an
+     * older milestone record (at most 100 characters), {@code msc:<project>:<name>}. Percent-encoded as a browser sends a
+     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them with the
+     * other fields of the form take about 64,600 of the 65,536 bytes, so the widest selection fits the default limit. The
+     * 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters would take 2,400
+     * bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused as too large,
+     * as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
      */
     public static final int MAX_BULK_STATUS = 50;
 
+    /** The length of {@code milestone.id} ({@code VARCHAR(200)}), in characters (code points) as the database counts them. */
     private static final int MAX_MILESTONE_ID_LENGTH = 200;
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
     public record Milestone(String id, String name, String description, MilestoneStatus status) {}
 
-    public record MilestoneItems(Milestone milestone, List<MilestoneRepository.Item> items, String next) {}
+    /** One issue, specification, task or criterion of a milestone workspace page. */
+    public record Item(String id, String title, String state) {}
+
+    public record MilestoneItems(Milestone milestone, List<Item> items, String next) {}
+
+    /**
+     * The readiness of one milestone as the console shows it: the counts of its open and linked items and of its release
+     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
+     * screens and the overview read this, not the row of the repository.
+     */
+    public record Readiness(String id, String name, String description, MilestoneStatus status,
+            long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+            long criteriaRemaining, MilestoneReadinessState readinessState) {
+
+        static Readiness of(MilestoneRepository.Readiness row) {
+            return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
+                    row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
+                    row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
+                    row.criteriaRemaining(), row.readinessState());
+        }
+    }
 
     public record BulkStatusResult(MilestoneStatus status, List<String> changed, int unchangedCount) {}
 
@@ -107,23 +138,16 @@ public class MilestoneService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, List<String>> namesForItems(String project, HistoryEntity kind, List<String> ids) {
-        if (kind != HistoryEntity.ISSUE && kind != HistoryEntity.SPEC && kind != HistoryEntity.TASK) {
-            return Map.of();
-        }
-        return milestones.namesForItems(ProjectId.of(project).value(), kind, ids);
-    }
-
-    @Transactional(readOnly = true)
-    public List<MilestoneRepository.Readiness> readiness(String project, boolean includeInactive) {
-        return milestones.readiness(ProjectId.of(project).value(), includeInactive);
+    public List<Readiness> readiness(String project, boolean includeInactive) {
+        return milestones.readiness(ProjectId.of(project).value(), includeInactive).stream().map(Readiness::of).toList();
     }
 
     @Transactional(readOnly = true)
     public MilestoneItems items(String rawProject, String milestoneId, HistoryEntity kind, String after, int limit) {
         ProjectId project = ProjectId.of(rawProject);
         var milestone = requireMilestoneId(project, milestoneId);
-        var found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1);
+        List<Item> found = milestones.items(project.value(), milestone.id(), kind, after, limit + 1).stream()
+                .map(row -> new Item(row.id(), row.title(), row.state())).toList();
         var page = found.size() > limit ? found.subList(0, limit) : found;
         return new MilestoneItems(
                 new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status()),
@@ -355,7 +379,7 @@ public class MilestoneService {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        if (raw.length() > MAX_MILESTONE_ID_LENGTH) {
+        if (raw.codePointCount(0, raw.length()) > MAX_MILESTONE_ID_LENGTH) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
                     String.valueOf(MAX_MILESTONE_ID_LENGTH));
         }

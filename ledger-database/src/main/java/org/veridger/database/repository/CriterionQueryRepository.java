@@ -164,14 +164,21 @@ public class CriterionQueryRepository {
      * Per-milestone readiness rollups for a project, ordered alphabetically by milestone name.
      */
     public List<MilestoneRollup> milestoneRollups(ProjectId project) {
-        return milestoneRollups(project, false, null);
+        return milestoneRollups(project, Boolean.FALSE, null);
     }
 
-    public List<MilestoneRollup> milestoneRollups(ProjectId project, boolean archived, String milestoneId) {
+    /**
+     * Per-milestone readiness rollups of one side of the archive, or of both when {@code archived} is null (as the
+     * {@link Filter} of the criteria list: a milestone named explicitly is rolled up whatever its lifecycle).
+     */
+    public List<MilestoneRollup> milestoneRollups(ProjectId project, Boolean archived, String milestoneId) {
         Map<String, long[]> buckets = new LinkedHashMap<>();
         StringBuilder sql = new StringBuilder("SELECT c.milestone_name, c.state, COUNT(*) AS cnt "
-                + "FROM milestone_criterion c WHERE c.project_id = :project AND "
-                + (archived ? MilestoneRepository.CRITERION_ARCHIVED : MilestoneRepository.CRITERION_NOT_ARCHIVED));
+                + "FROM milestone_criterion c WHERE c.project_id = :project");
+        if (archived != null) {
+            sql.append(" AND ").append(archived ? MilestoneRepository.CRITERION_ARCHIVED
+                    : MilestoneRepository.CRITERION_NOT_ARCHIVED);
+        }
         if (milestoneId != null) {
             sql.append(" AND c.milestone_id = :milestoneId");
         }
