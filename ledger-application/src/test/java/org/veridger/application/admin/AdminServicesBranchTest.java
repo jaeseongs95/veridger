@@ -311,15 +311,12 @@ class AdminServicesBranchTest {
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
 
-        // Read queries: list, namesForItems, readiness, items (truncated, non-truncated, missing)
+        // Read queries: list, readiness, items (truncated, non-truncated, missing)
         when(milestones.list(List.of("p1"), false))
                 .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
-        when(milestones.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001")))
-                .thenReturn(Map.of("PRJ-I-0001", List.of("1.0.0")));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
                 "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
-        assertThat(service.namesForItems("p1", HistoryEntity.ISSUE, List.of("PRJ-I-0001"))).containsKey("PRJ-I-0001");
         assertThat(service.readiness("p1", false)).hasSize(1);
 
         when(milestones.findById("p1", "mid-1")).thenReturn(Optional.of(m1));

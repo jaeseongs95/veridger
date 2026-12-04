@@ -119,7 +119,6 @@ class ConsoleScreensTest {
         assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CodeView::code).doesNotContain("RETIRED_X");
         assertThat(choices.allCodes()).extracting(CodeView::code).contains("RETIRED_X");
         assertThat(choices.projectName(s.projectId())).isNotBlank();
-        assertThat(choices.itemMilestones(s.projectId(), HistoryEntity.ISSUE, List.of(s.issueId(1)))).isNotNull();
     }
 
     @Test
@@ -318,10 +317,10 @@ class ConsoleScreensTest {
                 .containsEntry("milestoneOptions", List.of("1.0.0", "M1")).doesNotContainKey("itemMilestones");
         assertThat(issues.sessions()).isNotNull();
         assertThat(specs.page().items()).extracting(SpecItem::id).contains(spec.id());
-        assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
+        assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(specs.sessions()).isNotNull();
         assertThat(tasks.page().items()).extracting(TaskItem::id).contains(task.id());
-        assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
+        assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(tasks.sessions()).isNotNull();
         assertThat(known.page().items()).extracting(item -> item.id()).contains(criterion.id());
         assertThat(known.data()).containsKeys("rollups", "linkCounts", "milestoneOptions", "milestoneListed")
@@ -333,6 +332,40 @@ class ConsoleScreensTest {
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
         assertThat(history.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
         assertThat(history.sessions()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("AWM-03: the specification and task list screens read the milestones of their rows once (the list query), not again beside the rows, and each row still names its milestones")
+    void awm03_rowMilestonesAreReadOnce(Scenario s) {
+        ListScreens screens = s.bean(ListScreens.class);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.add(s.projectId(), "1.0.0", null);
+        String milestoneId = milestones.list(s.projectId(), true).getFirst().id();
+        SaveResult spec = s.newSpec("spec in a milestone");
+        SaveResult task = s.newTask("task in a milestone");
+        milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), true);
+        milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true);
+
+        s.ctx().spy().clear();
+        ListScreen<SpecItem> specs = screens.specs(new SpecRequest(s.projectId(), null, null, null, null, null, 50, null),
+                NO_DATES);
+        long specReads = rowMilestoneReads(s);
+        s.ctx().spy().clear();
+        ListScreen<TaskItem> tasks = screens.tasks(new TaskRequest(s.projectId(), null, null, null, null, 50, null),
+                NO_DATES);
+        long taskReads = rowMilestoneReads(s);
+
+        assertThat(specReads).as("reads of the milestones of the spec rows").isEqualTo(1L);
+        assertThat(taskReads).as("reads of the milestones of the task rows").isEqualTo(1L);
+        assertThat(specs.page().items()).filteredOn(item -> Objects.equals(item.id(), spec.id())).singleElement()
+                .satisfies(item -> assertThat(item.milestones()).containsExactly("1.0.0"));
+        assertThat(tasks.page().items()).filteredOn(item -> Objects.equals(item.id(), task.id())).singleElement()
+                .satisfies(item -> assertThat(item.milestones()).containsExactly("1.0.0"));
+    }
+
+    private static long rowMilestoneReads(Scenario s) {
+        return s.ctx().spy().statements().stream()
+                .filter(sql -> sql.contains("SELECT mi.item_id, m.name FROM milestone m")).count();
     }
 
     @Test

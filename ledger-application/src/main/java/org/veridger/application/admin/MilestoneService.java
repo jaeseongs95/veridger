@@ -107,14 +107,6 @@ public class MilestoneService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, List<String>> namesForItems(String project, HistoryEntity kind, List<String> ids) {
-        if (kind != HistoryEntity.ISSUE && kind != HistoryEntity.SPEC && kind != HistoryEntity.TASK) {
-            return Map.of();
-        }
-        return milestones.namesForItems(ProjectId.of(project).value(), kind, ids);
-    }
-
-    @Transactional(readOnly = true)
     public List<MilestoneRepository.Readiness> readiness(String project, boolean includeInactive) {
         return milestones.readiness(ProjectId.of(project).value(), includeInactive);
     }

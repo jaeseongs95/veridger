@@ -25,15 +25,16 @@ import org.veridger.application.read.Page;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.HistoryEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The list screens of the console: the issues, specifications, tasks and milestone criteria of a project, and the history, each
  * filtered and paged, with the lists the filter forms offer (the projects, the codes, the milestones) and what the rows of the page
- * need beside them (the milestones of each row, the roll-ups of the milestones, the sessions that name the authors). The screen
- * answers the data; the console turns it into the model of its page (the links, the page size choices, the paging).
+ * need beside them (the roll-ups of the milestones, the sessions that name the authors). The milestones of an issue, specification
+ * or task row are in the row itself (the list reads them once with the page); only the history, whose rows are of every kind, has
+ * them beside its rows. The screen answers the data; the console turns it into the model of its page (the links, the page size
+ * choices, the paging).
  */
 @Service
 @Transactional(readOnly = true)
@@ -114,8 +115,6 @@ public class ListScreens {
         Page<SpecItem> page = lists.specs(new SpecsQuery(project.selected(), request.status(), null, request.priority(),
                 request.owner(), request.attention(), request.limit(), request.cursor(), request.milestone()),
                 dates, true);
-        data.put("itemMilestones", choices.itemMilestones(project.selected(), HistoryEntity.SPEC,
-                page.items().stream().map(SpecItem::id).toList()));
         return new ListScreen<>(project, data, page,
                 pageSessions.of(page.items().stream().map(SpecItem::ownerActorId)));
     }
@@ -129,8 +128,6 @@ public class ListScreens {
         putMilestoneFilter(data, choices.milestoneFilter(project.selected(), request.milestone()));
         Page<TaskItem> page = lists.tasks(new TasksQuery(project.selected(), request.state(), request.owner(),
                 request.attention(), request.limit(), request.cursor(), request.milestone()), dates, true);
-        data.put("itemMilestones", choices.itemMilestones(project.selected(), HistoryEntity.TASK,
-                page.items().stream().map(TaskItem::id).toList()));
         return new ListScreen<>(project, data, page,
                 pageSessions.of(page.items().stream().map(TaskItem::ownerActorId)));
     }
