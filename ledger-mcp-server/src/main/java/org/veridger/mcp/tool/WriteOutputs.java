@@ -5,7 +5,13 @@ package org.veridger.mcp.tool;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WriteResult;
@@ -13,6 +19,8 @@ import org.veridger.application.write.WriteStatus;
 
 /**
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the thirteen write tools.
+ * Null fields are omitted to keep MCP tool responses concise; {@code Batched} hoists shared {@code status},
+ * {@code author}, and {@code login} to the top level instead of repeating them on every result item.
  */
 public final class WriteOutputs {
 
@@ -24,21 +32,21 @@ public final class WriteOutputs {
             MilestoneChanged {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Saved(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("version") long version,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
             @JsonProperty("login") String login) implements Result {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Transitioned(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("from") String from, @JsonProperty("to") String to,
             @JsonProperty("version") long version, @JsonProperty("history_id") long historyId,
             @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DeliverableRecorded(@JsonProperty("status") WriteStatus status,
             @JsonProperty("target_entity") String targetEntity, @JsonProperty("target_id") String targetId,
             @JsonProperty("deliverable_id") long deliverableId, @JsonProperty("target_state") String targetState,
@@ -48,55 +56,66 @@ public final class WriteOutputs {
             @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CaseRecorded(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("case_id") long caseId,
             @JsonProperty("issue") String issue, @JsonProperty("history_id") long historyId,
             @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Linked(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("removed") boolean removed,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
             @JsonProperty("login") String login) implements Result {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Corrected(@JsonProperty("status") WriteStatus status, @JsonProperty("corrects") long corrects,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
             @JsonProperty("login") String login) implements Result {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MilestoneChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
             @JsonProperty("created") boolean created, @JsonProperty("linked") int linked,
             @JsonProperty("unlinked") int unlinked) implements Result {
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Batched(@JsonProperty("status") WriteStatus status, @JsonProperty("count") int count,
+            @JsonProperty("author") String author, @JsonProperty("login") String login,
             @JsonProperty("results") List<Result> results) {
 
         public Batched {
-            results = List.copyOf(results);
+            results = results == null ? List.of() : List.copyOf(results);
         }
     }
 
-    /** One live grant of {@code ledger_whoami}. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record Grant(@JsonProperty("project") String project, @JsonProperty("scope") String scope,
-            @JsonProperty("expires_at") Instant expiresAt) {
+    /**
+     * Live grants of {@code ledger_whoami} grouped by project. {@code scopes} lists every active scope for the project;
+     * {@code expiring} is included only when one or more scopes carry a finite expiration timestamp.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProjectGrant(@JsonProperty("project") String project, @JsonProperty("scopes") List<String> scopes,
+            @JsonProperty("expiring") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, Instant> expiring) {
+
+        public ProjectGrant {
+            scopes = scopes == null ? List.of() : List.copyOf(scopes);
+            expiring = expiring == null ? Map.of() : Map.copyOf(expiring);
+        }
     }
 
     /** The answer of {@code ledger_whoami}; {@code session_user} is the login of the channel. */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Whoami(@JsonProperty("session_user") String sessionUser, @JsonProperty("author") String author,
             @JsonProperty("author_format_ok") boolean authorFormatOk,
-            @JsonProperty("can_verify_login") boolean canVerifyLogin, @JsonProperty("grants") List<Grant> grants) {
+            @JsonProperty("can_verify_login") boolean canVerifyLogin,
+            @JsonProperty("grants") List<ProjectGrant> grants) {
 
         public Whoami {
-            grants = List.copyOf(grants);
+            grants = grants == null ? List.of() : List.copyOf(grants);
         }
     }
 
@@ -127,26 +146,88 @@ public final class WriteOutputs {
         return new Corrected(r.status(), r.corrects(), r.historyId(), r.author(), r.login());
     }
 
-    /** The wire form of any write result (the results of a batch). */
-    public static Result of(WriteResult result) {
+    /** Compact per-operation item inside {@link Batched}: shared status, author, and login live at batch top level. */
+    private static Result ofBatchItem(WriteResult result) {
         return switch (result) {
-            case WriteResult.SaveResult r -> saved(r);
-            case WriteResult.TransitionResult r -> transitioned(r);
-            case WriteResult.RecordDeliverableResult r -> deliverableRecorded(r);
-            case WriteResult.RecordCaseResult r -> caseRecorded(r);
-            case WriteResult.LinkResult r -> linked(r);
-            case WriteResult.CorrectResult r -> corrected(r);
+            case WriteResult.SaveResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null);
+            case WriteResult.TransitionResult r -> new Transitioned(null, r.entity(), r.id(), r.from(), r.to(),
+                    r.version(), r.historyId(), null, null);
+            case WriteResult.RecordDeliverableResult r -> new DeliverableRecorded(null, r.targetEntity(), r.targetId(),
+                    r.deliverableId(), r.targetState(), r.ownerActorId(), r.version(), r.historyId(),
+                    r.transitionHistoryId(), null, null);
+            case WriteResult.RecordCaseResult r -> new CaseRecorded(null, r.entity(), r.id(), r.caseId(), r.issue(),
+                    r.historyId(), null, null);
+            case WriteResult.LinkResult r -> new Linked(null, r.entity(), r.id(), r.removed(), r.historyId(), null, null);
+            case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null);
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
                     r.created(), r.linked(), r.unlinked());
         };
     }
 
+    private static String authorOf(WriteResult result) {
+        return switch (result) {
+            case WriteResult.SaveResult r -> r.author();
+            case WriteResult.TransitionResult r -> r.author();
+            case WriteResult.RecordDeliverableResult r -> r.author();
+            case WriteResult.RecordCaseResult r -> r.author();
+            case WriteResult.LinkResult r -> r.author();
+            case WriteResult.CorrectResult r -> r.author();
+            case WriteResult.MilestoneResult r -> r.author();
+        };
+    }
+
+    private static String loginOf(WriteResult result) {
+        return switch (result) {
+            case WriteResult.SaveResult r -> r.login();
+            case WriteResult.TransitionResult r -> r.login();
+            case WriteResult.RecordDeliverableResult r -> r.login();
+            case WriteResult.RecordCaseResult r -> r.login();
+            case WriteResult.LinkResult r -> r.login();
+            case WriteResult.CorrectResult r -> r.login();
+            case WriteResult.MilestoneResult ignored -> null;
+        };
+    }
+
     public static Batched of(BatchResult result) {
-        return new Batched(result.status(), result.count(), result.results().stream().map(WriteOutputs::of).toList());
+        String author = null;
+        String login = null;
+        for (WriteResult item : result.results()) {
+            if (author == null) {
+                author = authorOf(item);
+            }
+            if (login == null) {
+                login = loginOf(item);
+            }
+            if (author != null && login != null) {
+                break;
+            }
+        }
+        return new Batched(result.status(), result.count(), author, login,
+                result.results().stream().map(WriteOutputs::ofBatchItem).toList());
     }
 
     public static Whoami of(WhoamiService.Whoami whoami) {
-        return new Whoami(whoami.login(), whoami.author(), whoami.authorFormatOk(), whoami.canVerifyLogin(),
-                whoami.grants().stream().map(g -> new Grant(g.project(), g.scope(), g.expiresAt())).toList());
+        Map<String, Set<String>> scopesByProject = new LinkedHashMap<>();
+        Map<String, Set<String>> permanentByProject = new HashMap<>();
+        Map<String, Map<String, Instant>> expiringByProject = new LinkedHashMap<>();
+        for (WhoamiService.GrantView g : whoami.grants()) {
+            scopesByProject.computeIfAbsent(g.project(), ignored -> new LinkedHashSet<>()).add(g.scope());
+            Set<String> permanent = permanentByProject.computeIfAbsent(g.project(), ignored -> new HashSet<>());
+            if (g.expiresAt() == null) {
+                permanent.add(g.scope());
+                Map<String, Instant> exp = expiringByProject.get(g.project());
+                if (exp != null) {
+                    exp.remove(g.scope());
+                }
+            } else if (!permanent.contains(g.scope())) {
+                expiringByProject.computeIfAbsent(g.project(), ignored -> new LinkedHashMap<>())
+                        .merge(g.scope(), g.expiresAt(), (a, b) -> a.isAfter(b) ? a : b);
+            }
+        }
+        List<ProjectGrant> grouped = scopesByProject.entrySet().stream()
+                .map(entry -> new ProjectGrant(entry.getKey(), List.copyOf(entry.getValue()),
+                        expiringByProject.getOrDefault(entry.getKey(), Map.of())))
+                .toList();
+        return new Whoami(whoami.login(), whoami.author(), whoami.authorFormatOk(), whoami.canVerifyLogin(), grouped);
     }
 }

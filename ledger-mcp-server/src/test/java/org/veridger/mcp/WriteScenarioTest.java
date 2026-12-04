@@ -272,13 +272,15 @@ class WriteScenarioTest {
 
         assertThat(batch.status()).isEqualTo(WriteStatus.COMMITTED);
         assertThat(batch.count()).isEqualTo(2);
+        assertThat(batch.author()).isEqualTo(Scenario.AUTHOR);
+        assertThat(batch.login()).isEqualTo(AUTHOR_LOGIN);
         assertThat(batch.results()).usingRecursiveFieldByFieldElementComparatorIgnoringFields("historyId")
                 .containsExactly(
-                        new BatchResults.Entry(WriteStatus.COMMITTED, "issue", secondIssue, 1L, 0L,
-                                Scenario.AUTHOR, AUTHOR_LOGIN, null, null, null, null, null, null, null, null, null,
+                        new BatchResults.Entry(null, "issue", secondIssue, 1L, 0L,
+                                null, null, null, null, null, null, null, null, null, null, null,
                                 null, null, null),
-                        new BatchResults.Entry(WriteStatus.COMMITTED, "issue_task", secondIssue + "|" + task, null, 0L,
-                                Scenario.AUTHOR, AUTHOR_LOGIN, null, null, null, null, null, null, null, null, null,
+                        new BatchResults.Entry(null, "issue_task", secondIssue + "|" + task, null, 0L,
+                                null, null, null, null, null, null, null, null, null, null, null,
                                 null, false, null));
         advance(batch.results().getLast().historyId());
     }

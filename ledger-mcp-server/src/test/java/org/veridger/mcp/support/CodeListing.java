@@ -12,8 +12,8 @@ import java.util.ResourceBundle;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
 /**
- * The common codes of a group as the {@code ledger_codes} tool reports them, and the line that the schema of a tool
- * shows for a code: {@code CODE name_ko (name_en): description_ko / description_en}.
+ * The common codes of a group as the {@code ledger_codes} tool reports them, and the compact line that the schema of a
+ * tool shows for a code: {@code CODE (name_en)} (plus direction for {@code RELATION_KIND}).
  */
 public final class CodeListing {
 
@@ -27,11 +27,9 @@ public final class CodeListing {
                 .sorted(Comparator.comparingInt(CodeRow::sortOrder).thenComparing(CodeRow::code)).toList();
     }
 
-    /** The line of a code in the description of a schema. */
+    /** The compact line of a code in the description of a schema. */
     public static String line(CodeRow row) {
-        String description = row.descriptionKo() == null || row.descriptionKo().isBlank() ? ""
-                : ": " + row.descriptionKo() + " / " + row.descriptionEn();
-        return row.code() + " " + row.nameKo() + " (" + row.nameEn() + ")" + description + directionNote(row);
+        return row.code() + " (" + row.nameEn() + ")" + directionNote(row);
     }
 
     /** What a relation kind adds to its line: whether its two ends are ordered (D-0016); no other group has it. */

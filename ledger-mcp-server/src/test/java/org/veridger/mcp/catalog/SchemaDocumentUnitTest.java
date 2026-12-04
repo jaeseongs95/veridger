@@ -68,7 +68,7 @@ class SchemaDocumentUnitTest {
         doc.allowNullProperties();
         doc.wrapAsApiResult();
         assertThat(doc.toSdk()).containsKey("$schema").containsKey("$defs");
-        assertThat(doc.toSdk().get("required")).isEqualTo(List.of("schemaVersion", "ok", "data", "error"));
+        assertThat(doc.toSdk().get("required")).isEqualTo(List.of("schemaVersion", "ok"));
 
         // wrapAsApiResult without $schema or $defs
         SchemaDocument minimal = SchemaDocument.copyOf(Map.of("type", "object", "properties", Map.of()));
@@ -95,8 +95,8 @@ class SchemaDocumentUnitTest {
         doc.wrapAsApiResult();
         doc.rewriteDescriptions(text -> "resolved:" + text);
         assertThat(doc.description("data.name")).contains("resolved:edited.name");
-        assertThat(doc.description("error.code")).contains("resolved:Machine-readable error code.");
-        assertThat(doc.description("error.issues[].path")).contains("resolved:Field or argument path of the issue.");
+        assertThat(doc.description("error.code")).isEmpty();
+        assertThat(doc.description("error.issues[].path")).isEmpty();
         doc.describe("data.rows[].id", "after.wrap");
         assertThat(doc.description("data.rows[].id")).contains("after.wrap");
         doc.allowNullProperties();

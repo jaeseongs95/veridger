@@ -5,7 +5,7 @@
 ## MCP tools
 
 The server speaks MCP over Streamable HTTP at `/mcp` (default `127.0.0.1:8765`) and answers `/healthz`. Callers present `ledger.mcp.token`. Every tool returns the `ApiResult.v1` envelope (`schemaVersion` `"1.0.0"`,
-`ok`, `data`, `error`). Every tool input is closed and flat (no raw SQL query argument, no untyped map): an unknown argument is
+`ok`, `data` on success, `error` on failure). Responses omit `null` fields and empty auxiliary fields (`not_found`, `details`, `issues`, `allowed`, `expiring`) to reduce token usage while keeping detail arrays and zero counts explicit. Every tool input is closed and flat (no raw SQL query argument, no untyped map): an unknown argument is
 refused, an object or an array argument must be sent as that JSON value (not as text), and the text `null` is a text, not a missing
 argument. A JSON `null` on an optional field counts as not given; an optional text field is cleared with an empty string.
 
@@ -14,7 +14,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 
 | Tool | Channel | What |
 |---|---|---|
-| `ledger_whoami` | author | verify caller identity and list live project grants (read only) |
+| `ledger_whoami` | author | verify caller identity and list live project-grouped `grants` (`project`, `scopes`, optional `expiring`; read only) |
 | `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` on create, `id`, `expected_version`, `reason`) |
 | `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
@@ -24,7 +24,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
 | `ledger_link` | author | link issues, specs, tasks and criteria (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, or issue `RELATION_KIND` codes), or remove a link |
 | `ledger_correct` | author | mark a history row as wrong |
-| `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`); one `operationKey` for the batch |
+| `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 
@@ -56,8 +56,8 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_criteria` | release criteria by state or `milestone` |
 | `ledger_attention` | items needing action (optional `project` and `milestone` filter): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED` |
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day |
-| `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, description `title` and current `display_name`. Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones) |
-| `ledger_codes` | common codes; retired codes included with `include_inactive` |
+| `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones) |
+| `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive` |
 
 The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
 The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: use the read tools above.
@@ -231,7 +231,7 @@ The history and detail views retain source references on older records.
   its `scheme://host[:port]`, so the path is ignored. Without `--url` the CLI uses the `transferUrl` of the data object that `artifact_begin`
   or `artifact_read` gave, and without that it goes to the local server (`http://127.0.0.1:` and the MCP port of the install). `--url` always wins.
   The server knows its address from `ledger.attachments.transfer.url` (the installer writes `https://<name>` into `mcp.yaml` for `--mcp-host=<name>`;
-  an installation without `--mcp-host` sets it in `local.yaml`, or leaves it out: then `transferUrl` is `null`). The address of the data object is held to
+  an installation without `--mcp-host` sets it in `local.yaml`, or leaves it out: then `transferUrl` is omitted). The address of the data object is held to
   exactly the rules of `--url`: `https`, or plain `http` for `localhost`, `127.0.0.0/8` and `::1` only, with no user information, query or fragment; any
   other address stops the command with `ATTACHMENTS_TRANSFER_URL_INVALID` before a ticket or a byte is sent. The address of a plan is a statement of
   the server that answered the MCP call: a data object that someone changed can name another `https` host, so keep it as the server gave it, and name the

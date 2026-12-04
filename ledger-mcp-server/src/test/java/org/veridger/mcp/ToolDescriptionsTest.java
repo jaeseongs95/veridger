@@ -653,8 +653,8 @@ class ToolDescriptionsTest {
             assertThat(bundle.containsKey("catalog.directed")).isTrue();
             assertThat(bundle.containsKey("catalog.undirected")).isTrue();
         }
-        assertThat(en("catalog.directed")).isEqualTo("[directed: a is the subject, b the object]");
-        assertThat(en("catalog.undirected")).isEqualTo("[no direction: a and b are interchangeable]");
+        assertThat(en("catalog.directed")).isEqualTo("[directed: a->b]");
+        assertThat(en("catalog.undirected")).isEqualTo("[undirected]");
         assertThat(Arrays.stream(ToolCatalog.class.getDeclaredFields()).filter(field -> field.getType() == String.class)
                 .map(field -> field.getName()).toList()).noneMatch(name -> name.endsWith("_NOTE"));
     }

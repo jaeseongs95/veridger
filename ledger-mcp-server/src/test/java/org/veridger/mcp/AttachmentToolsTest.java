@@ -169,7 +169,7 @@ class AttachmentToolsTest {
         Map<String, Object> envelope = session.mapper().convertValue(statusResult.structuredContent(),
                 new TypeReference<Map<String, Object>>() {
                 });
-        assertThat(envelope.keySet()).containsExactlyInAnyOrder("schemaVersion", "ok", "data", "error");
+        assertThat(envelope.keySet()).containsExactlyInAnyOrder("schemaVersion", "ok", "data");
         Map<String, Object> wire = session.mapper().convertValue(envelope.get("data"),
                 new TypeReference<Map<String, Object>>() {
                 });
