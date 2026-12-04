@@ -163,6 +163,7 @@ public class MilestoneService {
         ProjectId project = ProjectId.of(item.row().projectId());
         String name = TextRule.MILESTONE_NAME.required(rawName);
         projectPinner.pin(project);
+        requireStillIn(project, kind, validatedId);
         var milestone = requireMilestone(project, name);
         if (attach) {
             requireActiveForWork(milestone);
@@ -382,6 +383,21 @@ public class MilestoneService {
     private MilestoneRepository.Stored requireMilestoneId(ProjectId project, String milestoneId) {
         return milestones.findById(project.value(), milestoneId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
+    }
+
+    /**
+     * The item was looked up before the project was pinned. A move of a spec or a task pins the project it leaves and the
+     * project it enters (Tier 1), so after the pin of {@code project} no move into or out of it runs; one that committed before
+     * the pin is seen here. Linking the item in the project it has left would leave a link to a milestone of another project.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when the item is in another project now
+     */
+    private void requireStillIn(ProjectId project, HistoryEntity kind, String id) {
+        boolean stillIn = lookup.findAny(Set.of(id)).stream().anyMatch(row -> row.entity() == kind
+                && Objects.equals(id, row.row().id()) && Objects.equals(project.value(), row.row().projectId()));
+        if (!stillIn) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of(kind.token(), id));
+        }
     }
 
     private static void requireActiveForWork(MilestoneRepository.Stored milestone) {

@@ -249,7 +249,18 @@ class BatchLockPlanner {
                     hierarchySpecs.putIfAbsent(row.id(), row.projectId());
                 }
             });
-            case TASK -> addTaskIfPresent(s.id(), taskIds);
+            // An edit that names a project may move the task, and the move deletes the milestone links of the project the
+            // task leaves: that project is pinned at Tier 1 too, as a single move pins it (SaveOperation).
+            case TASK -> {
+                if (s.fields() != null && s.fields().projectId().mentioned()) {
+                    TaskId.parse(s.id()).flatMap(rows::findTask).ifPresent(row -> {
+                        taskIds.add(row.id());
+                        projectIds.add(row.projectId());
+                    });
+                } else {
+                    addTaskIfPresent(s.id(), taskIds);
+                }
+            }
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {

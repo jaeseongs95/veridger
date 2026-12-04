@@ -429,6 +429,34 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
     }
 
+    /**
+     * Pins a task for an edit. An edit that names a project may move the task, and a move deletes the milestone links of the
+     * project the task leaves: it pins both projects first (Tier 1, in the order of {@code LockOrder}), so that it waits for a
+     * milestone link of either project and a link waits for it, and then the task (Tier 4). Inside a batch the projects were pinned
+     * in Phase 1 and are only checked here. Any other edit pins the task alone.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when the task moved to another project before its pin
+     */
+    private ProjectId pinTaskForEdit(WriteContext ctx, TaskId id, ProjectId targetProject) {
+        if (targetProject == null) {
+            return ctx.pinTask(rows, id);
+        }
+        if (ctx.isBatched()) {
+            ProjectId currentProject = ctx.pinTask(rows, id);
+            ctx.pinProject(rows, currentProject);
+            ctx.pinProject(rows, targetProject);
+            return currentProject;
+        }
+        ProjectId currentHint = rows.task(id).projectId();
+        pinProjectsInOrder(ctx, currentHint, targetProject);
+        ProjectId currentProject = ctx.pinTask(rows, id);
+        if (!Objects.equals(currentProject, currentHint)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                    List.of(HistoryEntity.TASK.token(), id.value()));
+        }
+        return currentProject;
+    }
+
     private static List<Target> moveTargets(ProjectId current, ProjectId target, Scope scope) {
         List<Target> targets = new ArrayList<>(2);
         targets.add(new Target(current, scope));
@@ -523,9 +551,11 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 savedProject = after.projectId();
             }
             case TaskFields f -> {
-                ProjectId currentProject = ctx.pinTask(rows, TaskId.of(id));
-                ctx.authorize(gate, moveTargets(currentProject, f.projectId().orNull(), HistoryEntity.TASK.updateScope()));
-                Task row = rows.taskForWrite(TaskId.of(id), expectedVersion);
+                TaskId taskId = TaskId.of(id);
+                ProjectId targetProject = f.projectId().orNull();
+                ProjectId currentProject = pinTaskForEdit(ctx, taskId, targetProject);
+                ctx.authorize(gate, moveTargets(currentProject, targetProject, HistoryEntity.TASK.updateScope()));
+                Task row = rows.taskForWrite(taskId, expectedVersion);
                 row.requireNotVerified();
                 Task after = row.edited(f, now);
                 if (!Objects.equals(row.projectId(), after.projectId()) && row.id().number().isPresent()) {
