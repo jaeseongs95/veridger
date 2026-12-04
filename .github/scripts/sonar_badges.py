@@ -2,6 +2,7 @@
 """Publish a verified SonarQube snapshot with a compare-and-swap branch update."""
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -86,7 +87,7 @@ def request(base, path, token, *, params=None, accept="application/json", payloa
     except urllib.error.HTTPError as exc:
         exc.close()
         raise BadgeError(f"{path.split('/')[0]} request failed (HTTP {exc.code}).") from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         raise BadgeError(f"{path.split('/')[0]} request could not be completed.") from None
 
 
@@ -167,13 +168,18 @@ class Sonar:
     def get(self, path, *, read=False, **params):
         return request(self.base, path, self.read_token if read else self.analysis_token, params=params)
 
-    def download(self, task_id, sha, directory):
+    def analyzed_task(self, task_id):
+        """The Compute Engine task, when it is a successful analysis of this project with an analysis ID."""
         task = self.get("api/ce/task", id=task_id)["task"]
-        analysis_id = task.get("analysisId")
         if (task.get("status") != "SUCCESS" or task.get("componentKey") != self.project
-                or task.get("id") != task_id or task.get("type") != "REPORT" or not analysis_id):
+                or task.get("id") != task_id or task.get("type") != "REPORT" or not task.get("analysisId")):
             raise BadgeError("SonarQube task did not successfully analyze this project.")
-        status = self.get("api/qualitygates/project_status", analysisId=analysis_id)["projectStatus"]["status"]
+        return task
+
+    def download(self, task_id, sha, directory):
+        task = self.analyzed_task(task_id)
+        analysis_id = task["analysisId"]
+        status =self.get("api/qualitygates/project_status", analysisId=analysis_id)["projectStatus"]["status"]
         if status != "OK":
             raise BadgeError("The analyzed commit did not pass the Quality Gate.")
         project = {"project": self.project}
@@ -199,14 +205,30 @@ class Sonar:
         # Neither the measures nor the SVG endpoints accept an analysis ID.
         return self.is_latest(project, analysis_id, sha)
 
-    def badge_measures(self, branch):
-        metrics = [metric for metric, _, _ in BADGES.values()]
+    def measures(self, metrics, branch):
+        """The live values of the metrics as SonarQube reports them, by metric; a metric without a value is left out.
+
+        The value of a metric of the new code is the value of its period (``period``, or the first of ``periods`` in older
+        versions of the API).
+        """
         params = {"component": self.project, "metricKeys": ",".join(metrics)}
         if branch:
             params["branch"] = branch
         component = self.get("api/measures/component", read=True, **params)["component"]
+        values = {}
+        for measure in component["measures"]:
+            if "value" in measure:
+                values[measure["metric"]] = measure["value"]
+            elif "period" in measure:
+                values[measure["metric"]] = measure["period"]["value"]
+            elif measure.get("periods"):
+                values[measure["metric"]] = measure["periods"][0]["value"]
+        return values
+
+    def badge_measures(self, branch):
+        metrics = [metric for metric, _, _ in BADGES.values()]
         try:
-            values = {measure["metric"]: measure["value"] for measure in component["measures"]}
+            values = self.measures(metrics, branch)
             return {metric: measure_value(metric, values[metric]) for metric in metrics}
         except (IndexError, KeyError, TypeError, ValueError):
             raise BadgeError("SonarQube did not return all required analysis measures.") from None

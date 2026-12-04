@@ -27,6 +27,9 @@ class Finding:
     token: str
 
 
+# The folders of a workstation that a path in a public message must not name, on a drive or through a drive mount.
+_WORKSTATION_FOLDERS = "(?:Users|gemini)"
+
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
@@ -54,13 +57,38 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
     (
+        # A workstation folder on a drive (C:\Users\..., D:/gemini/...), the same folder reached through the drive mount of
+        # Git Bash or MSYS (/d/gemini/...), WSL (/mnt/c/Users/...) or Cygwin (/cygdrive/c/Users/...), and a POSIX home
+        # folder (/Users/<name>, /home/<name>).
         "workstation path",
         re.compile(
-            r"[A-Za-z]:[/\\](?:Users|gemini)[/\\]|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)",
+            r"[A-Za-z]:[/\\]" + _WORKSTATION_FOLDERS + r"[/\\]"
+            r"|(?<![A-Za-z0-9._-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?:" + _WORKSTATION_FOLDERS + r"|home)/"
+            r"|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        # What a shell leaves when it expands a variable of the host where the message meant the variable itself: the
+        # system root (%SystemRoot%, %windir%), a drive path glued after a separator, the home folder of root and the
+        # temporary folder of macOS. Documented product locations such as C:/ProgramData/<name> or /etc/<name> are not host
+        # paths of this kind.
+        "expanded host path",
+        re.compile(
+            r"(?<![A-Za-z0-9])[/\\]?[A-Za-z]:[/\\](?:Windows|WINNT)(?![A-Za-z0-9])"
+            r"|[/\\][A-Za-z]:[/\\]"
+            r"|(?<![A-Za-z0-9._-])/root/"
+            r"|(?<![A-Za-z0-9._-])/(?:private/)?var/folders/",
             re.IGNORECASE,
         ),
     ),
 )
+
+# Findings of commit messages that were published before the rule that reports them existed. Published history is not
+# rewritten, so a range check accepts exactly these findings of exactly these commits and still reports any other finding.
+PUBLISHED_EXCEPTIONS: dict[str, frozenset[tuple[str, str]]] = {
+    "7565c9ebb2ed9e4fa4eee6637974c1723b274f6f": frozenset({("expanded host path", "\\C:\\WINDOWS")}),
+}
 
 
 def strip_commit_comments(text: str) -> str:
@@ -117,8 +145,14 @@ def check_git_range(
     exclude_ancestors: str | None = None,
     *,
     cwd: Path | None = None,
+    published_exceptions: dict[str, frozenset[tuple[str, str]]] | None = None,
 ) -> list[tuple[str, list[Finding]]]:
-    """Check all commit messages in ``rev_range`` (optionally excluding ancestors of ``exclude_ancestors``)."""
+    """Check all commit messages in ``rev_range`` (optionally excluding ancestors of ``exclude_ancestors``).
+
+    The findings that ``published_exceptions`` (by default :data:`PUBLISHED_EXCEPTIONS`) lists for a commit are accepted;
+    every other finding is reported.
+    """
+    accepted_by_commit = PUBLISHED_EXCEPTIONS if published_exceptions is None else published_exceptions
     rev_args = ["rev-list", rev_range]
     if exclude_ancestors and _commit_exists(exclude_ancestors, cwd=cwd):
         rev_args.append(f"^{exclude_ancestors}")
@@ -126,7 +160,8 @@ def check_git_range(
     violations: list[tuple[str, list[Finding]]] = []
     for sha in shas:
         msg = _git_output(["log", "-1", "--format=%B", sha], cwd=cwd)
-        findings = check_message(msg, strip_comments=False)
+        accepted = accepted_by_commit.get(sha, frozenset())
+        findings = [f for f in check_message(msg, strip_comments=False) if (f.category, f.token) not in accepted]
         if findings:
             violations.append((sha, findings))
     return violations

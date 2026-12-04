@@ -26,11 +26,13 @@
   ```powershell
   .\gradlew.bat --no-daemon --continue clean check jacocoAggregateReport
   if ($LASTEXITCODE -ne 0) { throw '테스트 또는 JaCoCo 보고서 생성 실패' }
-  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py -m unittest discover -s .github/scripts
+  python -B -m coverage run --data-file=build/.coverage-badges --branch --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py -m unittest discover -s .github/scripts
   if ($LASTEXITCODE -ne 0) { throw '배지 테스트 실패' }
   python -B -m coverage xml --data-file=build/.coverage-badges --fail-under=90 -o build/reports/coverage/sonar-badges.xml
   if ($LASTEXITCODE -ne 0) { throw 'Python 커버리지 보고서 생성 실패' }
   .\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'
+  python -B .github/scripts/sonar_quality_criteria.py --project veridger --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)
+  if ($LASTEXITCODE -ne 0) { throw '품질 기준 미달 또는 분석 확인 실패' }
   ```
 
 ## 릴리스

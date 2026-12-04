@@ -75,7 +75,7 @@ jobs:
           python="$RUNNER_TEMP/badge-coverage/bin/python"
           "$python" -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/coverage-requirements.txt
           "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
-            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py \
+            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py \
             -m unittest discover -s .github/scripts
           "$python" -B -m coverage xml --data-file=build/.coverage-badges \
             --fail-under=90 -o build/reports/coverage/sonar-badges.xml
@@ -108,6 +108,16 @@ jobs:
             exit 1
           fi
           echo "task_id=$task_id" >> "$GITHUB_OUTPUT"
+
+      - name: Check the analysis against the quality criteria
+        env:
+          SONAR_CE_TASK_ID: ${{ steps.analysis.outputs.task_id }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          SONAR_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
+        run: |
+          python3 -B .github/scripts/sonar_quality_criteria.py \
+            --project "$SONAR_PROJECT_KEY" --task-id "$SONAR_CE_TASK_ID" --revision "$GITHUB_SHA"
 
   badges:
     name: refresh SonarQube README badges
