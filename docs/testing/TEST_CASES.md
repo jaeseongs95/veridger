@@ -3299,3 +3299,10 @@ Every file of `docs/release-notes/` (the first release to the one that is being 
 | ID | Level | Given | When | Then | Source | DBMS |
 |---|---|---|---|---|---|---|
 | T0060-01 | SERVICE | history entries across all 11 entity types, long deliverable keys exceeding `HistoryEntry.MAX_ENTITY_ID_LENGTH`, and legacy rows with `owner_key = NULL` across two projects with attached versions (`HistoryOwnerKeyTest`) | `HistoryService.pageMeta(page)` on populated `owner_key` rows and on `owner_key = NULL` rows | resolves identical owning project IDs and version names for every row via bounded page-scoped queries and returns `PageMeta.EMPTY` for an empty page | T-0060 | yes |
+
+## MLK: the Tier-1 project pin of the writes that milestones guard, and of the moves of tasks (I-0178, I-0179, I-0183, I-0198)
+
+| ID | Level | Given | When | Then | Source | DBMS |
+|---|---|---|---|---|---|---|
+| I0183-01 | SERVICE | a milestone with a criterion; a batch rename whose original name carries U+3000 and U+2003 around it; a second batch whose two names differ only by such white space | `BatchLockPlanner.acquireLocks`, then `BatchService.batch` | the planner reads both names by `TextRule.MILESTONE_NAME` (`String.strip`) like the rename and pins the criterion (Tier 5) before the grants; the rename renames the milestone of the criterion; the second batch is no rename and pins no criterion | PG_LEDGER_MCP-I-0183 | yes |
+| I0183-02 | UNIT | names with Unicode white space, a blank name, a name one character over the limit | `TextRule.normalized`, `TextRule.optional` | `normalized` is the normalization of `optional` (stripped for a trimmed rule, unchanged for an untrimmed one, `null` for blank) and checks no length; `optional` refuses the long name | PG_LEDGER_MCP-I-0183 | no |

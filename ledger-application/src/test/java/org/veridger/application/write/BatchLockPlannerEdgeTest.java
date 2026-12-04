@@ -284,6 +284,32 @@ class BatchLockPlannerEdgeTest {
     }
 
     @Test
+    @DisplayName("I0183-01: a batch rename whose original name has Unicode white space around it pre-pins the criteria of the milestone it renames")
+    void renameWithUnicodeWhiteSpacePrePinsTheCriteriaOfTheMilestone(Scenario s) {
+        s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
+        SaveResult crit = s.newCriterion("ws-1", "M-WS", "C1");
+        String padded = "　M-WS ";
+        BatchOpInput.Milestone rename = new BatchOpInput.Milestone(s.projectId(), "M-WS-NEW", Scenario.REASON, false,
+                padded, null, null, null);
+
+        BatchBuffer buffer = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(AuthorId.of(Scenario.AUTHOR),
+                List.of(rename)));
+        assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id())))
+                .as("the criterion whose milestone name the rename rewrites is pinned before the grants").isTrue();
+
+        // the operation reads the original name by the same rule and renames the milestone and its criterion
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rename));
+        assertThat(s.criterion(crit.id()).milestone()).isEqualTo("M-WS-NEW");
+
+        // a name that differs from the original only by that white space is no rename: nothing is pre-pinned
+        BatchOpInput.Milestone same = new BatchOpInput.Milestone(s.projectId(), "M-WS-NEW　", Scenario.REASON, false,
+                " M-WS-NEW", "described", null, null);
+        BatchBuffer unchanged = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(
+                AuthorId.of(Scenario.AUTHOR), List.of(same)));
+        assertThat(unchanged.hasPinnedCriterion(CriterionId.of(crit.id()))).isFalse();
+    }
+
+    @Test
     @DisplayName("Planner handles pinIssue miss and hierarchy spec concurrent move retry or conflict")
     void plannerHandlesConcurrentSpecMoveAndPinIssueMiss(Scenario s) {
         String p2 = s.otherProject();
