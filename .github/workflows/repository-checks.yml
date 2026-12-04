@@ -150,12 +150,10 @@ jobs:
             Write-Warning "Could not adjust Windows Defender preferences: $($_.Exception.Message)"
           }
 
-      - name: Cache PostgreSQL 18 portable binaries
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: C:\pgsql-18.7-2
-          key: win-pg-binaries-18.7-2-74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79
-
+      # The PostgreSQL archive is downloaded and checked against the pinned SHA-256 in every run, and only the executables
+      # extracted from that archive are run. There is no cache of the binaries: an entry restored from a cache is not checked
+      # by its key, and a new release branch and its pull request share only the entries saved in the scope of the default
+      # branch, where this workflow never runs, so a cache of them would miss on every run and save again.
       - name: Install and start PostgreSQL 18 on port 55432 (UTC)
         shell: pwsh
         run: |
@@ -169,22 +167,21 @@ jobs:
           [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\app.pw", "$appPw`n", $utf8NoBom)
           $pgRoot = 'C:\pgsql-18.7-2'
           $pgBin = Join-Path $pgRoot 'pgsql\bin'
-          if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {
-            $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
-            $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
-            curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
-            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL archive download failed with exit code $LASTEXITCODE" }
-            try {
-              $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-              if ($actualSha256 -ne $expectedSha256) {
-                throw "PostgreSQL archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
-              }
-              if (Test-Path $pgRoot) { Remove-Item -Recurse -Force $pgRoot }
-              Add-Type -AssemblyName System.IO.Compression.FileSystem
-              [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)
-            } finally {
-              Remove-Item -Force -ErrorAction SilentlyContinue $archive
+          $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
+          $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
+          curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
+          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL archive download failed with exit code $LASTEXITCODE" }
+          try {
+            $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualSha256 -ne $expectedSha256) {
+              throw "PostgreSQL archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
             }
+            # Nothing that was in the folder before the checked archive is extracted is run.
+            if (Test-Path -LiteralPath $pgRoot) { Remove-Item -LiteralPath $pgRoot -Recurse -Force }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)
+          } finally {
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
           }
           $pgData = Join-Path $env:RUNNER_TEMP 'pgdata'
           if (Test-Path $pgData) { Remove-Item -Recurse -Force $pgData }

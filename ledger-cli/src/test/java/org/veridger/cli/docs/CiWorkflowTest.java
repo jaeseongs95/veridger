@@ -4,9 +4,18 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * R9-D0069: the repository checks run for review-ready pull requests and are reused by release verification.
@@ -64,16 +73,152 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0143: Windows PostgreSQL archive is SHA-256 verified rather than unpinned choco install")
+    @DisplayName("I0203-01 (I0143) the Windows job checks the pinned SHA-256 of the PostgreSQL archive in every run, outside any condition, and runs only executables extracted from the checked archive after the check")
     void windowsPostgresInstallerIsSha256Verified() {
         String workflow = Repository.read(REPOSITORY_CHECKS);
         assertThat(workflow)
                 .doesNotContain("choco install")
                 .contains("postgresql-18.7-2-windows-x64-binaries.zip")
-                .contains("74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79")
-                .containsPattern("expectedSha256\\s*=\\s*'[0-9a-f]{64}'")
-                .contains("Get-FileHash")
-                .contains("pg_isready.exe");
+                .contains("74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79");
+
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows");
+        List<Integer> running = new ArrayList<>();
+        for (int i = 0; i < steps.size(); i++) {
+            if (POSTGRES_EXECUTABLE.matcher(text(steps.get(i), "run")).find()) {
+                running.add(i);
+            }
+        }
+        assertThat(running).as("the steps that run PostgreSQL executables").hasSize(1);
+        List<String> script = text(steps.get(running.getFirst()), "run").lines().toList();
+        List<List<String>> blocks = openBlocks(script);
+
+        int hash = lineOf(script, "$actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()");
+        int compare = lineOf(script, "if ($actualSha256 -ne $expectedSha256) {");
+        int remove = lineOf(script, "if (Test-Path -LiteralPath $pgRoot) { Remove-Item -LiteralPath $pgRoot -Recurse -Force }");
+        int extract = lineOf(script, "[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)");
+        int firstRun = IntStream.range(0, script.size()).filter(i -> POSTGRES_EXECUTABLE.matcher(script.get(i)).find())
+                .findFirst().orElseThrow();
+        assertThat(script.get(compare + 1).strip()).startsWith("throw ");
+        assertThat(List.of(lineOf(script, "$expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'"),
+                hash, compare, remove, extract, firstRun)).as("pin, hash, comparison, removal, extraction, first run").isSorted()
+                .doesNotHaveDuplicates();
+        for (int line : List.of(hash, compare, remove, extract)) {
+            assertThat(blocks.get(line)).as("blocks around line %s of the step: only try blocks run unconditionally",
+                    script.get(line).strip()).allSatisfy(opener -> assertThat(opener).isEqualTo("try {"));
+        }
+        assertThat(lineOf(script, "$pgBin = Join-Path $pgRoot 'pgsql\\bin'")).isLessThan(firstRun);
+        assertThat(script.stream().filter(line -> line.strip().startsWith("$pgRoot =") || line.strip().startsWith("$pgBin =")))
+                .as("the folders are set once").hasSize(2);
+        for (int i = firstRun; i < script.size(); i++) {
+            var call = POSTGRES_EXECUTABLE.matcher(script.get(i));
+            while (call.find()) {
+                assertThat(script.get(i)).as("PostgreSQL is run from the extracted folder").contains("$pgBin\\" + call.group());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("I0203-02 the structural check of I0203-01 fails on the former step that checked the archive only when the binaries were not restored, and on a step that checks after it runs initdb")
+    void theStructuralCheckFindsAConditionalOrLateHashCheck() {
+        List<String> conditional = List.of(
+                "$archive = 'a.zip'",
+                "if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {",
+                "  try {",
+                "    $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()",
+                "    if ($actualSha256 -ne $expectedSha256) {",
+                "      throw \"mismatch {}\"",
+                "    }",
+                "  } finally {",
+                "    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue # '{'",
+                "  }",
+                "}",
+                "& \"$pgBin\\initdb.exe\" -D $pgData");
+        List<List<String>> blocks = openBlocks(conditional);
+
+        assertThat(blocks.get(3)).containsExactly("try {", "if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {");
+        assertThat(blocks.get(4)).isEqualTo(blocks.get(3));
+        assertThat(blocks.get(8)).containsExactly("} finally {", "if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {");
+        assertThat(blocks.get(11)).isEmpty();
+        assertThat(openBlocks(List.of("try {", "  $x = 1", "}", "$y = 2"))).containsExactly(List.of(), List.of("try {"),
+                List.of("try {"), List.of());
+    }
+
+    @Test
+    @DisplayName("I0204-01 no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
+    void noWorkflowCachesThePostgresBinaries() {
+        for (String name : List.of("repository-checks.yml", "release-candidate-verification.yml", "release-publish.yml")) {
+            String workflow = Repository.read(".github/workflows/" + name);
+            assertThat(workflow.lines().filter(line -> line.contains("uses: actions/cache")).toList())
+                    .as("cache steps of %s", name).isEmpty();
+        }
+        assertThat(Repository.read(REPOSITORY_CHECKS)).doesNotContain("win-pg-binaries");
+    }
+
+    private static final Pattern POSTGRES_EXECUTABLE = Pattern.compile("\\b(?:initdb|pg_ctl|pg_isready|psql)\\.exe\\b");
+
+    /** The job of a workflow, read as YAML. */
+    private static Map<?, ?> job(String workflow, String name) {
+        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(Repository.read(workflow));
+        if (root instanceof Map<?, ?> top && top.get("jobs") instanceof Map<?, ?> jobs && jobs.get(name) instanceof Map<?, ?> job) {
+            return job;
+        }
+        throw new AssertionError("no job " + name + " in " + workflow);
+    }
+
+    /** The steps of a job of a workflow, in order. */
+    private static List<Map<?, ?>> steps(String workflow, String name) {
+        List<Map<?, ?>> steps = new ArrayList<>();
+        if (job(workflow, name).get("steps") instanceof List<?> list) {
+            for (Object step : list) {
+                steps.add(step instanceof Map<?, ?> map ? map : Map.of());
+            }
+        }
+        assertThat(steps).as("steps of %s in %s", name, workflow).isNotEmpty();
+        return steps;
+    }
+
+    private static String text(Map<?, ?> step, String key) {
+        return step.get(key) instanceof String value ? value : "";
+    }
+
+    private static int lineOf(List<String> script, String line) {
+        List<Integer> found = IntStream.range(0, script.size()).filter(i -> script.get(i).strip().equals(line)).boxed().toList();
+        assertThat(found).as("the line %s", line).hasSize(1);
+        return found.getFirst();
+    }
+
+    /**
+     * For each line of a PowerShell script, the opening lines (stripped, innermost first) of the blocks that are open when the
+     * line starts. Braces inside quoted strings and comments are not counted; every block of the script must close.
+     */
+    private static List<List<String>> openBlocks(List<String> script) {
+        List<List<String>> result = new ArrayList<>();
+        Deque<String> open = new ArrayDeque<>();
+        for (String line : script) {
+            result.add(List.copyOf(open));
+            char quote = 0;
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                if (quote != 0) {
+                    if (c == '`' && quote == '"') {
+                        i++;
+                    } else if (c == quote) {
+                        quote = 0;
+                    }
+                } else if (c == '\'' || c == '"') {
+                    quote = c;
+                } else if (c == '#') {
+                    break;
+                } else if (c == '{') {
+                    open.push(line.strip());
+                } else if (c == '}') {
+                    assertThat(open).as("a block closes that is not open: %s", line).isNotEmpty();
+                    open.pop();
+                }
+            }
+        }
+        assertThat(open).as("blocks that never close").isEmpty();
+        return result;
     }
 
     @Test
