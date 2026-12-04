@@ -2,20 +2,24 @@
 """Fail a SonarQube analysis whose measures miss the quality criteria of the repository.
 
 The criteria are fixed here: overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%,
-and no open security, reliability or maintainability issue, neither in all the code nor in the new code. Only the measures of
+no open security, reliability or maintainability issue, neither in all the code nor in the new code, and no security hotspot
+left to review (status TO_REVIEW). Only the measures of
 the analysis that the given Compute Engine task produced are judged. The task must be a successful analysis of the project;
 that analysis must be the latest one of the project, of the given commit, with no other task queued or running, both before
-and after the measures are read, because the measures endpoint returns the live values and takes no analysis ID (the same
-check as the badge publication). A measure that is missing or unreadable, or an analysis that cannot be confirmed, fails,
+and after the measures and the hotspots are read, because those endpoints return the live values and take no analysis ID
+(the same check as the badge publication). A measure that is missing or unreadable, or an analysis that cannot be confirmed, fails,
 with one exception: the new code coverage does not apply when the analysis reports exactly 0 new lines to cover, and the new
 code duplication does not apply when it reports exactly 0 new lines; such a criterion passes as not applicable. When that
 count is missing or is not 0, the measure itself is required.
 
-Credentials come from the environment only: ``SONAR_TOKEN`` reads the Compute Engine task, ``SONAR_READ_TOKEN`` (when set,
-otherwise ``SONAR_TOKEN``) reads the analyses and the measures. ``SONAR_HOST_URL`` must be an HTTPS endpoint.
+The token that reads the Compute Engine task comes from the file named by ``--token-file`` (the file that the Gradle property
+``sonar.token-file`` names for a local analysis) or else from the environment variable ``SONAR_TOKEN``; ``SONAR_READ_TOKEN``
+(when set, otherwise that token) reads the analyses, the measures and the hotspots. No token and no content of the token file
+is ever printed. ``SONAR_HOST_URL`` must be an HTTPS endpoint.
 """
 
 import argparse
+import http.client
 import os
 import re
 import sys
@@ -35,9 +39,12 @@ ISSUES = tuple(
     for quality in ("security", "reliability", "maintainability")
 )
 METRICS = COVERAGE + DUPLICATION + ISSUES
+# Not a measure of SonarQube: the number of security hotspots of the project in the status TO_REVIEW.
+HOTSPOTS = "security_hotspots_to_review"
 # A criterion of the new code that does not apply when the analysis reports exactly 0 of the measure named here.
 NOT_APPLICABLE_WHEN = {"new_coverage": "new_lines_to_cover", "new_duplicated_lines_density": "new_lines"}
 REQUESTED = METRICS + tuple(NOT_APPLICABLE_WHEN.values())
+MAX_TOKEN_FILE_BYTES = 4096
 TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
 REVISION = re.compile(r"[0-9a-f]{40}")
 
@@ -70,7 +77,7 @@ def judge(values):
         results.append(not_applicable(values, metric) or (
             value is not None and value < DUPLICATION_LIMIT,
             f"{metric} {describe(values, metric)} (below {DUPLICATION_LIMIT})"))
-    for metric in ISSUES:
+    for metric in ISSUES + (HOTSPOTS,):
         value = number(values.get(metric))
         results.append((value is not None and value == 0, f"{metric} {describe(values, metric)} (exactly 0)"))
     return results
@@ -98,10 +105,38 @@ def check(sonar, task_id, sha):
         project["branch"] = task["branch"]
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
-    values = sonar.measures(REQUESTED, task.get("branch"))
+    values = {metric: value for metric, value in sonar.measures(REQUESTED, task.get("branch")).items()
+              if metric != HOTSPOTS}
+    hotspots = hotspots_to_review(sonar, task.get("branch"))
+    if hotspots is not None:
+        values[HOTSPOTS] = hotspots
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
     return judge(values)
+
+
+def hotspots_to_review(sonar, branch):
+    """The number of security hotspots of the project in the status TO_REVIEW as text, or None when it is not reported."""
+    params = {"project": sonar.project, "status": "TO_REVIEW", "ps": 1}
+    if branch:
+        params["branch"] = branch
+    paging = sonar.get("api/hotspots/search", read=True, **params).get("paging")
+    total = paging.get("total") if isinstance(paging, dict) else None
+    return str(total) if type(total) is int else None
+
+
+def token_file(path):
+    """The one token held by the file, read without ever printing what it holds."""
+    file = Path(path)
+    try:
+        if not file.is_file() or file.stat().st_size > MAX_TOKEN_FILE_BYTES:
+            raise CriteriaError(f"The SonarQube token file must be a regular file of at most {MAX_TOKEN_FILE_BYTES} bytes.")
+        token = file.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        raise CriteriaError("The SonarQube token file cannot be read.") from None
+    if not token or any(character.isspace() for character in token):
+        raise CriteriaError("The SonarQube token file does not hold one token.")
+    return token
 
 
 def report_task_id(path, project):
@@ -123,6 +158,7 @@ def parse(argv):
     task = parser.add_mutually_exclusive_group(required=True)
     task.add_argument("--task-id", help="Compute Engine task ID of the analysis")
     task.add_argument("--report-task", help="scanner metadata file (report-task.txt) of the analysis")
+    parser.add_argument("--token-file", help="file that holds the SonarQube token (instead of SONAR_TOKEN)")
     return parser.parse_args(argv)
 
 
@@ -131,9 +167,9 @@ def main(argv=None):
     task_id = args.task_id if args.task_id is not None else report_task_id(args.report_task, args.project)
     if not TASK_ID.fullmatch(task_id) or not REVISION.fullmatch(args.revision):
         raise CriteriaError("The analysis task ID or the commit SHA is missing or invalid.")
-    token = os.environ["SONAR_TOKEN"]
+    token = token_file(args.token_file) if args.token_file is not None else os.environ.get("SONAR_TOKEN", "")
     if not token:
-        raise CriteriaError("The SonarQube credential is missing.")
+        raise CriteriaError("A SonarQube token is required: set SONAR_TOKEN or pass --token-file <file>.")
     sonar = sonar_badges.Sonar(sonar_badges.sonar_endpoint(), token, os.environ.get("SONAR_READ_TOKEN") or token,
                                args.project)
     results = check(sonar, task_id, args.revision)
@@ -150,9 +186,10 @@ def run(argv=None):
     except (CriteriaError, sonar_badges.BadgeError) as error:
         print(str(error), file=sys.stderr)
         return 1
-    except (KeyError, TypeError, ValueError, OSError):
-        # Do not include response bodies, exception URLs or credential values in logs.
-        print("The quality criteria check stopped because required data was unavailable.", file=sys.stderr)
+    except (LookupError, TypeError, ValueError, AttributeError, OSError, http.client.HTTPException) as error:
+        # Name the kind of the failure only: no response body, exception URL or credential value goes to the log.
+        print(f"The quality criteria check stopped because required data was unavailable or unexpected "
+              f"({type(error).__name__}).", file=sys.stderr)
         return 1
     return 0
 

@@ -79,11 +79,12 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 릴리스 후보는 `release/**` 브랜치에서 `.github/workflows/release-candidate-verification.yml`로 검증합니다. 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 재사용하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
 `.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은 전체·신규 코드 커버리지 각 95.0% 이상,
-전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건입니다. 검사는 그
+전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 검사는 그
 실행의 분석(그 작업과 그 커밋이며, 대기 중이거나 처리 중인 다른 분석이 없는 것)만 판정하고, 지표가 없거나 분석을 확인할 수
 없으면 실패합니다. 예외는 측정할 것이 없는 신규 코드 하나입니다. 분석이 신규 커버 대상 줄(`new_lines_to_cover`)을 정확히 0으로
 보고하면 신규 코드 커버리지를, 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을 해당 없음으로 통과시킵니다. 검사가 실패하면 README 배지를 갱신하기 전에 실행이 멈춥니다. 로컬 기계의 개발 분석 뒤에도 같은 검사를
-실행합니다(`--project veridger --report-task build/sonar/report-task.txt`).
+실행합니다(`--project veridger --report-task build/sonar/report-task.txt`). 토큰은 `SONAR_TOKEN`에서 읽거나, Gradle 속성
+`sonar.token-file`이 가리키는 파일을 `--token-file`로 주면 그 파일에서 읽으며, 출력하지 않습니다.
 
 1. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.

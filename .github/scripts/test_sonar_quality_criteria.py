@@ -2,6 +2,7 @@
 """Unit tests for ``sonar_quality_criteria.py``."""
 
 import contextlib
+import http.client
 import io
 import os
 import tempfile
@@ -27,7 +28,9 @@ PASSING = {
     "new_software_quality_security_issues": "0",
     "new_software_quality_reliability_issues": "0",
     "new_software_quality_maintainability_issues": "0",
+    "security_hotspots_to_review": "0",
 }
+MEASURES = {metric: value for metric, value in PASSING.items() if metric != criteria.HOTSPOTS}
 
 
 class JudgeTest(unittest.TestCase):
@@ -37,7 +40,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_every_criterion_at_its_passing_bound_passes(self):
         results = criteria.judge(PASSING)
-        self.assertEqual(len(criteria.METRICS), len(results))
+        self.assertEqual(len(criteria.METRICS) + 1, len(results))
         self.assertTrue(all(passed for passed, _ in results), results)
 
     def test_coverage_below_95_fails_and_95_passes(self):
@@ -62,8 +65,11 @@ class JudgeTest(unittest.TestCase):
         )
         self.assertEqual(3, sum(metric.startswith("new_") for metric in criteria.ISSUES))
 
+    def test_one_security_hotspot_to_review_fails(self):
+        self.assertEqual(["security_hotspots_to_review 1 (exactly 0)"], self.failed(security_hotspots_to_review="1"))
+
     def test_a_missing_or_unreadable_measure_fails(self):
-        for metric in criteria.METRICS:
+        for metric in criteria.METRICS + (criteria.HOTSPOTS,):
             with self.subTest(metric=metric):
                 values = dict(PASSING)
                 del values[metric]
@@ -128,7 +134,8 @@ class CheckTest(unittest.TestCase):
         self.task = {"id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS", "componentKey": PROJECT}
         self.latest = [[{"key": "analysis", "revision": SHA}]]
         self.queue = []
-        self.measures = [{"metric": metric, "value": value} for metric, value in PASSING.items()]
+        self.measures = [{"metric": metric, "value": value} for metric, value in MEASURES.items()]
+        self.hotspots = {"paging": {"pageIndex": 1, "pageSize": 1, "total": 0}, "hotspots": []}
         self.calls = []
 
     def response(self, base, path, token, *, params, accept="application/json"):
@@ -149,6 +156,9 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(list(criteria.METRICS) + ["new_lines_to_cover", "new_lines"],
                                  params["metricKeys"].split(","))
                 return {"component": {"key": PROJECT, "measures": self.measures}}
+            case "api/hotspots/search":
+                self.assertEqual(("read-token", {"project": PROJECT, "status": "TO_REVIEW", "ps": 1}), (token, params))
+                return self.hotspots
             case _:
                 self.fail(f"Unexpected endpoint {path}")
 
@@ -157,7 +167,7 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(all(passed for passed, _ in results), results)
         self.assertEqual(
             ["api/ce/task", "api/project_analyses/search", "api/ce/component", "api/measures/component",
-             "api/project_analyses/search", "api/ce/component"],
+             "api/hotspots/search", "api/project_analyses/search", "api/ce/component"],
             self.calls,
         )
 
@@ -165,7 +175,7 @@ class CheckTest(unittest.TestCase):
         self.measures = [
             {"metric": metric, "period": {"index": 1, "value": "94.9" if metric == "new_coverage" else value}}
             if metric.startswith("new_") else {"metric": metric, "value": value}
-            for metric, value in PASSING.items()
+            for metric, value in MEASURES.items()
         ]
         self.measures.append({"metric": "new_lines", "periods": [{"index": 1, "value": "12"}]})
         self.measures.append({"metric": "ncloc"})
@@ -183,6 +193,19 @@ class CheckTest(unittest.TestCase):
         self.measures[-2] = {"metric": "new_lines_to_cover", "period": {"index": 1, "value": "1"}}
         failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
         self.assertEqual(["new_coverage missing (at least 95.0)"], failed)
+
+    def test_security_hotspots_to_review_are_counted_for_the_project(self):
+        self.hotspots = {"paging": {"pageIndex": 1, "pageSize": 1, "total": 2}, "hotspots": [{"key": "h"}]}
+        failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+        self.assertEqual(["security_hotspots_to_review 2 (exactly 0)"], failed)
+
+    def test_an_unreported_hotspot_count_fails_and_no_measure_stands_in_for_it(self):
+        self.measures.append({"metric": criteria.HOTSPOTS, "value": "0"})
+        for answer in ({}, {"paging": None}, {"paging": {}}, {"paging": {"total": "0"}}, {"paging": {"total": False}}):
+            with self.subTest(answer=answer):
+                self.hotspots = answer
+                failed = [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+                self.assertEqual(["security_hotspots_to_review missing (exactly 0)"], failed)
 
     def test_a_task_of_another_project_or_without_an_analysis_fails(self):
         analysis = dict(self.task)
@@ -228,7 +251,8 @@ class CheckTest(unittest.TestCase):
         criteria.check(self.sonar, "task", SHA)
         self.assertEqual(
             {"release/v1.0.0"},
-            {branch for path, branch in seen if path in ("api/project_analyses/search", "api/measures/component")},
+            {branch for path, branch in seen
+             if path in ("api/project_analyses/search", "api/measures/component", "api/hotspots/search")},
         )
 
 
@@ -280,7 +304,7 @@ class CommandTest(unittest.TestCase):
             code, _, err = self.run_command("--project", PROJECT, "--report-task", str(Path(directory) / "missing.txt"),
                                             "--revision", SHA)
             self.assertEqual(1, code)
-            self.assertIn("required data was unavailable", err)
+            self.assertIn("required data was unavailable or unexpected (FileNotFoundError)", err)
 
     def test_an_invalid_task_id_or_revision_and_a_missing_credential_fail_before_any_request(self):
         for argv in (("--task-id", "task 1", "--revision", SHA), ("--task-id", "", "--revision", SHA),
@@ -288,14 +312,47 @@ class CommandTest(unittest.TestCase):
             with self.subTest(argv=argv):
                 code, _, err = self.run_command("--project", PROJECT, *argv)
                 self.assertEqual((1, "The analysis task ID or the commit SHA is missing or invalid.\n"), (code, err))
+        required = "A SonarQube token is required: set SONAR_TOKEN or pass --token-file <file>.\n"
         os.environ["SONAR_TOKEN"] = ""
-        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
-        self.assertEqual((1, "The SonarQube credential is missing.\n"), (code, err))
+        self.assertEqual((1, "", required), self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA))
         del os.environ["SONAR_TOKEN"]
-        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
-        self.assertEqual(1, code)
-        self.assertIn("required data was unavailable", err)
+        self.assertEqual((1, "", required), self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA))
         self.check.assert_not_called()
+
+    def test_the_token_can_come_from_a_file_that_is_never_printed(self):
+        secret = "squ_file-token-1234"
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "sonar.token"
+            file.write_text(f"{secret}\r\n", encoding="utf-8")
+            argv = ("--project", PROJECT, "--task-id", "task", "--revision", SHA, "--token-file", str(file))
+            code, out, err = self.run_command(*argv)
+            self.assertEqual(0, code)
+            sonar = self.check.call_args.args[0]
+            self.assertEqual((secret, secret), (sonar.analysis_token, sonar.read_token), "the file wins over SONAR_TOKEN")
+            del os.environ["SONAR_TOKEN"]
+            self.assertEqual(0, self.run_command(*argv)[0])
+
+            cases = {
+                "": "The SonarQube token file does not hold one token.\n",
+                "  \n": "The SonarQube token file does not hold one token.\n",
+                f"{secret} {secret}\n": "The SonarQube token file does not hold one token.\n",
+            }
+            for content, message in cases.items():
+                with self.subTest(content=content):
+                    file.write_text(content, encoding="utf-8")
+                    self.assertEqual((1, "", message), self.run_command(*argv))
+            file.write_bytes(b"\xff\xfe" + secret.encode())
+            self.assertEqual((1, "", "The SonarQube token file cannot be read.\n"), self.run_command(*argv))
+            file.write_text("x" * 4097, encoding="utf-8")
+            too_large = "The SonarQube token file must be a regular file of at most 4096 bytes.\n"
+            self.assertEqual((1, "", too_large), self.run_command(*argv))
+            for other in (Path(directory) / "missing.token", Path(directory)):
+                with self.subTest(other=other):
+                    code, out, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA,
+                                                      "--token-file", str(other))
+                    self.assertEqual((1, "", too_large), (code, out, err))
+            for _, out, err in [self.run_command(*argv)]:
+                self.assertNotIn(secret, out + err)
 
     def test_a_plain_http_endpoint_fails(self):
         os.environ["SONAR_HOST_URL"] = "http://sonar.example.invalid"
@@ -307,10 +364,20 @@ class CommandTest(unittest.TestCase):
         self.check.side_effect = criteria.CriteriaError("SonarQube could not confirm that this analysis is current.")
         code, out, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
         self.assertEqual((1, "", "SonarQube could not confirm that this analysis is current.\n"), (code, out, err))
-        self.check.side_effect = KeyError("body")
-        code, _, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
-        self.assertEqual(1, code)
-        self.assertNotIn("body", err)
+        for failure in (KeyError("body"), AttributeError("body"), http.client.IncompleteRead(b"body"), IndexError("body")):
+            with self.subTest(failure=type(failure).__name__):
+                self.check.side_effect = failure
+                code, out, err = self.run_command("--project", PROJECT, "--task-id", "task", "--revision", SHA)
+                self.assertEqual((1, ""), (code, out))
+                self.assertEqual("The quality criteria check stopped because required data was unavailable or unexpected "
+                                 f"({type(failure).__name__}).\n", err)
+
+    def test_an_interrupted_response_is_a_named_request_failure(self):
+        sonar = sonar_badges.Sonar(urllib.parse.urlsplit("https://sonar.example.invalid"), "t", "t", PROJECT)
+        with patch.object(sonar_badges.HTTP, "open", side_effect=http.client.IncompleteRead(b"secret body")):
+            with self.assertRaises(sonar_badges.BadgeError) as raised:
+                sonar.get("api/hotspots/search", read=True, project=PROJECT)
+        self.assertEqual("api request could not be completed.", str(raised.exception))
 
 
 if __name__ == "__main__":

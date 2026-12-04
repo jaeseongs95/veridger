@@ -2,6 +2,7 @@
 """Publish a verified SonarQube snapshot with a compare-and-swap branch update."""
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -86,7 +87,7 @@ def request(base, path, token, *, params=None, accept="application/json", payloa
     except urllib.error.HTTPError as exc:
         exc.close()
         raise BadgeError(f"{path.split('/')[0]} request failed (HTTP {exc.code}).") from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         raise BadgeError(f"{path.split('/')[0]} request could not be completed.") from None
 
 
