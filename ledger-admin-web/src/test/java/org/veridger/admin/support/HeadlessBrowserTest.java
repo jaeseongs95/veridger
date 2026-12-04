@@ -90,6 +90,7 @@ class HeadlessBrowserTest {
         assertThat(failure.get()).isInstanceOf(AssertionError.class).hasMessageContaining("did not finish");
         assertGone(tree);
         assertThat(profile).doesNotExist();
+        assertReleased(dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
     @Test
@@ -108,6 +109,7 @@ class HeadlessBrowserTest {
         assertThat(failure.get()).isInstanceOf(InterruptedException.class);
         assertGone(tree);
         assertThat(profile).doesNotExist();
+        assertReleased(dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
     @Test
@@ -177,6 +179,28 @@ class HeadlessBrowserTest {
             handle.onExit().completeOnTimeout(handle, 5, TimeUnit.SECONDS).join();
         }
         assertThat(tree.stream().filter(ProcessHandle::isAlive).collect(Collectors.toSet())).as("processes left").isEmpty();
+    }
+
+    /**
+     * The output files of a stopped run are let go: each can be deleted within a few seconds. Windows may close the handles
+     * of a process that was stopped by force a moment after the process itself is reported as ended (and a file scanner may
+     * hold a new file for a moment), so the deletion is retried; a file still held after that is a handle left open.
+     */
+    private static void assertReleased(Path... files) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        for (Path file : files) {
+            while (true) {
+                try {
+                    Files.deleteIfExists(file);
+                    break;
+                } catch (IOException held) {
+                    if (System.nanoTime() > deadline) {
+                        throw new AssertionError("the output file is still held after the run stopped: " + file, held);
+                    }
+                    Thread.sleep(100);
+                }
+            }
+        }
     }
 
     private static Set<ProcessHandle> descendants() {
