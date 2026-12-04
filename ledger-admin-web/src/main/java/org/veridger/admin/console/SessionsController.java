@@ -20,7 +20,8 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Administration console page for viewing active owner sessions, configuring the absolute session timeout, revoking
- * individual sessions, and signing out all devices immediately.
+ * individual sessions, and signing out all devices immediately. When a revocation or a lower timeout ends the caller's own
+ * session, the response itself invalidates the server session, expires both cookies and goes to the sign-in page.
  */
 @Controller
 public class SessionsController {
@@ -47,10 +48,10 @@ public class SessionsController {
     @PostMapping("/sessions/policy")
     String updatePolicy(@ModelAttribute PolicyForm form,
             @SessionAttribute(name = AdminSessionCookies.FAMILY_ID_ATTR, required = false) String currentFamilyId,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        screens.updatePolicy(form, currentFamilyId, actor, pages.failure(request, "sessions", POLICY_INPUTS));
-        flash.addFlashAttribute("flashKey", "flash.sessionPolicyUpdated");
-        return "redirect:/sessions";
+            OwnerIdentity actor, HttpServletRequest request, HttpServletResponse response, RedirectAttributes flash) {
+        boolean callerEnded = screens.updatePolicy(form, currentFamilyId, actor,
+                pages.failure(request, "sessions", POLICY_INPUTS));
+        return cookies.completePolicyUpdate(callerEnded, request, response, flash);
     }
 
     @PostMapping("/sessions/revoke")

@@ -10,23 +10,23 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
-import org.veridger.application.admin.AdminSessionService;
-import org.veridger.database.repository.AdminSessionRepository.PruneResult;
+import org.veridger.application.admin.AdminSessionPruner;
 
 /**
  * Periodically prunes expired and revoked persistent admin session families (and their tokens) beyond the configured
- * retention period with fixed delay between runs.
+ * retention period with fixed delay between runs. Each run deletes in bounded batches that commit one by one, up to a limit
+ * of batches per run (see {@link AdminSessionPruner}); what a run leaves is taken by the next one.
  */
 @Configuration(proxyBeanMethods = false)
 public class AdminSessionPruneSchedule implements SchedulingConfigurer {
 
     private static final Logger LOG = LoggerFactory.getLogger(AdminSessionPruneSchedule.class);
 
-    private final AdminSessionService sessions;
+    private final AdminSessionPruner pruner;
     private final AdminSessionProperties properties;
 
-    public AdminSessionPruneSchedule(AdminSessionService sessions, AdminSessionProperties properties) {
-        this.sessions = sessions;
+    public AdminSessionPruneSchedule(AdminSessionPruner pruner, AdminSessionProperties properties) {
+        this.pruner = pruner;
         this.properties = properties;
     }
 
@@ -36,10 +36,13 @@ public class AdminSessionPruneSchedule implements SchedulingConfigurer {
     }
 
     public void prune() {
-        PruneResult result = sessions.pruneExpiredAndRevoked(properties.retention());
-        if (result.deletedFamilies() > 0) {
-            LOG.info("Pruned {} expired or revoked admin session families ({} tokens)",
-                    result.deletedFamilies(), result.deletedTokens());
+        AdminSessionPruner.Run run = pruner.prune(properties.retention());
+        if (run.deletedFamilies() > 0) {
+            LOG.info("Pruned {} expired or revoked admin session families ({} tokens) in {} batches",
+                    run.deletedFamilies(), run.deletedTokens(), run.batches());
+        }
+        if (run.capped()) {
+            LOG.info("Admin session pruning reached its batch limit; the next run continues");
         }
     }
 

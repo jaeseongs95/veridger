@@ -19,6 +19,7 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.AdminSessionPruner;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.RestoreResult;
@@ -36,7 +37,6 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
-import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
@@ -202,8 +202,8 @@ class AdminSessionServiceTest {
         assertThat(service.verifyAndTouch(logoutSess.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
 
-        // Revoking one passkey immediately revokes PASSKEY admin sessions
-        passkeys.revoke(id1, OWNER);
+        // Revoking one passkey immediately revokes PASSKEY admin sessions; a caller on a TOKEN session keeps it
+        assertThat(passkeys.revoke(id1, tokenSess.familyId(), OWNER)).isFalse();
         assertThat(service.verifyAndTouch(passkeySess.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
         assertThat(service.verifyAndTouch(tokenSess.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
@@ -331,17 +331,37 @@ class AdminSessionServiceTest {
     }
 
     @Test
+    @DisplayName("I0209-03: hasEnded is false for a blank or unknown family and a live one, true for a revoked family and for one older than a lowered policy, and changes nothing (the live family still verifies, the old one is not revoked)")
+    void hasEndedReadsRevocationAndPolicyExpiry(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        IssuedSession old = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        IssuedSession revoked = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        service.revokeFamily(revoked.familyId(), OWNER);
+        clock.set(clock.instant().plus(Duration.ofMinutes(20)));
+        IssuedSession fresh = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+
+        assertThat(service.hasEnded(null)).isFalse();
+        assertThat(service.hasEnded(" ")).isFalse();
+        assertThat(service.hasEnded(UUID.randomUUID().toString())).isFalse();
+        assertThat(service.hasEnded(old.familyId())).isFalse();
+        assertThat(service.hasEnded(revoked.familyId())).isTrue();
+
+        service.updatePolicy(15, "minutes", OWNER);
+        assertThat(service.hasEnded(old.familyId())).isTrue();
+        assertThat(service.hasEnded(fresh.familyId())).isFalse();
+        assertThat(repo.findFamily(old.familyId()).orElseThrow().revokedAt()).isNull();
+        assertThat(service.verifyAndTouch(fresh.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+    }
+
+    @Test
     @DisplayName("pruneExpiredAndRevoked removes only sessions past retention grace while preserving active, unexpired, and recent reuse-detection sessions")
     void pruneRemovesOnlyStaleSessionsPastRetention(Scenario scenario) {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
+        AdminSessionPruner pruner = scenario.bean(AdminSessionPruner.class);
         TestClock clock = scenario.bean(TestClock.class);
-
-        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(null))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(Duration.ofHours(23)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.pruneExpiredAndRevoked(AdminSessionService.DEFAULT_RETENTION, 0))
-                .isInstanceOf(IllegalArgumentException.class);
 
         // Old expired session (1d TTL -> expires at t+1d) and old compromised session (revoked at t0)
         IssuedSession staleExpired = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
@@ -361,7 +381,7 @@ class AdminSessionServiceTest {
         clock.set(clock.instant().plus(Duration.ofDays(29)));
         IssuedSession recentRevoked = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
         service.revokeFamily(recentRevoked.familyId(), OWNER);
-        assertThat(service.pruneExpiredAndRevoked().deletedFamilies()).isZero();
+        assertThat(pruner.prune(AdminSessionService.DEFAULT_RETENTION).deletedFamilies()).isZero();
 
         // Advance another 3d (now >32d after staleCompromised revocation and >31d after staleExpired expiry)
         // Wait: keep longLived alive by creating a fresh active session at t+32d (longLived itself also expired at t+30d+1h,
@@ -369,7 +389,7 @@ class AdminSessionServiceTest {
         clock.set(clock.instant().plus(Duration.ofDays(3)));
         IssuedSession freshActive = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
 
-        PruneResult pruned = service.pruneExpiredAndRevoked();
+        AdminSessionPruner.Run pruned = pruner.prune(AdminSessionService.DEFAULT_RETENTION);
         assertThat(pruned.deletedFamilies()).isGreaterThanOrEqualTo(2);
         assertThat(scenario.ctx().jdbc()
                 .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
@@ -392,7 +412,7 @@ class AdminSessionServiceTest {
         IssuedSession extraStale1 = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
         IssuedSession extraStale2 = service.createSession(OWNER, "owner", "TOKEN", CHROME_WIN);
         clock.set(clock.instant().plus(Duration.ofDays(32)));
-        PruneResult batched = service.pruneExpiredAndRevoked(AdminSessionService.DEFAULT_RETENTION, 1);
+        AdminSessionPruner.Run batched = pruner.prune(AdminSessionService.DEFAULT_RETENTION, 1, 10);
         assertThat(batched.deletedFamilies()).isGreaterThanOrEqualTo(2);
         assertThat(scenario.ctx().jdbc()
                 .sql("SELECT COUNT(*) FROM admin_session_family WHERE family_id IN (:ids)")
