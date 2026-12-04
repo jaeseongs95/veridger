@@ -290,7 +290,7 @@ class MilestoneMigrationIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0179-01: after V33 the database refuses a milestone link and a release criterion that name a milestone of another project (SQLState class 23); the same rows in the own project are accepted")
+    @DisplayName("I0179-11: after V33 the database refuses a milestone link and a release criterion that name a milestone of another project (SQLState class 23); the same rows in the own project are accepted")
     void theDatabaseRefusesAMilestoneOfAnotherProject() {
         upTo(33).migrate();
         project("p1");
@@ -317,7 +317,7 @@ class MilestoneMigrationIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0179-02: a V32 database that already holds a link or a criterion naming a milestone of another project stops before V33 with SCHEMA_DATA_CONFLICT; nothing is changed")
+    @DisplayName("I0179-12: a V32 database that already holds a link or a criterion naming a milestone of another project stops before V33 with SCHEMA_DATA_CONFLICT; nothing is changed")
     void existingRowsOfAnotherProjectStopTheUpgrade() {
         upTo(32).migrate();
         project("p1");
