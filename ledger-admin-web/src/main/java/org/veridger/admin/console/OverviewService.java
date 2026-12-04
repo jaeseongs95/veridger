@@ -185,13 +185,17 @@ public class OverviewService {
         return model;
     }
 
+    /**
+     * Blocked milestones first, then the newest names first: names are compared as release names (digits by their number,
+     * {@link MilestoneNameOrder}), so {@code 1.0.10} is ahead of {@code 1.0.9} and the newest stays within the cap.
+     */
     private static List<MilestoneService.Readiness> sortForOverview(List<MilestoneService.Readiness> entries) {
         return entries.stream()
                 .sorted(Comparator
                         .comparingInt((MilestoneService.Readiness m) -> m.readinessState() == MilestoneReadinessState.BLOCKED
                                 ? 0
                                 : 1)
-                        .thenComparing(MilestoneService.Readiness::name, Comparator.reverseOrder()))
+                        .thenComparing(MilestoneService.Readiness::name, MilestoneNameOrder.ASCENDING.reversed()))
                 .toList();
     }
 
