@@ -13,7 +13,7 @@ import org.veridger.application.attachment.UploadCommands;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
 
-/** Wire output records returned by {@link AttachmentTools}. */
+/** Wire output records returned by the attachment MCP tools. */
 public final class AttachmentOutputs {
 
     private AttachmentOutputs() {

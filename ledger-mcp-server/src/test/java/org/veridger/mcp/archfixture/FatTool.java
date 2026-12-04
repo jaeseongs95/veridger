@@ -15,6 +15,11 @@ import org.springframework.ai.mcp.annotation.McpTool;
  */
 public final class FatTool implements ToolAdapter {
 
+    @Override
+    public String toolName() {
+        return "fixture";
+    }
+
     private final FixtureService service = new FixtureService();
     private final FixturePresenter presenter = new FixturePresenter();
 

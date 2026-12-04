@@ -13,7 +13,7 @@ rem   deploy\install.cmd [--stdin] <jars-dir> <winsw.exe> <driver-jar> <driver-c
 rem
 rem One-stop interactive/release usage (downloads the release JARs from GitHub Releases, verifies the SSH signature of SHA256SUMS
 rem with the pinned release key and then the SHA-256 of each file, and installs nothing if either fails):
-rem   deploy\install.cmd --download [latest|v13.1.0]
+rem   deploy\install.cmd --download [latest|v13.1.1]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
 rem Another Java than the first java.exe of the PATH: give --java <path-to-java.exe> as the very first argument, before --stdin, --download
@@ -65,7 +65,7 @@ goto :run_install
 
 :download_mode
 set "VI_VER=%~2"
-if "%VI_VER%"=="" set "VI_VER=v13.1.0"
+if "%VI_VER%"=="" set "VI_VER=v13.1.1"
 set "DL_GUID="
 for /f "usebackq delims=" %%G in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
 if not defined DL_GUID (

@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.archfixture.FatTool;
 import org.veridger.mcp.archfixture.FixtureService;
 import org.veridger.mcp.archfixture.LeakyTokenCheck;
+import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
@@ -194,10 +195,38 @@ class ArchitectureTest {
         List<Class<?>> adapters = MAIN.stream().filter(type -> type.isAssignableTo(ToolAdapter.class))
                 .filter(type -> !type.isInterface()).<Class<?>>map(JavaClass::reflect).toList();
 
-        assertThat(adapters).isNotEmpty();
-        assertThat(ToolAdapterShape.toolCount(adapters)).isGreaterThan(0);
+        assertThat(adapters).hasSize(ToolNames.all().size());
+        assertThat(ToolAdapterShape.toolCount(adapters)).isEqualTo(ToolNames.all().size());
         assertThat(ToolAdapterShape.problems(adapters, ArchitectureTest::isApplicationService,
                 name -> name.startsWith("org.veridger.mcp."))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Each production MCP tool lives in its own ToolAdapter class declaring exactly one @McpTool method")
+    void oneClassPerMcpToolImplementingToolAdapter() {
+        List<JavaClass> adapters = MAIN.stream()
+                .filter(type -> type.isAssignableTo(ToolAdapter.class))
+                .filter(type -> !type.isInterface())
+                .toList();
+        List<JavaClass> withMcpTool = MAIN.stream()
+                .filter(type -> type.getMethods().stream()
+                        .anyMatch(m -> m.isAnnotatedWith(org.springframework.ai.mcp.annotation.McpTool.class)))
+                .toList();
+
+        assertThat(withMcpTool).containsExactlyInAnyOrderElementsOf(adapters);
+        assertThat(adapters).hasSize(ToolNames.all().size()).allSatisfy(adapter -> {
+            assertThat(adapter.getPackageName()).as(adapter.getName()).startsWith("org.veridger.mcp.tool.");
+            assertThat(adapter.isAnnotatedWith(Component.class)).as(adapter.getName()).isTrue();
+            if (adapter.getPackageName().startsWith("org.veridger.mcp.tool.attachment")) {
+                assertThat(adapter.isAnnotatedWith(
+                        org.veridger.application.attachment.ConditionalOnAttachments.class))
+                        .as(adapter.getName()).isTrue();
+            }
+            long count = adapter.getMethods().stream()
+                    .filter(m -> m.isAnnotatedWith(org.springframework.ai.mcp.annotation.McpTool.class))
+                    .count();
+            assertThat(count).as(adapter.getName()).isEqualTo(1L);
+        });
     }
 
     @Test

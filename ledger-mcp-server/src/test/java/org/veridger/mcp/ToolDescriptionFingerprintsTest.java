@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonRawValue;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.PropertyResourceBundle;
+import java.util.ResourceBundle;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.mcp.catalog.DescriptionVersions;
+import org.veridger.mcp.support.ToolNames;
+import org.veridger.mcp.tool.Choice;
+import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.mcp.tool.ToolAdapter;
+
+/**
+ * Per-tool SHA-256 change detection for MCP tool descriptions.
+ *
+ * <p>Each production MCP tool lives in its own {@link ToolAdapter} class and pins its expected SHA-256 fingerprint under
+ * {@code <tool>.descriptionSha256} directly below {@code tool.<tool>} in {@code messages/mcp.properties}. Modifying either
+ * the tool class source or any input or output contract type reachable from that tool changes only the affected tool's
+ * SHA-256, forcing a focused review of its English and Korean descriptions without triggering noise on unchanged tools.
+ */
+class ToolDescriptionFingerprintsTest {
+
+    private static final Pattern SHA256_HEX = Pattern.compile("[0-9a-f]{64}");
+
+    private static ResourceBundle bundle(String path) throws IOException {
+        try (InputStream stream = ToolDescriptionFingerprintsTest.class.getResourceAsStream(path)) {
+            return new PropertyResourceBundle(stream);
+        }
+    }
+
+    static List<String> tools() {
+        return ToolNames.all();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("tools")
+    @DisplayName("Every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
+    void everyToolMatchesItsRecordedSha256(String tool) throws IOException {
+        ResourceBundle english = bundle("/messages/mcp.properties");
+        Map<String, Class<?>> toolClasses = ToolDescriptionFingerprints.productionTools();
+
+        assertThat(toolClasses).as("dedicated ToolAdapter class for %s", tool).containsKey(tool);
+        String key = tool + DescriptionVersions.SHA256_KEY_SUFFIX;
+        assertThat(english.containsKey(key))
+                .as("%s must declare its SHA-256 fingerprint (%s)", tool, key).isTrue();
+        String recorded = english.getString(key);
+        assertThat(recorded).as("format of %s", key).matches(SHA256_HEX);
+
+        Class<?> adapterClass = toolClasses.get(tool);
+        String actual = ToolDescriptionFingerprints.compute(adapterClass, ToolDescriptionFingerprints.MAIN_JAVA);
+        assertThat(Objects.equals(recorded, actual))
+                .as("%s", ToolDescriptionFingerprints.mismatchMessage(tool, adapterClass))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("The SHA-256 declarations match the 34 registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
+    void declarationsMatchRegisteredToolsOneToOne() throws IOException {
+        List<String> declared = bundle("/messages/mcp.properties").keySet().stream()
+                .filter(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
+                .map(key -> key.substring(0, key.length() - DescriptionVersions.SHA256_KEY_SUFFIX.length()))
+                .toList();
+
+        assertThat(new TreeSet<>(declared)).isEqualTo(new TreeSet<>(ToolNames.all()));
+        assertThat(declared).doesNotHaveDuplicates();
+        assertThat(bundle("/messages/mcp_ko.properties").keySet())
+                .noneMatch(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX));
+        assertThat(new ArrayList<>(ToolDescriptionFingerprints.productionTools().keySet()))
+                .containsExactlyElementsOf(new TreeSet<>(ToolNames.all()));
+
+        List<String> lines;
+        try (InputStream stream = ToolDescriptionFingerprintsTest.class.getResourceAsStream("/messages/mcp.properties")) {
+            lines = Arrays.asList(StandardCharsets.UTF_8.decode(java.nio.ByteBuffer.wrap(stream.readAllBytes()))
+                    .toString().split("\\R"));
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.startsWith("tool.")) {
+                String tool = line.substring("tool.".length(), line.indexOf('='));
+                assertThat(i + 1).as("line following tool.%s", tool).isLessThan(lines.size());
+                assertThat(lines.get(i + 1))
+                        .as("descriptionSha256 must sit directly below tool.%s", tool)
+                        .startsWith(tool + DescriptionVersions.SHA256_KEY_SUFFIX + "=");
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ mutation & boundary proofs
+
+    enum FixtureChoiceA {
+        ALPHA, BETA
+    }
+
+    enum FixtureChoiceB {
+        ALPHA, BETA, GAMMA
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record OutputBefore(@JsonProperty("open_issues") int openIssues) {
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record OutputAfter(@JsonProperty("open_issues") int openIssues, @JsonProperty("total_issues") int totalIssues) {
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record WireAnnotatedBefore(@JsonProperty("payload") @JsonRawValue String payload,
+            @Schema(implementation = String.class) @JsonProperty("patch") String patch,
+            @JsonProperty("secret") String secret) {
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record WireAnnotatedAfter(@JsonProperty("payload") String payload,
+            @JsonProperty("patch") String patch,
+            @JsonIgnore @JsonProperty("secret") String secret) {
+    }
+
+    static final class ToolBeforeDtoChange implements ToolAdapter {
+        @Override
+        public String toolName() {
+            return "fixture_stats";
+        }
+
+        @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
+        public ReadOutputs.Items<OutputBefore> call(
+                @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
+            return new ReadOutputs.Items<>(List.of(), false, null);
+        }
+    }
+
+    static final class ToolSameContractDifferentClass implements ToolAdapter {
+        @Override
+        public String toolName() {
+            return "fixture_stats";
+        }
+
+        @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
+        public ReadOutputs.Items<OutputBefore> call(
+                @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
+            return new ReadOutputs.Items<>(List.of(), false, null);
+        }
+    }
+
+    static final class ToolAfterDtoChange implements ToolAdapter {
+        @Override
+        public String toolName() {
+            return "fixture_stats";
+        }
+
+        @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
+        public ReadOutputs.Items<OutputAfter> call(
+                @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
+            return new ReadOutputs.Items<>(List.of(), false, null);
+        }
+    }
+
+    static final class ToolAfterChoiceChange implements ToolAdapter {
+        @Override
+        public String toolName() {
+            return "fixture_stats";
+        }
+
+        @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
+        public ReadOutputs.Items<OutputBefore> call(
+                @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceB.class) String mode) {
+            return new ReadOutputs.Items<>(List.of(), false, null);
+        }
+    }
+
+    static final class ToolWithWireAnnotationsBefore implements ToolAdapter {
+        @Override
+        public String toolName() {
+            return "fixture_wire";
+        }
+
+        @McpTool(name = "fixture_wire", description = "tool.fixture_wire", generateOutputSchema = true)
+        public List<? extends WireAnnotatedBefore> call() {
+            return List.of();
+        }
+    }
+
+    static final class ToolWithWireAnnotationsAfter implements ToolAdapter {
+        @Override
+        public String toolName() {
+            return "fixture_wire";
+        }
+
+        @McpTool(name = "fixture_wire", description = "tool.fixture_wire", generateOutputSchema = true)
+        public List<? extends WireAnnotatedAfter> call() {
+            return List.of();
+        }
+    }
+
+    @Test
+    @DisplayName("Editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
+    void sourceChangeAndLineEndingNormalization() throws IOException {
+        Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
+        Class<?> statsClass = tools.get("ledger_stats");
+        Class<?> codesClass = tools.get("ledger_codes");
+        String rawSource = Files.readString(
+                ToolDescriptionFingerprints.sourceFile(statsClass, ToolDescriptionFingerprints.MAIN_JAVA),
+                StandardCharsets.UTF_8);
+        String lfSource = rawSource.replace("\r\n", "\n").replace("\r", "\n");
+
+        String baselineStats = ToolDescriptionFingerprints.compute(statsClass, lfSource);
+        String crlfStats = ToolDescriptionFingerprints.compute(statsClass, lfSource.replace("\n", "\r\n"));
+        String crStats = ToolDescriptionFingerprints.compute(statsClass, lfSource.replace("\n", "\r"));
+        String editedStats = ToolDescriptionFingerprints.compute(statsClass, lfSource + "\n// changed\n");
+        String baselineCodes = ToolDescriptionFingerprints.compute(codesClass, ToolDescriptionFingerprints.MAIN_JAVA);
+
+        assertThat(crlfStats).isEqualTo(baselineStats);
+        assertThat(crStats).isEqualTo(baselineStats);
+        assertThat(editedStats).isNotEqualTo(baselineStats);
+        assertThat(baselineCodes).isNotEqualTo(baselineStats);
+    }
+
+    @Test
+    @DisplayName("Contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
+    void outputDtoAndChoiceMutationsChangeContractIndependentlyOfClassName() {
+        String beforeContract = ToolDescriptionFingerprints.canonicalIoContract(ToolBeforeDtoChange.class);
+        String sameContract = ToolDescriptionFingerprints.canonicalIoContract(ToolSameContractDifferentClass.class);
+        String afterDtoContract = ToolDescriptionFingerprints.canonicalIoContract(ToolAfterDtoChange.class);
+        String afterChoiceContract = ToolDescriptionFingerprints.canonicalIoContract(ToolAfterChoiceChange.class);
+
+        // Two distinct classes with identical I/O contract produce byte-for-byte identical canonicalIoContract,
+        // proving the differences below are NOT caused by the adapter class name.
+        assertThat(sameContract).isEqualTo(beforeContract);
+        assertThat(afterDtoContract).isNotEqualTo(beforeContract).contains("json=total_issues");
+        assertThat(afterChoiceContract).isNotEqualTo(beforeContract).contains("GAMMA");
+
+        String wireBefore = ToolDescriptionFingerprints.canonicalIoContract(ToolWithWireAnnotationsBefore.class);
+        String wireAfter = ToolDescriptionFingerprints.canonicalIoContract(ToolWithWireAnnotationsAfter.class);
+        assertThat(wireBefore).contains("rawValue=true", "schemaImpl=java.lang.String").doesNotContain("ignored=true");
+        assertThat(wireAfter).contains("ignored=true").doesNotContain("rawValue=true", "schemaImpl=java.lang.String");
+
+        // Verify real production contracts capture @JsonRawValue (ledger_history), @Schema (ledger_batch), and sealed permits (ledger_batch)
+        Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
+        assertThat(ToolDescriptionFingerprints.canonicalContract(tools.get("ledger_history"))).contains("rawValue=true");
+        assertThat(ToolDescriptionFingerprints.canonicalContract(tools.get("ledger_batch")))
+                .contains("schemaImpl=java.lang.String", "PERMITTED:org.veridger.mcp.tool.WriteOutputs$MilestoneChanged");
+    }
+
+    @Test
+    @DisplayName("Mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
+    void mismatchDiagnosticAndSingleToolInspector() throws IOException {
+        Class<?> statsClass = ToolDescriptionFingerprints.productionTools().get("ledger_stats");
+        String actual = ToolDescriptionFingerprints.compute(statsClass, ToolDescriptionFingerprints.MAIN_JAVA);
+        String diagnostic = ToolDescriptionFingerprints.mismatchMessage("ledger_stats", statsClass);
+
+        assertThat(diagnostic).contains("ledger_stats", statsClass.getName(), "tool.ledger_stats", "param.project",
+                "param.milestone", "inspectToolDescription -Ptool=ledger_stats")
+                .doesNotContain(actual);
+
+        String report = ToolDescriptionInspector.formatReviewReport("ledger_stats", ToolDescriptionFingerprints.MAIN_JAVA);
+        assertThat(report).contains("MCP Tool Description Review: ledger_stats",
+                "[English Descriptions (messages/mcp.properties)]",
+                "[Korean Descriptions (messages/mcp_ko.properties)]",
+                "[Live Input/Output Contract]",
+                "json=total_issues", "json=total_specs", "json=total_tasks",
+                "current : " + actual,
+                "status  : MATCH");
+
+        assertThatThrownBy(() -> ToolDescriptionInspector.formatReviewReport("no_such_tool",
+                ToolDescriptionFingerprints.MAIN_JAVA))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown MCP tool: no_such_tool");
+        assertThatThrownBy(() -> ToolDescriptionInspector.main(new String[0]))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ToolDescriptionInspector.main(new String[] {"ledger_stats", "ledger_codes"}))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}

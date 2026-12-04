@@ -51,10 +51,7 @@ import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.AttachmentOutputs;
-import org.veridger.mcp.tool.AttachmentTools;
 import org.veridger.mcp.tool.ReadOutputs;
-import org.veridger.mcp.tool.ReadTools;
-import org.veridger.mcp.tool.WriteTools;
 
 /**
  * I-0128: what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
@@ -90,14 +87,8 @@ class ToolDescriptionsTest {
 
     private static Map<String, Method> toolMethods() {
         Map<String, Method> tools = new LinkedHashMap<>();
-        for (Class<?> adapter : List.of(WriteTools.class, ReadTools.class, AttachmentTools.class)) {
-            for (Method method : adapter.getDeclaredMethods()) {
-                McpTool tool = method.getAnnotation(McpTool.class);
-                if (tool != null) {
-                    tools.put(tool.name(), method);
-                }
-            }
-        }
+        ToolDescriptionFingerprints.productionTools().forEach(
+                (name, adapter) -> tools.put(name, ToolDescriptionFingerprints.singleToolMethod(adapter)));
         return tools;
     }
 
@@ -374,11 +365,21 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers all four entity kinds")
     void listAndStatsTexts() {
-        assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all projects");
-        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "전체를 나열");
+        assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all projects",
+                "open/total item counts");
+        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "전체를 나열", "미완료·전체 항목 건수");
         assertThat(en("tool.ledger_criteria")).contains("archived milestones");
-        assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day");
-        assertThat(ko("tool.ledger_stats")).contains("보관 처리한 마일스톤", "심각도별");
+        assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day",
+                "open/total item counts");
+        assertThat(ko("tool.ledger_stats")).contains("보관 처리한 마일스톤", "심각도별", "미완료·전체 항목 건수");
+        for (Class<?> readinessRecord : List.of(ReadOutputs.ReadinessSummary.class, ReadOutputs.MilestoneSummary.class)) {
+            assertThat(jsonNames(readinessRecord)).contains("open_issues", "total_issues", "open_specs", "total_specs",
+                    "open_tasks", "total_tasks");
+        }
+        assertThat(en("param.include_milestones")).contains("open_issues", "total_issues", "open_specs", "total_specs",
+                "open_tasks", "total_tasks");
+        assertThat(ko("param.include_milestones")).contains("open_issues", "total_issues", "open_specs", "total_specs",
+                "open_tasks", "total_tasks");
         assertThat(jsonNames(ReadOutputs.DayCount.class)).doesNotContain("criteria");
         assertThat(en("tool.ledger_attention")).contains("issues, specs, tasks and criteria", "milestone");
         assertThat(Arrays.stream(AttentionKind.values()).map(AttentionKind::entity).collect(Collectors.toSet()))
@@ -683,18 +684,20 @@ class ToolDescriptionsTest {
     }
 
     /**
-     * The keys that are texts. The declared version of a description (S-0010) is no text: it stands in the English bundle only,
-     * so that the version is written in one place.
+     * The keys that are texts. The declared version and SHA-256 fingerprint of a description are not text: they stand in
+     * the English bundle only, so that each metadata line is written in one place.
      */
     private static Set<String> texts(ResourceBundle bundle) {
-        return bundle.keySet().stream().filter(key -> !key.endsWith(DescriptionVersions.KEY_SUFFIX))
+        return bundle.keySet().stream()
+                .filter(key -> !key.endsWith(DescriptionVersions.KEY_SUFFIX))
+                .filter(key -> !key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
     @Test
     @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (role, REPORTED_DONE, report done, defect, reopen)")
     void noWordOfAnEarlierEditionIsLeft() {
-        for (String key : EN.keySet()) {
+        for (String key : texts(EN)) {
             assertThat(en(key)).as(key).doesNotContainIgnoringCase("REPORTED_DONE").doesNotContainIgnoringCase("report done")
                     .doesNotContainIgnoringCase("defect").doesNotContainIgnoringCase("reopen")
                     .doesNotContainPattern("\\brole\\b");

@@ -108,13 +108,19 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ### 도구 설명 판본
 
-`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 13.1.0]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
+`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 13.1.1]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
 있습니다. 도구 설명의 판본이 지침의 판본과 다르면 낡은 정의입니다(서버를 갱신하기 전에 도구를 불러온 클라이언트). 다시 연결하거나 새 세션을 여세요.
 
 각 도구는 자기 설명의 판본을 `ledger-mcp-server/src/main/resources/messages/mcp.properties`에 선언합니다(키 `<tool>.descriptionVersion`.
 한국어 번들에는 이 키가 없어 판본은 한 곳에만 적습니다). 서버 판본은 빌드 판본입니다. 릴리스마다 각 도구의 설명을 도구의 실제 동작과 대조해
 다시 읽은 뒤 그 도구의 `descriptionVersion`을 새 판본으로 올립니다. 선언이 없는 도구와 선언 판본이 빌드 판본과 다른 도구는 시험이 실패하므로,
 아무도 다시 읽지 않은 도구는 배포되지 않습니다. 표기는 서버(`ToolCatalog`)가 붙이며 설명에 직접 쓰지 않고, 공통 코드 변경으로 도구를 다시 등록해도 유지됩니다.
+
+또한 각 MCP 도구는 단일 도구 전용 `ToolAdapter` 클래스로 분리되어 있으며, `ledger-mcp-server/src/main/resources/messages/mcp.properties`(영문
+번들 단독)의 각 `tool.<tool>` 줄 바로 아래에 `<tool>.descriptionSha256` 지문을 고정합니다. 이 지문은 도구 클래스 소스(줄바꿈 정규화)와 해당 도구가
+노출하는 입출력 계약(파라미터, 어노테이션, 도달 가능한 응답·입력 DTO 레코드 및 열거형)을 함께 SHA-256으로 해시합니다. 도구 구현이나 노출 스키마
+타입이 바뀌면 변경된 도구의 시험만 새 해시를 바로 노출하지 않고 실패하며, `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>`으로
+현재 영문·한글 설명과 실제 입출력 계약을 함께 검토한 뒤 `<tool>.descriptionSha256`을 갱신합니다.
 
 ## 프로젝트 권한
 

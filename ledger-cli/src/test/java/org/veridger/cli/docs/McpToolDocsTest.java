@@ -81,10 +81,12 @@ class McpToolDocsTest {
     void theVersionMarkerAndTheReleaseStepAreDocumented(Language language) {
         String text = String.join("\n", paragraphs(language));
 
-        assertThat(text).contains("[Veridger ", "`<tool>.descriptionVersion`",
-                "ledger-mcp-server/src/main/resources/messages/mcp.properties", "`ToolCatalog`", "`tools/list`");
+        assertThat(text).contains("[Veridger ", "`<tool>.descriptionVersion`", "`<tool>.descriptionSha256`",
+                "`ToolAdapter`", "ledger-mcp-server/src/main/resources/messages/mcp.properties", "`ToolCatalog`",
+                "`tools/list`");
         assertThat(text).contains(language == Language.KO ? "낡은 정의" : "stale definition");
         assertThat(text).contains(language == Language.KO ? "다시 연결하거나 새 세션을 여세요" : "connect again or open a new session");
         assertThat(text).contains(language == Language.KO ? "릴리스마다" : "At every release");
+        assertThat(text).contains("SHA-256", "inspectToolDescription");
     }
 }

@@ -115,7 +115,7 @@ definitions without a restart. A change made by another process (the admin web, 
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 13.1.0]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 13.1.1]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
@@ -125,6 +125,13 @@ version of the build. At every release, read the description of each tool agains
 the new version. A test fails for a tool without a declaration and for a tool whose declared version is not the version of the build, so a
 tool that nobody read again cannot ship. The marker is added by the server (`ToolCatalog`), never typed into a description, and a
 registration again after a change of the common codes keeps it.
+
+Each MCP tool also lives in its own single-tool `ToolAdapter` class and pins its SHA-256 fingerprint under `<tool>.descriptionSha256`
+directly below `tool.<tool>` in `ledger-mcp-server/src/main/resources/messages/mcp.properties` (English bundle only). The fingerprint
+hashes both the tool class source (line-ending normalized) and its reflected input/output contract (parameters, annotations, and reachable
+DTO records and enums). Whenever a tool implementation or any schema type it exposes changes, only that tool's fingerprint test fails
+without printing the new hash directly—run `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>` to review its current
+English and Korean descriptions alongside the live contract before updating `<tool>.descriptionSha256`.
 
 ## Project permissions
 

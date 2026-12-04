@@ -63,6 +63,22 @@ tasks.test {
     systemProperty("ledger.test.project-version", veridgerVersion)
 }
 
+tasks.register<JavaExec>("inspectToolDescription") {
+    group = "verification"
+    description = "Print EN/KO descriptions, live I/O contract, and SHA-256 for one MCP tool (-Ptool=<name>)."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.veridger.mcp.ToolDescriptionInspector")
+    workingDir = projectDir
+    val toolName = providers.gradleProperty("tool")
+    argumentProviders.add(CommandLineArgumentProvider {
+        val value = toolName.orNull?.trim().orEmpty()
+        if (value.isEmpty()) {
+            throw GradleException("Pass exactly one tool name with -Ptool=<name> (e.g. -Ptool=ledger_stats).")
+        }
+        listOf(value)
+    })
+}
+
 tasks.bootJar {
     archiveFileName = "ledger-mcp-server.jar"
     // On Windows this program asks the operating system for the name of a well-known account (the service account, SYSTEM, the
