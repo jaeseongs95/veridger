@@ -59,7 +59,7 @@ class ToolDescriptionFingerprintsTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("tools")
-    @DisplayName("Every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
+    @DisplayName("T0074-01: every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
     void everyToolMatchesItsRecordedSha256(String tool) throws IOException {
         ResourceBundle english = bundle("/messages/mcp.properties");
         Map<String, Class<?>> toolClasses = ToolDescriptionFingerprints.productionTools();
@@ -79,7 +79,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("The SHA-256 declarations match the 34 registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
+    @DisplayName("T0074-02: the SHA-256 declarations match the registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
         List<String> declared = bundle("/messages/mcp.properties").keySet().stream()
                 .filter(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
@@ -217,7 +217,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("Editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
+    @DisplayName("T0074-03: editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
     void sourceChangeAndLineEndingNormalization() throws IOException {
         Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
         Class<?> statsClass = tools.get("ledger_stats");
@@ -240,7 +240,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("Contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
+    @DisplayName("T0074-04: contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
     void outputDtoAndChoiceMutationsChangeContractIndependentlyOfClassName() {
         String beforeContract = ToolDescriptionFingerprints.canonicalIoContract(ToolBeforeDtoChange.class);
         String sameContract = ToolDescriptionFingerprints.canonicalIoContract(ToolSameContractDifferentClass.class);
@@ -266,7 +266,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("Mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
+    @DisplayName("T0074-05: mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
     void mismatchDiagnosticAndSingleToolInspector() throws IOException {
         Class<?> statsClass = ToolDescriptionFingerprints.productionTools().get("ledger_stats");
         String actual = ToolDescriptionFingerprints.compute(statsClass, ToolDescriptionFingerprints.MAIN_JAVA);
