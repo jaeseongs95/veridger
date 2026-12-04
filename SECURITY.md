@@ -8,8 +8,8 @@ Security updates are provided for the current release line listed below. Install
 
 | Version | Supported |
 | --- | :---: |
-| `13.0.x` | Yes |
-| `< 13.0` | No |
+| `13.1.x` | Yes |
+| `< 13.1` | No |
 
 ## Reporting a Vulnerability
 
