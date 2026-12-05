@@ -189,10 +189,14 @@ class DeliverablesPageTest {
         browser.perform(browser.get("/deliverables?kind=no_such_kind").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].path").value("kind"));
-        String unknownKind = browser.perform(browser.get("/deliverables?kind=no_such_kind")).andExpect(status().isBadRequest())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(unknownKind).as("a kind that is not a code is refused on the error page, not listed as an empty page")
-                .contains("VALIDATION_FAILED", "kind", "no_such_kind").doesNotContain("No rows.", "data-deliverable-id");
+        String unknownKind = browser.perform(browser.get("/deliverables?kind=no_such_kind")
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString().replaceAll("\\s+", " ");
+        assertThat(unknownKind).as("a kind that is not a code is refused on the error page, naming the filter and the refused "
+                + "value in its alert, not listed as an empty page")
+                .contains("<span class=\"badge\">VALIDATION_FAILED</span>",
+                        "role=\"alert\">kind: unknown value no_such_kind</p>")
+                .doesNotContain("No rows.", "data-deliverable-id");
         browser.perform(browser.get("/deliverables?target=criterion")).andExpect(status().isBadRequest());
         browser.perform(browser.get("/deliverables?targetId=" + "x".repeat(121))).andExpect(status().isBadRequest());
         browser.perform(browser.get("/deliverables?milestone=1.0")).andExpect(status().isBadRequest());
