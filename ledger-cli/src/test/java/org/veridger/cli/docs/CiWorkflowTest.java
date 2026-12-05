@@ -174,6 +174,42 @@ class CiWorkflowTest {
                 .as("words in strings, comments and names").isEmpty();
     }
 
+    private static final Pattern NATIVE_CALL = Pattern.compile("^(?:& \"\\$pgBin\\\\([\\w-]+)\\.exe\"|([\\w-]+)\\.exe) ");
+    private static final Pattern EXIT_CHECK = Pattern.compile("^if \\(\\$LASTEXITCODE -ne 0\\) \\{ throw \"([^\"]+)\" }$");
+
+    @Test
+    @DisplayName("I0216-01 in the Windows PostgreSQL step every executable that is called is followed at once by a check of its exit code that throws and names the command, and pg_ctl, which is started as a process, is checked by its exit code")
+    void everyExecutableOfThePostgresStepIsCheckedAtOnce() {
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows");
+        List<String> script = steps.stream().map(step -> text(step, "run"))
+                .filter(run -> POSTGRES_EXECUTABLE.matcher(run).find()).findFirst().orElseThrow().lines().map(String::strip)
+                .toList();
+        List<String> called = new ArrayList<>();
+        for (int i = 0; i < script.size(); i++) {
+            String line = script.get(i);
+            var call = NATIVE_CALL.matcher(line);
+            if (POSTGRES_EXECUTABLE.matcher(line).find() && !call.find()) {
+                assertThat(line).as("a PostgreSQL executable that is not called with &").startsWith(
+                        "$pgCtlProc = Start-Process -FilePath \"$pgBin\\pg_ctl.exe\"");
+                continue;
+            }
+            if (!call.reset().find()) {
+                continue;
+            }
+            String executable = call.group(1) != null ? call.group(1) : call.group(2);
+            called.add(executable);
+            assertThat(i + 1).as("a line after the call of %s", executable).isLessThan(script.size());
+            var check = EXIT_CHECK.matcher(script.get(i + 1));
+            assertThat(check.find()).as("the line after the call %s checks its exit code and throws", line).isTrue();
+            assertThat(check.group(1)).as("the failure of %s names it and its exit code", line).contains(executable)
+                    .contains("$LASTEXITCODE");
+        }
+        assertThat(called).as("the executables called in the step, in order").containsExactly("curl", "initdb",
+                "pg_isready", "psql", "psql", "psql", "psql", "psql");
+        assertThat(script).as("pg_ctl fails the step by its exit code").contains(
+                "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
+    }
+
     @Test
     @DisplayName("I0204-01 no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
     void noWorkflowCachesThePostgresBinaries() {
