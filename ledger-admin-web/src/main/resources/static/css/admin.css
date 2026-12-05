@@ -4020,3 +4020,41 @@ form.settings-form {
     border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   }
 }
+
+/* Deliverables: the list of every project and the page of one deliverable */
+.deliverables-table td {
+  vertical-align: middle;
+}
+
+.deliverables-table .cell-project {
+  overflow-wrap: anywhere;
+}
+
+.cell-deliverable-target {
+  min-width: 180px;
+  max-width: 320px;
+}
+
+.deliverable-target-title {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deliverable-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.deliverable-header-facts {
+  margin-top: var(--space-2);
+}
+
+#deliverable-attachment .attachment-file + .attachment-file {
+  margin-top: var(--space-3);
+}

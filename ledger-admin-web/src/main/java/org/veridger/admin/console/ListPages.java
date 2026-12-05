@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.veridger.admin.console.DeliverablesController.DeliverableFilter;
 import org.veridger.admin.console.HistoryController.HistoryFilter;
 import org.veridger.admin.console.IssuesController.IssueFilter;
 import org.veridger.admin.console.SpecsController.SpecFilter;
@@ -12,6 +13,7 @@ import org.veridger.admin.console.TasksController.CriterionFilter;
 import org.veridger.admin.console.TasksController.TaskFilter;
 import org.veridger.application.admin.ListScreens.ListScreen;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.read.DeliverableService.DeliverableItem;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
@@ -35,6 +37,8 @@ import org.springframework.util.StringUtils;
  */
 @Component
 public class ListPages {
+
+    private static final String DELIVERABLES = "/deliverables";
 
     private final Links links;
 
@@ -140,6 +144,44 @@ public class ListPages {
         model.put("paging", Paging.of("/history", filters, filter.limit(), filter.cursor(), filter.back(),
                 screen.page().nextCursor()));
         return new PageModel(model, screen.sessions());
+    }
+
+    PageModel deliverables(DeliverableFilter filter, ListDateFilter dates, ListScreen<DeliverableItem> screen) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        filters.put("project", filter.project());
+        filters.put("milestone", filter.milestone());
+        filters.put("target", filter.target());
+        filters.put("kind", filter.kind());
+        filters.put("check", filter.check());
+        filters.put("attachment", filter.attachment());
+        filters.put("targetId", filter.targetId());
+        Map<String, Object> model = common(screen);
+        dates.populate(model, DELIVERABLES, filters, filter.limit(), null);
+        model.put("page", screen.page());
+        model.put("hasFilters", hasAny(filter.project(), filter.milestone(), filter.target(), filter.kind(), filter.check(),
+                filter.attachment(), filter.targetId()) || dates.hasRange());
+        model.put("resetHref", DELIVERABLES);
+        model.put("paging", Paging.of(DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back(),
+                screen.page().nextCursor()));
+        model.put("listHref", Paging.currentHref(DELIVERABLES, filters, filter.limit(), filter.cursor(), filter.back()));
+        return new PageModel(model, screen.sessions());
+    }
+
+    /**
+     * The page of one deliverable with the way back to the list: the list page it was opened from when {@code from} is an
+     * address of the deliverable list (anything else, such as another site or another page, is the first page of the list).
+     */
+    PageModel deliverable(PageModel page, String from) {
+        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        model.put("backHref", isDeliverableList(from) ? from : DELIVERABLES);
+        return new PageModel(model, page.sessions());
+    }
+
+    /** True for the path of the deliverable list with or without a query, and nothing else (no other path, host or scheme). */
+    static boolean isDeliverableList(String address) {
+        return address != null && address.startsWith(DELIVERABLES)
+                && (address.length() == DELIVERABLES.length() || address.charAt(DELIVERABLES.length()) == '?')
+                && address.chars().noneMatch(character -> character == '\\' || Character.isISOControl(character));
     }
 
     /** What every list page has: the data of the screen, the project choice and the page size choices. */

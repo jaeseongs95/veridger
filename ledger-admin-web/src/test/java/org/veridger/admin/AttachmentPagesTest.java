@@ -182,6 +182,33 @@ class AttachmentPagesTest {
     }
 
     @Test
+    @DisplayName("DLM-15: the page of a deliverable shows the files of its attachment in the page (text preview, file information, "
+            + "a download per file) and no place; the list of the deliverables offers the attachment buttons without any file name, "
+            + "so it reads no file")
+    void dlm15_deliverableAttachmentInline() throws Exception {
+        String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
+        byte[] summary = "Verification <summary>".getBytes(StandardCharsets.UTF_8);
+        String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
+                new BundleFile("report.bin", "application/octet-stream", new byte[] {2, 4, 6})));
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "document", "inline-evidence", Seeds.REASON, null, "Inline bundle",
+                null, null, null, false, attachment)).deliverableId();
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = browser.perform(browser.get("/deliverables/" + id)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+        String list = browser.perform(browser.get("/deliverables?targetId=" + issue)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+
+        String download = "/attachments/" + attachment + "/download?seq=";
+        assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
+                "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
+        assertNoPlaces(page, attachment);
+        assertThat(list).contains("data-attachment-url=\"/attachments/" + attachment + "/details\"")
+                .doesNotContain("summary.txt", "report.bin", "data-attachment-content");
+    }
+
+    @Test
     void deliverableCardDownloadsEveryArchivedFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the issue detail");
         byte[] summary = "Verification summary".getBytes(StandardCharsets.UTF_8);
