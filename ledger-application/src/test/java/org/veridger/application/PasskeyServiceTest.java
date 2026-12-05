@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -28,7 +29,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
 /**
- * PSK-SVC-01 .. PSK-SVC-13 (TEST_CASES section 39): the one-time code, its spending, the reset from the owner's shell, the
+ * PSK-SVC-01 .. PSK-SVC-13 (TEST_CASES section 39) and I0232-01 (section 62): the one-time code, its spending, the reset from the owner's shell, the
  * storage of a passkey (append-only history), the one live passkey (a second registration and a code for it are refused),
  * the closing of a passkey by a revocation row, the one owner entity and the audit rows, on the PostgreSQL of the test PC.
  * An installation made before the one-passkey rule can hold several live passkeys: {@link LegacyPasskeys} writes them. The passkeys are one set per database: every test starts from the reset of that set (a
@@ -336,5 +337,31 @@ class PasskeyServiceTest {
         Expect.failure(() -> service.save(passkey("fourth"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(two.credentialId()));
+    }
+
+    @Test
+    @DisplayName("I0232-01: closing a passkey answers whether it closed the caller's own session family: true for a family that signed in with a passkey, false for a family that signed in with the admin token (which stays live), for no family, a blank id and an unknown id")
+    void i0232_revokeAnswersWhetherTheCallersFamilyIsClosed(Scenario s) {
+        PasskeyService service = s.bean(PasskeyService.class);
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        reset(s);
+        List<NewPasskey> keys = List.of(passkey("a"), passkey("b"), passkey("c"), passkey("d"), passkey("e"),
+                passkey("f"));
+        keys.forEach(key -> LegacyPasskeys.insert(s, key));
+        String passkeyFamily = sessions.createSession(WEB, "owner", "PASSKEY", "Chrome / Windows").familyId();
+        String tokenFamily = sessions.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN",
+                "Chrome / Windows").familyId();
+
+        assertThat(service.revoke(keys.get(0).credentialId(), passkeyFamily, WEB))
+                .as("the caller's passkey family is closed by the change").isTrue();
+        assertThat(service.revoke(keys.get(1).credentialId(), tokenFamily, WEB))
+                .as("a token family is not closed by a passkey change").isFalse();
+        assertThat(service.revoke(keys.get(2).credentialId(), null, WEB)).isFalse();
+        assertThat(service.revoke(keys.get(3).credentialId(), " ", WEB)).isFalse();
+        assertThat(service.revoke(keys.get(4).credentialId(), UUID.randomUUID().toString(), WEB)).isFalse();
+        assertThat(sessions.hasEnded(passkeyFamily)).isTrue();
+        assertThat(sessions.hasEnded(tokenFamily)).as("the token family is still live").isFalse();
+        assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
+                .isEqualTo(keys.get(5).credentialId()));
     }
 }

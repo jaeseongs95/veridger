@@ -3470,3 +3470,11 @@ The attachments page of the admin web sets where new uploads go and the size lim
 | DLM-14 | ADMIN | an anonymous browser; a signed-in browser | `GET /deliverables`, `GET /deliverables/1` anonymously; `GET /deliverables/abc`, `GET /deliverables/999999999999` as JSON and as a page | redirected to the sign-in; 400 `VALIDATION_FAILED`; 404 `NOT_FOUND` as a problem and as a page with the skip link | PG_LEDGER_MCP-S-0014 | yes |
 | DLM-15 | ADMIN | attachments configured; an issue deliverable whose attachment holds a text file and a binary file | `GET /deliverables/{id}`; `GET /deliverables?targetId=` | the page shows both files inline with the escaped text preview, the file information and a download per file, the copy buttons of the reference and of the SHA-256 secondary (none borderless), and no storage key, folder or key id; the list row has the attachment buttons and no file name or attachment content | PG_LEDGER_MCP-S-0014 | yes |
 | DLM-16 | ADMIN | attachments configured; an issue deliverable whose attachment has no file | `GET /deliverables/{id}` | the server attachment of the deliverable card says that the file is missing or damaged with the `ledger-cli attachments-check` command, the attachment section shows the same warning, and nothing says that attachments are not configured | PG_LEDGER_MCP-S-0014 | yes |
+
+## 62. ASB: the persistent admin session is bound to a new server session, to its sign-in and to the lifetime it was given (I-0227, I-0228, I-0230, I-0232)
+
+Closing a passkey answers whether it closed the caller's own session family, so the response can end that session (section 55).
+
+| ID | Level | Given | When | Then | Source | DBMS |
+|---|---|---|---|---|---|---|
+| I0232-01 | SERVICE | six live passkeys, a session family that signed in with a passkey and one that signed in with the admin token | `PasskeyService.revoke` of five passkeys with the passkey family, the token family, no family, a blank id and an unknown id | true for the passkey family, false for the other four; the passkey family has ended, the token family is still live and one passkey is left | I-0232 | yes |
