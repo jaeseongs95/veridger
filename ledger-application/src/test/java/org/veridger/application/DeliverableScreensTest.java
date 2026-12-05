@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.DeliverableScreens;
@@ -57,6 +58,22 @@ class DeliverableScreensTest {
 
     private static final DateQuery NO_DATES = DateQuery.NONE;
 
+    /**
+     * The project of the class with the deliverables of {@link #record(Scenario)}, and one other project. They are shared by the
+     * tests (which run one after the other) so that the class adds two projects to the schema of the application tests, not one per
+     * test; a test that adds a row keeps it out of the rows the others count.
+     */
+    private static Scenario shared;
+    private static Recorded recorded;
+    private static String other;
+
+    @BeforeAll
+    static void sharedProjects(Scenario s) {
+        shared = s;
+        recorded = record(s);
+        other = s.otherProject();
+    }
+
     /** The deliverables of one scenario: an issue (with a passed check and an attachment), a spec and a task. */
     private record Recorded(String issue, String spec, String task, long issueRow, long specRow, long taskRow) {
     }
@@ -92,6 +109,10 @@ class DeliverableScreensTest {
         return new DeliverableRequest(project, milestone, target, kind, check, attachment, targetId, limit, cursor);
     }
 
+    private static DeliverableRequest movingSpec(String project, String spec) {
+        return request(project, null, null, null, null, null, spec, 50, null);
+    }
+
     private static DeliverableRequest inProject(Scenario s) {
         return request(s.projectId(), null, null, null, null, null, null, 50, null);
     }
@@ -108,9 +129,9 @@ class DeliverableScreensTest {
     @DisplayName("DLM-01: the list of a project holds its deliverables newest first, each with its target, the project and title of "
             + "the target, kind, check and attachment; every filter narrows it; without a project every project is listed; the "
             + "choices of the filters and the names of the projects are beside the rows")
-    void dlm01_listAndFilters(Scenario s) {
-        Recorded r = record(s);
-        String other = s.otherProject();
+    void dlm01_listAndFilters() {
+        Scenario s = shared;
+        Recorded r = recorded;
         DeliverableScreens screens = s.bean(DeliverableScreens.class);
 
         ListScreen<DeliverableItem> all = screens.deliverables(inProject(s), NO_DATES);
@@ -163,7 +184,7 @@ class DeliverableScreensTest {
         assertThat(ids(screens.deliverables(request(s.projectId(), null, null, null, null, null,
                 r.task().substring(0, r.task().length() - 1), 50, null), NO_DATES))).as("the id is matched exactly").isEmpty();
         assertThat(ids(screens.deliverables(request(other, null, null, null, null, null, null, 50, null), NO_DATES)))
-                .as("another project lists none of them").isEmpty();
+                .as("another project lists none of them").doesNotContain(r.issueRow(), r.specRow(), r.taskRow());
         ListScreen<DeliverableItem> everyProject = screens.deliverables(request(null, null, null, null, null, null, r.issue(),
                 50, null), NO_DATES);
         assertThat(ids(everyProject)).containsExactly(r.issueRow());
@@ -175,8 +196,9 @@ class DeliverableScreensTest {
     @Test
     @DisplayName("DLM-02: the project of a deliverable is the project of its target: a spec with a free-form id that names the first "
             + "project, moved to another project, lists its deliverable under the other project only")
-    void dlm02_theProjectIsReadFromTheTarget(Scenario s) {
-        String target = s.otherProject();
+    void dlm02_theProjectIsReadFromTheTarget() {
+        Scenario s = shared;
+        String target = other;
         s.grant(Scenario.AUTHOR, target, "spec", "deliverable");
         SaveService saves = s.bean(SaveService.class);
         SaveResult spec = saves.save(Scenario.AUTHOR, s.create("spec", s.projectId() + "-moving-spec",
@@ -185,13 +207,12 @@ class DeliverableScreensTest {
                 new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document", "doc-moving", Scenario.REASON,
                         null, "Moving document", null, null, null, null))).deliverableId();
         DeliverableScreens screens = s.bean(DeliverableScreens.class);
-        assertThat(ids(screens.deliverables(inProject(s), NO_DATES))).containsExactly(row);
+        assertThat(ids(screens.deliverables(movingSpec(s.projectId(), spec.id()), NO_DATES))).containsExactly(row);
 
         saves.save(Scenario.AUTHOR, s.edit("spec", spec.id(), s.spec(spec.id()).version(), Map.of("project_id", target)));
 
-        assertThat(ids(screens.deliverables(inProject(s), NO_DATES))).isEmpty();
-        ListScreen<DeliverableItem> moved = screens.deliverables(request(target, null, null, null, null, null, null, 50, null),
-                NO_DATES);
+        assertThat(ids(screens.deliverables(movingSpec(s.projectId(), spec.id()), NO_DATES))).isEmpty();
+        ListScreen<DeliverableItem> moved = screens.deliverables(movingSpec(target, spec.id()), NO_DATES);
         assertThat(ids(moved)).containsExactly(row);
         assertThat(moved.page().items().getFirst().projectId()).isEqualTo(target);
     }
@@ -200,8 +221,9 @@ class DeliverableScreensTest {
     @DisplayName("DLM-03: a milestone of the project narrows the list to the deliverables of its issues, specs and tasks; an "
             + "unknown milestone is an empty page; a milestone without a project is refused; the milestones of the project are "
             + "the choices of its filter")
-    void dlm03_milestone(Scenario s) {
-        Recorded r = record(s);
+    void dlm03_milestone() {
+        Scenario s = shared;
+        Recorded r = recorded;
         MilestoneService milestones = s.bean(MilestoneService.class);
         milestones.add(s.projectId(), "1.0", null);
         milestones.changeItemMilestone(HistoryEntity.ISSUE, r.issue(), "1.0", true);
@@ -226,17 +248,17 @@ class DeliverableScreensTest {
     @Test
     @DisplayName("DLM-04: the pages of the list follow each other by cursor (newest first, each row once, the count on every page); "
             + "a cursor with other filters, of another list, or damaged is refused")
-    void dlm04_paging(Scenario s) {
-        record(s);
-        record(s);
+    void dlm04_paging() {
+        Scenario s = shared;
+        Recorded r = recorded;
         DeliverableService service = s.bean(DeliverableService.class);
         List<Long> walked = new ArrayList<>();
         String cursor = null;
         int pages = 0;
         do {
             Page<DeliverableItem> page = service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null,
-                    null, 4, cursor), NO_DATES);
-            assertThat(page.matchingCount()).isEqualTo(6L);
+                    null, 2, cursor), NO_DATES);
+            assertThat(page.matchingCount()).isEqualTo(3L);
             walked.addAll(ids(page));
             cursor = page.nextCursor();
             assertThat(page.truncated()).isEqualTo(cursor != null);
@@ -244,15 +266,15 @@ class DeliverableScreensTest {
         } while (cursor != null);
 
         assertThat(pages).isEqualTo(2);
-        assertThat(walked).hasSize(6).doesNotHaveDuplicates().isSortedAccordingTo((a, b) -> Long.compare(b, a));
-        String next = service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 4, null),
+        assertThat(walked).containsExactly(r.taskRow(), r.specRow(), r.issueRow());
+        String next = service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 2, null),
                 NO_DATES).nextCursor();
-        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, "spec", null, null, null, null, 4,
+        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, "spec", null, null, null, null, 2,
                 next), NO_DATES), ValidationReason.CURSOR_OTHER_FILTERS);
         String history = s.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, List.of(), null, "1");
-        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 4,
+        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 2,
                 history), NO_DATES), ValidationReason.CURSOR_OTHER_LIST);
-        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 4,
+        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 2,
                 "garbage"), NO_DATES), ValidationReason.CURSOR_DAMAGED);
     }
 
@@ -264,7 +286,8 @@ class DeliverableScreensTest {
     @Test
     @DisplayName("DLM-05: a filter value that is not one of its closed set, a kind that is not a code and a target id over 120 "
             + "characters are refused; a target id of 120 characters is accepted")
-    void dlm05_invalidFilters(Scenario s) {
+    void dlm05_invalidFilters() {
+        Scenario s = shared;
         DeliverableService service = s.bean(DeliverableService.class);
 
         assertRefused(() -> query(service, s, "criterion", null, null, null, null), ValidationReason.UNKNOWN_VALUE);
@@ -286,8 +309,9 @@ class DeliverableScreensTest {
 
     @Test
     @DisplayName("DLM-06: a date range keeps the deliverables recorded from its first instant and before its end")
-    void dlm06_dateRange(Scenario s) {
-        Recorded r = record(s);
+    void dlm06_dateRange() {
+        Scenario s = shared;
+        Recorded r = recorded;
         DeliverableService service = s.bean(DeliverableService.class);
         DateQuery range = new DateQuery(DateQuery.Column.OCCURRED, Instant.parse("2026-11-07T00:00:00Z"),
                 Instant.parse("2026-11-08T00:00:00Z"), null, false);
@@ -303,8 +327,9 @@ class DeliverableScreensTest {
     @DisplayName("DLM-07: the page of one deliverable has its target, the project and title of the target, the card of the "
             + "deliverable and the panel of its attachment with the sessions of the recorder; a deliverable without an attachment "
             + "has no panel; an id that is not a number is refused and an unknown id is not found")
-    void dlm07_detail(Scenario s) {
-        Recorded r = record(s);
+    void dlm07_detail() {
+        Scenario s = shared;
+        Recorded r = recorded;
         DeliverableScreens screens = s.bean(DeliverableScreens.class);
 
         PageModel issuePage = screens.deliverable(Long.toString(r.issueRow()));
