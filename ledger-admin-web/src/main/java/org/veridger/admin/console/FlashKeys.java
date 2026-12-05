@@ -79,13 +79,37 @@ final class FlashKeys {
         return "attachments.storage." + result.name().toLowerCase(Locale.ROOT);
     }
 
-    /** The sentence of the making of a place for new attachment files by its name. */
+    /**
+     * The sentence of the making of a place for new attachment files by its name. A place that cannot be used has a sentence
+     * of its own here: the server makes the folder of a new place, so the person is asked for another name, not to check that
+     * a folder exists.
+     */
     static String storageCreation(Change result) {
-        return result == Change.SAVED ? "attachments.storage.created" : storageChoice(result);
+        return switch (result) {
+            case SAVED -> "attachments.storage.created";
+            case UNAVAILABLE -> "attachments.storage.new.unavailable";
+            default -> storageChoice(result);
+        };
     }
 
     /** Whether a choice or a creation of a place left the place saved (it was saved, or it was the place already). */
     static boolean storageSaved(Change result) {
         return result == Change.SAVED || result == Change.UNCHANGED;
+    }
+
+    /** The form of the attachments page that chose a prepared place; its sentence is shown in the storage card. */
+    static final String STORAGE_SELECT_FORM = "select";
+
+    /** The form of the attachments page that made a place by its name. */
+    static final String STORAGE_CREATE_FORM = "create";
+
+    /** The name of a new place as it was typed when it was refused, so that the page shows it again; none when it was saved. */
+    static String rejectedName(Change result, String name) {
+        return storageSaved(result) ? null : name;
+    }
+
+    /** The size limit of the file list as it was typed when it was refused, so that the page shows it again; none when saved. */
+    static Integer rejectedLimit(boolean saved, Integer limit) {
+        return saved ? null : limit;
     }
 }

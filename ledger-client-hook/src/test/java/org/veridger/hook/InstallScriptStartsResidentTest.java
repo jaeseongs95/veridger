@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -86,8 +87,8 @@ class InstallScriptStartsResidentTest {
         builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
         builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
         if (windows) {
-            builder.environment().put("USERPROFILE", workspace.home().toString());
-            builder.environment().put("LOCALAPPDATA", workspace.root().resolve("local").toString());
+            ChildEnvironment.put(builder.environment(), "USERPROFILE", workspace.home().toString());
+            ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", workspace.root().resolve("local").toString());
             sandbox.apply(builder);
         } else {
             builder.environment().put("HOME", workspace.home().toString());

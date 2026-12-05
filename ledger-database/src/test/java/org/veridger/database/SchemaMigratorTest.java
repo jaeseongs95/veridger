@@ -177,7 +177,7 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
+        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34);
         assertThat(history()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
@@ -220,7 +220,9 @@ class SchemaMigratorTest {
                         resource("db/V30__query_tuning_indexes_and_history_project.sql"), T0),
                 succeeded(31, 1, "V31__admin_sessions.sql", resource("db/V31__admin_sessions.sql"), T0),
                 succeeded(32, 1, "V32__unify_milestones.sql", resource("db/V32__unify_milestones.sql"), T0),
-                succeeded(33, 1, "V33__milestone_project_keys.sql", resource("db/V33__milestone_project_keys.sql"), T0)));
+                succeeded(33, 1, "V33__milestone_project_keys.sql", resource("db/V33__milestone_project_keys.sql"), T0),
+                succeeded(34, 1, "V34__admin_session_sign_in_binding.sql",
+                        resource("db/V34__admin_session_sign_in_binding.sql"), T0)));
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("milestone")).isTrue();
@@ -241,6 +243,60 @@ class SchemaMigratorTest {
                 WHERE table_schema = :schema AND table_name IN ('project_version', 'project_version_item', 'milestone_archive')
                   AND is_nullable = 'NO'
                 """).param("schema", schema).query(Long.class).single()).isZero();
+    }
+
+    @Test
+    @DisplayName("I0230-05: a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
+    void v33AdminSessionFamiliesMigrateWithoutABindingInV34() throws IOException {
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        Map<String, String> baseline = new LinkedHashMap<>();
+        for (var file : shipped) {
+            if (file.version() <= 33) {
+                baseline.put(file.fileName(), file.text());
+            }
+        }
+        migrator(files(baseline)).migrate();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        java.sql.Timestamp ts = java.sql.Timestamp.from(T0);
+        java.sql.Timestamp later = java.sql.Timestamp.from(T0.plusSeconds(86_400));
+        jdbc.sql("""
+                INSERT INTO admin_session_family (family_id, owner_identity, principal_name, sign_in_method, client_family,
+                                                  client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by,
+                                                  revocation_reason)
+                VALUES ('f-token', 'token:owner', 'owner', 'TOKEN', 'Chrome / Windows', :hash, :ts, :ts, :later, NULL, NULL, NULL),
+                       ('f-oidc', 'oidc:https://idp#s', 'owner', 'OIDC', 'Chrome / Windows', :hash, :ts, :ts, :later, NULL, NULL, NULL),
+                       ('f-passkey', 'passkey:owner', 'owner', 'PASSKEY', 'Chrome / Windows', :hash, :ts, :ts, :later, NULL, NULL, NULL),
+                       ('f-revoked', 'passkey:owner', 'owner', 'PASSKEY', 'Chrome / Windows', :hash, :ts, :ts, :later, :ts, 'self', 'LOGOUT')
+                """).param("hash", "0".repeat(64)).param("ts", ts).param("later", later).update();
+
+        Map<String, String> withV34 = new LinkedHashMap<>(baseline);
+        for (var file : shipped) {
+            if (file.version() == 34) {
+                withV34.put(file.fileName(), file.text());
+            }
+        }
+        migrator(files(withV34)).migrate();
+
+        assertThat(jdbc.sql("""
+                SELECT family_id, sign_in_method, credential_binding, revocation_reason FROM admin_session_family
+                WHERE family_id LIKE 'f-%' ORDER BY family_id
+                """).query((rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3) + ":"
+                        + rs.getString(4)).list())
+                .containsExactly("f-oidc:OIDC:null:null", "f-passkey:PASSKEY:null:null", "f-revoked:PASSKEY:null:LOGOUT",
+                        "f-token:TOKEN:null:null");
+        assertThat(jdbc.sql("""
+                UPDATE admin_session_family SET revoked_at = :ts, revoked_by = 'system', revocation_reason = 'SIGN_IN_CHANGED'
+                WHERE family_id = 'f-token'
+                """).param("ts", ts).update()).isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.sql("""
+                UPDATE admin_session_family SET revoked_at = :ts, revocation_reason = 'NOT_A_REASON' WHERE family_id = 'f-oidc'
+                """).param("ts", ts).update()).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(jdbc.sql("UPDATE admin_session_family SET credential_binding = :b WHERE family_id = 'f-oidc'")
+                .param("b", "pbkdf2-sha256$600000$" + "a".repeat(32) + "$" + "b".repeat(64)).update()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT credential_salt FROM admin_session_policy WHERE id = 1").query(String.class).optional())
+                .as("the salt of the installation is made by the server, not by the migration").isEmpty();
+        assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
+                .isEqualTo(1440);
     }
 
     @Test
@@ -356,7 +412,7 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")

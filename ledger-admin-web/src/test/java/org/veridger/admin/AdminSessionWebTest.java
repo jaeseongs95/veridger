@@ -26,8 +26,10 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
+import org.veridger.admin.session.SessionSignIn;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -37,6 +39,7 @@ import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.database.repository.PasskeyRepository;
@@ -458,8 +461,8 @@ class AdminSessionWebTest {
         SignedInState passkeySession = signInWithPasskey(CHROME_WIN);
         String passkeyFamily = (String) passkeySession.browser().session()
                 .getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
-        IssuedSession tokenFamily = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN",
-                null);
+        IssuedSession tokenFamily = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
+                new SignInBinding("TOKEN", null), null);
         Browser tokenBrowser = Browser.signedIn(mvc);
         tokenBrowser.session().setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, tokenFamily.familyId());
 
@@ -539,6 +542,94 @@ class AdminSessionWebTest {
         older.browser().perform(withUa(older.browser().get("/sessions"), FIREFOX_LINUX))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    @Test
+    @DisplayName("I0227-02: a sign-in restored from LEDGER_ADMIN_AUTH never lands under the id of the server session the request carries: that session loses the attributes it held before and gets a new id, and the sign-in and its session family are under the new id")
+    void restoreReplacesTheCarriedServerSession() throws Exception {
+        SignedInState signedIn = signInWithPasskey(CHROME_WIN);
+        MockHttpSession carried = new MockHttpSession();
+        carried.setAttribute("carried", "before the sign-in");
+        String carriedId = carried.getId();
+
+        MvcResult restored = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/issues").session(carried).header("User-Agent", CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().isOk()).andReturn();
+
+        jakarta.servlet.http.HttpSession after = restored.getRequest().getSession(false);
+        assertThat(after).isNotNull();
+        assertThat(after.getId()).as("the restore issues a new session id").isNotEqualTo(carriedId);
+        assertThat(after.getAttribute("carried")).as("nothing from before the sign-in is kept").isNull();
+        assertThat(after.getAttribute(AdminSessionCookies.FAMILY_ID_ATTR)).isNotNull();
+        assertThat(after.getAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository
+                .SPRING_SECURITY_CONTEXT_KEY)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("I0228-03: sessions that a lower lifetime ended stay ended when the lifetime is raised again: the caller that lowered it (ended in that response) and another browser signed in 20 minutes ago are ended for good; after a new session raises the lifetime to 1 day, the other browser's server session is sent to /login, neither cookie restores a session, and both families have ended")
+    void sessionsEndedByALowerLifetimeStayEndedWhenItIsRaised() throws Exception {
+        SignedInState caller = signInWithPasskey(CHROME_WIN);
+        SignedInState other = signInWithPasskey(FIREFOX_LINUX);
+        String callerFamily = (String) caller.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String otherFamily = (String) other.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        clock.advance(Duration.ofMinutes(20));
+
+        caller.browser().perform(withUa(caller.browser().form("/sessions/policy",
+                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrfOf(caller.browser(), "/sessions", CHROME_WIN)),
+                CHROME_WIN).cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, caller.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")));
+
+        SignedInState raiser = signInWithPasskey(FIREFOX_LINUX);
+        raiser.browser().perform(withUa(raiser.browser().form("/sessions/policy",
+                Form.of("ttlValue", "1", "ttlUnit", "days"), csrfOf(raiser.browser(), "/sessions", FIREFOX_LINUX)),
+                FIREFOX_LINUX)).andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")));
+        assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(1440);
+
+        other.browser().perform(withUa(other.browser().get("/sessions"), FIREFOX_LINUX))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser otherCookie = new Browser(mvc);
+        otherCookie.perform(withUa(otherCookie.get("/sessions"), FIREFOX_LINUX)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, other.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser callerCopy = new Browser(mvc);
+        callerCopy.perform(withUa(callerCopy.get("/sessions"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, caller.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        assertThat(sessionService.hasEnded(callerFamily)).isTrue();
+        assertThat(sessionService.hasEnded(otherFamily)).isTrue();
+        raiser.browser().perform(withUa(raiser.browser().get("/sessions"), FIREFOX_LINUX)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("I0230-02: with the passkey sign-in (the default) a token family bound to the configured admin token and an OpenID Connect family restore nothing from their cookies (sent to /login) and are revoked as SIGN_IN_CHANGED, while the cookie of a passkey sign-in restores")
+    void familiesOfAnotherSignInDoNotRestoreUnderThePasskeySignIn() throws Exception {
+        String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
+        IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
+                        sessionService.credentialSalt()), client);
+        IssuedSession oidc = sessionService.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
+                client);
+        for (IssuedSession refused : List.of(token, oidc)) {
+            Browser browser = new Browser(mvc);
+            browser.perform(withUa(browser.get("/sessions"), CHROME_WIN)
+                    .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, refused.rawToken())))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+            assertThat(jdbc.sql("SELECT revocation_reason FROM admin_session_family WHERE family_id = :id")
+                    .param("id", refused.familyId()).query(String.class).single()).isEqualTo("SIGN_IN_CHANGED");
+        }
+
+        SignedInState passkey = signInWithPasskey(CHROME_WIN);
+        Browser restarted = new Browser(mvc);
+        restarted.perform(withUa(restarted.get("/sessions"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, passkey.authToken()))).andExpect(status().isOk());
     }
 
     /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */

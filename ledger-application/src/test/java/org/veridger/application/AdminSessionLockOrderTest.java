@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.AdminSessionService;
+import org.veridger.application.admin.AdminSessionService.SignInBinding;
+import org.veridger.application.admin.PasskeyService;
+import org.veridger.application.admin.PasskeyService.NewPasskey;
+import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LegacyPasskeys;
+import org.veridger.application.support.Parallel;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestClock;
+import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testing.database.LockWaits;
+
+/**
+ * ASB-LOCK-01 .. ASB-LOCK-04: the order of the locks of the owner's operations on the admin sessions. Every one of them takes
+ * the row of the counter {@code OWNER_AUDIT} first (its audit row), then the policy row and the session family rows, as the
+ * owner's operations on the passkeys do, so two of them never hold rows the other one waits for. The meetings are made
+ * deterministic by the lock of the database (a second connection holds the counter or a row, the operation under test is
+ * waited for in {@code pg_stat_activity}, the rows it holds are read from a third connection with SKIP LOCKED), not by the
+ * clock. No test retries a deadlock.
+ */
+@LedgerServiceTest
+class AdminSessionLockOrderTest {
+
+    private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
+    private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
+    private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
+    private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
+    private static final String CLIENT = "Chrome / Windows";
+    private static final String USER = "dXNlci1oYW5kbGU";
+
+    @AfterEach
+    void resetPolicyAndSessions(Scenario s) {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        sessions.revokeAll(OWNER);
+        sessions.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
+    }
+
+    private static NewPasskey passkey(String label) {
+        String id = UUID.randomUUID().toString().replace("-", "");
+        return new NewPasskey(id, USER, b64("cose-key-" + id), 0, 1, 0, 0, "internal", b64("attestation-" + id), label);
+    }
+
+    private static String b64(String text) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The reset of the passkeys and then {@code count} live ones (as an installation from before the one-passkey rule). */
+    private static List<String> livePasskeys(Scenario s, int count) {
+        s.bean(PasskeyService.class).issueCode(CLI, true);
+        List<NewPasskey> made = IntStream.range(0, count).mapToObj(i -> passkey("key" + i)).toList();
+        made.forEach(key -> LegacyPasskeys.insert(s, key));
+        return made.stream().map(NewPasskey::credentialId).toList();
+    }
+
+    /** Live families of {@code signIn} created 20 minutes ago (under the 1-day policy), so a 15-minute limit ends them. */
+    private static List<String> familiesCreated20MinutesAgo(Scenario s, SignInBinding signIn, int count) {
+        TestClock clock = s.bean(TestClock.class);
+        Instant now = clock.instant();
+        clock.set(now.minus(Duration.ofMinutes(20)));
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            ids.add(s.bean(AdminSessionService.class).createSession(OWNER, "owner", signIn, CLIENT).familyId());
+        }
+        clock.set(now);
+        return ids;
+    }
+
+    private static List<String> audit(Scenario s, String operation) {
+        return s.ctx().jdbc().sql("SELECT COALESCE(detail, '') FROM owner_audit WHERE operation = :operation ORDER BY id")
+                .param("operation", operation).query(String.class).list();
+    }
+
+    /**
+     * Starts {@code operation} while a second connection holds the row of the counter {@code OWNER_AUDIT}, waits until the
+     * operation waits for it, and returns what it holds at that moment: the given family rows and the policy row ({@code "policy"})
+     * that a third connection cannot lock (SKIP LOCKED skips every locked row). The operation ends after the counter is let go.
+     */
+    private static List<String> heldWhileWaitingForTheAuditCounter(Scenario s, List<String> families, Runnable operation)
+            throws Exception {
+        HeldTransaction<Integer> counter = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
+        int holder = counter.awaitHeld();
+        Future<?> running = Parallel.start(() -> {
+            operation.run();
+            return null;
+        });
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        List<String> held = s.ctx().tx(() -> {
+            List<String> free = s.ctx().jdbc()
+                    .sql("SELECT family_id FROM admin_session_family WHERE family_id IN (:ids) FOR UPDATE SKIP LOCKED")
+                    .param("ids", families).query(String.class).list();
+            List<String> locked = new ArrayList<>(families.stream().filter(id -> !free.contains(id)).toList());
+            if (s.ctx().jdbc().sql("SELECT id FROM admin_session_policy WHERE id = 1 FOR UPDATE SKIP LOCKED")
+                    .query(Integer.class).list().isEmpty()) {
+                locked.add("policy");
+            }
+            return locked;
+        });
+        counter.release();
+        running.get(60, TimeUnit.SECONDS);
+        return held;
+    }
+
+    @Test
+    @DisplayName("ASB-LOCK-01: the audit counter is the first lock of every owner operation on the admin sessions: lowering the lifetime, revoking all, revoking one, closing a passkey and the passkey reset hold no session family row and not the policy row while they wait for it")
+    void auditCounterFirst_ownerSessionOperationsHoldNoFamilyWhileWaitingForTheCounter(Scenario s) throws Exception {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        PasskeyService passkeys = s.bean(PasskeyService.class);
+
+        List<String> lowered = familiesCreated20MinutesAgo(s, PASSKEY, 3);
+        assertThat(heldWhileWaitingForTheAuditCounter(s, lowered, () -> sessions.updatePolicy(15, "minutes", OWNER)))
+                .as("a lowering of the lifetime that waits for the audit counter holds nothing").isEmpty();
+        assertThat(lowered).allSatisfy(id -> assertThat(sessions.hasEnded(id)).isTrue());
+        sessions.updatePolicy(1, "days", OWNER);
+
+        List<String> all = familiesCreated20MinutesAgo(s, PASSKEY, 3);
+        assertThat(heldWhileWaitingForTheAuditCounter(s, all, () -> sessions.revokeAll(OWNER)))
+                .as("a revocation of every session that waits for the audit counter holds nothing").isEmpty();
+        assertThat(all).allSatisfy(id -> assertThat(sessions.hasEnded(id)).isTrue());
+
+        List<String> one = familiesCreated20MinutesAgo(s, PASSKEY, 1);
+        assertThat(heldWhileWaitingForTheAuditCounter(s, one, () -> sessions.revokeFamily(one.getFirst(), OWNER)))
+                .as("a revocation of one session that waits for the audit counter holds nothing").isEmpty();
+        assertThat(sessions.hasEnded(one.getFirst())).isTrue();
+
+        List<String> keys = livePasskeys(s, 2);
+        List<String> closed = familiesCreated20MinutesAgo(s, PASSKEY, 3);
+        assertThat(heldWhileWaitingForTheAuditCounter(s, closed, () -> passkeys.revoke(keys.getFirst(), null, OWNER)))
+                .as("closing a passkey that waits for the audit counter holds nothing").isEmpty();
+        assertThat(closed).allSatisfy(id -> assertThat(sessions.hasEnded(id)).isTrue());
+
+        List<String> reset = familiesCreated20MinutesAgo(s, PASSKEY, 3);
+        assertThat(heldWhileWaitingForTheAuditCounter(s, reset, () -> passkeys.issueCode(CLI, true)))
+                .as("the passkey reset that waits for the audit counter holds nothing").isEmpty();
+        assertThat(reset).allSatisfy(id -> assertThat(sessions.hasEnded(id)).isTrue());
+    }
+
+    /**
+     * Runs {@code first} and then {@code second} while a second connection holds the audit counter, so that both wait for it in
+     * this order (the first one is waited for before the second one starts), lets the counter go, and returns the failure of
+     * each (null when it ended normally).
+     */
+    private static List<Throwable> queuedOnTheAuditCounter(Scenario s, Runnable first, Runnable second) throws Exception {
+        HeldTransaction<Integer> counter = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
+        int holder = counter.awaitHeld();
+        Future<?> one = Parallel.start(() -> {
+            first.run();
+            return null;
+        });
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        Future<?> two = Parallel.start(() -> {
+            second.run();
+            return null;
+        });
+        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10)).until(() -> lockWaits(s) >= 2);
+        counter.release();
+        List<Throwable> ended = new ArrayList<>();
+        for (Future<?> call : List.of(one, two)) {
+            try {
+                call.get(60, TimeUnit.SECONDS);
+                ended.add(null);
+            } catch (ExecutionException failure) {
+                ended.add(failure.getCause());
+            }
+        }
+        return ended;
+    }
+
+    /** How many statements of this database wait for a lock (the second operation waits behind the first one). */
+    private static long lockWaits(Scenario s) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
+                + "AND wait_event_type = 'Lock'").query(Long.class).single();
+    }
+
+    @Test
+    @DisplayName("ASB-LOCK-02: closing a passkey queued on the audit counter before a lowering of the lifetime, or before a revocation of every session, never deadlocks: both end, the passkey families are revoked as PASSKEY_CHANGED, the other families are capped or revoked, and each operation writes its one audit row (the revocation counts what it revoked)")
+    void auditCounterFirst_passkeyCloseAndSessionOperationsNeverDeadlock(Scenario s) throws Exception {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        PasskeyService passkeys = s.bean(PasskeyService.class);
+
+        List<String> keys = livePasskeys(s, 3);
+        List<String> passkeyFamilies = familiesCreated20MinutesAgo(s, PASSKEY, 3);
+        List<String> tokenFamilies = familiesCreated20MinutesAgo(s, TOKEN, 1);
+        int policyRows = audit(s, "SESSION_POLICY_SET").size();
+        assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(0), null, OWNER),
+                () -> sessions.updatePolicy(15, "minutes", OWNER))).containsExactly(null, null);
+        assertThat(passkeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
+                .revocationReason()).isEqualTo("PASSKEY_CHANGED"));
+        assertThat(sessions.hasEnded(tokenFamilies.getFirst())).as("the lowering ended the token family").isTrue();
+        assertThat(repository.findFamily(tokenFamilies.getFirst()).orElseThrow().revokedAt()).isNull();
+        assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
+        sessions.updatePolicy(1, "days", OWNER);
+
+        List<String> morePasskeyFamilies = familiesCreated20MinutesAgo(s, PASSKEY, 3);
+        List<String> moreTokenFamilies = familiesCreated20MinutesAgo(s, TOKEN, 2);
+        assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(1), null, OWNER),
+                () -> sessions.revokeAll(OWNER))).containsExactly(null, null);
+        assertThat(morePasskeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
+                .revocationReason()).isEqualTo("PASSKEY_CHANGED"));
+        assertThat(moreTokenFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
+                .revocationReason()).isEqualTo("REVOKED_ALL"));
+        assertThat(audit(s, "SESSION_REVOKED_ALL")).last().as("the revocation counts the families it revoked")
+                .isEqualTo("revoked=2");
+    }
+
+    @Test
+    @DisplayName("ASB-LOCK-03: a revocation of one session whose family another path revokes while it waits for the family row is refused with CONFLICT CONCURRENT_MODIFICATION and writes no audit row; the family keeps the other revocation")
+    void auditCounterFirst_aSessionRevokedElsewhereIsNotAuditedAsRevokedByTheOwner(Scenario s) throws Exception {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        String family = familiesCreated20MinutesAgo(s, PASSKEY, 1).getFirst();
+        int revokedRows = audit(s, "SESSION_REVOKED").size();
+
+        HeldTransaction<Void> logout = HeldTransaction.start(s.ctx(), () -> {
+            sessions.revokeOnLogout(family, null);
+            return null;
+        });
+        int holder = logout.awaitHeld();
+        Future<?> revoke = Parallel.start(() -> {
+            sessions.revokeFamily(family, OWNER);
+            return null;
+        });
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        logout.release();
+        assertThatThrownBy(() -> revoke.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class).cause()
+                .isInstanceOfSatisfying(ConflictException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+        assertThat(audit(s, "SESSION_REVOKED")).hasSize(revokedRows);
+        assertThat(repository.findFamily(family).orElseThrow().revocationReason()).isEqualTo("LOGOUT");
+
+        sessions.revokeFamily(family, OWNER);
+        assertThat(audit(s, "SESSION_REVOKED")).as("a family that is already revoked is left as it is, unaudited")
+                .hasSize(revokedRows);
+    }
+
+    @Test
+    @DisplayName("ASB-LOCK-04: a change of the lifetime is written only while the policy still holds the limit it read: a write of the policy row that commits while the change waits for it refuses the change with CONFLICT CONCURRENT_MODIFICATION, and no audit row is left")
+    void auditCounterFirst_aPolicyWrittenElsewhereRefusesTheChange(Scenario s) throws Exception {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        int policyRows = audit(s, "SESSION_POLICY_SET").size();
+
+        HeldTransaction<Void> elsewhere = HeldTransaction.start(s.ctx(), () -> {
+            repository.updatePolicy(60, "cli:owner", s.bean(TestClock.class).instant());
+            return null;
+        });
+        int holder = elsewhere.awaitHeld();
+        Future<?> change = Parallel.start(() -> sessions.updatePolicy(15, "minutes", OWNER));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        elsewhere.release();
+        assertThatThrownBy(() -> change.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class).cause()
+                .isInstanceOfSatisfying(ConflictException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+        assertThat(sessions.currentPolicy().ttlMinutes()).isEqualTo(60);
+        assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows);
+    }
+}

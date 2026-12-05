@@ -4,6 +4,7 @@ package org.veridger.application.attachment;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -15,9 +16,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
- * The attachment screens of the console: the health of the attachments with the place of the new files and the size of the
- * manifest, the choice of the place and of the size, the detail of one attachment, and the download of one file. The places, the
- * policy and the check exist only when the attachments are configured; without them the screens say so and nothing changes. The
+ * The attachment screens of the console: the settings page with the place of the new files and the size of the manifest, the
+ * choice of the place and of the size, the detail of one attachment, and the download of one file. The places and the policy exist
+ * only when the attachments are configured; without them the screens say so and nothing changes. The settings page reads no
+ * attachment file: the check of the stored files is the command {@code attachments-check} of the server. The
  * download is not a transaction: the file is streamed, decrypted, to what the console gives it ({@link Delivery}), and the
  * database is read in short reads before it. Nothing it returns holds a storage key or a path.
  */
@@ -37,33 +39,37 @@ public class AttachmentConsole {
     }
 
     private final AttachmentPanels panels;
-    private final AttachmentHealth health;
     private final ObjectProvider<AttachmentLocations> locations;
     private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
     private final PageSessions pageSessions;
 
-    public AttachmentConsole(AttachmentPanels panels, AttachmentHealth health,
-            ObjectProvider<AttachmentLocations> locations, ObjectProvider<AttachmentUploadPolicy> uploadPolicy,
-            PageSessions pageSessions) {
+    public AttachmentConsole(AttachmentPanels panels, ObjectProvider<AttachmentLocations> locations,
+            ObjectProvider<AttachmentUploadPolicy> uploadPolicy, PageSessions pageSessions) {
         this.panels = panels;
-        this.health = health;
         this.locations = locations;
         this.uploadPolicy = uploadPolicy;
         this.pageSessions = pageSessions;
     }
 
-    /** The health of the attachments: the read-only result of the attachment check (nothing is moved), the places and the policy. */
-    public PageModel health() {
+    /**
+     * The settings page: the place of the new files, the places that may be chosen (the place in use first, then the prepared
+     * directories and the places made on the page, each once, as text), the folder a new place is made in (with its separator, as
+     * the page puts it before the name), and the size limit of the manifest. {@code configured} is false when the installation has
+     * neither (no attachments). No attachment file is read.
+     */
+    public PageModel settings() {
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("health", health.health());
         AttachmentLocations storage = locations.getIfAvailable();
-        if (storage != null) {
-            model.put("storagePath", storage.activePath());
-            model.put("storagePaths", Stream.concat(storage.availablePaths().stream(),
-                    storage.createdPaths().stream()).distinct().toList());
-            model.put("locationsFolder", storage.locationsFolder());
-        }
         AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
+        model.put("configured", storage != null || policy != null);
+        if (storage != null) {
+            String active = storage.activePath();
+            model.put("storagePath", active);
+            model.put("storagePaths", Stream.concat(Stream.of(active), Stream.concat(storage.availablePaths().stream(),
+                    storage.createdPaths().stream()).map(Path::toString)).distinct().toList());
+            Path folder = storage.locationsFolder();
+            model.put("locationsPrefix", folder.toString() + folder.getFileSystem().getSeparator());
+        }
         if (policy != null) {
             model.put("manifestLimit", policy.manifestLimitKiB());
             model.put("minManifestLimit", AttachmentUploadPolicy.MIN_MANIFEST_KIB);

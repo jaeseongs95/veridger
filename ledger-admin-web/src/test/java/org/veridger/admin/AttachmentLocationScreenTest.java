@@ -13,7 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +36,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.StreamUtils;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -48,6 +52,15 @@ class AttachmentLocationScreenTest {
     private static final Path ALTERNATE = BASE.resolve("alternate");
     private static final Path KEY_DIRECTORY = BASE.resolve("keys");
     private static final String KEY_ID = newKey();
+    private static final String NEW_UNAVAILABLE_EN = "The server cannot make a location of this name: a link, a file or a folder "
+            + "it cannot read is in its place. Choose another name, or ask the server administrator to check the attachment "
+            + "directory.";
+    private static final String NEW_UNAVAILABLE_KO = "서버가 이 이름으로 위치를 만들 수 없습니다. 그 자리에 링크나 파일, 또는 읽을 수 "
+            + "없는 폴더가 있습니다. 다른 이름을 입력하거나 서버 관리자에게 첨부 디렉터리 점검을 요청하세요.";
+    private static final String SELECT_UNAVAILABLE_EN = "The server cannot use this location. Check that its folder exists and "
+            + "that the service account can write to it.";
+    private static final String SELECT_UNAVAILABLE_KO = "서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 "
+            + "있는지 확인하세요.";
 
     @DynamicPropertySource
     static void attachments(DynamicPropertyRegistry registry) {
@@ -171,15 +184,14 @@ class AttachmentLocationScreenTest {
             assertThat(browser.perform(browser.get("/attachments/{id}/download", recent)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
             String listed = page(browser, "en");
-            assertThat(listed).contains("id=\"attachments-counts\"").doesNotContain("id=\"attachments-failed\"")
-                    .contains("value=\"" + place + "\"");
+            assertThat(listed).contains("value=\"" + place + "\"");
         } finally {
             useInstallationDirectory(browser, csrf);
         }
     }
 
     @Test
-    @DisplayName("I0101-31: a place that is chosen and not made yet does not break the check of the page (it runs in a process that may not write there), and the place can be chosen again from the list")
+    @DisplayName("I0101-31: a place that is chosen and not made yet does not break the page (which reads no attachment file), the page makes no folder for it, and the place can be chosen again from the list")
     void i0101_31_pendingPlaceAndTheList() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
@@ -188,7 +200,7 @@ class AttachmentLocationScreenTest {
             createPlace(browser, csrf, "pending-31");
 
             String html = page(browser, "en");
-            assertThat(html).contains("id=\"attachments-counts\"").doesNotContain("id=\"attachments-failed\"");
+            assertThat(html).contains("value=\"" + place + "\"");
             assertThat(place).doesNotExist();
 
             useInstallationDirectory(browser, csrf);
@@ -246,13 +258,57 @@ class AttachmentLocationScreenTest {
 
             createPlace(browser, csrf, "link-34");
 
-            assertThat(page(browser, "en")).contains("The server cannot use this directory");
+            assertThat(page(browser, "en")).contains(NEW_UNAVAILABLE_EN)
+                    .doesNotContain("this directory", "Check that its folder exists");
+            createPlace(browser, csrf, "link-34");
+            assertThat(page(browser, "ko")).contains(NEW_UNAVAILABLE_KO).doesNotContain("이 경로", "폴더가 있는지");
             assertThat(locations.active()).isNull();
             try (var entries = Files.list(outside)) {
                 assertThat(entries).isEmpty();
             }
         } finally {
             Files.deleteIfExists(linkPath);
+        }
+    }
+
+    @Test
+    @DisplayName("ATD-11: a place the server cannot use is refused with the sentence of the form that sent it, in English and in "
+            + "Korean: the form of a new place asks for another name and not to check that a folder exists (the server makes that "
+            + "folder), the select of the prepared places asks to check the folder and the account; each alert is in the block of "
+            + "its form and nothing is recorded")
+    void atd11_unavailableReadsByItsForm() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Path file = Files.createDirectories(DIRECTORY.resolve("locations")).resolve("file-11");
+        Files.writeString(file, "not a folder");
+        try {
+            Browser browser = Browser.signedIn(mvc);
+            String csrf = browser.csrfOf("/attachments");
+
+            createPlace(browser, csrf, "file-11");
+            assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-new-message", NEW_UNAVAILABLE_EN))
+                    .doesNotContain(SELECT_UNAVAILABLE_EN, "Check that its folder exists",
+                            "id=\"attachment-storage-select-message\"");
+            createPlace(browser, csrf, "file-11");
+            assertThat(page(browser, "ko").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-new-message", NEW_UNAVAILABLE_KO))
+                    .doesNotContain(SELECT_UNAVAILABLE_KO, "폴더가 있는지");
+
+            // the select offers the places made on this page again; one that cannot be used is refused there with its sentence
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-select-message", SELECT_UNAVAILABLE_EN))
+                    .doesNotContain(NEW_UNAVAILABLE_EN, "id=\"attachment-storage-new-message\"");
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(page(browser, "ko").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-select-message", SELECT_UNAVAILABLE_KO))
+                    .doesNotContain(NEW_UNAVAILABLE_KO);
+            assertThat(locations.active()).isNull();
+            assertThat(file).hasContent("not a folder");
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 
@@ -275,5 +331,151 @@ class AttachmentLocationScreenTest {
                 "maxlength=\"63\"", "pattern=\"[a-z0-9][a-z0-9_\\-]{0,62}\"", "New location name",
                 DIRECTORY.resolve("locations").toString());
         assertThat(page(browser, "ko")).contains("새 저장 위치 이름", "만들고 사용");
+    }
+
+    @Test
+    @DisplayName("ATD-06: with another prepared place the storage card offers a select of the allowed places (the place in use first, "
+            + "marked and chosen) with a secondary button and no free text; choosing the place in use is a status in the storage "
+            + "card, choosing a place that is not allowed is an alert tied to the select")
+    void atd06_selectOfThePreparedPlaces() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        String english = page(browser, "en").replaceAll("\\s+", " ");
+
+        assertThat(english).contains("<select id=\"attachment-storage-path\" name=\"directory\" required",
+                "<option value=\"" + DIRECTORY + "\" selected=\"selected\">In use: " + DIRECTORY + "</option>",
+                "<option value=\"" + ALTERNATE + "\">" + ALTERNATE + "</option>",
+                "class=\"secondary\">Use this location<", "aria-describedby=\"attachment-storage-help\"")
+                .doesNotContain("<datalist", "id=\"attachment-storage-no-other\"", "type=\"text\" required maxlength=\"1000\"");
+        assertThat(english.indexOf("In use: " + DIRECTORY)).isLessThan(english.indexOf(">" + ALTERNATE + "<"));
+        assertThat(page(browser, "ko")).contains(">사용 중: " + DIRECTORY + "</option>", "이 위치 사용", "준비된 위치로 바꾸기");
+
+        useInstallationDirectory(browser, csrf);
+        String unchanged = page(browser, "en").replaceAll("\\s+", " ");
+        assertThat(unchanged).contains(
+                "id=\"attachment-storage-select-message\" class=\"alert alert-success\" role=\"status\"",
+                "This location is already in use.").doesNotContain("aria-invalid", "id=\"attachment-storage-new-message\"");
+        assertUniqueIds(unchanged);
+        useInstallationDirectory(browser, csrf);
+        assertThat(page(browser, "ko")).contains("이미 사용 중인 저장 위치입니다.").doesNotContain("저장 경로");
+
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+                .andExpect(status().is3xxRedirection());
+        String refused = page(browser, "en").replaceAll("\\s+", " ");
+        assertThat(refused).contains("id=\"attachment-storage-select-message\" class=\"alert alert-warning\" role=\"alert\"",
+                "Choose one of the prepared locations.", "aria-invalid=\"true\"")
+                .doesNotContain("id=\"attachment-storage-new-message\"");
+        assertUniqueIds(refused);
+        String select = tag(refused, "select", "attachment-storage-path");
+        assertThat(select).contains("aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-select-message attachment-storage-help\"");
+        assertThat(describedBy(refused, select)).as("the select is described by its own alert, which is on the page")
+                .first().isEqualTo("attachment-storage-select-message");
+        assertThat(tag(refused, "input", "attachment-storage-name")).as("the form that was not sent is not marked")
+                .doesNotContain("aria-invalid", "-message");
+        assertThat(refused.indexOf("id=\"attachment-storage-select-message\"")).as("in the block of the prepared places")
+                .isGreaterThan(refused.indexOf("id=\"attachment-storage-select-heading\""))
+                .isLessThan(refused.indexOf("id=\"attachment-storage-path\""));
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(page(browser, "ko")).contains("준비된 위치 중에서 선택하세요.").doesNotContain("저장 경로");
+        assertThat(locations.active()).isNull();
+    }
+
+    @Test
+    @DisplayName("ATD-10: with another prepared place, a refused name marks only the name input and ties only it to the alert, "
+            + "which is in the block of the new place; a saved place is a status in the block of the form that sent it; the select "
+            + "is never marked; each form has an alert of its own id, and no id of the page or of the template is used twice")
+    void atd10_refusalMarksOnlyItsForm() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+                .andExpect(status().is3xxRedirection());
+        String refused = page(browser, "en").replaceAll("\\s+", " ");
+
+        String name = tag(refused, "input", "attachment-storage-name");
+        assertThat(name).contains("value=\"Bad Name\"", "aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-new-message attachment-storage-prefix");
+        assertThat(describedBy(refused, name)).as("the name input is described by its own alert, which is on the page")
+                .first().isEqualTo("attachment-storage-new-message");
+        assertThat(tag(refused, "select", "attachment-storage-path")).as("the form that was not sent is not marked")
+                .doesNotContain("aria-invalid", "-message")
+                .contains("aria-describedby=\"attachment-storage-help\"");
+        assertThat(refused).doesNotContain("id=\"attachment-storage-select-message\"");
+        assertUniqueIds(refused);
+        int message = refused.indexOf("id=\"attachment-storage-new-message\" class=\"alert alert-warning\" role=\"alert\"");
+        assertThat(message).as("in the block of the new place")
+                .isGreaterThan(refused.indexOf("id=\"attachment-storage-new-heading\""))
+                .isLessThan(refused.indexOf("id=\"attachment-storage-name\""));
+
+        try {
+            createPlace(browser, csrf, "saved-10");
+            String created = page(browser, "en").replaceAll("\\s+", " ");
+            assertThat(created.indexOf("id=\"attachment-storage-new-message\" class=\"alert alert-success\" role=\"status\""))
+                    .as("the status of the new place is in its block")
+                    .isGreaterThan(created.indexOf("id=\"attachment-storage-new-heading\""));
+            assertThat(created).doesNotContain("aria-invalid", "id=\"attachment-storage-select-message\"");
+            assertUniqueIds(created);
+        } finally {
+            useInstallationDirectory(browser, csrf);
+        }
+        String selected = page(browser, "en").replaceAll("\\s+", " ");
+        assertThat(selected.indexOf("id=\"attachment-storage-select-message\" class=\"alert alert-success\" role=\"status\""))
+                .as("the status of the select is in its block")
+                .isGreaterThan(selected.indexOf("id=\"attachment-storage-select-heading\""))
+                .isLessThan(selected.indexOf("id=\"attachment-storage-new-heading\""));
+        assertThat(selected).doesNotContain("id=\"attachment-storage-new-message\"");
+        assertUniqueIds(selected);
+
+        assertThat(ids(template("attachments.html"))).as("every literal id of the template, whatever its condition, is "
+                + "written once, so that no change of a condition can make two elements share one")
+                .doesNotHaveDuplicates()
+                .contains("attachment-storage-select-message", "attachment-storage-new-message");
+    }
+
+    /** A refusal of a storage form as the page shows it, whitespace collapsed. */
+    private static String alert(String id, String sentence) {
+        return "id=\"" + id + "\" class=\"alert alert-warning\" role=\"alert\">" + sentence + "</p>";
+    }
+
+    /** The values of the id attributes of a page or a template, in order. */
+    private static List<String> ids(String html) {
+        return Pattern.compile("\\sid=\"([^\"]+)\"").matcher(html).results().map(found -> found.group(1)).toList();
+    }
+
+    /** No two elements of the page share an id. */
+    private static void assertUniqueIds(String page) {
+        assertThat(ids(page)).as("the ids of the page").doesNotHaveDuplicates();
+    }
+
+    /** The ids that the aria-describedby of this tag names, each of which has to be the id of one element of the page. */
+    private static List<String> describedBy(String page, String tag) {
+        Matcher found = Pattern.compile("aria-describedby=\"([^\"]+)\"").matcher(tag);
+        assertThat(found.find()).as("aria-describedby of %s", tag).isTrue();
+        List<String> names = List.of(found.group(1).split(" "));
+        List<String> ids = ids(page);
+        assertThat(names).allSatisfy(name -> assertThat(ids).as("an element with the id %s", name).containsOnlyOnce(name));
+        return names;
+    }
+
+    /** The source of a template of the admin web, as it is packaged. */
+    private static String template(String name) {
+        try (var in = AttachmentLocationScreenTest.class.getResourceAsStream("/templates/" + name)) {
+            assertThat(in).as("the template %s", name).isNotNull();
+            return StreamUtils.copyToString(in, StandardCharsets.UTF_8);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    /** The opening tag of the element with this name and id. */
+    private static String tag(String page, String element, String id) {
+        int start = page.indexOf("<" + element + " id=\"" + id + "\"");
+        assertThat(start).as("the %s %s", element, id).isNotNegative();
+        return page.substring(start, page.indexOf('>', start) + 1);
     }
 }

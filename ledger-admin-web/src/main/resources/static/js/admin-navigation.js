@@ -8,7 +8,7 @@
   const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes"];
   const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
-  const detailPrefixes = ["issues/", "milestones/"].map((path) => new URL(path, base).pathname);
+  const detailPrefixes = ["issues/", "milestones/", "deliverables/"].map((path) => new URL(path, base).pathname);
   let displayed = new URL(window.location.href);
   let nextEntry = 0;
   let currentEntry = nextEntry;

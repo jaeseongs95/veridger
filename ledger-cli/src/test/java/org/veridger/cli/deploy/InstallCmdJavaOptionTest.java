@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -129,7 +130,7 @@ class InstallCmdJavaOptionTest {
         ProcessBuilder builder = new ProcessBuilder(
                 Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c", launcher.toString())
                 .redirectErrorStream(true);
-        builder.environment().putAll(environment);
+        ChildEnvironment.putAll(builder.environment(), environment);
         // a run of a piece of the installer reaches no Scheduled Task of this machine either
         InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
         Process process = builder.start();

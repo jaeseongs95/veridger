@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{deliverable.title(${detail.deliverable().id()})})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('deliverables')}"></th:block>
+<main id="main" class="deliverable-page"
+      th:with="d=${detail.deliverable()}, targetHref=${detail.projectId() != null ? @links.historyItemHref(detail.target(), detail.targetId()) : null}">
+  <nav class="breadcrumb" th:attr="aria-label=#{deliverables.title}">
+    <a id="deliverable-back" th:href="${backHref}" th:text="#{deliverable.back}">Back to the list</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span class="code" th:text="|#${d.id()}|">#1</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{deliverable.title(${d.id()})}">Deliverable #1</h1>
+      <p class="deliverable-target">
+        <span class="badge" th:attr="title=${detail.target()}" th:text="${@labels.entity(detail.target())}">Issue</span>
+        <a th:if="${targetHref != null}" class="code" th:href="@{${targetHref}}" th:text="${detail.targetId()}">ID</a>
+        <span th:unless="${targetHref != null}" class="code" th:text="${detail.targetId()}">ID</span>
+        <span th:if="${detail.targetTitle() != null}" th:text="${detail.targetTitle()}">Title</span>
+        <span th:if="${detail.projectId() == null}" id="deliverable-target-missing" class="hint"
+              th:text="#{deliverable.targetMissing}">The target no longer exists.</span>
+      </p>
+      <dl class="facts deliverable-header-facts">
+        <th:block th:if="${detail.projectId() != null}">
+          <dt th:text="#{common.project}">Project</dt>
+          <dd><a th:href="@{/deliverables(project=${detail.projectId()})}"
+                 th:text="${projectName != null ? projectName : detail.projectId()}">Project</a></dd>
+        </th:block>
+        <dt th:text="#{deliverables.by}">Recorded by</dt>
+        <dd th:text="${@sessionNames.label(d.by(), d.at())}">author</dd>
+        <dt th:text="#{deliverables.recordedAt}">Recorded at</dt>
+        <dd class="num"><time th:replace="~{fragments :: time(${d.at()})}">t</time></dd>
+      </dl>
+    </div>
+    <div class="page-header-actions">
+      <a id="deliverable-open-target" th:if="${targetHref != null}" class="button secondary btn-sm" th:href="@{${targetHref}}"
+         th:text="#{deliverable.openTarget}">Open the target</a>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="deliverable-card-heading">
+    <h2 id="deliverable-card-heading" th:text="#{deliverable.record}">Record</h2>
+    <th:block th:replace="~{fragments :: deliverables(${deliverables})}"></th:block>
+  </section>
+
+  <section id="deliverable-attachment" class="card" aria-labelledby="deliverable-attachment-heading">
+    <h2 id="deliverable-attachment-heading" th:text="#{deliverable.attachment}">Attached files</h2>
+    <th:block th:if="${attachment != null}"><th:block th:replace="~{attachment-details}"></th:block></th:block>
+    <p th:if="${attachment == null}" class="hint" th:text="#{deliverables.attachment.missing}">No file archived on the server</p>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

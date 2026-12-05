@@ -22,11 +22,13 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * ATA-023, the installation without attachments ({@code ledger.attachments.directory} is not set): the beans of the attachments do
- * not exist, the history page still works and says that the content is not available, and the download is 404.
+ * ATA-023 and ATD-07, the installation without attachments ({@code ledger.attachments.directory} is not set): the beans of the
+ * attachments do not exist, the attachments page says so, the history page still works and says that the content is not available,
+ * and the download is 404.
  */
 @AdminTest
 class AttachmentsNotConfiguredTest {
@@ -47,15 +49,22 @@ class AttachmentsNotConfiguredTest {
     private ApplicationContext context;
 
     @Test
-    @DisplayName("ata023_healthPageNotConfigured: the attachment check page says that nothing is configured and shows no counts")
-    void ata023_healthPageNotConfigured() throws Exception {
+    @DisplayName("ATD-07: without attachments the page keeps its title and the link to the deliverables and shows one warning "
+            + "that names the setting and the installation guide; no summary, no settings card, no server note, no count")
+    void atd07_notConfigured() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
         String page = browser.perform(browser.get("/attachments")).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
 
-        assertThat(page).contains("id=\"attachments-not-configured\"").doesNotContain("id=\"attachments-counts\"")
-                .contains("attachments-check --purge-orphans empties the quarantine");
+        assertThat(page).contains("<h1>Attachments</h1>", "href=\"/deliverables\"",
+                "id=\"attachments-not-configured\" class=\"alert alert-warning\" role=\"status\"",
+                "ledger.attachments.directory is not set", "See the installation guide")
+                .doesNotContain("id=\"attachment-summary\"", "id=\"attachment-storage\"", "id=\"attachment-limit\"",
+                        "id=\"attachments-commands\"", "id=\"attachments-counts\"", "<form method=\"post\" action=\"/attachments");
+        String korean = browser.perform(browser.get("/attachments").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("<h1>첨부</h1>", "설정 방법은 설치 안내를 보세요.");
     }
 
     @Test
