@@ -48,7 +48,7 @@ import org.veridger.testing.database.LockWaits;
 @LedgerServiceTest
 class AdminSessionServiceTest {
 
-    private static final SignInBinding PASSKEY = SignInBinding.passkey();
+    private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
     private static final SignInBinding OIDC = new SignInBinding("OIDC", "0f".repeat(32));
     private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");

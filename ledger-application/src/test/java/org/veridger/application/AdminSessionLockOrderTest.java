@@ -49,7 +49,7 @@ class AdminSessionLockOrderTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
-    private static final SignInBinding PASSKEY = SignInBinding.passkey();
+    private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
     private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
     private static final String CLIENT = "Chrome / Windows";
     private static final String USER = "dXNlci1oYW5kbGU";

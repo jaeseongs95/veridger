@@ -95,7 +95,7 @@ public class AdminSessionService {
         }
 
         /** The binding of a passkey sign-in. */
-        public static SignInBinding passkey() {
+        public static SignInBinding ofPasskey() {
             return new SignInBinding(PASSKEY, null);
         }
 
