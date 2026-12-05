@@ -22,6 +22,7 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.ApiController;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionContextRepository;
@@ -30,6 +31,7 @@ import org.veridger.admin.session.AdminSessionFilter;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
+import org.veridger.admin.session.SessionSignIn;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -154,8 +156,11 @@ class ClientFingerprintTest {
         assertThat(logoutResp.getHeader(HttpHeaders.SET_COOKIE)).contains("LEDGER_ADMIN_AUTH=").contains("Max-Age=0");
 
         // Context repository with unavailable service saves nothing persistent
+        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), () -> {
+            throw new AssertionError("a passkey sign-in asks for no salt");
+        });
         AdminSessionContextRepository repo = new AdminSessionContextRepository(emptyProvider, new OwnerActorResolver(),
-                cookies);
+                cookies, signIn);
         MockHttpServletRequest req = new MockHttpServletRequest();
         MockHttpServletResponse res = new MockHttpServletResponse();
         repo.saveContext(new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
@@ -171,7 +176,7 @@ class ClientFingerprintTest {
         assertThat(new OwnerActorResolver().of(oidcAuth).value()).isEqualTo("oidc:https://idp.example#sub-42");
 
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
-        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies);
+        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);
         AtomicInteger chainCalls = new AtomicInteger();
         FilterChain chain = (r, s) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },

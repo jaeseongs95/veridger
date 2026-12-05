@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
@@ -56,6 +57,64 @@ class AdminSessionRepositoryTest {
     }
 
     @Test
+    @DisplayName("I0228-04: capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
+    void capExpiryOnlyLowers() {
+        String family = UUID.randomUUID().toString();
+        ctx.tx(() -> {
+            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
+            return null;
+        });
+        PolicyRow before = repo.readPolicy();
+
+        assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(900)))).isTrue();
+        assertThat(repo.findFamily(family).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(900));
+        assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(86400)))).isFalse();
+        assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(900)))).isFalse();
+        assertThat(repo.findFamily(family).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(900));
+        assertThat(ctx.tx(() -> repo.capExpiry(UUID.randomUUID().toString(), START))).isFalse();
+
+        try {
+            assertThat(ctx.tx(() -> repo.updatePolicyIf(before.ttlMinutes() + 1, 60, "passkey:owner", START))).isFalse();
+            assertThat(repo.readPolicy()).isEqualTo(before);
+            assertThat(ctx.tx(() -> repo.updatePolicyIf(before.ttlMinutes(), 60, "passkey:owner", START))).isTrue();
+            assertThat(repo.readPolicy().ttlMinutes()).isEqualTo(60);
+        } finally {
+            ctx.tx(() -> {
+                repo.updatePolicy(before.ttlMinutes(), before.updatedBy(), before.updatedAt());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
+    void credentialSaltIsSetOnce() {
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        String before = repo.readCredentialSalt().orElse(null);
+        try {
+            ctx.tx(() -> jdbc.sql("UPDATE admin_session_policy SET credential_salt = NULL WHERE id = 1").update());
+            assertThat(repo.readCredentialSalt()).isEmpty();
+            assertThat(ctx.tx(() -> repo.setCredentialSaltIfAbsent("aa".repeat(16)))).isTrue();
+            assertThat(repo.readCredentialSalt()).contains("aa".repeat(16));
+            assertThat(ctx.tx(() -> repo.setCredentialSaltIfAbsent("bb".repeat(16)))).as("a set salt is kept").isFalse();
+            assertThat(repo.readCredentialSalt()).contains("aa".repeat(16));
+        } finally {
+            ctx.tx(() -> jdbc.sql("UPDATE admin_session_policy SET credential_salt = :salt WHERE id = 1")
+                    .param("salt", before).update());
+        }
+        String family = UUID.randomUUID().toString();
+        String digest = "pbkdf2-sha256$600000$" + "aa".repeat(16) + "$" + "cd".repeat(32);
+        ctx.tx(() -> {
+            repo.insertFamily(new FamilyRow(family, "token:owner", "owner", "TOKEN", digest, "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), START, "self",
+                    "LOGOUT"));
+            return null;
+        });
+        assertThat(repo.findFamily(family).orElseThrow().credentialBinding()).isEqualTo(digest);
+    }
+
+    @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
         String fam1 = UUID.randomUUID().toString();
@@ -65,16 +124,18 @@ class AdminSessionRepositoryTest {
         String tokHash2 = Sha256.ofText("raw-token-2-" + fam2).hex();
 
         ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
                     clientHash, START, START, START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(tokHash1, fam1, START, null));
-            repo.insertFamily(new FamilyRow(fam2, "oidc:https://idp#sub", "owner", "OIDC", "Firefox / Linux",
+            repo.insertFamily(new FamilyRow(fam2, "oidc:https://idp#sub", "owner", "OIDC", "ab".repeat(32), "Firefox / Linux",
                     Sha256.ofText("Firefox / Linux").hex(), START, START.plusSeconds(10),
                     START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(tokHash2, fam2, START, null));
             return null;
         });
 
+        assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
+        assertThat(repo.findFamily(fam1).orElseThrow().credentialBinding()).isNull();
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(5)))).isTrue();
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
         assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
@@ -111,7 +172,7 @@ class AdminSessionRepositoryTest {
 
         ctx.tx(() -> {
             // Eligible: expired 1 second before cutoff
-            repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff.minusSeconds(1), null,
                     null, null));
             repo.insertToken(new TokenRow(Sha256.ofText("t-exp-1-" + oldExpired).hex(), oldExpired, pruneStart,
@@ -120,27 +181,27 @@ class AdminSessionRepositoryTest {
                     pruneStart.plusSeconds(5), null));
 
             // Eligible: revoked 1 second before cutoff
-            repo.insertFamily(new FamilyRow(oldRevoked, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(oldRevoked, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff.plusSeconds(100),
                     cutoff.minusSeconds(1), "passkey:owner", "REVOKED"));
             repo.insertToken(
                     new TokenRow(Sha256.ofText("t-rev-" + oldRevoked).hex(), oldRevoked, pruneStart, null));
 
             // Preserved: expired before cutoff, but revoked within retention (keeps recent reuse-detection history)
-            repo.insertFamily(new FamilyRow(oldExpiredRecentRevoke, "passkey:owner", "owner", "PASSKEY",
+            repo.insertFamily(new FamilyRow(oldExpiredRecentRevoke, "passkey:owner", "owner", "PASSKEY", null,
                     "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart,
                     cutoff.minusSeconds(100), cutoff.plusSeconds(1), "passkey:owner", "REUSE_DETECTED"));
             repo.insertToken(new TokenRow(Sha256.ofText("t-rrev-" + oldExpiredRecentRevoke).hex(),
                     oldExpiredRecentRevoke, pruneStart, null));
 
             // Preserved: expiresAt equals cutoff exactly (requires strictly < cutoff)
-            repo.insertFamily(new FamilyRow(exactCutoff, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(exactCutoff, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff, null, null, null));
             repo.insertToken(new TokenRow(Sha256.ofText("t-cut-" + exactCutoff).hex(), exactCutoff, pruneStart, null));
 
             // Preserved: live family created early with an old rotated token
-            repo.insertFamily(new FamilyRow(liveWithOldToken, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
-                    Sha256.ofText("Chrome / Windows").hex(), pruneStart.minusSeconds(1000), pruneStart,
+            repo.insertFamily(new FamilyRow(liveWithOldToken, "passkey:owner", "owner", "PASSKEY", null,
+                    "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), pruneStart.minusSeconds(1000), pruneStart,
                     cutoff.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(Sha256.ofText("t-live-old-" + liveWithOldToken).hex(), liveWithOldToken,
                     pruneStart.minusSeconds(1000), pruneStart.minusSeconds(500)));

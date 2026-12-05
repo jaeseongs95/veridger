@@ -3,17 +3,30 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.session.AdminSessionCookies;
+import org.veridger.admin.session.ClientFingerprint;
+import org.veridger.admin.session.SessionSignIn;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.application.admin.AdminSessionService;
+import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.application.admin.AdminSessionService.SignInBinding;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -37,6 +50,12 @@ class TokenSignInTest {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private AdminSessionService sessions;
+
+    private static final String UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 
     @Test
     @DisplayName("PSK-TOK-01: with sign-in=token the login page has the token form, no passkey button and no provider link")
@@ -130,5 +149,51 @@ class TokenSignInTest {
 
     private int count(String id) {
         return jdbc.sql("SELECT COUNT(*) FROM project WHERE id = :id").param("id", id).query(Integer.class).single();
+    }
+
+    @Test
+    @DisplayName("I0230-03: with sign-in=token the cookie of a token sign-in restores a session in a new browser and its family holds the slow digest of the token under the salt of the installation kept in the database, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
+    void i0230_aTokenFamilyRestoresOnlyUnderTheCurrentToken() throws Exception {
+        Browser owner = new Browser(mvc);
+        String signedIn = owner.perform(owner.form("/login", Form.of("username", "owner", "token", AdminTestSettings.TOKEN),
+                owner.csrfOf("/login")).header(HttpHeaders.USER_AGENT, UA)).andExpect(status().is3xxRedirection())
+                .andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=")).findFirst().orElseThrow();
+        String cookie = signedIn.substring(AdminSessionCookies.COOKIE_NAME.length() + 1, signedIn.indexOf(';'));
+        Browser restarted = new Browser(mvc);
+        restarted.perform(restarted.get("/api/session").accept(MediaType.APPLICATION_JSON).header(HttpHeaders.USER_AGENT, UA)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, cookie)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.signIn").value("TOKEN"));
+
+        String salt = sessions.credentialSalt();
+        assertThat(salt).as("the salt of the installation, kept in the database").matches("[0-9a-f]{32}")
+                .isEqualTo(sessions.credentialSalt());
+        assertThat(jdbc.sql("SELECT f.credential_binding FROM admin_session_family f JOIN admin_session_token t "
+                + "ON t.family_id = f.family_id WHERE t.token_hash = :hash").param("hash", Sha256.ofText(cookie).hex())
+                .query(String.class).single())
+                .as("the sign-in stored the slow digest of the configured token under the salt of the installation")
+                .startsWith("pbkdf2-sha256$" + SessionSignIn.ITERATIONS + "$" + salt + "$")
+                .isEqualTo(SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null, salt)
+                        .credential());
+
+        String client = ClientFingerprint.classifyUserAgent(UA);
+        OwnerIdentity tokenOwner = OwnerIdentity.of("token:owner");
+        IssuedSession earlierToken = sessions.createSession(tokenOwner, "owner",
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, "an-earlier-admin-token-0123456789", null, null, salt), client);
+        IssuedSession unbound = sessions.createSession(tokenOwner, "owner", new SignInBinding("TOKEN", null), client);
+        IssuedSession passkey = sessions.createSession(OwnerIdentity.of("passkey:owner"), "owner",
+                SignInBinding.passkey(), client);
+        IssuedSession oidc = sessions.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
+                client);
+        for (IssuedSession refused : java.util.List.of(earlierToken, unbound, passkey, oidc)) {
+            Browser other = new Browser(mvc);
+            other.perform(other.get("/sessions").header(HttpHeaders.USER_AGENT, UA)
+                    .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, refused.rawToken())))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+            assertThat(jdbc.sql("SELECT revocation_reason FROM admin_session_family WHERE family_id = :id")
+                    .param("id", refused.familyId()).query(String.class).single()).isEqualTo("SIGN_IN_CHANGED");
+        }
     }
 }

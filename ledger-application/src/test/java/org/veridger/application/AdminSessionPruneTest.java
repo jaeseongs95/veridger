@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.application.admin.AdminSessionPruner;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
@@ -45,6 +46,7 @@ import org.veridger.testing.database.LockWaits;
 @LedgerServiceTest
 class AdminSessionPruneTest {
 
+    private static final SignInBinding PASSKEY = SignInBinding.passkey();
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String CLIENT = "Chrome / Windows";
     private static final Duration RETENTION = AdminSessionService.DEFAULT_RETENTION;
@@ -68,7 +70,7 @@ class AdminSessionPruneTest {
                 now.minus(Duration.ofDays(2)), now.minus(Duration.ofDays(29)), 1);
         String expiredRecently = family(scenario, "recent-expired", now.minus(Duration.ofDays(31)),
                 now.minus(Duration.ofDays(29)), null, 1);
-        IssuedSession live = service.createSession(OWNER, "owner", "PASSKEY", CLIENT);
+        IssuedSession live = service.createSession(OWNER, "owner", PASSKEY, CLIENT);
 
         AdminSessionPruner.Run run = pruner.prune(RETENTION, 3, 10);
 
@@ -191,8 +193,8 @@ class AdminSessionPruneTest {
             int tokens) {
         AdminSessionRepository repository = scenario.bean(AdminSessionRepository.class);
         String id = Scenario.uuid();
-        repository.insertFamily(new FamilyRow(id, OWNER.value(), name, "PASSKEY", CLIENT, hash(CLIENT), created, created,
-                expires, revoked, revoked == null ? null : OWNER.value(), revoked == null ? null : "REVOKED"));
+        repository.insertFamily(new FamilyRow(id, OWNER.value(), name, "PASSKEY", null, CLIENT, hash(CLIENT), created,
+                created, expires, revoked, revoked == null ? null : OWNER.value(), revoked == null ? null : "REVOKED"));
         for (int t = 0; t < tokens; t++) {
             repository.insertToken(new TokenRow(hash(id + "#" + t), id, created, null));
         }

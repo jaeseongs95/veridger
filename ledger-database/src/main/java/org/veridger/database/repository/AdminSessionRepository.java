@@ -22,9 +22,13 @@ public class AdminSessionRepository {
     public record PolicyRow(int ttlMinutes, String updatedBy, Instant updatedAt) {
     }
 
+    /**
+     * One session family. {@code credentialBinding} is the one-way digest of the credential the family signed in with
+     * (none for a passkey family and for the families written before the column existed).
+     */
     public record FamilyRow(String familyId, String ownerIdentity, String principalName, String signInMethod,
-            String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt, Instant expiresAt,
-            Instant revokedAt, String revokedBy, String revocationReason) {
+            String credentialBinding, String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt,
+            Instant expiresAt, Instant revokedAt, String revokedBy, String revocationReason) {
     }
 
     public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
@@ -34,7 +38,7 @@ public class AdminSessionRepository {
     }
 
     private static final String FAMILY_COLUMNS = "family_id, owner_identity, principal_name, sign_in_method, "
-            + "client_family, client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by, "
+            + "credential_binding, client_family, client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by, "
             + "revocation_reason";
 
     private final JdbcClient jdbc;
@@ -57,12 +61,49 @@ public class AdminSessionRepository {
                 .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt)).update();
     }
 
+    /**
+     * Sets the policy only while its lifetime is still {@code expectedTtlMinutes}, the one the caller read: the row count
+     * decides a race of two changes (a change that commits first makes the other update no row). Returns whether the row
+     * changed.
+     */
+    public boolean updatePolicyIf(int expectedTtlMinutes, int ttlMinutes, String updatedBy, Instant updatedAt) {
+        return jdbc.sql("UPDATE admin_session_policy SET ttl_minutes = :ttl, updated_by = :by, updated_at = :at "
+                + "WHERE id = 1 AND ttl_minutes = :expected")
+                .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt))
+                .param("expected", expectedTtlMinutes).update() == 1;
+    }
+
+    /** The salt of this installation for the credential digests, empty until it is first set. */
+    public Optional<String> readCredentialSalt() {
+        return jdbc.sql("SELECT credential_salt FROM admin_session_policy WHERE id = 1")
+                .query((rs, n) -> Optional.ofNullable(rs.getString("credential_salt"))).single();
+    }
+
+    /**
+     * Sets the salt of this installation only while none is set, so it is written once: of two servers that set it at the
+     * same moment, the later update changes no row and both then read the first one's. Returns whether the row changed.
+     */
+    public boolean setCredentialSaltIfAbsent(String salt) {
+        return jdbc.sql("UPDATE admin_session_policy SET credential_salt = :salt WHERE id = 1 AND credential_salt IS NULL")
+                .param("salt", salt).update() == 1;
+    }
+
+    /**
+     * Lowers the stored expiry of one session family to {@code expiresAt} when it is later; an earlier expiry is kept, so the
+     * stored expiry never moves later. Returns whether the row changed.
+     */
+    public boolean capExpiry(String familyId, Instant expiresAt) {
+        return jdbc.sql("UPDATE admin_session_family SET expires_at = :cap WHERE family_id = :id AND expires_at > :cap")
+                .param("cap", UtcTime.toDb(expiresAt)).param("id", familyId).update() == 1;
+    }
+
     public void insertFamily(FamilyRow family) {
         jdbc.sql("INSERT INTO admin_session_family (" + FAMILY_COLUMNS + ") VALUES (:familyId, :ownerIdentity, "
-                + ":principalName, :signInMethod, :clientFamily, :clientHash, :createdAt, :lastSeenAt, :expiresAt, "
-                + ":revokedAt, :revokedBy, :reason)")
+                + ":principalName, :signInMethod, :credentialBinding, :clientFamily, :clientHash, :createdAt, "
+                + ":lastSeenAt, :expiresAt, :revokedAt, :revokedBy, :reason)")
                 .param("familyId", family.familyId()).param("ownerIdentity", family.ownerIdentity())
                 .param("principalName", family.principalName()).param("signInMethod", family.signInMethod())
+                .param("credentialBinding", family.credentialBinding())
                 .param("clientFamily", family.clientFamily()).param("clientHash", family.clientHash())
                 .param("createdAt", UtcTime.toDb(family.createdAt()))
                 .param("lastSeenAt", UtcTime.toDb(family.lastSeenAt()))
@@ -169,8 +210,9 @@ public class AdminSessionRepository {
 
     private static FamilyRow readFamily(ResultSet rs) throws SQLException {
         return new FamilyRow(rs.getString("family_id"), rs.getString("owner_identity"),
-                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("client_family"),
-                rs.getString("client_hash"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "last_seen_at"),
+                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("credential_binding"),
+                rs.getString("client_family"), rs.getString("client_hash"), UtcTime.read(rs, "created_at"),
+                UtcTime.read(rs, "last_seen_at"),
                 UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
                 rs.getString("revocation_reason"));
     }

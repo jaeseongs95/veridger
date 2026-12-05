@@ -17,10 +17,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.session.AdminSessionCookies;
+import org.veridger.admin.session.ClientFingerprint;
+import org.veridger.admin.session.SessionSignIn;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MockOidcProvider;
+import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -59,6 +65,9 @@ class OidcTest {
 
     @Autowired
     private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    @Autowired
+    private org.veridger.application.admin.AdminSessionService sessions;
 
     /** The authorization request of the browser: where it goes, with what. */
     private record Authorization(MultiValueMap<String, String> query, String state, String nonce) {
@@ -207,5 +216,42 @@ class OidcTest {
         browser.perform(browser.form("/logout", Browser.Form.of(), browser.csrfOf("/projects")))
                 .andExpect(status().is3xxRedirection());
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("I0230-06: with sign-in=oidc the cookie of an OpenID Connect sign-in restores a session in a new browser, while an OpenID Connect family bound to another owner address or another issuer and a token family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
+    void i0230_anOidcFamilyRestoresOnlyForTheCurrentOwner() throws Exception {
+        Browser browser = new Browser(mvc);
+        Authorization authorization = start(browser);
+        String signedIn = callback(browser, authorization.state(), claims -> { }, authorization)
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE)
+                .stream().filter(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=")).findFirst()
+                .orElseThrow();
+        String cookie = signedIn.substring(AdminSessionCookies.COOKIE_NAME.length() + 1, signedIn.indexOf(';'));
+        Browser restarted = new Browser(mvc);
+        restarted.perform(restarted.get("/api/session").accept(MediaType.APPLICATION_JSON)
+                .cookie(new jakarta.servlet.http.Cookie(AdminSessionCookies.COOKIE_NAME, cookie)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.signIn").value("OIDC"));
+
+        OwnerIdentity owner = OwnerIdentity.of("oidc:" + PROVIDER.issuer() + "#" + MockOidcProvider.SUBJECT);
+        String client = ClientFingerprint.classifyUserAgent(null);
+        IssuedSession otherAddress = sessions.createSession(owner, "owner",
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, PROVIDER.issuer(), "former-owner@example.test", null),
+                client);
+        IssuedSession otherIssuer = sessions.createSession(owner, "owner",
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://another-issuer.example",
+                        AdminTestSettings.OWNER_EMAIL, null), client);
+        IssuedSession token = sessions.createSession(OwnerIdentity.of("token:owner"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
+                        sessions.credentialSalt()), client);
+        for (IssuedSession refused : java.util.List.of(otherAddress, otherIssuer, token)) {
+            Browser other = new Browser(mvc);
+            other.perform(other.get("/sessions")
+                    .cookie(new jakarta.servlet.http.Cookie(AdminSessionCookies.COOKIE_NAME, refused.rawToken())))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/login")));
+            assertThat(jdbc.sql("SELECT revocation_reason FROM admin_session_family WHERE family_id = :id")
+                    .param("id", refused.familyId()).query(String.class).single()).isEqualTo("SIGN_IN_CHANGED");
+        }
     }
 }

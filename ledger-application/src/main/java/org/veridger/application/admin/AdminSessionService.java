@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -21,6 +22,8 @@ import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
 import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OwnerAction;
@@ -30,6 +33,15 @@ import org.veridger.domain.value.Sha256;
 /**
  * Manages configurable absolute expiration policies, server-revocable admin session families, and single-use rotating
  * persistent tokens with reuse-detection and coarse client-fingerprint binding.
+ *
+ * <p>The order of the locks: an owner's operation on the sessions ({@link #updatePolicy}, {@link #revokeAll},
+ * {@link #revokeFamily(String, OwnerIdentity)}) writes its audit row first, which takes the row of the counter
+ * {@code OWNER_AUDIT} until the transaction ends, and only then the policy row and the family rows, as the owner's
+ * operations on the passkeys do (closing or resetting a passkey revokes the passkey families after its audit row, see
+ * {@code PasskeyService}). Two operations that lock several family rows therefore never run side by side, so the order of
+ * those rows cannot cross. A sign-in, a restore, a touch and a sign-out lock one family row and no counter. The revocation of
+ * a compromised family locks its one row and then the counter (its audit row is written only when it revoked the family); when
+ * an owner's operation waits for that same row at that moment, the database ends one of the two, which rolls back whole.
  */
 @Service
 @Transactional
@@ -60,8 +72,51 @@ public class AdminSessionService {
     private static final int TOKEN_BYTES = 32;
     private static final int TOKEN_TEXT_LENGTH = 43;
     private static final int SHORT_ID_LENGTH = 8;
+    /** The length of the salt of an installation for the credential digests: 128 bits. */
+    static final int CREDENTIAL_SALT_BYTES = 16;
+    /** Who revokes a family whose sign-in or credential is no longer the configured one: the server itself. */
+    private static final String SIGN_IN_REVOKER = "system";
 
     public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    }
+
+    /**
+     * A sign-in and the credential it is bound to: the method ({@code PASSKEY}, {@code OIDC} or {@code TOKEN}) and the one-way
+     * digest of the credential that the admin web checks for it (the admin token for a token sign-in, the issuer and the
+     * owner's address for OpenID Connect), never the credential itself. A passkey sign-in has no digest: closing or resetting
+     * a passkey revokes the passkey families instead.
+     */
+    public record SignInBinding(String method, String credential) {
+
+        public static final String PASSKEY = "PASSKEY";
+
+        public SignInBinding {
+            Objects.requireNonNull(method, "method");
+        }
+
+        /** The binding of a passkey sign-in. */
+        public static SignInBinding passkey() {
+            return new SignInBinding(PASSKEY, null);
+        }
+
+        /**
+         * Whether a family that signed in with {@code familyMethod} and stored {@code familyCredential} may be restored under
+         * this, the configured sign-in: the same method and, unless it is a passkey, a stored digest equal to the configured
+         * one (compared in constant time). A
+         * family without a digest (written before digests were stored) is never admitted for a token or OpenID Connect
+         * sign-in.
+         */
+        boolean admits(String familyMethod, String familyCredential) {
+            if (!Objects.equals(method, familyMethod)) {
+                return false;
+            }
+            if (PASSKEY.equals(method)) {
+                return true;
+            }
+            return credential != null && familyCredential != null
+                    && MessageDigest.isEqual(credential.getBytes(StandardCharsets.UTF_8),
+                            familyCredential.getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     public record IssuedSession(String familyId, String rawToken, Instant expiresAt, long maxAgeSeconds) {
@@ -120,13 +175,60 @@ public class AdminSessionService {
             throw invalidRange("ttlValue");
         }
         int totalMinutes = Math.toIntExact(computed);
-        Instant now = clock.instant();
-        repository.updatePolicy(totalMinutes, actor.value(), now);
+        // the first write: the audit counter, before the policy row and the family rows (the order of the locks above);
+        // a refusal below rolls the audit row back with the rest
         audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
+        Instant now = clock.instant();
+        int inForce = repository.readPolicy().ttlMinutes();
+        if (!repository.updatePolicyIf(inForce, totalMinutes, actor.value(), now)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-policy", "1"));
+        }
+        capLiveExpiries(Duration.ofMinutes(Math.min(inForce, totalMinutes)), now);
         return new SessionPolicy(totalMinutes, actor.value(), now);
     }
 
-    public IssuedSession createSession(OwnerIdentity owner, String principalName, String signInMethod,
+    /**
+     * Stores the end that a limit gives each live session family: its expiry becomes {@code created_at + limit} when that is
+     * earlier. The limit is the lower of the policy that was in force and the new one, so a family that a lower limit has
+     * ended keeps its end when the limit is raised later, and a raise never makes a family live longer than it was issued
+     * for. A family created while a lowering commits may still carry the earlier limit; the policy in force caps it on every
+     * check, and the next change of the policy stores that cap (the in-force limit is part of the lower one), so no change
+     * brings it back. Two changes are serialized by the audit counter, so the later one reads the limit the earlier one
+     * committed; the policy row is still set only while it holds the limit read here (a write of the row that committed in
+     * between refuses this change with {@code CONCURRENT_MODIFICATION}), so the in-force limit is never stale. A restore or a
+     * touch of a family that is lowered here waits for its row and then sees the lowered expiry.
+     */
+    private void capLiveExpiries(Duration limit, Instant now) {
+        for (FamilyRow family : repository.findLiveFamilies(now)) {
+            Instant cap = family.createdAt().plus(limit);
+            if (cap.isBefore(family.expiresAt())) {
+                repository.capExpiry(family.familyId(), cap);
+            }
+        }
+    }
+
+    /**
+     * The salt of this installation for the digests of the credentials that session families are bound to (see
+     * {@link SignInBinding}): {@value #CREDENTIAL_SALT_BYTES} random bytes as hex, made the first time it is asked for and
+     * kept in the policy row from then on. It is not a secret; it makes the digests of one installation differ from those of
+     * every other one.
+     */
+    public String credentialSalt() {
+        Optional<String> stored = repository.readCredentialSalt();
+        if (stored.isPresent()) {
+            return stored.orElseThrow();
+        }
+        byte[] salt = new byte[CREDENTIAL_SALT_BYTES];
+        random.nextBytes(salt);
+        repository.setCredentialSaltIfAbsent(HexFormat.of().formatHex(salt));
+        return repository.readCredentialSalt().orElseThrow();
+    }
+
+    /**
+     * Opens a session family for a sign-in that just succeeded, bound to {@code signIn}: its method and the digest of the
+     * credential it signed in with (see {@link #restoreAndRotate}).
+     */
+    public IssuedSession createSession(OwnerIdentity owner, String principalName, SignInBinding signIn,
             String clientFamily) {
         Instant now = clock.instant();
         int ttlMinutes = repository.readPolicy().ttlMinutes();
@@ -135,16 +237,17 @@ public class AdminSessionService {
         String familyId = UUID.randomUUID().toString();
         String rawToken = newRawToken();
         String normalizedClient = normalizeClientFamily(clientFamily);
-        repository.insertFamily(new FamilyRow(familyId, owner.value(), principalName, signInMethod, normalizedClient,
-                hashText(normalizedClient), now, now, expiresAt, null, null, null));
+        String credential = SignInBinding.PASSKEY.equals(signIn.method()) ? null : signIn.credential();
+        repository.insertFamily(new FamilyRow(familyId, owner.value(), principalName, signIn.method(), credential,
+                normalizedClient, hashText(normalizedClient), now, now, expiresAt, null, null, null));
         repository.insertToken(new TokenRow(hashText(rawToken), familyId, now, null));
         return new IssuedSession(familyId, rawToken, expiresAt, ttl.getSeconds());
     }
 
     /**
-     * Whether the session family has ended: it was revoked, or it is past its effective expiry under the current policy (a
-     * policy that was just lowered ends the families older than the new limit at once). Reads only: nothing is touched or
-     * revoked. A blank id (a session without a family) and an unknown one have not ended here; the session filter refuses
+     * Whether the session family has ended: it was revoked, or it is past its effective expiry (a policy that was just
+     * lowered stored the earlier end of the families older than the new limit, which a later raise does not undo). Reads
+     * only: nothing is touched or revoked. A blank id (a session without a family) and an unknown one have not ended here; the session filter refuses
      * an unknown family on the next request anyway.
      */
     public boolean hasEnded(String familyId) {
@@ -183,7 +286,12 @@ public class AdminSessionService {
         return new VerifyResult(VerifyStatus.VALID, effectiveExpires);
     }
 
-    public RestoreResult restoreAndRotate(String rawToken, String clientFamily) {
+    /**
+     * Restores a session from its persistent token and rotates the token. The family must still be live, signed in with the
+     * sign-in that is configured now ({@code configured}) and, for a token or OpenID Connect sign-in, with the credential
+     * that is configured now; a family that fails the last two is revoked ({@code SIGN_IN_CHANGED}) and refused.
+     */
+    public RestoreResult restoreAndRotate(String rawToken, String clientFamily, SignInBinding configured) {
         if (!isWellFormedToken(rawToken)) {
             return rejected();
         }
@@ -201,6 +309,10 @@ public class AdminSessionService {
         Instant now = clock.instant();
         Instant effectiveExpires = effectiveExpiresAt(family, repository.readPolicy());
         if (family.revokedAt() != null || !now.isBefore(effectiveExpires)) {
+            return rejected();
+        }
+        if (!configured.admits(family.signInMethod(), family.credentialBinding())) {
+            repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, "SIGN_IN_CHANGED");
             return rejected();
         }
         if (!clientMatches(family, clientFamily)) {
@@ -243,17 +355,21 @@ public class AdminSessionService {
             throw ValidationException.invalid("familyId", ValidationReason.REQUIRED);
         }
         String trimmed = familyId.strip();
-        Instant now = clock.instant();
-        if (repository.revokeFamily(trimmed, now, actor.value(), "REVOKED")) {
-            audit.record(actor, OwnerAction.SESSION_REVOKED, shortId(trimmed), "familyId=" + trimmed);
+        if (repository.findFamily(trimmed).filter(family -> family.revokedAt() == null).isEmpty()) {
+            return;
+        }
+        // the first write: the audit counter, before the family row (the order of the locks above); a family that another
+        // path revoked meanwhile refuses the change, which rolls the audit row back, so a row is left only for a revocation
+        audit.record(actor, OwnerAction.SESSION_REVOKED, shortId(trimmed), "familyId=" + trimmed);
+        if (!repository.revokeFamily(trimmed, clock.instant(), actor.value(), "REVOKED")) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-family", trimmed));
         }
     }
 
     public int revokeAll(OwnerIdentity actor) {
-        Instant now = clock.instant();
-        int count = repository.revokeAllLive(now, actor.value(), "REVOKED_ALL");
-        audit.record(actor, OwnerAction.SESSION_REVOKED_ALL, "all", "revoked=" + count);
-        return count;
+        // the audit number is the first write (the order of the locks above); the row counts what was revoked
+        return audit.recordFirst(actor, OwnerAction.SESSION_REVOKED_ALL, "all",
+                () -> repository.revokeAllLive(clock.instant(), actor.value(), "REVOKED_ALL"), count -> "revoked=" + count);
     }
 
     @Transactional(readOnly = true)
