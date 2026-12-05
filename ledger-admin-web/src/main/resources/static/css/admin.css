@@ -4035,6 +4035,12 @@ form.settings-form {
   max-width: 220px;
 }
 
+/* the time is the link to the page of the deliverable: two lines at most, broken between its date and its time */
+.deliverables-table .cell-time {
+  min-width: 7.5rem;
+  overflow-wrap: normal;
+}
+
 /* narrower than in the other lists so that the eight columns fit beside the menu at 1280 pixels */
 .deliverables-table .cell-reason {
   min-width: 150px;
