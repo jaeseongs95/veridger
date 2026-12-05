@@ -245,7 +245,11 @@ class AttachmentLocationScreenTest {
 
             createPlace(browser, csrf, "link-34");
 
-            assertThat(page(browser, "en")).contains("The server cannot use this directory");
+            assertThat(page(browser, "en")).contains("The server cannot use this location. Check that its folder exists and "
+                    + "that the service account can write to it.").doesNotContain("this directory");
+            createPlace(browser, csrf, "link-34");
+            assertThat(page(browser, "ko")).contains("서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 있는지 "
+                    + "확인하세요.").doesNotContain("이 경로");
             assertThat(locations.active()).isNull();
             try (var entries = Files.list(outside)) {
                 assertThat(entries).isEmpty();
@@ -306,7 +310,7 @@ class AttachmentLocationScreenTest {
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en").replaceAll("\\s+", " ");
         assertThat(refused).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
-                "Choose a directory authorized in the server configuration.", "aria-invalid=\"true\"",
+                "Choose one of the prepared locations.", "aria-invalid=\"true\"",
                 "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
         assertThat(tag(refused, "select", "attachment-storage-path")).contains("aria-invalid=\"true\"",
                 "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
@@ -315,6 +319,9 @@ class AttachmentLocationScreenTest {
         assertThat(refused.indexOf("id=\"attachment-storage-message\"")).as("in the block of the prepared places")
                 .isGreaterThan(refused.indexOf("id=\"attachment-storage-select-heading\""))
                 .isLessThan(refused.indexOf("id=\"attachment-storage-path\""));
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+                .andExpect(status().is3xxRedirection());
+        assertThat(page(browser, "ko")).contains("준비된 위치 중에서 선택하세요.").doesNotContain("저장 경로");
         assertThat(locations.active()).isNull();
     }
 
