@@ -57,6 +57,27 @@ public class AdminSessionRepository {
                 .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt)).update();
     }
 
+    /**
+     * Sets the policy only while its lifetime is still {@code expectedTtlMinutes}, the one the caller read: the row count
+     * decides a race of two changes (a change that commits first makes the other update no row). Returns whether the row
+     * changed.
+     */
+    public boolean updatePolicyIf(int expectedTtlMinutes, int ttlMinutes, String updatedBy, Instant updatedAt) {
+        return jdbc.sql("UPDATE admin_session_policy SET ttl_minutes = :ttl, updated_by = :by, updated_at = :at "
+                + "WHERE id = 1 AND ttl_minutes = :expected")
+                .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt))
+                .param("expected", expectedTtlMinutes).update() == 1;
+    }
+
+    /**
+     * Lowers the stored expiry of one session family to {@code expiresAt} when it is later; an earlier expiry is kept, so the
+     * stored expiry never moves later. Returns whether the row changed.
+     */
+    public boolean capExpiry(String familyId, Instant expiresAt) {
+        return jdbc.sql("UPDATE admin_session_family SET expires_at = :cap WHERE family_id = :id AND expires_at > :cap")
+                .param("cap", UtcTime.toDb(expiresAt)).param("id", familyId).update() == 1;
+    }
+
     public void insertFamily(FamilyRow family) {
         jdbc.sql("INSERT INTO admin_session_family (" + FAMILY_COLUMNS + ") VALUES (:familyId, :ownerIdentity, "
                 + ":principalName, :signInMethod, :clientFamily, :clientHash, :createdAt, :lastSeenAt, :expiresAt, "

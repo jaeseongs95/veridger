@@ -56,6 +56,37 @@ class AdminSessionRepositoryTest {
     }
 
     @Test
+    @DisplayName("I0228-04: capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
+    void capExpiryOnlyLowers() {
+        String family = UUID.randomUUID().toString();
+        ctx.tx(() -> {
+            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", "PASSKEY", "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
+            return null;
+        });
+        PolicyRow before = repo.readPolicy();
+
+        assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(900)))).isTrue();
+        assertThat(repo.findFamily(family).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(900));
+        assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(86400)))).isFalse();
+        assertThat(ctx.tx(() -> repo.capExpiry(family, START.plusSeconds(900)))).isFalse();
+        assertThat(repo.findFamily(family).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(900));
+        assertThat(ctx.tx(() -> repo.capExpiry(UUID.randomUUID().toString(), START))).isFalse();
+
+        try {
+            assertThat(ctx.tx(() -> repo.updatePolicyIf(before.ttlMinutes() + 1, 60, "passkey:owner", START))).isFalse();
+            assertThat(repo.readPolicy()).isEqualTo(before);
+            assertThat(ctx.tx(() -> repo.updatePolicyIf(before.ttlMinutes(), 60, "passkey:owner", START))).isTrue();
+            assertThat(repo.readPolicy().ttlMinutes()).isEqualTo(60);
+        } finally {
+            ctx.tx(() -> {
+                repo.updatePolicy(before.ttlMinutes(), before.updatedBy(), before.updatedAt());
+                return null;
+            });
+        }
+    }
+
+    @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
         String fam1 = UUID.randomUUID().toString();

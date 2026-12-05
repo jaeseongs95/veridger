@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +25,7 @@ import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.RestoreResult;
 import org.veridger.application.admin.AdminSessionService.RestoreStatus;
+import org.veridger.application.admin.AdminSessionService.SessionPolicy;
 import org.veridger.application.admin.AdminSessionService.SessionsOverview;
 import org.veridger.application.admin.AdminSessionService.VerifyResult;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
@@ -37,6 +39,8 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
@@ -354,6 +358,84 @@ class AdminSessionServiceTest {
         assertThat(service.hasEnded(fresh.familyId())).isFalse();
         assertThat(repo.findFamily(old.familyId()).orElseThrow().revokedAt()).isNull();
         assertThat(service.verifyAndTouch(fresh.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+    }
+
+    @Test
+    @DisplayName("I0228-01: a session family that a lower policy ended stays ended when the policy is raised again: hasEnded is true, verifyAndTouch is EXPIRED_OR_REVOKED, its cookie token is REJECTED and its stored expiry is its creation plus the lower limit; a family inside the lower limit keeps its own expiry and stays valid; a family that an earlier lower policy ended while only the policy row held it ends for good at the next change too")
+    void i0228_aLowerPolicyEndsFamiliesForGood(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        IssuedSession old = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofMinutes(20)));
+        IssuedSession fresh = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+
+        service.updatePolicy(15, "minutes", OWNER);
+        assertThat(service.hasEnded(old.familyId())).isTrue();
+        assertThat(repo.findFamily(old.familyId()).orElseThrow().expiresAt())
+                .isEqualTo(repo.findFamily(old.familyId()).orElseThrow().createdAt().plus(Duration.ofMinutes(15)));
+
+        service.updatePolicy(1, "days", OWNER);
+        assertThat(service.hasEnded(old.familyId())).as("raising the policy does not undo the end").isTrue();
+        assertThat(service.verifyAndTouch(old.familyId(), CHROME_WIN).status())
+                .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(service.restoreAndRotate(old.rawToken(), CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(service.verifyAndTouch(fresh.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
+        assertThat(repo.findFamily(fresh.familyId()).orElseThrow().expiresAt())
+                .as("the raise does not lengthen a family either")
+                .isEqualTo(repo.findFamily(fresh.familyId()).orElseThrow().createdAt().plus(Duration.ofMinutes(15)));
+
+        // a lower policy that only the policy row holds (as an earlier version left it): the next change stores the end
+        IssuedSession earlier = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        scenario.ctx().jdbc().sql("UPDATE admin_session_policy SET ttl_minutes = 15 WHERE id = 1").update();
+        clock.set(clock.instant().plus(Duration.ofMinutes(20)));
+        service.updatePolicy(30, "days", OWNER);
+        assertThat(service.hasEnded(earlier.familyId())).isTrue();
+        assertThat(service.restoreAndRotate(earlier.rawToken(), CHROME_WIN).status())
+                .isEqualTo(RestoreStatus.REJECTED);
+    }
+
+    @Test
+    @DisplayName("I0228-02: a change of the policy and the sessions follow one another: a raise that runs while a lowering is open waits for it and is refused with CONCURRENT_MODIFICATION, a family created meanwhile under the earlier limit has ended under the lowering and stays ended after the raise is sent again; a restore of a family that an open lowering ends waits for it and is REJECTED")
+    void i0228_aPolicyChangeAndTheSessionsFollowOneAnother(Scenario scenario)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        TestClock clock = scenario.bean(TestClock.class);
+
+        Instant now = clock.instant();
+        HeldTransaction<SessionPolicy> lowering = HeldTransaction.start(scenario.ctx(),
+                () -> service.updatePolicy(15, "minutes", OWNER));
+        int holder = lowering.awaitHeld();
+        clock.set(now.minus(Duration.ofMinutes(20)));
+        IssuedSession missed = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        clock.set(now);
+        assertThat(missed.maxAgeSeconds()).as("created under the limit the lowering has not committed yet")
+                .isEqualTo(Duration.ofDays(1).getSeconds());
+        Future<SessionPolicy> raise = Parallel.start(() -> service.updatePolicy(1, "days", OWNER));
+        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder);
+        assertThat(lowering.release().ttlMinutes()).isEqualTo(15);
+        assertThatThrownBy(() -> raise.get(30, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+                .cause().isInstanceOfSatisfying(ConflictException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(15);
+        assertThat(service.hasEnded(missed.familyId())).isTrue();
+        service.updatePolicy(1, "days", OWNER);
+        assertThat(service.hasEnded(missed.familyId())).as("the raise stores the end of the lowering").isTrue();
+        assertThat(service.restoreAndRotate(missed.rawToken(), CHROME_WIN).status()).isEqualTo(RestoreStatus.REJECTED);
+
+        service.updatePolicy(1, "days", OWNER);
+        IssuedSession old = service.createSession(OWNER, "owner", "PASSKEY", CHROME_WIN);
+        clock.set(clock.instant().plus(Duration.ofMinutes(20)));
+        HeldTransaction<SessionPolicy> ending = HeldTransaction.start(scenario.ctx(),
+                () -> service.updatePolicy(15, "minutes", OWNER));
+        int ender = ending.awaitHeld();
+        Future<RestoreResult> restore = Parallel.start(() -> service.restoreAndRotate(old.rawToken(), CHROME_WIN));
+        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), ender);
+        ending.release();
+        assertThat(restore.get(30, TimeUnit.SECONDS).status()).isEqualTo(RestoreStatus.REJECTED);
+        service.updatePolicy(1, "days", OWNER);
+        assertThat(service.hasEnded(old.familyId())).isTrue();
     }
 
     @Test

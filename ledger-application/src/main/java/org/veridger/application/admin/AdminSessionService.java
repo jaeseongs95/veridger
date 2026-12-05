@@ -21,6 +21,8 @@ import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
 import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.OwnerAction;
@@ -121,9 +123,32 @@ public class AdminSessionService {
         }
         int totalMinutes = Math.toIntExact(computed);
         Instant now = clock.instant();
-        repository.updatePolicy(totalMinutes, actor.value(), now);
+        int inForce = repository.readPolicy().ttlMinutes();
+        if (!repository.updatePolicyIf(inForce, totalMinutes, actor.value(), now)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-policy", "1"));
+        }
+        capLiveExpiries(Duration.ofMinutes(Math.min(inForce, totalMinutes)), now);
         audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
         return new SessionPolicy(totalMinutes, actor.value(), now);
+    }
+
+    /**
+     * Stores the end that a limit gives each live session family: its expiry becomes {@code created_at + limit} when that is
+     * earlier. The limit is the lower of the policy that was in force and the new one, so a family that a lower limit has
+     * ended keeps its end when the limit is raised later, and a raise never makes a family live longer than it was issued
+     * for. A family created while a lowering commits may still carry the earlier limit; the policy in force caps it on every
+     * check, and the next change of the policy stores that cap (the in-force limit is part of the lower one), so no change
+     * brings it back. The policy row is set only while it still holds the limit read here (a change that committed in
+     * between refuses this one with {@code CONCURRENT_MODIFICATION}), so the in-force limit is never stale. A restore or a
+     * touch of a family that is lowered here waits for its row and then sees the lowered expiry.
+     */
+    private void capLiveExpiries(Duration limit, Instant now) {
+        for (FamilyRow family : repository.findLiveFamilies(now)) {
+            Instant cap = family.createdAt().plus(limit);
+            if (cap.isBefore(family.expiresAt())) {
+                repository.capExpiry(family.familyId(), cap);
+            }
+        }
     }
 
     public IssuedSession createSession(OwnerIdentity owner, String principalName, String signInMethod,
@@ -142,9 +167,9 @@ public class AdminSessionService {
     }
 
     /**
-     * Whether the session family has ended: it was revoked, or it is past its effective expiry under the current policy (a
-     * policy that was just lowered ends the families older than the new limit at once). Reads only: nothing is touched or
-     * revoked. A blank id (a session without a family) and an unknown one have not ended here; the session filter refuses
+     * Whether the session family has ended: it was revoked, or it is past its effective expiry (a policy that was just
+     * lowered stored the earlier end of the families older than the new limit, which a later raise does not undo). Reads
+     * only: nothing is touched or revoked. A blank id (a session without a family) and an unknown one have not ended here; the session filter refuses
      * an unknown family on the next request anyway.
      */
     public boolean hasEnded(String familyId) {

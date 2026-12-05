@@ -563,6 +563,46 @@ class AdminSessionWebTest {
                 .SPRING_SECURITY_CONTEXT_KEY)).isNotNull();
     }
 
+    @Test
+    @DisplayName("I0228-03: sessions that a lower lifetime ended stay ended when the lifetime is raised again: the caller that lowered it (ended in that response) and another browser signed in 20 minutes ago are ended for good; after a new session raises the lifetime to 1 day, the other browser's server session is sent to /login, neither cookie restores a session, and both families have ended")
+    void sessionsEndedByALowerLifetimeStayEndedWhenItIsRaised() throws Exception {
+        SignedInState caller = signInWithPasskey(CHROME_WIN);
+        SignedInState other = signInWithPasskey(FIREFOX_LINUX);
+        String callerFamily = (String) caller.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String otherFamily = (String) other.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        clock.advance(Duration.ofMinutes(20));
+
+        caller.browser().perform(withUa(caller.browser().form("/sessions/policy",
+                Form.of("ttlValue", "15", "ttlUnit", "minutes"), csrfOf(caller.browser(), "/sessions", CHROME_WIN)),
+                CHROME_WIN).cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, caller.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")));
+
+        SignedInState raiser = signInWithPasskey(FIREFOX_LINUX);
+        raiser.browser().perform(withUa(raiser.browser().form("/sessions/policy",
+                Form.of("ttlValue", "1", "ttlUnit", "days"), csrfOf(raiser.browser(), "/sessions", FIREFOX_LINUX)),
+                FIREFOX_LINUX)).andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/sessions")));
+        assertThat(sessionService.currentPolicy().ttlMinutes()).isEqualTo(1440);
+
+        other.browser().perform(withUa(other.browser().get("/sessions"), FIREFOX_LINUX))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser otherCookie = new Browser(mvc);
+        otherCookie.perform(withUa(otherCookie.get("/sessions"), FIREFOX_LINUX)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, other.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser callerCopy = new Browser(mvc);
+        callerCopy.perform(withUa(callerCopy.get("/sessions"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, caller.authToken())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        assertThat(sessionService.hasEnded(callerFamily)).isTrue();
+        assertThat(sessionService.hasEnded(otherFamily)).isTrue();
+        raiser.browser().perform(withUa(raiser.browser().get("/sessions"), FIREFOX_LINUX)).andExpect(status().isOk());
+    }
+
     /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */
     private SoftwarePasskey liveExtraPasskey(String label) {
         SoftwarePasskey key = new SoftwarePasskey();
