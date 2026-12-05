@@ -204,6 +204,11 @@ class AttachmentPagesTest {
         assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
                 "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
         assertNoPlaces(page, attachment);
+        String sha256 = org.veridger.domain.value.Sha256.ofBytes(summary).hex();
+        assertThat(page).as("the copy buttons of the reference and of the SHA-256 look like the other copy buttons")
+                .contains("class=\"secondary btn-sm\" data-copy=\"inline-evidence\"",
+                        "class=\"secondary btn-sm\" data-copy=\"" + sha256 + "\"")
+                .doesNotContain("class=\"ghost btn-sm\" data-copy");
         assertThat(list).contains("data-attachment-url=\"/attachments/" + attachment + "/details\"")
                 .doesNotContain("summary.txt", "report.bin", "data-attachment-content");
     }

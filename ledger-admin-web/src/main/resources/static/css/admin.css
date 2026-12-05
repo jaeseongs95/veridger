@@ -3888,8 +3888,8 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
   margin: 0 0 var(--space-4);
 }
 
-/* the copy button of the path in use stands on the first line of the path */
-#attachment-summary .cell-code {
+/* the copy button of the path in use, of a deliverable reference and of a file digest stands on the first line of the value */
+:is(#attachment-summary .cell-code, .deliverable-ref-row, [data-attachment-file] .cell-code) {
   align-items: baseline;
 }
 

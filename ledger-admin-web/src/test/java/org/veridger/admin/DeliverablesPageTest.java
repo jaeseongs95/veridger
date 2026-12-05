@@ -210,6 +210,9 @@ class DeliverablesPageTest {
                 "class=\"deliverable-card\"", "<code>doc-1</code>", "Spec document",
                 "<h2 id=\"deliverable-attachment-heading\">Attached files</h2>",
                 "<p class=\"hint\">No file archived on the server</p>", Seeds.AUTHOR);
+        assertThat(spec).as("the copy button of the reference looks like the other copy buttons of the attachments")
+                .contains("<button type=\"button\" class=\"secondary btn-sm\" data-copy=\"doc-1\">Copy</button>")
+                .doesNotContain("class=\"ghost btn-sm\" data-copy");
         assertThat(spec).doesNotContain("data-attachment-content", "deliverable-target-missing");
         String korean = page(browser, "/deliverables/" + r.specRow(), "ko");
         assertThat(korean).contains("<h1>산출물 #" + r.specRow() + "</h1>", ">목록으로</a>", ">대상 열기</a>",
