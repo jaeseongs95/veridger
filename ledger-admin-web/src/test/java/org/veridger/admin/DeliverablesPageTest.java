@@ -186,6 +186,13 @@ class DeliverablesPageTest {
                 .doesNotContain("data-deliverable-id");
         browser.perform(browser.get("/deliverables?check=maybe").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        browser.perform(browser.get("/deliverables?kind=no_such_kind").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].path").value("kind"));
+        String unknownKind = browser.perform(browser.get("/deliverables?kind=no_such_kind")).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(unknownKind).as("a kind that is not a code is refused on the error page, not listed as an empty page")
+                .contains("VALIDATION_FAILED", "kind", "no_such_kind").doesNotContain("No rows.", "data-deliverable-id");
         browser.perform(browser.get("/deliverables?target=criterion")).andExpect(status().isBadRequest());
         browser.perform(browser.get("/deliverables?targetId=" + "x".repeat(121))).andExpect(status().isBadRequest());
         browser.perform(browser.get("/deliverables?milestone=1.0")).andExpect(status().isBadRequest());
