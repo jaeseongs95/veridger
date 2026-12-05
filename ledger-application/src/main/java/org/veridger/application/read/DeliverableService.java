@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.veridger.application.read.DetailService.DeliverableView;
+import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.DeliverableQueryRepository;
 import org.veridger.database.repository.DeliverableQueryRepository.CheckFilter;
@@ -20,7 +21,9 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CheckResult;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.MaxRows;
@@ -92,11 +95,14 @@ public class DeliverableService {
 
     private final DeliverableQueryRepository queries;
     private final MilestoneRepository milestones;
+    private final CommonCodeRepository codes;
     private final Cursors cursors;
 
-    public DeliverableService(DeliverableQueryRepository queries, MilestoneRepository milestones, Cursors cursors) {
+    public DeliverableService(DeliverableQueryRepository queries, MilestoneRepository milestones, CommonCodeRepository codes,
+            Cursors cursors) {
         this.queries = queries;
         this.milestones = milestones;
+        this.codes = codes;
         this.cursors = cursors;
     }
 
@@ -104,8 +110,9 @@ public class DeliverableService {
      * A page of the deliverables that match, newest first, with the number that match. Only the date range of {@code dates} is
      * used (on the time of recording); the order is always the order of recording, newest first.
      *
-     * @throws ValidationException for an unknown target, check or attachment value, a kind that is not a code, a target id
-     *     longer than {@value #MAX_TARGET_ID}, a milestone without a project, or a cursor of another list or other filters
+     * @throws ValidationException for an unknown target, check or attachment value, a kind that is not a code of the deliverable
+     *     kinds, a target id longer than {@value #MAX_TARGET_ID}, a milestone without a project, or a cursor of another list or
+     *     other filters (the milestone is one of them)
      */
     public Page<DeliverableItem> deliverables(DeliverablesQuery q, DateQuery dates) {
         String milestone = TextRule.MILESTONE_NAME.optional(q.milestone());
@@ -169,14 +176,24 @@ public class DeliverableService {
         return raw == null ? null : Tokens.parse("target", raw, DeliverableTarget.values());
     }
 
-    private static CodeValue kind(String raw) {
+    /**
+     * The deliverable kind of the filter: a code of {@code DELIVERABLE_KIND}, a retired one too (old rows keep it). A text that is
+     * no code is MUST_MATCH; a code that the group does not hold is UNKNOWN_VALUE naming the codes of the group.
+     */
+    private CodeValue kind(String raw) {
         if (raw == null) {
             return null;
         }
         if (!CodeValue.FORMAT.matcher(raw).matches()) {
             throw ValidationException.invalid("kind", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
         }
-        return CodeValue.of(raw);
+        CodeValue kind = CodeValue.of(raw);
+        List<CodeValue> known = codes.catalog(CodeGroup.DELIVERABLE_KIND).entries().stream().map(CommonCode::code).toList();
+        if (!known.contains(kind)) {
+            throw ValidationException.invalid("kind", ValidationReason.UNKNOWN_VALUE,
+                    known.stream().map(CodeValue::value).sorted().toList(), raw);
+        }
+        return kind;
     }
 
     private static CheckFilter check(String raw) {

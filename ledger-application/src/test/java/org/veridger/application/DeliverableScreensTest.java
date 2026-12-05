@@ -12,6 +12,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.DeliverableScreens;
 import org.veridger.application.admin.DeliverableScreens.DeliverableRequest;
 import org.veridger.application.admin.ListScreens.ListScreen;
@@ -40,6 +42,7 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -48,6 +51,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.testing.TestOwners;
 
 /**
  * DLM-01 .. DLM-07: the deliverables of every project as the console lists them and shows one of them; the project of a row is the
@@ -57,6 +61,9 @@ import org.veridger.domain.value.ProjectId;
 class DeliverableScreensTest {
 
     private static final DateQuery NO_DATES = DateQuery.NONE;
+
+    /** A deliverable kind that the owner retired: old rows keep it, so the filter accepts it. */
+    private static final String RETIRED_KIND = "dlm_retired_kind";
 
     /**
      * The project of the class with the deliverables of {@link #record(Scenario)}, and one other project. They are shared by the
@@ -278,20 +285,40 @@ class DeliverableScreensTest {
                 "garbage"), NO_DATES), ValidationReason.CURSOR_DAMAGED);
     }
 
+    private static ValidationIssue refusal(Runnable call) {
+        try {
+            call.run();
+        } catch (ValidationException refused) {
+            return refused.issues().getFirst();
+        }
+        throw new AssertionError("the call was not refused");
+    }
+
     private static void assertRefused(Runnable call, ValidationReason reason) {
         assertThatThrownBy(call::run).isInstanceOf(ValidationException.class)
                 .satisfies(failure -> assertThat(((ValidationException) failure).issues().getFirst().reason()).isEqualTo(reason));
     }
 
     @Test
-    @DisplayName("DLM-05: a filter value that is not one of its closed set, a kind that is not a code and a target id over 120 "
-            + "characters are refused; a target id of 120 characters is accepted")
+    @DisplayName("DLM-05: a filter value that is not one of its closed set, a kind that is not a code, a code that is no deliverable "
+            + "kind (naming the kinds, the retired one too) and a target id over 120 characters are refused; a retired kind and a "
+            + "target id of 120 characters are accepted")
     void dlm05_invalidFilters() {
         Scenario s = shared;
         DeliverableService service = s.bean(DeliverableService.class);
 
         assertRefused(() -> query(service, s, "criterion", null, null, null, null), ValidationReason.UNKNOWN_VALUE);
         assertRefused(() -> query(service, s, null, "not a code", null, null, null), ValidationReason.MUST_MATCH);
+        s.bean(CommonCodeService.class).set(new CodeCommand("DELIVERABLE_KIND", RETIRED_KIND, "옛 종류", "Old kind", null, null,
+                90, "INACTIVE"), TestOwners.OWNER);
+        ValidationIssue unknownKind = refusal(() -> query(service, s, null, "no_such_kind", null, null, null));
+        assertThat(unknownKind.path()).isEqualTo("kind");
+        assertThat(unknownKind.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
+        assertThat(unknownKind.allowed()).as("the codes of the group, the retired one too")
+                .contains("code_change", "document", RETIRED_KIND).doesNotContain("no_such_kind");
+        assertThat(query(service, s, null, RETIRED_KIND, null, null, null).items()).as("a retired kind is accepted").isEmpty();
+        assertThat(query(service, s, null, "document", null, null, null).items()).extracting(DeliverableItem::id)
+                .containsExactly(recorded.specRow());
         assertRefused(() -> query(service, s, null, null, "unknown", null, null), ValidationReason.UNKNOWN_VALUE);
         assertRefused(() -> query(service, s, null, null, null, "maybe", null), ValidationReason.UNKNOWN_VALUE);
         assertRefused(() -> query(service, s, null, null, null, null, "x".repeat(121)),
