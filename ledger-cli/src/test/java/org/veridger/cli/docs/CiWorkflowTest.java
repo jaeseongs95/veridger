@@ -103,10 +103,16 @@ class CiWorkflowTest {
         assertThat(List.of(lineOf(script, "$expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'"),
                 hash, compare, remove, extract, firstRun)).as("pin, hash, comparison, removal, extraction, first run").isSorted()
                 .doesNotHaveDuplicates();
+        for (int line = hash; line <= extract; line++) {
+            assertThat(blocks.get(line)).as("blocks around line %s of the step: one try body holds the hash, the comparison, "
+                    + "the removal and the extraction, and only try blocks run unconditionally", script.get(line).strip())
+                    .isNotEmpty().endsWith("try {");
+        }
         for (int line : List.of(hash, compare, remove, extract)) {
             assertThat(blocks.get(line)).as("blocks around line %s of the step: only try blocks run unconditionally",
                     script.get(line).strip()).allSatisfy(opener -> assertThat(opener).isEqualTo("try {"));
         }
+        assertMismatchStopsTheStep(script);
         assertThat(lineOf(script, "$pgBin = Join-Path $pgRoot 'pgsql\\bin'")).isLessThan(firstRun);
         assertThat(script.stream().filter(line -> line.strip().startsWith("$pgRoot =") || line.strip().startsWith("$pgBin =")))
                 .as("the folders are set once").hasSize(2);
@@ -142,6 +148,30 @@ class CiWorkflowTest {
         assertThat(blocks.get(11)).isEmpty();
         assertThat(openBlocks(List.of("try {", "  $x = 1", "}", "$y = 2"))).containsExactly(List.of(), List.of("try {"),
                 List.of("try {"), List.of());
+    }
+
+    @Test
+    @DisplayName("I0213-01 the checks of I0203-01 find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
+    void theStructuralCheckFindsAHandledMismatch() {
+        List<String> caught = List.of(
+                "$ErrorActionPreference = 'Stop'",
+                "try {",
+                "  $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()",
+                "  if ($actualSha256 -ne $expectedSha256) { throw \"mismatch\" }",
+                "} catch {",
+                "  Write-Warning \"archive check: $($_.Exception.Message)\"",
+                "}",
+                "[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)");
+        assertThat(mismatchHandlers(caught)).containsExactly("} catch {");
+        assertThat(openBlocks(caught).get(7)).as("the extraction is in no block").isEmpty();
+        assertThat(mismatchHandlers(List.of("$ErrorActionPreference = 'Stop'", "trap { continue }", "  Catch [Exception] {}")))
+                .containsExactly("trap { continue }", "Catch [Exception] {}");
+        assertThat(mismatchHandlers(List.of("$ErrorActionPreference = 'SilentlyContinue'"))).hasSize(1);
+        assertThat(mismatchHandlers(List.of("$x = 1", "$ErrorActionPreference = 'Stop'", "$ErrorActionPreference='Continue'")))
+                .containsExactly("$ErrorActionPreference = 'Stop'", "$ErrorActionPreference='Continue'");
+        assertThat(mismatchHandlers(List.of("$ErrorActionPreference = 'Stop'",
+                "Write-Host \"no catch or trap in a string\" # nor a catch in a comment", "$catchAll = 1", "-trap")))
+                .as("words in strings, comments and names").isEmpty();
     }
 
     @Test
@@ -232,20 +262,8 @@ class CiWorkflowTest {
         Deque<String> open = new ArrayDeque<>();
         for (String line : script) {
             result.add(List.copyOf(open));
-            char quote = 0;
-            for (int i = 0; i < line.length(); i++) {
-                char c = line.charAt(i);
-                if (quote != 0) {
-                    if (c == '`' && quote == '"') {
-                        i++;
-                    } else if (c == quote) {
-                        quote = 0;
-                    }
-                } else if (c == '\'' || c == '"') {
-                    quote = c;
-                } else if (c == '#') {
-                    break;
-                } else if (c == '{') {
+            for (char c : code(line).toCharArray()) {
+                if (c == '{') {
                     open.push(line.strip());
                 } else if (c == '}') {
                     assertThat(open).as("a block closes that is not open: %s", line).isNotEmpty();
@@ -255,6 +273,57 @@ class CiWorkflowTest {
         }
         assertThat(open).as("blocks that never close").isEmpty();
         return result;
+    }
+
+    /** A line of PowerShell without the text of its quoted strings (the quotes stay) and without its comment. */
+    private static String code(String line) {
+        StringBuilder code = new StringBuilder();
+        char quote = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == '`' && quote == '"') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                    code.append(c);
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+                code.append(c);
+            } else if (c == '#') {
+                break;
+            } else {
+                code.append(c);
+            }
+        }
+        return code.toString();
+    }
+
+    private static final Pattern HANDLER = Pattern.compile("(?i)(?<![\\w$-])(?:catch|trap)\\b");
+    private static final Pattern PREFERENCE = Pattern.compile("(?i)\\$ErrorActionPreference\\s*=");
+
+    /**
+     * The lines of a step that could let the step go on after a {@code throw}: a {@code catch} or a {@code trap} (which handle
+     * it), and every assignment of {@code $ErrorActionPreference} but {@code 'Stop'} on the first line (a preference such as
+     * {@code SilentlyContinue} lets a script go on after a {@code throw}).
+     */
+    private static List<String> mismatchHandlers(List<String> script) {
+        List<String> found = new ArrayList<>();
+        for (int i = 0; i < script.size(); i++) {
+            String code = code(script.get(i));
+            boolean stopFirst = i == 0 && "$ErrorActionPreference = 'Stop'".equals(script.get(i).strip());
+            if (HANDLER.matcher(code).find() || PREFERENCE.matcher(code).find() && !stopFirst) {
+                found.add(script.get(i).strip());
+            }
+        }
+        return found;
+    }
+
+    /** A mismatch of the hash stops the step: it starts with {@code $ErrorActionPreference = 'Stop'} and nothing handles a throw. */
+    private static void assertMismatchStopsTheStep(List<String> script) {
+        assertThat(script.getFirst().strip()).as("the first line of the step").isEqualTo("$ErrorActionPreference = 'Stop'");
+        assertThat(mismatchHandlers(script)).as("lines that let the step go on after the throw of a mismatch").isEmpty();
     }
 
     @Test
