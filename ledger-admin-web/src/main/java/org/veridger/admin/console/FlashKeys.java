@@ -79,9 +79,17 @@ final class FlashKeys {
         return "attachments.storage." + result.name().toLowerCase(Locale.ROOT);
     }
 
-    /** The sentence of the making of a place for new attachment files by its name. */
+    /**
+     * The sentence of the making of a place for new attachment files by its name. A place that cannot be used has a sentence
+     * of its own here: the server makes the folder of a new place, so the person is asked for another name, not to check that
+     * a folder exists.
+     */
     static String storageCreation(Change result) {
-        return result == Change.SAVED ? "attachments.storage.created" : storageChoice(result);
+        return switch (result) {
+            case SAVED -> "attachments.storage.created";
+            case UNAVAILABLE -> "attachments.storage.new.unavailable";
+            default -> storageChoice(result);
+        };
     }
 
     /** Whether a choice or a creation of a place left the place saved (it was saved, or it was the place already). */

@@ -61,6 +61,8 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.storageChoice(Change.NOT_ALLOWED)).isEqualTo("attachments.storage.not_allowed");
         assertThat(FlashKeys.storageCreation(Change.SAVED)).isEqualTo("attachments.storage.created");
         assertThat(FlashKeys.storageCreation(Change.INVALID_NAME)).isEqualTo("attachments.storage.invalid_name");
+        assertThat(FlashKeys.storageCreation(Change.UNAVAILABLE)).isEqualTo("attachments.storage.new.unavailable");
+        assertThat(FlashKeys.storageChoice(Change.UNAVAILABLE)).isEqualTo("attachments.storage.unavailable");
         assertThat(FlashKeys.storageSaved(Change.SAVED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNCHANGED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNAVAILABLE)).isFalse();

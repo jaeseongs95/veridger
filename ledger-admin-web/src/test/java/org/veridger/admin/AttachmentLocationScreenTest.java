@@ -52,6 +52,15 @@ class AttachmentLocationScreenTest {
     private static final Path ALTERNATE = BASE.resolve("alternate");
     private static final Path KEY_DIRECTORY = BASE.resolve("keys");
     private static final String KEY_ID = newKey();
+    private static final String NEW_UNAVAILABLE_EN = "The server cannot make a location of this name: a link, a file or a folder "
+            + "it cannot read is in its place. Choose another name, or ask the server administrator to check the attachment "
+            + "directory.";
+    private static final String NEW_UNAVAILABLE_KO = "서버가 이 이름으로 위치를 만들 수 없습니다. 그 자리에 링크나 파일, 또는 읽을 수 "
+            + "없는 폴더가 있습니다. 다른 이름을 입력하거나 서버 관리자에게 첨부 디렉터리 점검을 요청하세요.";
+    private static final String SELECT_UNAVAILABLE_EN = "The server cannot use this location. Check that its folder exists and "
+            + "that the service account can write to it.";
+    private static final String SELECT_UNAVAILABLE_KO = "서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 "
+            + "있는지 확인하세요.";
 
     @DynamicPropertySource
     static void attachments(DynamicPropertyRegistry registry) {
@@ -249,17 +258,57 @@ class AttachmentLocationScreenTest {
 
             createPlace(browser, csrf, "link-34");
 
-            assertThat(page(browser, "en")).contains("The server cannot use this location. Check that its folder exists and "
-                    + "that the service account can write to it.").doesNotContain("this directory");
+            assertThat(page(browser, "en")).contains(NEW_UNAVAILABLE_EN)
+                    .doesNotContain("this directory", "Check that its folder exists");
             createPlace(browser, csrf, "link-34");
-            assertThat(page(browser, "ko")).contains("서버가 이 저장 위치를 사용할 수 없습니다. 폴더가 있는지, 서비스 계정이 쓸 수 있는지 "
-                    + "확인하세요.").doesNotContain("이 경로");
+            assertThat(page(browser, "ko")).contains(NEW_UNAVAILABLE_KO).doesNotContain("이 경로", "폴더가 있는지");
             assertThat(locations.active()).isNull();
             try (var entries = Files.list(outside)) {
                 assertThat(entries).isEmpty();
             }
         } finally {
             Files.deleteIfExists(linkPath);
+        }
+    }
+
+    @Test
+    @DisplayName("ATD-11: a place the server cannot use is refused with the sentence of the form that sent it, in English and in "
+            + "Korean: the form of a new place asks for another name and not to check that a folder exists (the server makes that "
+            + "folder), the select of the prepared places asks to check the folder and the account; each alert is in the block of "
+            + "its form and nothing is recorded")
+    void atd11_unavailableReadsByItsForm() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Path file = Files.createDirectories(DIRECTORY.resolve("locations")).resolve("file-11");
+        Files.writeString(file, "not a folder");
+        try {
+            Browser browser = Browser.signedIn(mvc);
+            String csrf = browser.csrfOf("/attachments");
+
+            createPlace(browser, csrf, "file-11");
+            assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-new-message", NEW_UNAVAILABLE_EN))
+                    .doesNotContain(SELECT_UNAVAILABLE_EN, "Check that its folder exists",
+                            "id=\"attachment-storage-select-message\"");
+            createPlace(browser, csrf, "file-11");
+            assertThat(page(browser, "ko").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-new-message", NEW_UNAVAILABLE_KO))
+                    .doesNotContain(SELECT_UNAVAILABLE_KO, "폴더가 있는지");
+
+            // the select offers the places made on this page again; one that cannot be used is refused there with its sentence
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-select-message", SELECT_UNAVAILABLE_EN))
+                    .doesNotContain(NEW_UNAVAILABLE_EN, "id=\"attachment-storage-new-message\"");
+            browser.perform(browser.form("/attachments/storage", Form.of("directory", file.toString()), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(page(browser, "ko").replaceAll("\\s+", " ")).contains(
+                    alert("attachment-storage-select-message", SELECT_UNAVAILABLE_KO))
+                    .doesNotContain(NEW_UNAVAILABLE_KO);
+            assertThat(locations.active()).isNull();
+            assertThat(file).hasContent("not a folder");
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 
@@ -386,6 +435,11 @@ class AttachmentLocationScreenTest {
                 + "written once, so that no change of a condition can make two elements share one")
                 .doesNotHaveDuplicates()
                 .contains("attachment-storage-select-message", "attachment-storage-new-message");
+    }
+
+    /** A refusal of a storage form as the page shows it, whitespace collapsed. */
+    private static String alert(String id, String sentence) {
+        return "id=\"" + id + "\" class=\"alert alert-warning\" role=\"alert\">" + sentence + "</p>";
     }
 
     /** The values of the id attributes of a page or a template, in order. */
