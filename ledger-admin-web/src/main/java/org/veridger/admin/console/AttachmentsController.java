@@ -32,10 +32,10 @@ public class AttachmentsController {
         this.pages = pages;
     }
 
-    /** The health of the attachments: the read-only result of the attachment check (nothing is moved). */
+    /** The attachment settings: where new uploads go and the size limit of their file list (no attachment file is read). */
     @GetMapping("/attachments")
-    String health(Model model) {
-        pages.fill(model, attachments.health());
+    String settings(Model model) {
+        pages.fill(model, attachments.settings());
         return "attachments";
     }
 

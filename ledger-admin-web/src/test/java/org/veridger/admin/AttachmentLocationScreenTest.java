@@ -171,15 +171,14 @@ class AttachmentLocationScreenTest {
             assertThat(browser.perform(browser.get("/attachments/{id}/download", recent)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsByteArray()).isEqualTo(after);
             String listed = page(browser, "en");
-            assertThat(listed).contains("id=\"attachments-counts\"").doesNotContain("id=\"attachments-failed\"")
-                    .contains("value=\"" + place + "\"");
+            assertThat(listed).contains("value=\"" + place + "\"");
         } finally {
             useInstallationDirectory(browser, csrf);
         }
     }
 
     @Test
-    @DisplayName("I0101-31: a place that is chosen and not made yet does not break the check of the page (it runs in a process that may not write there), and the place can be chosen again from the list")
+    @DisplayName("I0101-31: a place that is chosen and not made yet does not break the page (which reads no attachment file), the page makes no folder for it, and the place can be chosen again from the list")
     void i0101_31_pendingPlaceAndTheList() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
@@ -188,7 +187,7 @@ class AttachmentLocationScreenTest {
             createPlace(browser, csrf, "pending-31");
 
             String html = page(browser, "en");
-            assertThat(html).contains("id=\"attachments-counts\"").doesNotContain("id=\"attachments-failed\"");
+            assertThat(html).contains("value=\"" + place + "\"");
             assertThat(place).doesNotExist();
 
             useInstallationDirectory(browser, csrf);
