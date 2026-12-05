@@ -541,6 +541,28 @@ class AdminSessionWebTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @Test
+    @DisplayName("I0227-02: a sign-in restored from LEDGER_ADMIN_AUTH never lands under the id of the server session the request carries: that session loses the attributes it held before and gets a new id, and the sign-in and its session family are under the new id")
+    void restoreReplacesTheCarriedServerSession() throws Exception {
+        SignedInState signedIn = signInWithPasskey(CHROME_WIN);
+        MockHttpSession carried = new MockHttpSession();
+        carried.setAttribute("carried", "before the sign-in");
+        String carriedId = carried.getId();
+
+        MvcResult restored = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/issues").session(carried).header("User-Agent", CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
+                .andExpect(status().isOk()).andReturn();
+
+        jakarta.servlet.http.HttpSession after = restored.getRequest().getSession(false);
+        assertThat(after).isNotNull();
+        assertThat(after.getId()).as("the restore issues a new session id").isNotEqualTo(carriedId);
+        assertThat(after.getAttribute("carried")).as("nothing from before the sign-in is kept").isNull();
+        assertThat(after.getAttribute(AdminSessionCookies.FAMILY_ID_ATTR)).isNotNull();
+        assertThat(after.getAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository
+                .SPRING_SECURITY_CONTEXT_KEY)).isNotNull();
+    }
+
     /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */
     private SoftwarePasskey liveExtraPasskey(String label) {
         SoftwarePasskey key = new SoftwarePasskey();

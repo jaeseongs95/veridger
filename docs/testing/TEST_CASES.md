@@ -3473,8 +3473,10 @@ The attachments page of the admin web sets where new uploads go and the size lim
 
 ## 62. ASB: the persistent admin session is bound to a new server session, to its sign-in and to the lifetime it was given (I-0227, I-0228, I-0230, I-0232)
 
-Closing a passkey answers whether it closed the caller's own session family, so the response can end that session (section 55).
+A sign-in restored from the persistent cookie is stored under a server session id issued in that response, never under an id the request brought; a session the request carries loses its attributes and gets a new id, as the fixation protection of the sign-in forms does. Closing a passkey answers whether it closed the caller's own session family, so the response can end that session (section 55).
 
 | ID | Level | Given | When | Then | Source | DBMS |
 |---|---|---|---|---|---|---|
+| I0227-01 | ADMIN | real Tomcat with the admin token sign-in; a `LEDGER_ADMIN_AUTH` cookie of a token sign-in and an anonymous server session made on `/login` | `GET /issues` with the anonymous session alone; with the anonymous session and the cookie; with the id the answer set; with the anonymous id alone again | the anonymous session alone opens nothing; the restoring answer is 200 and sets `LEDGER_ADMIN_SESSION` to an id other than the anonymous one; that id opens `/issues`; the anonymous id alone still opens nothing | I-0227 | yes |
+| I0227-02 | WEB | a passkey sign-in's `LEDGER_ADMIN_AUTH` cookie and a server session that holds an attribute from before | `GET /issues` with that session and the cookie | 200; the session has a new id, no longer holds the earlier attribute, and holds the security context and the session family | I-0227 | yes |
 | I0232-01 | SERVICE | six live passkeys, a session family that signed in with a passkey and one that signed in with the admin token | `PasskeyService.revoke` of five passkeys with the passkey family, the token family, no family, a blank id and an unknown id | true for the passkey family, false for the other four; the passkey family has ended, the token family is still live and one passkey is left | I-0232 | yes |

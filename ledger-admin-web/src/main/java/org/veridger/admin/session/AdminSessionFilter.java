@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
+import java.util.Collections;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -110,7 +111,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(auth);
         SecurityContextHolder.setContext(context);
-        HttpSession fresh = request.getSession(true);
+        HttpSession fresh = newSession(request);
         fresh.setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, restored.familyId());
         httpSessions.saveContext(context, request, response);
         if (restored.status() == RestoreStatus.RESTORED && restored.newRawToken() != null) {
@@ -121,6 +122,24 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
             return true;
         }
         return false;
+    }
+
+    /**
+     * The server session that receives a restored sign-in, under an id that the server issues in this response. A session
+     * that the request already carries (one made before the sign-in, whatever its origin) loses every attribute it holds
+     * (its CSRF token among them) and gets a new id, as the fixation protection of the sign-in forms does
+     * ({@code changeSessionId}); the earlier id then names no session.
+     */
+    private static HttpSession newSession(HttpServletRequest request) {
+        HttpSession carried = request.getSession(false);
+        if (carried == null) {
+            return request.getSession(true);
+        }
+        for (String name : Collections.list(carried.getAttributeNames())) {
+            carried.removeAttribute(name);
+        }
+        request.changeSessionId();
+        return request.getSession(true);
     }
 
     private static boolean isBrowserGetLogin(HttpServletRequest request) {
