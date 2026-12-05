@@ -37,12 +37,15 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
 
     private final ObjectProvider<AdminSessionService> sessions;
     private final AdminSessionCookies cookies;
+    private final SessionSignIn signIn;
     private final HttpSessionSecurityContextRepository httpSessions = new HttpSessionSecurityContextRepository();
     private final RedirectStrategy redirects = new DefaultRedirectStrategy();
 
-    public AdminSessionFilter(ObjectProvider<AdminSessionService> sessions, AdminSessionCookies cookies) {
+    public AdminSessionFilter(ObjectProvider<AdminSessionService> sessions, AdminSessionCookies cookies,
+            SessionSignIn signIn) {
         this.sessions = sessions;
         this.cookies = cookies;
+        this.signIn = signIn;
     }
 
     @Override
@@ -101,7 +104,8 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
 
     private boolean handleCookieRestore(HttpServletRequest request, HttpServletResponse response,
             AdminSessionService service, String rawToken) throws IOException {
-        RestoreResult restored = service.restoreAndRotate(rawToken, ClientFingerprint.classify(request));
+        RestoreResult restored = service.restoreAndRotate(rawToken, ClientFingerprint.classify(request),
+                signIn.configured());
         if (restored.status() != RestoreStatus.RESTORED && restored.status() != RestoreStatus.RESTORED_GRACE) {
             cookies.clearAuthCookie(response);
             return false;

@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -62,8 +63,49 @@ public class AdminSessionService {
     private static final int TOKEN_BYTES = 32;
     private static final int TOKEN_TEXT_LENGTH = 43;
     private static final int SHORT_ID_LENGTH = 8;
+    /** Who revokes a family whose sign-in or credential is no longer the configured one: the server itself. */
+    private static final String SIGN_IN_REVOKER = "system";
 
     public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    }
+
+    /**
+     * A sign-in and the credential it is bound to: the method ({@code PASSKEY}, {@code OIDC} or {@code TOKEN}) and the one-way
+     * digest of the credential that the admin web checks for it (the admin token for a token sign-in, the issuer and the
+     * owner's address for OpenID Connect), never the credential itself. A passkey sign-in has no digest: closing or resetting
+     * a passkey revokes the passkey families instead.
+     */
+    public record SignInBinding(String method, String credential) {
+
+        public static final String PASSKEY = "PASSKEY";
+
+        public SignInBinding {
+            Objects.requireNonNull(method, "method");
+        }
+
+        /** The binding of a passkey sign-in. */
+        public static SignInBinding passkey() {
+            return new SignInBinding(PASSKEY, null);
+        }
+
+        /**
+         * Whether a family that signed in with {@code familyMethod} and stored {@code familyCredential} may be restored under
+         * this, the configured sign-in: the same method and, unless it is a passkey, a stored digest equal to the configured
+         * one (compared in constant time). A
+         * family without a digest (written before digests were stored) is never admitted for a token or OpenID Connect
+         * sign-in.
+         */
+        boolean admits(String familyMethod, String familyCredential) {
+            if (!Objects.equals(method, familyMethod)) {
+                return false;
+            }
+            if (PASSKEY.equals(method)) {
+                return true;
+            }
+            return credential != null && familyCredential != null
+                    && MessageDigest.isEqual(credential.getBytes(StandardCharsets.UTF_8),
+                            familyCredential.getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     public record IssuedSession(String familyId, String rawToken, Instant expiresAt, long maxAgeSeconds) {
@@ -151,7 +193,11 @@ public class AdminSessionService {
         }
     }
 
-    public IssuedSession createSession(OwnerIdentity owner, String principalName, String signInMethod,
+    /**
+     * Opens a session family for a sign-in that just succeeded, bound to {@code signIn}: its method and the digest of the
+     * credential it signed in with (see {@link #restoreAndRotate}).
+     */
+    public IssuedSession createSession(OwnerIdentity owner, String principalName, SignInBinding signIn,
             String clientFamily) {
         Instant now = clock.instant();
         int ttlMinutes = repository.readPolicy().ttlMinutes();
@@ -160,8 +206,9 @@ public class AdminSessionService {
         String familyId = UUID.randomUUID().toString();
         String rawToken = newRawToken();
         String normalizedClient = normalizeClientFamily(clientFamily);
-        repository.insertFamily(new FamilyRow(familyId, owner.value(), principalName, signInMethod, normalizedClient,
-                hashText(normalizedClient), now, now, expiresAt, null, null, null));
+        String credential = SignInBinding.PASSKEY.equals(signIn.method()) ? null : signIn.credential();
+        repository.insertFamily(new FamilyRow(familyId, owner.value(), principalName, signIn.method(), credential,
+                normalizedClient, hashText(normalizedClient), now, now, expiresAt, null, null, null));
         repository.insertToken(new TokenRow(hashText(rawToken), familyId, now, null));
         return new IssuedSession(familyId, rawToken, expiresAt, ttl.getSeconds());
     }
@@ -208,7 +255,12 @@ public class AdminSessionService {
         return new VerifyResult(VerifyStatus.VALID, effectiveExpires);
     }
 
-    public RestoreResult restoreAndRotate(String rawToken, String clientFamily) {
+    /**
+     * Restores a session from its persistent token and rotates the token. The family must still be live, signed in with the
+     * sign-in that is configured now ({@code configured}) and, for a token or OpenID Connect sign-in, with the credential
+     * that is configured now; a family that fails the last two is revoked ({@code SIGN_IN_CHANGED}) and refused.
+     */
+    public RestoreResult restoreAndRotate(String rawToken, String clientFamily, SignInBinding configured) {
         if (!isWellFormedToken(rawToken)) {
             return rejected();
         }
@@ -226,6 +278,10 @@ public class AdminSessionService {
         Instant now = clock.instant();
         Instant effectiveExpires = effectiveExpiresAt(family, repository.readPolicy());
         if (family.revokedAt() != null || !now.isBefore(effectiveExpires)) {
+            return rejected();
+        }
+        if (!configured.admits(family.signInMethod(), family.credentialBinding())) {
+            repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, "SIGN_IN_CHANGED");
             return rejected();
         }
         if (!clientMatches(family, clientFamily)) {

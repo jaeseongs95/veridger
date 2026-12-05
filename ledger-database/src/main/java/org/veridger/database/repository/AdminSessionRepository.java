@@ -22,9 +22,13 @@ public class AdminSessionRepository {
     public record PolicyRow(int ttlMinutes, String updatedBy, Instant updatedAt) {
     }
 
+    /**
+     * One session family. {@code credentialBinding} is the one-way digest of the credential the family signed in with
+     * (none for a passkey family and for the families written before the column existed).
+     */
     public record FamilyRow(String familyId, String ownerIdentity, String principalName, String signInMethod,
-            String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt, Instant expiresAt,
-            Instant revokedAt, String revokedBy, String revocationReason) {
+            String credentialBinding, String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt,
+            Instant expiresAt, Instant revokedAt, String revokedBy, String revocationReason) {
     }
 
     public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
@@ -34,7 +38,7 @@ public class AdminSessionRepository {
     }
 
     private static final String FAMILY_COLUMNS = "family_id, owner_identity, principal_name, sign_in_method, "
-            + "client_family, client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by, "
+            + "credential_binding, client_family, client_hash, created_at, last_seen_at, expires_at, revoked_at, revoked_by, "
             + "revocation_reason";
 
     private final JdbcClient jdbc;
@@ -80,10 +84,11 @@ public class AdminSessionRepository {
 
     public void insertFamily(FamilyRow family) {
         jdbc.sql("INSERT INTO admin_session_family (" + FAMILY_COLUMNS + ") VALUES (:familyId, :ownerIdentity, "
-                + ":principalName, :signInMethod, :clientFamily, :clientHash, :createdAt, :lastSeenAt, :expiresAt, "
-                + ":revokedAt, :revokedBy, :reason)")
+                + ":principalName, :signInMethod, :credentialBinding, :clientFamily, :clientHash, :createdAt, "
+                + ":lastSeenAt, :expiresAt, :revokedAt, :revokedBy, :reason)")
                 .param("familyId", family.familyId()).param("ownerIdentity", family.ownerIdentity())
                 .param("principalName", family.principalName()).param("signInMethod", family.signInMethod())
+                .param("credentialBinding", family.credentialBinding())
                 .param("clientFamily", family.clientFamily()).param("clientHash", family.clientHash())
                 .param("createdAt", UtcTime.toDb(family.createdAt()))
                 .param("lastSeenAt", UtcTime.toDb(family.lastSeenAt()))
@@ -190,8 +195,9 @@ public class AdminSessionRepository {
 
     private static FamilyRow readFamily(ResultSet rs) throws SQLException {
         return new FamilyRow(rs.getString("family_id"), rs.getString("owner_identity"),
-                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("client_family"),
-                rs.getString("client_hash"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "last_seen_at"),
+                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("credential_binding"),
+                rs.getString("client_family"), rs.getString("client_hash"), UtcTime.read(rs, "created_at"),
+                UtcTime.read(rs, "last_seen_at"),
                 UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
                 rs.getString("revocation_reason"));
     }

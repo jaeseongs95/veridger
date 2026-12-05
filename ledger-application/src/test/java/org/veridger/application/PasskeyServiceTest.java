@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.AdminSessionService;
+import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -38,6 +39,8 @@ import org.veridger.domain.value.Sha256;
 @LedgerServiceTest
 class PasskeyServiceTest {
 
+    private static final SignInBinding PASSKEY = SignInBinding.passkey();
+    private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
     private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
     private static final OwnerIdentity WEB = OwnerIdentity.of("passkey:owner");
     private static final String USER = "dXNlci1oYW5kbGU";
@@ -348,8 +351,8 @@ class PasskeyServiceTest {
         List<NewPasskey> keys = List.of(passkey("a"), passkey("b"), passkey("c"), passkey("d"), passkey("e"),
                 passkey("f"));
         keys.forEach(key -> LegacyPasskeys.insert(s, key));
-        String passkeyFamily = sessions.createSession(WEB, "owner", "PASSKEY", "Chrome / Windows").familyId();
-        String tokenFamily = sessions.createSession(OwnerIdentity.of("token:owner"), "owner", "TOKEN",
+        String passkeyFamily = sessions.createSession(WEB, "owner", PASSKEY, "Chrome / Windows").familyId();
+        String tokenFamily = sessions.createSession(OwnerIdentity.of("token:owner"), "owner", TOKEN,
                 "Chrome / Windows").familyId();
 
         assertThat(service.revoke(keys.get(0).credentialId(), passkeyFamily, WEB))
