@@ -14,6 +14,7 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,6 +47,7 @@ public final class HeadlessBrowser {
             "LPT9");
     private static final String WINDOWS_NAME_REFUSED = "<>:\"/\\|?*";
     private static final Duration GRACE = Duration.ofSeconds(30);
+    private static final int STOP_ROUNDS = 100;
 
     private HeadlessBrowser() {}
 
@@ -172,15 +174,37 @@ public final class HeadlessBrowser {
         }
     }
 
-    /** Stops every process of the tree (with the descendants it has now) and waits for each to end. */
-    private static void stop(Set<ProcessHandle> tree) {
-        Set<ProcessHandle> all = new LinkedHashSet<>(tree);
+    /**
+     * Stops every process of the tree (with the descendants it has now) and waits for each to end; then reads again which
+     * children the stopped processes have and stops those too, until a round finds none. A process may start a child after
+     * the tree was read and before it is stopped itself, and on Windows such a child outlives its stopped parent and keeps
+     * open what it inherited, the output files of the run among them; once every process read is seen to have ended, none of
+     * them can start another, so reading their children again finds the last ones. A child whose start comes after its
+     * parent was seen to have ended belongs to another process that was given the same id, and is left alone.
+     */
+    private static void stop(Set<ProcessHandle> tree) throws IOException {
+        Set<ProcessHandle> stopped = new LinkedHashSet<>();
+        Set<ProcessHandle> found = new LinkedHashSet<>(tree);
         for (ProcessHandle handle : tree) {
-            handle.descendants().forEach(all::add);
+            handle.descendants().forEach(found::add);
         }
-        all.forEach(ProcessHandle::destroyForcibly);
-        for (ProcessHandle handle : all) {
-            handle.onExit().completeOnTimeout(handle, GRACE.toSeconds(), TimeUnit.SECONDS).join();
+        for (int round = 0; !found.isEmpty(); round++) {
+            if (round == STOP_ROUNDS) {
+                throw new IOException("the browser still started processes after " + STOP_ROUNDS + " rounds of stopping its "
+                        + "tree: " + found);
+            }
+            found.forEach(ProcessHandle::destroyForcibly);
+            for (ProcessHandle handle : found) {
+                handle.onExit().completeOnTimeout(handle, GRACE.toSeconds(), TimeUnit.SECONDS).join();
+            }
+            stopped.addAll(found);
+            Instant ended = Instant.now();
+            found = new LinkedHashSet<>();
+            for (ProcessHandle handle : stopped) {
+                handle.descendants().filter(child -> !stopped.contains(child))
+                        .filter(child -> child.info().startInstant().map(start -> !start.isAfter(ended)).orElse(false))
+                        .forEach(found::add);
+            }
         }
     }
 
