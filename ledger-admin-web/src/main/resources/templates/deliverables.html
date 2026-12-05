@@ -120,7 +120,7 @@
             <span th:if="${d.targetTitle() != null}" class="deliverable-target-title muted" th:title="${d.targetTitle()}"
                   th:text="${d.targetTitle()}">Title</span>
           </td>
-          <td><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
+          <td class="cell-nowrap"><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
           <td class="cell-reason">
             <th:block th:replace="~{fragments :: textPreview(${d.summary()}, 96)}"></th:block>
           </td>

@@ -148,6 +148,8 @@ class DeliverablesPageTest {
                 "class=\"badge badge-passed\">Passed</span>",
                 "data-attachment-url=\"/attachments/", "/details?preview=false\"", "data-attachment-details",
                 "aria-controls=\"modal-history-attachment\"", Seeds.AUTHOR);
+        assertThat(issueRow).as("the kind badge stays on one line").contains(
+                "<td class=\"cell-nowrap\"><span class=\"badge\" title=\"code_change\">Code change</span></td>");
         assertThat(issueRow).doesNotContain("<script>");
         String specRow = row(list, r.specRow());
         assertThat(specRow).contains(">Spec</span>", "href=\"/specs/detail?id=" + r.spec() + "\"",
