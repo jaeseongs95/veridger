@@ -288,12 +288,12 @@ class AttachmentLocationScreenTest {
         String english = page(browser, "en").replaceAll("\\s+", " ");
 
         assertThat(english).contains("<select id=\"attachment-storage-path\" name=\"directory\" required",
-                "<option value=\"" + DIRECTORY + "\" selected=\"selected\">" + DIRECTORY + " (in use)</option>",
+                "<option value=\"" + DIRECTORY + "\" selected=\"selected\">In use: " + DIRECTORY + "</option>",
                 "<option value=\"" + ALTERNATE + "\">" + ALTERNATE + "</option>",
                 "class=\"secondary\">Use this location<", "aria-describedby=\"attachment-storage-help\"")
                 .doesNotContain("<datalist", "id=\"attachment-storage-no-other\"", "type=\"text\" required maxlength=\"1000\"");
-        assertThat(english.indexOf(DIRECTORY + " (in use)")).isLessThan(english.indexOf(">" + ALTERNATE + "<"));
-        assertThat(page(browser, "ko")).contains(DIRECTORY + " (사용 중)", "이 위치 사용", "준비된 위치로 바꾸기");
+        assertThat(english.indexOf("In use: " + DIRECTORY)).isLessThan(english.indexOf(">" + ALTERNATE + "<"));
+        assertThat(page(browser, "ko")).contains(">사용 중: " + DIRECTORY + "</option>", "이 위치 사용", "준비된 위치로 바꾸기");
 
         useInstallationDirectory(browser, csrf);
         assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(

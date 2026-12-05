@@ -3904,6 +3904,11 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
   font-size: 1rem;
 }
 
+/* grid items: a long path in a select or a folder may not widen the card beyond the screen */
+:is(.settings-block, form.settings-form) > * {
+  min-width: 0;
+}
+
 form.settings-form {
   display: grid;
   gap: var(--space-1);
@@ -3921,6 +3926,7 @@ form.settings-form {
   flex: 1 1 16rem;
   width: auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .settings-form-row > .input-group-suffixed {
