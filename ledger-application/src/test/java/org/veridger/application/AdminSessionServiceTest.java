@@ -40,8 +40,6 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
@@ -401,7 +399,7 @@ class AdminSessionServiceTest {
     }
 
     @Test
-    @DisplayName("I0228-02: a change of the policy and the sessions follow one another: a raise that runs while a lowering is open waits for it and is refused with CONCURRENT_MODIFICATION, a family created meanwhile under the earlier limit has ended under the lowering and stays ended after the raise is sent again; a restore of a family that an open lowering ends waits for it and is REJECTED")
+    @DisplayName("I0228-02: a change of the policy and the sessions follow one another: a raise that runs while a lowering is open waits for it and then reads the lowered limit, so a family created meanwhile under the earlier limit is ended by the raise itself and stays ended after the policy is raised again; a restore of a family that an open lowering ends waits for it and is REJECTED")
     void i0228_aPolicyChangeAndTheSessionsFollowOneAnother(Scenario scenario)
             throws InterruptedException, ExecutionException, TimeoutException {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
@@ -419,13 +417,14 @@ class AdminSessionServiceTest {
         Future<SessionPolicy> raise = Parallel.start(() -> service.updatePolicy(1, "days", OWNER));
         LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder);
         assertThat(lowering.release().ttlMinutes()).isEqualTo(15);
-        assertThatThrownBy(() -> raise.get(30, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
-                .cause().isInstanceOfSatisfying(ConflictException.class,
-                        conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
-        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(15);
-        assertThat(service.hasEnded(missed.familyId())).isTrue();
-        service.updatePolicy(1, "days", OWNER);
+        assertThat(raise.get(30, TimeUnit.SECONDS).ttlMinutes()).isEqualTo(1440);
+        assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(1440);
+        assertThat(scenario.bean(AdminSessionRepository.class).findFamily(missed.familyId()).orElseThrow().expiresAt())
+                .as("the raise read the lowered limit and stored the end it gives")
+                .isEqualTo(now.minus(Duration.ofMinutes(5)));
         assertThat(service.hasEnded(missed.familyId())).as("the raise stores the end of the lowering").isTrue();
+        service.updatePolicy(1, "days", OWNER);
+        assertThat(service.hasEnded(missed.familyId())).isTrue();
         assertThat(service.restoreAndRotate(missed.rawToken(), CHROME_WIN, PASSKEY).status()).isEqualTo(RestoreStatus.REJECTED);
 
         service.updatePolicy(1, "days", OWNER);

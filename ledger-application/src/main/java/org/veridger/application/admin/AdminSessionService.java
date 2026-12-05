@@ -33,6 +33,15 @@ import org.veridger.domain.value.Sha256;
 /**
  * Manages configurable absolute expiration policies, server-revocable admin session families, and single-use rotating
  * persistent tokens with reuse-detection and coarse client-fingerprint binding.
+ *
+ * <p>The order of the locks: an owner's operation on the sessions ({@link #updatePolicy}, {@link #revokeAll},
+ * {@link #revokeFamily(String, OwnerIdentity)}) writes its audit row first, which takes the row of the counter
+ * {@code OWNER_AUDIT} until the transaction ends, and only then the policy row and the family rows, as the owner's
+ * operations on the passkeys do (closing or resetting a passkey revokes the passkey families after its audit row, see
+ * {@code PasskeyService}). Two operations that lock several family rows therefore never run side by side, so the order of
+ * those rows cannot cross. A sign-in, a restore, a touch and a sign-out lock one family row and no counter. The revocation of
+ * a compromised family locks its one row and then the counter (its audit row is written only when it revoked the family); when
+ * an owner's operation waits for that same row at that moment, the database ends one of the two, which rolls back whole.
  */
 @Service
 @Transactional
@@ -164,13 +173,15 @@ public class AdminSessionService {
             throw invalidRange("ttlValue");
         }
         int totalMinutes = Math.toIntExact(computed);
+        // the first write: the audit counter, before the policy row and the family rows (the order of the locks above);
+        // a refusal below rolls the audit row back with the rest
+        audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
         Instant now = clock.instant();
         int inForce = repository.readPolicy().ttlMinutes();
         if (!repository.updatePolicyIf(inForce, totalMinutes, actor.value(), now)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-policy", "1"));
         }
         capLiveExpiries(Duration.ofMinutes(Math.min(inForce, totalMinutes)), now);
-        audit.record(actor, OwnerAction.SESSION_POLICY_SET, "admin-session", "ttlMinutes=" + totalMinutes);
         return new SessionPolicy(totalMinutes, actor.value(), now);
     }
 
@@ -180,8 +191,9 @@ public class AdminSessionService {
      * ended keeps its end when the limit is raised later, and a raise never makes a family live longer than it was issued
      * for. A family created while a lowering commits may still carry the earlier limit; the policy in force caps it on every
      * check, and the next change of the policy stores that cap (the in-force limit is part of the lower one), so no change
-     * brings it back. The policy row is set only while it still holds the limit read here (a change that committed in
-     * between refuses this one with {@code CONCURRENT_MODIFICATION}), so the in-force limit is never stale. A restore or a
+     * brings it back. Two changes are serialized by the audit counter, so the later one reads the limit the earlier one
+     * committed; the policy row is still set only while it holds the limit read here (a write of the row that committed in
+     * between refuses this change with {@code CONCURRENT_MODIFICATION}), so the in-force limit is never stale. A restore or a
      * touch of a family that is lowered here waits for its row and then sees the lowered expiry.
      */
     private void capLiveExpiries(Duration limit, Instant now) {
@@ -324,17 +336,21 @@ public class AdminSessionService {
             throw ValidationException.invalid("familyId", ValidationReason.REQUIRED);
         }
         String trimmed = familyId.strip();
-        Instant now = clock.instant();
-        if (repository.revokeFamily(trimmed, now, actor.value(), "REVOKED")) {
-            audit.record(actor, OwnerAction.SESSION_REVOKED, shortId(trimmed), "familyId=" + trimmed);
+        if (repository.findFamily(trimmed).filter(family -> family.revokedAt() == null).isEmpty()) {
+            return;
+        }
+        // the first write: the audit counter, before the family row (the order of the locks above); a family that another
+        // path revoked meanwhile refuses the change, which rolls the audit row back, so a row is left only for a revocation
+        audit.record(actor, OwnerAction.SESSION_REVOKED, shortId(trimmed), "familyId=" + trimmed);
+        if (!repository.revokeFamily(trimmed, clock.instant(), actor.value(), "REVOKED")) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-family", trimmed));
         }
     }
 
     public int revokeAll(OwnerIdentity actor) {
-        Instant now = clock.instant();
-        int count = repository.revokeAllLive(now, actor.value(), "REVOKED_ALL");
-        audit.record(actor, OwnerAction.SESSION_REVOKED_ALL, "all", "revoked=" + count);
-        return count;
+        // the audit number is the first write (the order of the locks above); the row counts what was revoked
+        return audit.recordFirst(actor, OwnerAction.SESSION_REVOKED_ALL, "all",
+                () -> repository.revokeAllLive(clock.instant(), actor.value(), "REVOKED_ALL"), count -> "revoked=" + count);
     }
 
     @Transactional(readOnly = true)
