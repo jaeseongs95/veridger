@@ -33,6 +33,7 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
+import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -204,7 +205,7 @@ class AttachmentPagesTest {
         assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
                 "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
         assertNoPlaces(page, attachment);
-        String sha256 = org.veridger.domain.value.Sha256.ofBytes(summary).hex();
+        String sha256 = Sha256.ofBytes(summary).hex();
         assertThat(page).as("the copy buttons of the reference and of the SHA-256 look like the other copy buttons")
                 .contains("class=\"secondary btn-sm\" data-copy=\"inline-evidence\"",
                         "class=\"secondary btn-sm\" data-copy=\"" + sha256 + "\"")
@@ -275,7 +276,7 @@ class AttachmentPagesTest {
                 .doesNotContain("<script>alert(1)</script>").doesNotContain("<b>bold</b>");
         assertThat(page).containsPattern("<pre[^>]*>&lt;script&gt;");
         assertThat(page).contains("report.txt", "text/plain", ">" + body.length() + "<",
-                org.veridger.domain.value.Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex(), Seeds.AUTHOR);
+                Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex(), Seeds.AUTHOR);
         // read only: nothing in the page edits the content
         assertThat(page).doesNotContain("<textarea").doesNotContain("contenteditable");
         String download = "/attachments/" + attachment + "/download";
