@@ -170,7 +170,7 @@ class AttachmentsPageTest {
 
         assertThat(english).contains("<h1>Attachments</h1>", "href=\"/deliverables\"", ">View deliverables<",
                 "aria-labelledby=\"attachment-summary-heading\"", "id=\"attachment-current-path\">" + DIRECTORY + "<",
-                "data-copy=\"" + DIRECTORY + "\"", "aria-label=\"Copy the storage path\"",
+                "class=\"secondary btn-sm\" data-copy=\"" + DIRECTORY + "\"", "aria-label=\"Copy the storage path\"",
                 "id=\"attachment-current-limit\">" + limit + " KiB<")
                 .doesNotContain("<datalist", "Attachment check", "id=\"attachments-not-configured\"");
         String storage = card(english, "attachment-storage");
