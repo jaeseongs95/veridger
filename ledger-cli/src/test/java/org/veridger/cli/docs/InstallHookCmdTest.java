@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 import org.w3c.dom.Document;
 import tools.jackson.databind.JsonNode;
@@ -90,7 +91,7 @@ class InstallHookCmdTest {
         Files.writeString(runner, "@echo off\r\nchcp 65001>nul\r\n" + String.join(" ", line) + "\r\n", StandardCharsets.UTF_8);
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).directory(tmp.toFile())
                 .redirectErrorStream(true);
-        builder.environment().putAll(env);
+        ChildEnvironment.putAll(builder.environment(), env);
         sandbox.apply(builder);
         // a variable that names no bash.exe is ignored (I-0136): the Git of this PC must not be found in its place
         GitBashIsolation.apply(builder, tmp);
@@ -359,12 +360,12 @@ class InstallHookCmdTest {
         if (variable != null) {
             env.put("CLAUDE_CODE_GIT_BASH_PATH", variable);
         }
-        env.put("PATH", (pathFolder == null ? nothing : pathFolder).toString());
+        ChildEnvironment.put(env, "Path", (pathFolder == null ? nothing : pathFolder).toString());
         // a 64-bit child gets its ProgramFiles from ProgramW6432: both are set, or the real Program Files is back in the child
-        env.put("ProgramFiles", programFiles.toString());
-        env.put("ProgramW6432", programFiles.toString());
-        env.put("ProgramFiles(x86)", nothing.toString());
-        env.put("LOCALAPPDATA", nothing.toString());
+        ChildEnvironment.put(env, "ProgramFiles", programFiles.toString());
+        ChildEnvironment.put(env, "ProgramW6432", programFiles.toString());
+        ChildEnvironment.put(env, "ProgramFiles(x86)", nothing.toString());
+        ChildEnvironment.put(env, "LOCALAPPDATA", nothing.toString());
         Process process = builder.start();
         List<String> lines = process.inputReader(StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty())
                 .toList();
@@ -590,7 +591,7 @@ class InstallHookCmdTest {
                 ""), StandardCharsets.UTF_8);
         ProcessBuilder fullRun = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString())
                 .directory(tmp.toFile()).redirectErrorStream(true);
-        fullRun.environment().putAll(environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()));
+        ChildEnvironment.putAll(fullRun.environment(), environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()));
         sandbox.apply(fullRun);
         String pathKey = fullRun.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
                 .orElseThrow();
