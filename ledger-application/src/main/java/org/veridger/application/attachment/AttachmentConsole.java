@@ -4,6 +4,7 @@ package org.veridger.application.attachment;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -51,8 +52,10 @@ public class AttachmentConsole {
     }
 
     /**
-     * The settings page: the place of the new files with the places that may be chosen, and the size limit of the manifest.
-     * {@code configured} is false when the installation has neither (no attachments). No attachment file is read.
+     * The settings page: the place of the new files, the places that may be chosen (the place in use first, then the prepared
+     * directories and the places made on the page, each once, as text), the folder a new place is made in (with its separator, as
+     * the page puts it before the name), and the size limit of the manifest. {@code configured} is false when the installation has
+     * neither (no attachments). No attachment file is read.
      */
     public PageModel settings() {
         Map<String, Object> model = new LinkedHashMap<>();
@@ -60,10 +63,12 @@ public class AttachmentConsole {
         AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
         model.put("configured", storage != null || policy != null);
         if (storage != null) {
-            model.put("storagePath", storage.activePath());
-            model.put("storagePaths", Stream.concat(storage.availablePaths().stream(),
-                    storage.createdPaths().stream()).distinct().toList());
-            model.put("locationsFolder", storage.locationsFolder());
+            String active = storage.activePath();
+            model.put("storagePath", active);
+            model.put("storagePaths", Stream.concat(Stream.of(active), Stream.concat(storage.availablePaths().stream(),
+                    storage.createdPaths().stream()).map(Path::toString)).distinct().toList());
+            Path folder = storage.locationsFolder();
+            model.put("locationsPrefix", folder.toString() + folder.getFileSystem().getSeparator());
         }
         if (policy != null) {
             model.put("manifestLimit", policy.manifestLimitKiB());

@@ -275,4 +275,38 @@ class AttachmentLocationScreenTest {
                 DIRECTORY.resolve("locations").toString());
         assertThat(page(browser, "ko")).contains("새 저장 위치 이름", "만들고 사용");
     }
+
+    @Test
+    @DisplayName("ATD-06: with another prepared place the storage card offers a select of the allowed places (the place in use first, "
+            + "marked and chosen) with a secondary button and no free text; choosing the place in use is a status in the storage "
+            + "card, choosing a place that is not allowed is an alert tied to the select")
+    void atd06_selectOfThePreparedPlaces() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        String english = page(browser, "en").replaceAll("\\s+", " ");
+
+        assertThat(english).contains("<select id=\"attachment-storage-path\" name=\"directory\" required",
+                "<option value=\"" + DIRECTORY + "\" selected=\"selected\">" + DIRECTORY + " (in use)</option>",
+                "<option value=\"" + ALTERNATE + "\">" + ALTERNATE + "</option>",
+                "class=\"secondary\">Use this location<", "aria-describedby=\"attachment-storage-help\"")
+                .doesNotContain("<datalist", "id=\"attachment-storage-no-other\"", "type=\"text\" required maxlength=\"1000\"");
+        assertThat(english.indexOf(DIRECTORY + " (in use)")).isLessThan(english.indexOf(">" + ALTERNATE + "<"));
+        assertThat(page(browser, "ko")).contains(DIRECTORY + " (사용 중)", "이 위치 사용", "준비된 위치로 바꾸기");
+
+        useInstallationDirectory(browser, csrf);
+        assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
+                "id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\"",
+                "This storage path is already in use.").doesNotContain("aria-invalid");
+
+        browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
+                .andExpect(status().is3xxRedirection());
+        String refused = page(browser, "en").replaceAll("\\s+", " ");
+        assertThat(refused).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
+                "Choose a directory authorized in the server configuration.", "aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
+        assertThat(refused.indexOf("aria-invalid")).isLessThan(refused.indexOf("id=\"attachment-storage-name\""));
+        assertThat(locations.active()).isNull();
+    }
 }

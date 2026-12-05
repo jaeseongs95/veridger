@@ -19,17 +19,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -90,6 +93,22 @@ class AttachmentsPageTest {
     @Autowired
     private MutableClock clock;
 
+    @Autowired
+    private AttachmentUploadPolicy uploadPolicy;
+
+    /** The page with every run of white space as one space, so that the markup is compared and not its line breaks. */
+    private static String page(Browser browser, String language) throws Exception {
+        return browser.perform(browser.get("/attachments").header(HttpHeaders.ACCEPT_LANGUAGE, language))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString().replaceAll("\\s+", " ");
+    }
+
+    /** The markup of the card of the page with this id (from its opening tag to the end of the section). */
+    private static String card(String page, String id) {
+        int start = page.indexOf("<section id=\"" + id + "\"");
+        assertThat(start).as("the card " + id).isNotNegative();
+        return page.substring(start, page.indexOf("</section>", start));
+    }
+
     @BeforeEach
     void folders() {
         store.prepare();
@@ -135,5 +154,101 @@ class AttachmentsPageTest {
         Browser anonymous = new Browser(mvc);
 
         anonymous.perform(anonymous.get("/attachments")).andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    @DisplayName("ATD-03: the page has the title of its menu, a link to the deliverables, a read-only summary of the place and the "
+            + "limit, a storage card that says there is no other prepared place (no select, no free text) and makes a new place "
+            + "below the shown folder, a limit card with its unit and range, and the server commands as a closing note, in English "
+            + "and in Korean")
+    void atd03_layoutAndWording() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        int limit = uploadPolicy.manifestLimitKiB();
+        String prefix = DIRECTORY.resolve("locations") + DIRECTORY.getFileSystem().getSeparator();
+
+        String english = page(browser, "en");
+
+        assertThat(english).contains("<h1>Attachments</h1>", "href=\"/deliverables\"", ">View deliverables<",
+                "aria-labelledby=\"attachment-summary-heading\"", "id=\"attachment-current-path\">" + DIRECTORY + "<",
+                "data-copy=\"" + DIRECTORY + "\"", "aria-label=\"Copy the storage path\"",
+                "id=\"attachment-current-limit\">" + limit + " KiB<")
+                .doesNotContain("<datalist", "Attachment check", "id=\"attachments-not-configured\"");
+        String storage = card(english, "attachment-storage");
+        assertThat(storage).contains("aria-labelledby=\"attachment-storage-heading\"",
+                "id=\"attachment-storage-no-other\"", "There is no other prepared location. Create a new location below.",
+                "id=\"attachment-storage-prefix\" class=\"input-group-text\">" + prefix + "<",
+                "name=\"name\" type=\"text\" required maxlength=\"63\" autocomplete=\"off\"", "spellcheck=\"false\"",
+                "pattern=\"[a-z0-9][a-z0-9_\\-]{0,62}\"",
+                "aria-describedby=\"attachment-storage-prefix attachment-storage-new-rule attachment-storage-new-help\"",
+                "Lower-case letters, digits, underscores and hyphens, up to 63 characters.",
+                "Attachments already stored stay where they are; a changed location applies from the next upload.")
+                .doesNotContain("id=\"attachment-storage-path\"", "aria-invalid", "role=\"alert\"", "role=\"status\"");
+        String limitCard = card(english, "attachment-limit");
+        assertThat(limitCard).contains("File list size limit (KiB)", "value=\"" + limit + "\"", "min=\"16\"", "max=\"10240\"",
+                ">KiB<", "Allowed range: 16\u201310240 KiB.", "class=\"secondary\">Save limit<",
+                "aria-describedby=\"attachment-limit-range attachment-limit-help\"").doesNotContain("aria-invalid");
+        assertThat(english).contains("id=\"attachments-commands\"", "<code>ledger-cli attachments-check</code>",
+                "<code>ledger-cli attachments-check --purge-orphans</code>", "This page does not move or delete files.");
+        assertThat(english.indexOf("id=\"attachment-summary\"")).isLessThan(english.indexOf("id=\"attachment-storage\""));
+        assertThat(english.indexOf("id=\"attachment-storage\"")).isLessThan(english.indexOf("id=\"attachment-limit\""));
+        assertThat(english.indexOf("id=\"attachment-limit\"")).isLessThan(english.indexOf("id=\"attachments-commands\""));
+
+        String korean = page(browser, "ko");
+        assertThat(korean).contains("<h1>첨부</h1>", "산출물 보기", "현재 설정", "새 업로드 저장 위치", "파일 목록 크기 한도 (KiB)",
+                "다른 준비된 위치가 없습니다. 아래에서 새 위치를 만드세요.", "허용 범위: 16\u201310240 KiB", "한도 저장",
+                "이 화면은 파일을 옮기거나 지우지 않습니다.").doesNotContain("첨부 점검");
+    }
+
+    @Test
+    @DisplayName("ATD-04: a refused name of a new place is shown again in its input, marked invalid and tied to the alert of the "
+            + "storage card (role alert, not status); the limit card shows nothing; the next load shows neither")
+    void atd04_refusedNameIsKept() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+                .andExpect(status().is3xxRedirection());
+        String refused = page(browser, "en");
+
+        String storage = card(refused, "attachment-storage");
+        assertThat(storage).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
+                "Use a plain name of lower-case letters", "value=\"Bad Name\"", "aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-message attachment-storage-prefix");
+        assertThat(storage.indexOf("id=\"attachment-storage-message\"")).isLessThan(storage.indexOf("<form"));
+        assertThat(card(refused, "attachment-limit")).doesNotContain("class=\"alert");
+        String again = page(browser, "en");
+        assertThat(card(again, "attachment-storage")).doesNotContain("attachment-storage-message\"", "Bad Name",
+                "aria-invalid");
+    }
+
+    @Test
+    @DisplayName("ATD-05: a refused limit is shown again in its input, marked invalid and tied to the alert of the limit card; a "
+            + "saved limit is a status in the limit card, the input and the summary show it, and nothing is marked invalid")
+    void atd05_limitResultsInTheirCard() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+        int before = uploadPolicy.manifestLimitKiB();
+        try {
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+                    .andExpect(status().is3xxRedirection());
+            String refused = page(browser, "en");
+            String limitCard = card(refused, "attachment-limit");
+            assertThat(limitCard).contains("id=\"attachment-limit-message\" class=\"alert alert-warning\" role=\"alert\"",
+                    "Enter a file list size limit from 16 to 10240 KiB.", "value=\"10241\"", "aria-invalid=\"true\"",
+                    "aria-describedby=\"attachment-limit-message attachment-limit-range attachment-limit-help\"");
+            assertThat(card(refused, "attachment-storage")).doesNotContain("class=\"alert");
+            assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(before);
+
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), csrf))
+                    .andExpect(status().is3xxRedirection());
+            String saved = page(browser, "en");
+            assertThat(card(saved, "attachment-limit")).contains(
+                    "id=\"attachment-limit-message\" class=\"alert alert-success\" role=\"status\"",
+                    "The file list size limit was saved.", "value=\"64\"").doesNotContain("aria-invalid");
+            assertThat(saved).contains("id=\"attachment-current-limit\">64 KiB<");
+        } finally {
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", Integer.toString(before)),
+                    csrf)).andExpect(status().is3xxRedirection());
+        }
     }
 }

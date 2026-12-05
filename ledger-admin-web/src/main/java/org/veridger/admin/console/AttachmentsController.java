@@ -44,12 +44,13 @@ public class AttachmentsController {
         Change result = attachments.selectStorage(directory, owner);
         flash.addFlashAttribute("storageMessage", FlashKeys.storageChoice(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
+        flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_SELECT_FORM);
         return "redirect:/attachments";
     }
 
     /**
      * Makes a new place for new uploads by its name alone, below the folder that the installation provides for it; the
-     * server makes the folder when the next upload begins, and no restart is needed.
+     * server makes the folder when the next upload begins, and no restart is needed. A refused name is shown again in its input.
      */
     @PostMapping("/attachments/storage/new")
     String createStorage(@RequestParam(name = "name", required = false) String name, OwnerIdentity owner,
@@ -57,6 +58,8 @@ public class AttachmentsController {
         Change result = attachments.createStorage(name, owner);
         flash.addFlashAttribute("storageMessage", FlashKeys.storageCreation(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
+        flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_CREATE_FORM);
+        flash.addFlashAttribute("storageRejectedName", FlashKeys.rejectedName(result, name));
         return "redirect:/attachments";
     }
 
@@ -65,6 +68,7 @@ public class AttachmentsController {
             OwnerIdentity owner, RedirectAttributes flash) {
         boolean saved = attachments.setUploadLimit(manifestLimit, owner);
         flash.addFlashAttribute("uploadLimitSaved", saved);
+        flash.addFlashAttribute("rejectedManifestLimit", FlashKeys.rejectedLimit(saved, manifestLimit));
         return "redirect:/attachments";
     }
 

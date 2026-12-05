@@ -88,4 +88,20 @@ final class FlashKeys {
     static boolean storageSaved(Change result) {
         return result == Change.SAVED || result == Change.UNCHANGED;
     }
+
+    /** The form of the attachments page that chose a prepared place; its sentence is shown in the storage card. */
+    static final String STORAGE_SELECT_FORM = "select";
+
+    /** The form of the attachments page that made a place by its name. */
+    static final String STORAGE_CREATE_FORM = "create";
+
+    /** The name of a new place as it was typed when it was refused, so that the page shows it again; none when it was saved. */
+    static String rejectedName(Change result, String name) {
+        return storageSaved(result) ? null : name;
+    }
+
+    /** The size limit of the file list as it was typed when it was refused, so that the page shows it again; none when saved. */
+    static Integer rejectedLimit(boolean saved, Integer limit) {
+        return saved ? null : limit;
+    }
 }
