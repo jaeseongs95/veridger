@@ -72,6 +72,8 @@ public class AdminSessionService {
     private static final int TOKEN_BYTES = 32;
     private static final int TOKEN_TEXT_LENGTH = 43;
     private static final int SHORT_ID_LENGTH = 8;
+    /** The length of the salt of an installation for the credential digests: 128 bits. */
+    static final int CREDENTIAL_SALT_BYTES = 16;
     /** Who revokes a family whose sign-in or credential is no longer the configured one: the server itself. */
     private static final String SIGN_IN_REVOKER = "system";
 
@@ -203,6 +205,23 @@ public class AdminSessionService {
                 repository.capExpiry(family.familyId(), cap);
             }
         }
+    }
+
+    /**
+     * The salt of this installation for the digests of the credentials that session families are bound to (see
+     * {@link SignInBinding}): {@value #CREDENTIAL_SALT_BYTES} random bytes as hex, made the first time it is asked for and
+     * kept in the policy row from then on. It is not a secret; it makes the digests of one installation differ from those of
+     * every other one.
+     */
+    public String credentialSalt() {
+        Optional<String> stored = repository.readCredentialSalt();
+        if (stored.isPresent()) {
+            return stored.orElseThrow();
+        }
+        byte[] salt = new byte[CREDENTIAL_SALT_BYTES];
+        random.nextBytes(salt);
+        repository.setCredentialSaltIfAbsent(HexFormat.of().formatHex(salt));
+        return repository.readCredentialSalt().orElseThrow();
     }
 
     /**

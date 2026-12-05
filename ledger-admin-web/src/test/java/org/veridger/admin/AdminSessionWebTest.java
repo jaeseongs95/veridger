@@ -611,9 +611,10 @@ class AdminSessionWebTest {
     void familiesOfAnotherSignInDoNotRestoreUnderThePasskeySignIn() throws Exception {
         String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
         IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null), client);
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
+                        sessionService.credentialSalt()), client);
         IssuedSession oidc = sessionService.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL),
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
                 client);
         for (IssuedSession refused : List.of(token, oidc)) {
             Browser browser = new Browser(mvc);

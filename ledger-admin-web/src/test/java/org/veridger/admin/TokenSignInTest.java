@@ -24,6 +24,7 @@ import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -151,7 +152,7 @@ class TokenSignInTest {
     }
 
     @Test
-    @DisplayName("I0230-03: with sign-in=token the cookie of a token sign-in restores a session in a new browser, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
+    @DisplayName("I0230-03: with sign-in=token the cookie of a token sign-in restores a session in a new browser and its family holds the slow digest of the token under the salt of the installation kept in the database, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
     void i0230_aTokenFamilyRestoresOnlyUnderTheCurrentToken() throws Exception {
         Browser owner = new Browser(mvc);
         String signedIn = owner.perform(owner.form("/login", Form.of("username", "owner", "token", AdminTestSettings.TOKEN),
@@ -164,15 +165,26 @@ class TokenSignInTest {
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, cookie)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.signIn").value("TOKEN"));
 
+        String salt = sessions.credentialSalt();
+        assertThat(salt).as("the salt of the installation, kept in the database").matches("[0-9a-f]{32}")
+                .isEqualTo(sessions.credentialSalt());
+        assertThat(jdbc.sql("SELECT f.credential_binding FROM admin_session_family f JOIN admin_session_token t "
+                + "ON t.family_id = f.family_id WHERE t.token_hash = :hash").param("hash", Sha256.ofText(cookie).hex())
+                .query(String.class).single())
+                .as("the sign-in stored the slow digest of the configured token under the salt of the installation")
+                .startsWith("pbkdf2-sha256$" + SessionSignIn.ITERATIONS + "$" + salt + "$")
+                .isEqualTo(SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null, salt)
+                        .credential());
+
         String client = ClientFingerprint.classifyUserAgent(UA);
         OwnerIdentity tokenOwner = OwnerIdentity.of("token:owner");
         IssuedSession earlierToken = sessions.createSession(tokenOwner, "owner",
-                SessionSignIn.bindingOf(SignInMethod.TOKEN, "an-earlier-admin-token-0123456789", null, null), client);
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, "an-earlier-admin-token-0123456789", null, null, salt), client);
         IssuedSession unbound = sessions.createSession(tokenOwner, "owner", new SignInBinding("TOKEN", null), client);
         IssuedSession passkey = sessions.createSession(OwnerIdentity.of("passkey:owner"), "owner",
                 SignInBinding.passkey(), client);
         IssuedSession oidc = sessions.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL),
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
                 client);
         for (IssuedSession refused : java.util.List.of(earlierToken, unbound, passkey, oidc)) {
             Browser other = new Browser(mvc);

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
@@ -84,6 +85,33 @@ class AdminSessionRepositoryTest {
                 return null;
             });
         }
+    }
+
+    @Test
+    @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
+    void credentialSaltIsSetOnce() {
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        String before = repo.readCredentialSalt().orElse(null);
+        try {
+            ctx.tx(() -> jdbc.sql("UPDATE admin_session_policy SET credential_salt = NULL WHERE id = 1").update());
+            assertThat(repo.readCredentialSalt()).isEmpty();
+            assertThat(ctx.tx(() -> repo.setCredentialSaltIfAbsent("aa".repeat(16)))).isTrue();
+            assertThat(repo.readCredentialSalt()).contains("aa".repeat(16));
+            assertThat(ctx.tx(() -> repo.setCredentialSaltIfAbsent("bb".repeat(16)))).as("a set salt is kept").isFalse();
+            assertThat(repo.readCredentialSalt()).contains("aa".repeat(16));
+        } finally {
+            ctx.tx(() -> jdbc.sql("UPDATE admin_session_policy SET credential_salt = :salt WHERE id = 1")
+                    .param("salt", before).update());
+        }
+        String family = UUID.randomUUID().toString();
+        String digest = "pbkdf2-sha256$600000$" + "aa".repeat(16) + "$" + "cd".repeat(32);
+        ctx.tx(() -> {
+            repo.insertFamily(new FamilyRow(family, "token:owner", "owner", "TOKEN", digest, "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), START, "self",
+                    "LOGOUT"));
+            return null;
+        });
+        assertThat(repo.findFamily(family).orElseThrow().credentialBinding()).isEqualTo(digest);
     }
 
     @Test

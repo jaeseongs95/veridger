@@ -236,12 +236,14 @@ class OidcTest {
         OwnerIdentity owner = OwnerIdentity.of("oidc:" + PROVIDER.issuer() + "#" + MockOidcProvider.SUBJECT);
         String client = ClientFingerprint.classifyUserAgent(null);
         IssuedSession otherAddress = sessions.createSession(owner, "owner",
-                SessionSignIn.bindingOf(SignInMethod.OIDC, null, PROVIDER.issuer(), "former-owner@example.test"), client);
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, PROVIDER.issuer(), "former-owner@example.test", null),
+                client);
         IssuedSession otherIssuer = sessions.createSession(owner, "owner",
                 SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://another-issuer.example",
-                        AdminTestSettings.OWNER_EMAIL), client);
+                        AdminTestSettings.OWNER_EMAIL, null), client);
         IssuedSession token = sessions.createSession(OwnerIdentity.of("token:owner"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null), client);
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
+                        sessions.credentialSalt()), client);
         for (IssuedSession refused : java.util.List.of(otherAddress, otherIssuer, token)) {
             Browser other = new Browser(mvc);
             other.perform(other.get("/sessions")

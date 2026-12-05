@@ -442,6 +442,31 @@ class AdminSessionServiceTest {
     }
 
     @Test
+    @DisplayName("ASB-KDF-04: the salt of the installation is made at random the first time it is asked for (128 bits as hex), kept in the policy row and answered the same from then on; a salt that is already stored is kept")
+    void credentialSaltIsMadeOnceAndKept(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        AdminSessionRepository repository = scenario.bean(AdminSessionRepository.class);
+        String before = repository.readCredentialSalt().orElse(null);
+        try {
+            scenario.ctx().tx(() -> scenario.ctx().jdbc()
+                    .sql("UPDATE admin_session_policy SET credential_salt = NULL WHERE id = 1").update());
+            String made = service.credentialSalt();
+            assertThat(made).matches("[0-9a-f]{32}");
+            assertThat(repository.readCredentialSalt()).contains(made);
+            assertThat(service.credentialSalt()).isEqualTo(made);
+
+            scenario.ctx().tx(() -> scenario.ctx().jdbc()
+                    .sql("UPDATE admin_session_policy SET credential_salt = NULL WHERE id = 1").update());
+            String another = service.credentialSalt();
+            assertThat(another).as("a new installation gets another salt").matches("[0-9a-f]{32}").isNotEqualTo(made);
+        } finally {
+            scenario.ctx().tx(() -> scenario.ctx().jdbc()
+                    .sql("UPDATE admin_session_policy SET credential_salt = :salt WHERE id = 1").param("salt", before)
+                    .update());
+        }
+    }
+
+    @Test
     @DisplayName("I0230-01: a family restores only under the sign-in it signed in with and the credential it was bound to: under a passkey sign-in a token and an OpenID Connect family are REJECTED and revoked as SIGN_IN_CHANGED while a passkey family restores; under a changed admin token or a changed OpenID Connect owner the earlier family is REJECTED and revoked while a family of the current credential restores; a token family without a binding (as written before bindings were stored) is REJECTED; a passkey sign-in stores no binding")
     void i0230_aFamilyRestoresOnlyUnderItsOwnSignInAndCredential(Scenario scenario) {
         AdminSessionService service = scenario.bean(AdminSessionService.class);

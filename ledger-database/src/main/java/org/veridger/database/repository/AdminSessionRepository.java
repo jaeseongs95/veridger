@@ -73,6 +73,21 @@ public class AdminSessionRepository {
                 .param("expected", expectedTtlMinutes).update() == 1;
     }
 
+    /** The salt of this installation for the credential digests, empty until it is first set. */
+    public Optional<String> readCredentialSalt() {
+        return jdbc.sql("SELECT credential_salt FROM admin_session_policy WHERE id = 1")
+                .query((rs, n) -> Optional.ofNullable(rs.getString("credential_salt"))).single();
+    }
+
+    /**
+     * Sets the salt of this installation only while none is set, so it is written once: of two servers that set it at the
+     * same moment, the later update changes no row and both then read the first one's. Returns whether the row changed.
+     */
+    public boolean setCredentialSaltIfAbsent(String salt) {
+        return jdbc.sql("UPDATE admin_session_policy SET credential_salt = :salt WHERE id = 1 AND credential_salt IS NULL")
+                .param("salt", salt).update() == 1;
+    }
+
     /**
      * Lowers the stored expiry of one session family to {@code expiresAt} when it is later; an earlier expiry is kept, so the
      * stored expiry never moves later. Returns whether the row changed.

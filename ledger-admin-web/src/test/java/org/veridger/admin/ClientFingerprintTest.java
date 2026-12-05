@@ -156,7 +156,9 @@ class ClientFingerprintTest {
         assertThat(logoutResp.getHeader(HttpHeaders.SET_COOKIE)).contains("LEDGER_ADMIN_AUTH=").contains("Max-Age=0");
 
         // Context repository with unavailable service saves nothing persistent
-        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null));
+        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), () -> {
+            throw new AssertionError("a passkey sign-in asks for no salt");
+        });
         AdminSessionContextRepository repo = new AdminSessionContextRepository(emptyProvider, new OwnerActorResolver(),
                 cookies, signIn);
         MockHttpServletRequest req = new MockHttpServletRequest();
