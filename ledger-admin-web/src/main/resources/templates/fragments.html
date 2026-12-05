@@ -328,7 +328,8 @@
 <th:block th:fragment="attachedFiles(attachmentId)">
   <span th:if="${attachmentId == null}" class="hint" th:text="#{deliverables.attachment.missing}">No file archived</span>
   <th:block th:if="${attachmentId != null}" th:with="files=${attachedFiles != null ? attachedFiles.get(attachmentId) : @attachmentPanels.downloadableFiles(attachmentId)}">
-    <span th:if="${#lists.isEmpty(files)}" class="hint" th:text="#{history.attachment.unavailable}">Unavailable</span>
+    <span th:if="${#lists.isEmpty(files)}" class="hint"
+          th:text="${@attachmentPanels.configured()} ? #{history.attachment.unavailable} : #{history.attachment.notConfigured}">Unavailable</span>
     <ul th:unless="${#lists.isEmpty(files)}">
       <li th:each="file : ${files}">
         <a th:href="@{/attachments/{id}/download(id=${attachmentId},seq=${file.seq()})}"

@@ -209,6 +209,25 @@ class AttachmentPagesTest {
     }
 
     @Test
+    @DisplayName("DLM-16: with attachments configured, a deliverable whose attachment has no file is said to be missing or damaged on "
+            + "its card, with the check command, and in the attachment section; nothing says that attachments are not configured")
+    void dlm16_configuredAttachmentWithoutFile() throws Exception {
+        String issue = seeds.issue(seeds.project(), "Evidence whose file is gone");
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "document", "gone-evidence", Seeds.REASON, null, "Gone", null, null, null, false,
+                seeds.archivedAttachment())).deliverableId();
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = browser.perform(browser.get("/deliverables/" + id)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+
+        assertThat(page).contains("<span class=\"hint\">The file of this attachment is missing or damaged. Run the attachment "
+                + "check (ledger-cli attachments-check) on the server.</span>",
+                "class=\"alert alert-danger\">The file of this attachment is missing or damaged.")
+                .doesNotContain("not configured");
+    }
+
+    @Test
     void deliverableCardDownloadsEveryArchivedFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the issue detail");
         byte[] summary = "Verification summary".getBytes(StandardCharsets.UTF_8);

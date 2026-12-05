@@ -219,7 +219,8 @@ class DeliverablesPageTest {
     @Test
     @DisplayName("DLM-13: the way back from the page of one deliverable is the list it came from only for an address of the "
             + "deliverable list; another page, another site, a scheme-relative or a backslash address is the first page of the list; "
-            + "an attachment that the installation cannot read is said so on the page")
+            + "an attachment that the installation cannot read is said so on the page, and the deliverable card (here and on the "
+            + "page of the issue) says that attachments are not configured rather than that the file is missing or damaged")
     void dlm13_backLinkAndAttachment() throws Exception {
         Recorded r = record();
         Browser browser = Browser.signedIn(mvc);
@@ -235,6 +236,13 @@ class DeliverablesPageTest {
                 "href=\"https://git.example/repo/commit/1\" title=\"https://git.example/repo/commit/1\" rel=\"noopener noreferrer\"",
                 "class=\"badge badge-passed\">Passed</span>", "data-attachment-content",
                 "Attachments are not configured on this installation");
+        String notConfigured = "<span class=\"hint\">Attachments are not configured on this installation";
+        assertThat(issue).as("the card of the deliverable agrees with the attachment section").contains(notConfigured)
+                .doesNotContain("missing or damaged", "attachments-check");
+        assertThat(page(browser, "/issues/" + r.issue())).as("the same card on the page of the issue").contains(notConfigured)
+                .doesNotContain("missing or damaged");
+        assertThat(page(browser, "/deliverables/" + r.issueRow(), "ko")).contains("<span class=\"hint\">이 설치에는 첨부가 설정되어")
+                .doesNotContain("없거나 손상");
     }
 
     @Test
