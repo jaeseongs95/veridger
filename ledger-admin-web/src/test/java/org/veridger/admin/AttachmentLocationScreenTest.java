@@ -13,7 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +36,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.StreamUtils;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -300,23 +304,29 @@ class AttachmentLocationScreenTest {
         assertThat(page(browser, "ko")).contains(">사용 중: " + DIRECTORY + "</option>", "이 위치 사용", "준비된 위치로 바꾸기");
 
         useInstallationDirectory(browser, csrf);
-        assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
-                "id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\"",
-                "This location is already in use.").doesNotContain("aria-invalid");
+        String unchanged = page(browser, "en").replaceAll("\\s+", " ");
+        assertThat(unchanged).contains(
+                "id=\"attachment-storage-select-message\" class=\"alert alert-success\" role=\"status\"",
+                "This location is already in use.").doesNotContain("aria-invalid", "id=\"attachment-storage-new-message\"");
+        assertUniqueIds(unchanged);
         useInstallationDirectory(browser, csrf);
         assertThat(page(browser, "ko")).contains("이미 사용 중인 저장 위치입니다.").doesNotContain("저장 경로");
 
         browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en").replaceAll("\\s+", " ");
-        assertThat(refused).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
-                "Choose one of the prepared locations.", "aria-invalid=\"true\"",
-                "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
-        assertThat(tag(refused, "select", "attachment-storage-path")).contains("aria-invalid=\"true\"",
-                "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
+        assertThat(refused).contains("id=\"attachment-storage-select-message\" class=\"alert alert-warning\" role=\"alert\"",
+                "Choose one of the prepared locations.", "aria-invalid=\"true\"")
+                .doesNotContain("id=\"attachment-storage-new-message\"");
+        assertUniqueIds(refused);
+        String select = tag(refused, "select", "attachment-storage-path");
+        assertThat(select).contains("aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-select-message attachment-storage-help\"");
+        assertThat(describedBy(refused, select)).as("the select is described by its own alert, which is on the page")
+                .first().isEqualTo("attachment-storage-select-message");
         assertThat(tag(refused, "input", "attachment-storage-name")).as("the form that was not sent is not marked")
-                .doesNotContain("aria-invalid", "attachment-storage-message");
-        assertThat(refused.indexOf("id=\"attachment-storage-message\"")).as("in the block of the prepared places")
+                .doesNotContain("aria-invalid", "-message");
+        assertThat(refused.indexOf("id=\"attachment-storage-select-message\"")).as("in the block of the prepared places")
                 .isGreaterThan(refused.indexOf("id=\"attachment-storage-select-heading\""))
                 .isLessThan(refused.indexOf("id=\"attachment-storage-path\""));
         browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
@@ -328,7 +338,7 @@ class AttachmentLocationScreenTest {
     @Test
     @DisplayName("ATD-10: with another prepared place, a refused name marks only the name input and ties only it to the alert, "
             + "which is in the block of the new place; a saved place is a status in the block of the form that sent it; the select "
-            + "is never marked")
+            + "is never marked; each form has an alert of its own id, and no id of the page or of the template is used twice")
     void atd10_refusalMarksOnlyItsForm() throws Exception {
         Files.createDirectories(ALTERNATE);
         Browser browser = Browser.signedIn(mvc);
@@ -338,12 +348,17 @@ class AttachmentLocationScreenTest {
                 .andExpect(status().is3xxRedirection());
         String refused = page(browser, "en").replaceAll("\\s+", " ");
 
-        assertThat(tag(refused, "input", "attachment-storage-name")).contains("value=\"Bad Name\"", "aria-invalid=\"true\"",
-                "aria-describedby=\"attachment-storage-message attachment-storage-prefix");
+        String name = tag(refused, "input", "attachment-storage-name");
+        assertThat(name).contains("value=\"Bad Name\"", "aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-new-message attachment-storage-prefix");
+        assertThat(describedBy(refused, name)).as("the name input is described by its own alert, which is on the page")
+                .first().isEqualTo("attachment-storage-new-message");
         assertThat(tag(refused, "select", "attachment-storage-path")).as("the form that was not sent is not marked")
-                .doesNotContain("aria-invalid", "attachment-storage-message")
+                .doesNotContain("aria-invalid", "-message")
                 .contains("aria-describedby=\"attachment-storage-help\"");
-        int message = refused.indexOf("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"");
+        assertThat(refused).doesNotContain("id=\"attachment-storage-select-message\"");
+        assertUniqueIds(refused);
+        int message = refused.indexOf("id=\"attachment-storage-new-message\" class=\"alert alert-warning\" role=\"alert\"");
         assertThat(message).as("in the block of the new place")
                 .isGreaterThan(refused.indexOf("id=\"attachment-storage-new-heading\""))
                 .isLessThan(refused.indexOf("id=\"attachment-storage-name\""));
@@ -351,18 +366,56 @@ class AttachmentLocationScreenTest {
         try {
             createPlace(browser, csrf, "saved-10");
             String created = page(browser, "en").replaceAll("\\s+", " ");
-            assertThat(created.indexOf("id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\""))
+            assertThat(created.indexOf("id=\"attachment-storage-new-message\" class=\"alert alert-success\" role=\"status\""))
                     .as("the status of the new place is in its block")
                     .isGreaterThan(created.indexOf("id=\"attachment-storage-new-heading\""));
-            assertThat(created).doesNotContain("aria-invalid");
+            assertThat(created).doesNotContain("aria-invalid", "id=\"attachment-storage-select-message\"");
+            assertUniqueIds(created);
         } finally {
             useInstallationDirectory(browser, csrf);
         }
         String selected = page(browser, "en").replaceAll("\\s+", " ");
-        assertThat(selected.indexOf("id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\""))
+        assertThat(selected.indexOf("id=\"attachment-storage-select-message\" class=\"alert alert-success\" role=\"status\""))
                 .as("the status of the select is in its block")
                 .isGreaterThan(selected.indexOf("id=\"attachment-storage-select-heading\""))
                 .isLessThan(selected.indexOf("id=\"attachment-storage-new-heading\""));
+        assertThat(selected).doesNotContain("id=\"attachment-storage-new-message\"");
+        assertUniqueIds(selected);
+
+        assertThat(ids(template("attachments.html"))).as("every literal id of the template, whatever its condition, is "
+                + "written once, so that no change of a condition can make two elements share one")
+                .doesNotHaveDuplicates()
+                .contains("attachment-storage-select-message", "attachment-storage-new-message");
+    }
+
+    /** The values of the id attributes of a page or a template, in order. */
+    private static List<String> ids(String html) {
+        return Pattern.compile("\\sid=\"([^\"]+)\"").matcher(html).results().map(found -> found.group(1)).toList();
+    }
+
+    /** No two elements of the page share an id. */
+    private static void assertUniqueIds(String page) {
+        assertThat(ids(page)).as("the ids of the page").doesNotHaveDuplicates();
+    }
+
+    /** The ids that the aria-describedby of this tag names, each of which has to be the id of one element of the page. */
+    private static List<String> describedBy(String page, String tag) {
+        Matcher found = Pattern.compile("aria-describedby=\"([^\"]+)\"").matcher(tag);
+        assertThat(found.find()).as("aria-describedby of %s", tag).isTrue();
+        List<String> names = List.of(found.group(1).split(" "));
+        List<String> ids = ids(page);
+        assertThat(names).allSatisfy(name -> assertThat(ids).as("an element with the id %s", name).containsOnlyOnce(name));
+        return names;
+    }
+
+    /** The source of a template of the admin web, as it is packaged. */
+    private static String template(String name) {
+        try (var in = AttachmentLocationScreenTest.class.getResourceAsStream("/templates/" + name)) {
+            assertThat(in).as("the template %s", name).isNotNull();
+            return StreamUtils.copyToString(in, StandardCharsets.UTF_8);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     /** The opening tag of the element with this name and id. */

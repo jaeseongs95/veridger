@@ -49,7 +49,7 @@
     <!-- the result of a storage form is shown in the block of the form that sent it, between its heading and its input -->
     <div class="settings-block" role="group" aria-labelledby="attachment-storage-select-heading">
       <h3 id="attachment-storage-select-heading" th:text="#{attachments.storage.select.title}">Switch to a prepared location</h3>
-      <p th:if="${storageMessage != null and storageForm != 'create'}" id="attachment-storage-message" class="alert"
+      <p th:if="${storageMessage != null and storageForm != 'create'}" id="attachment-storage-select-message" class="alert"
          th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
@@ -59,7 +59,7 @@
         <div class="settings-form-row">
           <select id="attachment-storage-path" name="directory" required
                   th:attr="aria-invalid=${selectFailed} ? 'true',
-                           aria-describedby=${selectFailed} ? 'attachment-storage-message attachment-storage-help' : 'attachment-storage-help'">
+                           aria-describedby=${selectFailed} ? 'attachment-storage-select-message attachment-storage-help' : 'attachment-storage-help'">
             <option th:each="path : ${storagePaths}" th:value="${path}" th:selected="${path == storagePath}"
                     th:text="${path == storagePath} ? #{attachments.storage.current(${path})} : ${path}">/srv/attachments</option>
           </select>
@@ -73,7 +73,7 @@
 
     <div class="settings-block" role="group" aria-labelledby="attachment-storage-new-heading">
       <h3 id="attachment-storage-new-heading" th:text="#{attachments.storage.new.title}">Create a new location</h3>
-      <p th:if="${storageMessage != null and storageForm == 'create'}" id="attachment-storage-message" class="alert"
+      <p th:if="${storageMessage != null and storageForm == 'create'}" id="attachment-storage-new-message" class="alert"
          th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
@@ -87,7 +87,7 @@
                    spellcheck="false" autocapitalize="off" pattern="[a-z0-9][a-z0-9_\-]{0,62}"
                    th:value="${storageRejectedName}"
                    th:attr="aria-invalid=${nameFailed} ? 'true',
-                            aria-describedby=${nameFailed} ? 'attachment-storage-message attachment-storage-prefix attachment-storage-new-rule attachment-storage-new-help' : 'attachment-storage-prefix attachment-storage-new-rule attachment-storage-new-help'">
+                            aria-describedby=${nameFailed} ? 'attachment-storage-new-message attachment-storage-prefix attachment-storage-new-rule attachment-storage-new-help' : 'attachment-storage-prefix attachment-storage-new-rule attachment-storage-new-help'">
           </div>
           <button type="submit" th:text="#{attachments.storage.new.save}">Create and use</button>
         </div>

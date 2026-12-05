@@ -212,16 +212,17 @@ class AttachmentsPageTest {
         String refused = page(browser, "en");
 
         String storage = card(refused, "attachment-storage");
-        assertThat(storage).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
+        assertThat(storage).contains("id=\"attachment-storage-new-message\" class=\"alert alert-warning\" role=\"alert\"",
                 "Use a plain name of lower-case letters", "value=\"Bad Name\"", "aria-invalid=\"true\"",
-                "aria-describedby=\"attachment-storage-message attachment-storage-prefix");
-        int message = storage.indexOf("id=\"attachment-storage-message\"");
+                "aria-describedby=\"attachment-storage-new-message attachment-storage-prefix")
+                .doesNotContain("id=\"attachment-storage-select-message\"");
+        int message = storage.indexOf("id=\"attachment-storage-new-message\"");
         assertThat(message).as("below the heading of the new place")
                 .isGreaterThan(storage.indexOf("id=\"attachment-storage-new-heading\""));
         assertThat(message).as("above the name input").isLessThan(storage.indexOf("id=\"attachment-storage-name\""));
         assertThat(card(refused, "attachment-limit")).doesNotContain("class=\"alert");
         String again = page(browser, "en");
-        assertThat(card(again, "attachment-storage")).doesNotContain("attachment-storage-message\"", "Bad Name",
+        assertThat(card(again, "attachment-storage")).doesNotContain("-message\"", "Bad Name",
                 "aria-invalid");
     }
 
