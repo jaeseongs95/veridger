@@ -310,12 +310,16 @@ class AttachmentLocationScreenTest {
                 "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
         assertThat(tag(refused, "input", "attachment-storage-name")).as("the form that was not sent is not marked")
                 .doesNotContain("aria-invalid", "attachment-storage-message");
+        assertThat(refused.indexOf("id=\"attachment-storage-message\"")).as("in the block of the prepared places")
+                .isGreaterThan(refused.indexOf("id=\"attachment-storage-select-heading\""))
+                .isLessThan(refused.indexOf("id=\"attachment-storage-path\""));
         assertThat(locations.active()).isNull();
     }
 
     @Test
-    @DisplayName("ATD-10: with another prepared place, a refused name marks only the name input and ties only it to the alert; "
-            + "the select is not marked")
+    @DisplayName("ATD-10: with another prepared place, a refused name marks only the name input and ties only it to the alert, "
+            + "which is in the block of the new place; a saved place is a status in the block of the form that sent it; the select "
+            + "is never marked")
     void atd10_refusalMarksOnlyItsForm() throws Exception {
         Files.createDirectories(ALTERNATE);
         Browser browser = Browser.signedIn(mvc);
@@ -330,6 +334,26 @@ class AttachmentLocationScreenTest {
         assertThat(tag(refused, "select", "attachment-storage-path")).as("the form that was not sent is not marked")
                 .doesNotContain("aria-invalid", "attachment-storage-message")
                 .contains("aria-describedby=\"attachment-storage-help\"");
+        int message = refused.indexOf("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"");
+        assertThat(message).as("in the block of the new place")
+                .isGreaterThan(refused.indexOf("id=\"attachment-storage-new-heading\""))
+                .isLessThan(refused.indexOf("id=\"attachment-storage-name\""));
+
+        try {
+            createPlace(browser, csrf, "saved-10");
+            String created = page(browser, "en").replaceAll("\\s+", " ");
+            assertThat(created.indexOf("id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\""))
+                    .as("the status of the new place is in its block")
+                    .isGreaterThan(created.indexOf("id=\"attachment-storage-new-heading\""));
+            assertThat(created).doesNotContain("aria-invalid");
+        } finally {
+            useInstallationDirectory(browser, csrf);
+        }
+        String selected = page(browser, "en").replaceAll("\\s+", " ");
+        assertThat(selected.indexOf("id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\""))
+                .as("the status of the select is in its block")
+                .isGreaterThan(selected.indexOf("id=\"attachment-storage-select-heading\""))
+                .isLessThan(selected.indexOf("id=\"attachment-storage-new-heading\""));
     }
 
     /** The opening tag of the element with this name and id. */

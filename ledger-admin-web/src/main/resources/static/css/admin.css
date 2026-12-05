@@ -3909,6 +3909,10 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
   min-width: 0;
 }
 
+.settings-block > .alert {
+  margin: 0;
+}
+
 form.settings-form {
   display: grid;
   gap: var(--space-1);

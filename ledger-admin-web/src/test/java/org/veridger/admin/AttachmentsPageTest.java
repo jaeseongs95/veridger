@@ -200,8 +200,9 @@ class AttachmentsPageTest {
     }
 
     @Test
-    @DisplayName("ATD-04: a refused name of a new place is shown again in its input, marked invalid and tied to the alert of the "
-            + "storage card (role alert, not status); the limit card shows nothing; the next load shows neither")
+    @DisplayName("ATD-04: a refused name of a new place is shown again in its input, marked invalid and tied to the alert, which "
+            + "is in the block of the new place between its heading and its input (role alert, not status); the limit card shows "
+            + "nothing; the next load shows neither")
     void atd04_refusedNameIsKept() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
@@ -214,7 +215,10 @@ class AttachmentsPageTest {
         assertThat(storage).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
                 "Use a plain name of lower-case letters", "value=\"Bad Name\"", "aria-invalid=\"true\"",
                 "aria-describedby=\"attachment-storage-message attachment-storage-prefix");
-        assertThat(storage.indexOf("id=\"attachment-storage-message\"")).isLessThan(storage.indexOf("<form"));
+        int message = storage.indexOf("id=\"attachment-storage-message\"");
+        assertThat(message).as("below the heading of the new place")
+                .isGreaterThan(storage.indexOf("id=\"attachment-storage-new-heading\""));
+        assertThat(message).as("above the name input").isLessThan(storage.indexOf("id=\"attachment-storage-name\""));
         assertThat(card(refused, "attachment-limit")).doesNotContain("class=\"alert");
         String again = page(browser, "en");
         assertThat(card(again, "attachment-storage")).doesNotContain("attachment-storage-message\"", "Bad Name",

@@ -46,13 +46,13 @@
     <div class="card-header">
       <h2 id="attachment-storage-heading" th:text="#{attachments.storage.title}">Storage location</h2>
     </div>
-    <p th:if="${storageMessage != null}" id="attachment-storage-message" class="alert"
-       th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
-       th:attr="role=${storageFailed} ? 'alert' : 'status'"
-       th:text="#{${storageMessage}}">Storage settings updated.</p>
-
+    <!-- the result of a storage form is shown in the block of the form that sent it, between its heading and its input -->
     <div class="settings-block" role="group" aria-labelledby="attachment-storage-select-heading">
       <h3 id="attachment-storage-select-heading" th:text="#{attachments.storage.select.title}">Switch to a prepared location</h3>
+      <p th:if="${storageMessage != null and storageForm != 'create'}" id="attachment-storage-message" class="alert"
+         th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
+         th:attr="role=${storageFailed} ? 'alert' : 'status'"
+         th:text="#{${storageMessage}}">Storage settings updated.</p>
       <form th:if="${hasOtherPaths}" method="post" th:action="@{/attachments/storage}" class="settings-form"
             th:with="selectFailed=${storageFailed and storageForm == 'select'}">
         <label for="attachment-storage-path" th:text="#{attachments.storage.path}">Prepared location</label>
@@ -73,6 +73,10 @@
 
     <div class="settings-block" role="group" aria-labelledby="attachment-storage-new-heading">
       <h3 id="attachment-storage-new-heading" th:text="#{attachments.storage.new.title}">Create a new location</h3>
+      <p th:if="${storageMessage != null and storageForm == 'create'}" id="attachment-storage-message" class="alert"
+         th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
+         th:attr="role=${storageFailed} ? 'alert' : 'status'"
+         th:text="#{${storageMessage}}">Storage settings updated.</p>
       <form method="post" th:action="@{/attachments/storage/new}" class="settings-form attachment-storage-new-form"
             th:with="nameFailed=${storageFailed and storageForm == 'create'}">
         <label for="attachment-storage-name" th:text="#{attachments.storage.new.label}">New location name</label>
