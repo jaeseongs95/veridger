@@ -254,7 +254,7 @@ class DeliverableScreensTest {
 
     @Test
     @DisplayName("DLM-04: the pages of the list follow each other by cursor (newest first, each row once, the count on every page); "
-            + "a cursor with other filters, of another list, or damaged is refused")
+            + "a cursor with other filters (another target kind, another milestone), of another list, or damaged is refused")
     void dlm04_paging() {
         Scenario s = shared;
         Recorded r = recorded;
@@ -277,6 +277,8 @@ class DeliverableScreensTest {
         String next = service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 2, null),
                 NO_DATES).nextCursor();
         assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, "spec", null, null, null, null, 2,
+                next), NO_DATES), ValidationReason.CURSOR_OTHER_FILTERS);
+        assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), "9.9", null, null, null, null, null, 2,
                 next), NO_DATES), ValidationReason.CURSOR_OTHER_FILTERS);
         String history = s.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, List.of(), null, "1");
         assertRefused(() -> service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 2,
