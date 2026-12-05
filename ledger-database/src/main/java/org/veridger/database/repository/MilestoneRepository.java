@@ -244,6 +244,11 @@ public class MilestoneRepository {
                 .param("description", description).update();
     }
 
+    /**
+     * Writes the name and description of the milestone, and the name kept by its criteria. A criterion row is written only
+     * when its name changes: an edit that keeps the name writes and locks no criterion, so it does not wait for one after the
+     * caller took its grants (the criteria of a rename are pinned before the grants, {@code BatchLockPlanner}).
+     */
     public void update(String project, String id, String name, String description) {
         jdbc.sql("""
                 UPDATE milestone SET name = :name, description = :description
@@ -252,7 +257,7 @@ public class MilestoneRepository {
                 .param("description", description).update();
         jdbc.sql("""
                 UPDATE milestone_criterion SET milestone_name = :name
-                WHERE project_id = :project AND milestone_id = :id
+                WHERE project_id = :project AND milestone_id = :id AND milestone_name <> :name
                 """).param("project", project).param("id", id).param("name", name).update();
     }
 
