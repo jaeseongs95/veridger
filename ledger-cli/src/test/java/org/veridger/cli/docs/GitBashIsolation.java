@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The environment in which a run of the hook installer finds no Git Bash of this machine (I-0136). Claude Code ignores a
@@ -30,9 +31,9 @@ final class GitBashIsolation {
         Map<String, String> environment = builder.environment();
         Path programs = Files.createDirectories(tmp.resolve("no-program-files"));
         // a 64-bit child gets its ProgramFiles from ProgramW6432: both are set, or the real Program Files is back in the child
-        environment.put("ProgramFiles", programs.toString());
-        environment.put("ProgramW6432", programs.toString());
-        environment.put("ProgramFiles(x86)", programs.toString());
+        ChildEnvironment.put(environment, "ProgramFiles", programs.toString());
+        ChildEnvironment.put(environment, "ProgramW6432", programs.toString());
+        ChildEnvironment.put(environment, "ProgramFiles(x86)", programs.toString());
         List<String> pathNames = new ArrayList<>();
         for (String name : environment.keySet()) {
             if ("PATH".equalsIgnoreCase(name)) {

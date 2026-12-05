@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -447,8 +448,8 @@ class InstallScriptsRowsTest {
         Files.writeString(file, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", file.toString()).redirectErrorStream(true);
         InstallerSandbox.in(tmp).apply(builder);
-        builder.environment().put("TEMP", tmp.toString());
-        builder.environment().put("TMP", tmp.toString());
+        ChildEnvironment.put(builder.environment(), "TEMP", tmp.toString());
+        ChildEnvironment.put(builder.environment(), "TMP", tmp.toString());
         if (!answer.isEmpty()) {
             builder.environment().put("FAKE_ANSWER", answer);
         } else {

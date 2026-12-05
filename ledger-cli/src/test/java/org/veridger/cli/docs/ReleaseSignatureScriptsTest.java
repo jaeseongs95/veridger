@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -847,9 +848,9 @@ class ReleaseSignatureScriptsTest {
             Path runner = Files.writeString(tmp.resolve("run-" + state + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
                     + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
             ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
-            builder.environment().put("USERPROFILE", home.toString());
-            builder.environment().put("HOME", home.toString());
-            builder.environment().put("LOCALAPPDATA", local.toString());
+            ChildEnvironment.put(builder.environment(), "USERPROFILE", home.toString());
+            ChildEnvironment.put(builder.environment(), "HOME", home.toString());
+            ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", local.toString());
             // Windows PowerShell started from PowerShell 7 would take its module path
             builder.environment().remove("PSModulePath");
             sandbox.apply(builder);
@@ -949,7 +950,8 @@ class ReleaseSignatureScriptsTest {
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString(), "--download").redirectErrorStream(true);
         builder.redirectInput(ProcessBuilder.Redirect.from(Path.of("NUL").toFile()));
         builder.environment().put("FAKE_RELEASE", release.toString());
-        builder.environment().put("TEMP", Files.createDirectories(tmp.resolve("temp-" + release.getFileName())).toString());
+        ChildEnvironment.put(builder.environment(), "TEMP",
+                Files.createDirectories(tmp.resolve("temp-" + release.getFileName())).toString());
         builder.environment().remove("PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox-" + release.getFileName())).apply(builder);
         Process process = builder.start();
@@ -1044,7 +1046,7 @@ class ReleaseSignatureScriptsTest {
             command.add(sh);
             command.addAll(List.of(args));
             ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
-            builder.environment().putAll(environment);
+            ChildEnvironment.putAll(builder.environment(), environment);
             Process process = builder.start();
             String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();

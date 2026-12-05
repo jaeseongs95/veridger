@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -177,7 +178,7 @@ class InstallHookCliCommandTest {
         env.put("USERPROFILE", home.toString());
         env.put("LOCALAPPDATA", local.toString());
         env.put("FAKE_HOOK_LOG", tmp.resolve("hook-calls.log").toString());
-        builder.environment().putAll(env);
+        ChildEnvironment.putAll(builder.environment(), env);
         sandbox.apply(builder);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
