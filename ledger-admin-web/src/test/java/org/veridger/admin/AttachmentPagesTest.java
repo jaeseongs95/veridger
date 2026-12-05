@@ -33,6 +33,7 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
+import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -182,6 +183,57 @@ class AttachmentPagesTest {
     }
 
     @Test
+    @DisplayName("DLM-15: the page of a deliverable shows the files of its attachment in the page (text preview, file information, "
+            + "a download per file) and no place; the list of the deliverables offers the attachment buttons without any file name, "
+            + "so it reads no file")
+    void dlm15_deliverableAttachmentInline() throws Exception {
+        String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
+        byte[] summary = "Verification <summary>".getBytes(StandardCharsets.UTF_8);
+        String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
+                new BundleFile("report.bin", "application/octet-stream", new byte[] {2, 4, 6})));
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "document", "inline-evidence", Seeds.REASON, null, "Inline bundle",
+                null, null, null, false, attachment)).deliverableId();
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = browser.perform(browser.get("/deliverables/" + id)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+        String list = browser.perform(browser.get("/deliverables?targetId=" + issue)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+
+        String download = "/attachments/" + attachment + "/download?seq=";
+        assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
+                "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
+        assertNoPlaces(page, attachment);
+        String sha256 = Sha256.ofBytes(summary).hex();
+        assertThat(page).as("the copy buttons of the reference and of the SHA-256 look like the other copy buttons")
+                .contains("class=\"secondary btn-sm\" data-copy=\"inline-evidence\"",
+                        "class=\"secondary btn-sm\" data-copy=\"" + sha256 + "\"")
+                .doesNotContain("class=\"ghost btn-sm\" data-copy");
+        assertThat(list).contains("data-attachment-url=\"/attachments/" + attachment + "/details\"")
+                .doesNotContain("summary.txt", "report.bin", "data-attachment-content");
+    }
+
+    @Test
+    @DisplayName("DLM-16: with attachments configured, a deliverable whose attachment has no file is said to be missing or damaged on "
+            + "its card, with the check command, and in the attachment section; nothing says that attachments are not configured")
+    void dlm16_configuredAttachmentWithoutFile() throws Exception {
+        String issue = seeds.issue(seeds.project(), "Evidence whose file is gone");
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                "issue", issue, "document", "gone-evidence", Seeds.REASON, null, "Gone", null, null, null, false,
+                seeds.archivedAttachment())).deliverableId();
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = browser.perform(browser.get("/deliverables/" + id)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+
+        assertThat(page).contains("<span class=\"hint\">The file of this attachment is missing or damaged. Run the attachment "
+                + "check (ledger-cli attachments-check) on the server.</span>",
+                "class=\"alert alert-danger\">The file of this attachment is missing or damaged.")
+                .doesNotContain("not configured");
+    }
+
+    @Test
     void deliverableCardDownloadsEveryArchivedFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the issue detail");
         byte[] summary = "Verification summary".getBytes(StandardCharsets.UTF_8);
@@ -224,7 +276,7 @@ class AttachmentPagesTest {
                 .doesNotContain("<script>alert(1)</script>").doesNotContain("<b>bold</b>");
         assertThat(page).containsPattern("<pre[^>]*>&lt;script&gt;");
         assertThat(page).contains("report.txt", "text/plain", ">" + body.length() + "<",
-                org.veridger.domain.value.Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex(), Seeds.AUTHOR);
+                Sha256.ofBytes(body.getBytes(StandardCharsets.UTF_8)).hex(), Seeds.AUTHOR);
         // read only: nothing in the page edits the content
         assertThat(page).doesNotContain("<textarea").doesNotContain("contenteditable");
         String download = "/attachments/" + attachment + "/download";

@@ -92,6 +92,14 @@ public record Paging(int limit, int number, String previousHref, String nextHref
         return uri.build().encode().toUriString().replace("+", "%2B");
     }
 
+    /** The address of the page itself (its filters, size, cursor and the cursors before it), to come back to it. */
+    static String currentHref(String path, Map<String, String> filters, Integer limit, String cursor, String back) {
+        List<String> trail = StringUtils.hasText(back)
+                ? List.of(StringUtils.commaDelimitedListToStringArray(back)) : List.of();
+        return href(path, filters, limitOf(limit), StringUtils.hasText(cursor) ? cursor : null,
+                trail.size() > MAX_TRAIL ? trail.subList(trail.size() - MAX_TRAIL, trail.size()) : trail);
+    }
+
     static String firstHref(String path, Map<String, String> filters, Integer limit) {
         return href(path, filters, limitOf(limit), null, List.of());
     }

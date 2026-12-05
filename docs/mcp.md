@@ -300,8 +300,8 @@ The history and detail views retain source references on older records.
   with `details.limit` `staging-budget` or `open-uploads`); `ARTIFACT_INCOMPLETE` is `false` (send the missing chunk, then finish).
 - **Check.** `ledger-cli attachments-check` reports the attachments that are missing or damaged (never deleted) and those no
   history row points to (kept), and moves a file that no row names, or that a rekey replaced, to `orphans/` once
-  `orphan-grace` has passed; `--purge-orphans` is the only way `orphans/` is emptied, and it never deletes a file whose row exists again (audited). The admin web shows the same result
-  read only, and shows a text attachment escaped on the page of the record and offers any other type as a download through the
+  `orphan-grace` has passed; `--purge-orphans` is the only way `orphans/` is emptied, and it never deletes a file whose row exists again (audited). The admin web does not run the
+  check; it shows a text attachment escaped on the page of the record and offers any other type as a download through the
   application.
 - **Backup.** Back up and restore the attachment directory, the key directory and the database together. After a restore run
   `ledger-cli attachments-check`: it has to report no missing and no damaged attachment. The check moves a quarantined file back
