@@ -306,7 +306,36 @@ class AttachmentLocationScreenTest {
         assertThat(refused).contains("id=\"attachment-storage-message\" class=\"alert alert-warning\" role=\"alert\"",
                 "Choose a directory authorized in the server configuration.", "aria-invalid=\"true\"",
                 "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
-        assertThat(refused.indexOf("aria-invalid")).isLessThan(refused.indexOf("id=\"attachment-storage-name\""));
+        assertThat(tag(refused, "select", "attachment-storage-path")).contains("aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-message attachment-storage-help\"");
+        assertThat(tag(refused, "input", "attachment-storage-name")).as("the form that was not sent is not marked")
+                .doesNotContain("aria-invalid", "attachment-storage-message");
         assertThat(locations.active()).isNull();
+    }
+
+    @Test
+    @DisplayName("ATD-10: with another prepared place, a refused name marks only the name input and ties only it to the alert; "
+            + "the select is not marked")
+    void atd10_refusalMarksOnlyItsForm() throws Exception {
+        Files.createDirectories(ALTERNATE);
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/attachments");
+
+        browser.perform(browser.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+                .andExpect(status().is3xxRedirection());
+        String refused = page(browser, "en").replaceAll("\\s+", " ");
+
+        assertThat(tag(refused, "input", "attachment-storage-name")).contains("value=\"Bad Name\"", "aria-invalid=\"true\"",
+                "aria-describedby=\"attachment-storage-message attachment-storage-prefix");
+        assertThat(tag(refused, "select", "attachment-storage-path")).as("the form that was not sent is not marked")
+                .doesNotContain("aria-invalid", "attachment-storage-message")
+                .contains("aria-describedby=\"attachment-storage-help\"");
+    }
+
+    /** The opening tag of the element with this name and id. */
+    private static String tag(String page, String element, String id) {
+        int start = page.indexOf("<" + element + " id=\"" + id + "\"");
+        assertThat(start).as("the %s %s", element, id).isNotNegative();
+        return page.substring(start, page.indexOf('>', start) + 1);
     }
 }
