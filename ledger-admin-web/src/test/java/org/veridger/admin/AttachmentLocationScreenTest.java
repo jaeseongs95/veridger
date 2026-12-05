@@ -298,7 +298,9 @@ class AttachmentLocationScreenTest {
         useInstallationDirectory(browser, csrf);
         assertThat(page(browser, "en").replaceAll("\\s+", " ")).contains(
                 "id=\"attachment-storage-message\" class=\"alert alert-success\" role=\"status\"",
-                "This storage path is already in use.").doesNotContain("aria-invalid");
+                "This location is already in use.").doesNotContain("aria-invalid");
+        useInstallationDirectory(browser, csrf);
+        assertThat(page(browser, "ko")).contains("이미 사용 중인 저장 위치입니다.").doesNotContain("저장 경로");
 
         browser.perform(browser.form("/attachments/storage", Form.of("directory", KEY_DIRECTORY.toString()), csrf))
                 .andExpect(status().is3xxRedirection());

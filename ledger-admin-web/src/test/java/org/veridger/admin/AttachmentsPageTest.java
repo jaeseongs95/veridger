@@ -242,6 +242,12 @@ class AttachmentsPageTest {
                     "aria-describedby=\"attachment-limit-message attachment-limit-range attachment-limit-help\"");
             assertThat(card(refused, "attachment-storage")).doesNotContain("class=\"alert");
             assertThat(uploadPolicy.manifestLimitKiB()).isEqualTo(before);
+            assertThat(card(page(browser, "ko"), "attachment-limit")).as("the range is written the same way in both sentences")
+                    .contains("허용 범위: 16–10240 KiB.</p>").doesNotContain("16~10240");
+            browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(card(page(browser, "ko"), "attachment-limit"))
+                    .contains("파일 목록 크기 한도는 16–10240 KiB로 입력해 주세요.").doesNotContain("16~10240");
 
             browser.perform(browser.form("/attachments/upload-limit", Form.of("manifestLimit", "64"), csrf))
                     .andExpect(status().is3xxRedirection());
