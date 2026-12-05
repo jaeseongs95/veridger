@@ -46,7 +46,7 @@ import org.veridger.testing.database.LockWaits;
 @LedgerServiceTest
 class AdminSessionPruneTest {
 
-    private static final SignInBinding PASSKEY = SignInBinding.passkey();
+    private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String CLIENT = "Chrome / Windows";
     private static final Duration RETENTION = AdminSessionService.DEFAULT_RETENTION;

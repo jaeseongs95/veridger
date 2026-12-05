@@ -182,7 +182,7 @@ class TokenSignInTest {
                 SessionSignIn.bindingOf(SignInMethod.TOKEN, "an-earlier-admin-token-0123456789", null, null, salt), client);
         IssuedSession unbound = sessions.createSession(tokenOwner, "owner", new SignInBinding("TOKEN", null), client);
         IssuedSession passkey = sessions.createSession(OwnerIdentity.of("passkey:owner"), "owner",
-                SignInBinding.passkey(), client);
+                SignInBinding.ofPasskey(), client);
         IssuedSession oidc = sessions.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
                 SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
                 client);

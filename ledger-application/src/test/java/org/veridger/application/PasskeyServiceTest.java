@@ -39,7 +39,7 @@ import org.veridger.domain.value.Sha256;
 @LedgerServiceTest
 class PasskeyServiceTest {
 
-    private static final SignInBinding PASSKEY = SignInBinding.passkey();
+    private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
     private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
     private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
     private static final OwnerIdentity WEB = OwnerIdentity.of("passkey:owner");

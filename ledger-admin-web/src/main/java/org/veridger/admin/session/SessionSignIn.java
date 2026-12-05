@@ -110,7 +110,7 @@ public final class SessionSignIn {
     public static SignInBinding bindingOf(SignInMethod method, String adminToken, String issuer, String ownerEmail,
             String installationSalt) {
         return switch (method) {
-            case PASSKEY -> SignInBinding.passkey();
+            case PASSKEY -> SignInBinding.ofPasskey();
             case TOKEN -> new SignInBinding(SignInMethod.TOKEN.name(),
                     isBlank(adminToken) || isBlank(installationSalt) ? null : tokenDigest(adminToken, installationSalt));
             case OIDC -> new SignInBinding(SignInMethod.OIDC.name(), isBlank(issuer) || isBlank(ownerEmail) ? null
