@@ -4,11 +4,27 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** The budget of a host call ({@link Deadline}). */
 class DeadlineTest {
+
+    private static final long HALF_MILLI_NANOS = 500_000L;
+
+    /**
+     * A budget of {@code millis} whose clock runs with the real one but stops half a millisecond short of its end: right after a
+     * wait that was cut to the whole milliseconds left of it, the budget still has 0.5 ms, as it can have at any time on a real
+     * clock. Whatever tells "out of time" from another failure by reading the clock again after such a wait sees time left.
+     */
+    static Deadline stopsHalfAMilliShort(long millis) {
+        long began = System.nanoTime();
+        long endNanos = millis * 1_000_000L;
+        LongSupplier clock = () -> Math.min(System.nanoTime() - began + HALF_MILLI_NANOS, endNanos - HALF_MILLI_NANOS);
+        return Deadline.from(0L, millis, clock);
+    }
 
     @Test
     @DisplayName("RHS-08 a budget has what is left of it, at most the cap of a wait, and is passed when it is spent; no budget gives every wait its cap and never passes")
@@ -31,5 +47,29 @@ class DeadlineTest {
         assertThat(none.remainingMillis(5_000)).isEqualTo(5_000);
         assertThat(none.remainingMillis(Long.MAX_VALUE)).isEqualTo(Long.MAX_VALUE);
         assertThat(none.passed()).isFalse();
+    }
+
+    @Test
+    @DisplayName("RES-04 a wait within a budget is the whole milliseconds left, at most its cap, and says whether the budget cut it: 149.5 ms left cut a wait of 200 ms to 149 ms by the budget, while 0.5 ms are still left after it; a cap below or equal to what is left is not cut; no budget never cuts")
+    void aWaitSaysWhetherTheBudgetCutIt() {
+        AtomicLong now = new AtomicLong(HALF_MILLI_NANOS);
+        Deadline budget = Deadline.from(0L, 150, now::get);
+
+        Deadline.Wait cut = budget.waitUpTo(200);
+        assertThat(cut).isEqualTo(new Deadline.Wait(149, true));
+        now.addAndGet(cut.millis() * 1_000_000L);
+        assertThat(budget.passed()).as("half a millisecond is left after the whole wait").isFalse();
+        assertThat(budget.remainingMillis(200)).isZero();
+
+        now.set(HALF_MILLI_NANOS);
+        assertThat(budget.waitUpTo(100)).isEqualTo(new Deadline.Wait(100, false));
+        assertThat(budget.waitUpTo(149)).as("a cap equal to what is left").isEqualTo(new Deadline.Wait(149, false));
+
+        now.set(151_000_000L);
+        assertThat(budget.passed()).isTrue();
+        assertThat(budget.waitUpTo(200).cutByBudget()).isTrue();
+        assertThat(budget.waitUpTo(200).millis()).isNegative();
+
+        assertThat(Deadline.none().waitUpTo(5_000)).isEqualTo(new Deadline.Wait(5_000, false));
     }
 }

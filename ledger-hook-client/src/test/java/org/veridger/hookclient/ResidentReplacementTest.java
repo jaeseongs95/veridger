@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -78,6 +79,55 @@ class ResidentReplacementTest {
             return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
                     addressFile, goneWaitMillis);
         }
+    }
+
+    /**
+     * An old program that has ended but never lets go of its files: each wait for it runs the whole time it is given (the wait
+     * of the last one is kept in {@code asked}) and ends with the files still held.
+     */
+    private static ResidentLauncher.ProcessControl holdingOn(ResidentAddress old, AtomicLong asked) {
+        return new ResidentLauncher.ProcessControl() {
+            @Override
+            public boolean isLive(ResidentAddress address) {
+                return !old.equals(address);
+            }
+
+            @Override
+            public void destroy(ResidentAddress address) {
+                // it has ended already
+            }
+
+            @Override
+            public boolean released(ResidentAddress address, long waitMillis) {
+                asked.set(waitMillis);
+                try {
+                    Thread.sleep(Math.max(0L, waitMillis));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return false;
+            }
+        };
+    }
+
+    /** An old program that never ends, not even when it is ended by force; {@code destroyed} counts the forced ends. */
+    private static ResidentLauncher.ProcessControl neverEnding(ResidentAddress old, AtomicInteger destroyed) {
+        return new ResidentLauncher.ProcessControl() {
+            @Override
+            public boolean isLive(ResidentAddress address) {
+                return old.equals(address);
+            }
+
+            @Override
+            public void destroy(ResidentAddress address) {
+                destroyed.incrementAndGet();
+            }
+
+            @Override
+            public boolean released(ResidentAddress address, long waitMillis) {
+                throw new AssertionError("a program that is alive is not waited on to let go of its files");
+            }
+        };
     }
 
     private static int unusedLoopbackPort() throws IOException {
@@ -202,29 +252,7 @@ class ResidentReplacementTest {
         Path oldCopy = parts.oldCopy();
         ResidentAddress old = parts.oldProgram();
         AtomicLong asked = new AtomicLong();
-        ResidentLauncher.ProcessControl holdingOn = new ResidentLauncher.ProcessControl() {
-            @Override
-            public boolean isLive(ResidentAddress address) {
-                return !old.equals(address);
-            }
-
-            @Override
-            public void destroy(ResidentAddress address) {
-                // it has ended already
-            }
-
-            @Override
-            public boolean released(ResidentAddress address, long waitMillis) {
-                asked.set(waitMillis);
-                try {
-                    Thread.sleep(Math.max(0L, waitMillis));
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-                return false;
-            }
-        };
-        ResidentLauncher launcher = parts.launcher(holdingOn, 200);
+        ResidentLauncher launcher = parts.launcher(holdingOn(old, asked), 200);
 
         assertThatThrownBy(() -> launcher.retire(old)).isInstanceOf(ResidentException.class)
                 .hasMessage("the resident hook program (pid " + old.pid() + ") ended but did not let go of its files");
@@ -234,6 +262,49 @@ class ResidentReplacementTest {
                 .hasMessageStartingWith("the resident hook program of another build (pid " + old.pid() + ") did not end in time; ");
         assertThat(asked.get()).as("with a deadline it waits what is left of it").isBetween(0L, 150L);
         assertThat(oldCopy).as("the copy of the old build stays").exists();
+        assertThat(parts.addressFile().read()).contains(old);
+    }
+
+    @Test
+    @DisplayName("RES-01 an old program that ended but still holds its files when the deadline cuts the wait for them is reported as out of time, even with half a millisecond of the deadline left after the wait; a wait that ran its own length is reported as files held")
+    void aWaitForTheFilesCutByTheDeadlineIsOutOfTime(@TempDir Path dir) throws Exception {
+        Parts parts = Parts.in(dir);
+        Path oldCopy = parts.oldCopy();
+        ResidentAddress old = parts.oldProgram();
+        AtomicLong asked = new AtomicLong(-1L);
+        ResidentLauncher launcher = parts.launcher(holdingOn(old, asked), 200);
+
+        assertThatThrownBy(() -> launcher.retire(old, DeadlineTest.stopsHalfAMilliShort(150)))
+                .isInstanceOf(ResidentException.class)
+                .hasMessage("the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
+                        + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
+        assertThat(asked.get()).as("the wait was what was left of the deadline, in whole milliseconds").isBetween(0L, 149L);
+
+        assertThatThrownBy(() -> launcher.retire(old, Deadline.after(60_000))).isInstanceOf(ResidentException.class)
+                .hasMessage("the resident hook program (pid " + old.pid() + ") ended but did not let go of its files");
+        assertThat(asked.get()).as("a deadline longer than the wait leaves the wait its own length").isEqualTo(200);
+        assertThat(oldCopy).as("the copy of the old build stays").exists();
+        assertThat(parts.addressFile().read()).contains(old);
+    }
+
+    @Test
+    @DisplayName("RES-02 an old program that does not end when the deadline cuts the waits for its end is reported as out of time, even with half a millisecond of the deadline left after the waits; waits that ran their own length report a program that survived its forced end")
+    void aWaitForTheEndCutByTheDeadlineIsOutOfTime(@TempDir Path dir) throws Exception {
+        Parts parts = Parts.in(dir);
+        ResidentAddress old = parts.oldProgram();
+        AtomicInteger destroyed = new AtomicInteger();
+        ResidentLauncher launcher = parts.launcher(neverEnding(old, destroyed), 100);
+
+        assertThatThrownBy(() -> launcher.retire(old, DeadlineTest.stopsHalfAMilliShort(100)))
+                .isInstanceOf(ResidentException.class)
+                .hasMessage("the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
+                        + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
+        assertThat(destroyed.get()).as("it was ended by force after the stop was refused").isPositive();
+
+        destroyed.set(0);
+        assertThatThrownBy(() -> launcher.retire(old, Deadline.after(60_000))).isInstanceOf(ResidentException.class)
+                .hasMessage("the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
+        assertThat(destroyed.get()).as("the refused stop and the wait that ran its length each end it by force").isEqualTo(2);
         assertThat(parts.addressFile().read()).contains(old);
     }
 

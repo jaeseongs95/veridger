@@ -108,7 +108,10 @@ class HookClientCallBudgetTest {
             assertThat(err.toString(StandardCharsets.UTF_8)).startsWith("ledger: the hook program is not available: ")
                     .contains("try the call again in a few seconds", parts.state().logFile().toString());
             assertThat(millis).as("the whole call ended inside the 10 s that the hosts allow a hook").isLessThan(10_000);
-            assertThat(sleeper.isAlive()).as("the program that took no call for the whole wait was ended").isFalse();
+            // a forced end is asynchronous on Windows, so its end is waited for: a program that was ended is gone within
+            // seconds, one that was not sleeps on for a minute
+            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program that took no call for the whole wait was ended")
+                    .isTrue();
         } finally {
             sleeper.destroyForcibly();
             HookClientStartDeadlineTest.endStubs(parts.state());
@@ -169,7 +172,33 @@ class HookClientCallBudgetTest {
             assertThatThrownBy(() -> hook.call(CALL)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
-            assertThat(sleeper.isAlive()).as("the program was not ended").isTrue();
+            // a forced end is asynchronous on Windows (the process can still look alive just after it, and on a loaded PC
+            // for more than a second), so the program is given the 5 s that the other tests allow an end: one that was
+            // ended is gone by then, one that was not sleeps on
+            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
+        } finally {
+            sleeper.destroyForcibly();
+        }
+    }
+
+    @Test
+    @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait")
+    void aWaitCutByTheBudgetEndsNothing(@TempDir Path dir) throws Exception {
+        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
+        Process sleeper = sleeper();
+        try {
+            aProgramThatTakesNoCall(parts, sleeper);
+            HookClient hook = parts.hook(1_500);
+
+            assertThatThrownBy(() -> hook.call(CALL, DeadlineTest.stopsHalfAMilliShort(300)))
+                    .isInstanceOf(ResidentException.class)
+                    .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
+                            + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
+            // a forced end is asynchronous on Windows (the process can still look alive just after it, and on a loaded PC
+            // for more than a second), so the program is given the 5 s that the other tests allow an end: one that was
+            // ended is gone by then, one that was not sleeps on
+            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
+            assertThat(parts.state().logFile()).as("no program was started in its place").doesNotExist();
         } finally {
             sleeper.destroyForcibly();
         }

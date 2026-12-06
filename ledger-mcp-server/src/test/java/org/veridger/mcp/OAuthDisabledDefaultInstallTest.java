@@ -28,7 +28,8 @@ import org.veridger.mcp.support.RawHttp.Reply;
 
 /**
  * A default installation does not turn OAuth on ({@code ledger.mcp.oauth.enabled} is not set): the MCP server must then
- * answer exactly as the release before OAuth did (the expected values were measured on that release with this test). The
+ * answer exactly as the release before OAuth did (the expected values were measured on that release with this test),
+ * except that no answer sets a session cookie any more ({@link #RELEASED_401_HEADER_NAMES}). The
  * 401 challenge of {@code /mcp} is the one of Spring Security's bearer entry point with its own default
  * {@code resource_metadata} (the origin of the request), no OAuth bean of the server is in the context, and none of the
  * OAuth paths of the server answers, not even to a caller with the bearer token. The protected resource document is the
@@ -39,18 +40,12 @@ class OAuthDisabledDefaultInstallTest {
 
     /**
      * The names of the headers of a 401 answer of {@code /mcp} in the release before OAuth, without {@code Date} and
-     * {@code Content-Length}.
+     * {@code Content-Length}. A POST without a token gets the same ones now. In that release its 401 also set a session
+     * cookie: the CSRF filter of the chain, which answers such a POST (the refusal is turned into the bearer challenge),
+     * kept its token in a new HTTP session. The chain keeps no session, so that cookie is the one difference allowed.
      */
     private static final List<String> RELEASED_401_HEADER_NAMES = List.of("cache-control", "expires", "pragma",
             "www-authenticate", "x-content-type-options", "x-frame-options", "x-xss-protection");
-
-    /**
-     * The same for a POST without a token: in that release the CSRF filter of the chain answers it (and the refusal is
-     * turned into the bearer challenge), and that filter keeps its token in a new HTTP session, hence the cookie.
-     */
-    private static final List<String> RELEASED_401_HEADER_NAMES_OF_A_POST = List.of("cache-control", "expires",
-            "pragma", "set-cookie", "www-authenticate", "x-content-type-options", "x-frame-options",
-            "x-xss-protection");
 
     @LocalServerPort
     private int port;
@@ -59,14 +54,14 @@ class OAuthDisabledDefaultInstallTest {
     private ApplicationContext context;
 
     @Test
-    @DisplayName("OAS-01: with OAuth off, the 401 of /mcp without a token or with a wrong one carries the released challenge and headers")
+    @DisplayName("OAS-01: with OAuth off, the 401 of /mcp without a token or with a wrong one carries the released challenge and headers, without the session cookie that the release set on a POST without a token")
     void unauthenticatedMcpAnswersWithTheReleasedChallenge(RawHttp http) {
         Reply missing = http.callToolWithoutSession("ledger_projects", new Calls.Nothing());
         Reply wrong = http.callToolWithoutSession("ledger_projects", new Calls.Nothing(),
                 Header.bearer("not-the-token-0123456789"));
         Reply probe = http.get("/mcp");
 
-        assertReleasedChallenge(missing, RELEASED_401_HEADER_NAMES_OF_A_POST);
+        assertReleasedChallenge(missing, RELEASED_401_HEADER_NAMES);
         assertReleasedChallenge(wrong, RELEASED_401_HEADER_NAMES);
         assertReleasedChallenge(probe, RELEASED_401_HEADER_NAMES);
     }
@@ -96,7 +91,7 @@ class OAuthDisabledDefaultInstallTest {
         }
         for (String path : List.of("/oauth/register", "/oauth/token", "/oauth/revoke")) {
             assertThat(http.postText(path, "{}", token).status()).as(path).isEqualTo(404);
-            assertReleasedChallenge(http.postText(path, "{}"), RELEASED_401_HEADER_NAMES_OF_A_POST);
+            assertReleasedChallenge(http.postText(path, "{}"), RELEASED_401_HEADER_NAMES);
         }
     }
 
