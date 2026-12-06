@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,6 +39,11 @@ import tools.jackson.databind.JsonNode;
 class JarProcessTest {
 
     private static final int HOST_LIMIT_MILLIS = 5_000;
+    /**
+     * The tag of the tests that assert the wall time of real calls (HK-014, HK-017, REM-008): the Gradle task hookTimingTest
+     * runs them alone, outside test and check (build.gradle.kts of the module).
+     */
+    static final String HOST_TIMING = "host-timing";
     private static final JsonNode KOREAN_INPUT =
             Json.tree(Map.of("note", "한글 😀 é", "n", 9007199254740991L));
 
@@ -133,6 +139,7 @@ class JarProcessTest {
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3})
     @DisplayName("HK-017 recovery start (changed by I-0122: the program is a server that the installation starts): when no resident program is running (after a restart of the PC) the call starts it and is answered with a valid attestation inside the 5 s host hook limit, and the program is left running; the measured time of each start is recorded")
+    @Tag(HOST_TIMING)
     void aCallStartsTheResidentProgramWhenNoneRuns(int start, HookJar jar) throws IOException {
         CodexHost codex = new CodexHost();
         assertThat(Residents.running(jar.home())).as("nothing runs before the first call").isEmpty();
@@ -149,6 +156,7 @@ class JarProcessTest {
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3, 4, 5})
     @DisplayName("HK-017 calls to the running resident program (changed by I-0122: the installation starts the program with the word start and it keeps running): a call is the light client and one request, inside the 5 s host hook limit; the measured time of each call is recorded")
+    @Tag(HOST_TIMING)
     void callsToARunningResidentProgramAreInsideTheLimit(int call, HookJar jar) throws IOException {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
@@ -165,6 +173,7 @@ class JarProcessTest {
 
     @Test
     @DisplayName("HK-014 a 1 MB body through the real jar stays inside the 5 s host limit")
+    @Tag(HOST_TIMING)
     void oneMegabyteThroughTheJar(HookJar jar) throws IOException {
         ClaudeHost claude = new ClaudeHost();
         String text = "한글abc".repeat(120_000);
@@ -274,6 +283,7 @@ class JarProcessTest {
 
     @Test
     @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by I-0122): 4 concurrent calls, with no resident program running (the recovery after a restart of the PC), start exactly one resident program and each is answered with a valid attested answer inside the 5 s limit; 4 more concurrent calls are answered by the same program inside the 5 s limit")
+    @Tag(HOST_TIMING)
     void rem008_concurrentFirstCallsStartOneResidentProgramInsideTheLimit(HookJar jar) throws Exception {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);

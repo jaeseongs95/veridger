@@ -163,10 +163,11 @@ val stageClientPlugins = tasks.register("stageClientPlugins") {
 }
 tasks.assemble { dependsOn(stageClientPlugins) }
 
-tasks.test {
+// The tests that start the real jars as processes: one configuration for the test task of the module and for hookTimingTest.
+fun Test.startsTheRealJars() {
     dependsOn(tasks.bootJar, stageClientPlugins)
-    // Wall-clock JVM startup tests (HK-017, REM-008) spawn multiple real Java processes concurrently and assert a 5 s bound;
-    // keep this module single-forked even when -Pledger.test.forks>1 is passed so test classes do not compete for CPU.
+    // The tests start real Java processes (REM-008 four at once): keep this module single-forked even when
+    // -Pledger.test.forks>1 is passed, so that its test classes do not compete with each other for the processor.
     maxParallelForks = 1
     // What the tests read besides their class path, so that a change of it runs them again: the jar, the staged plugin
     // directories, the manifests of the clients, and the JDK older than 25 of the machine (HK-021, optional).
@@ -176,8 +177,6 @@ tasks.test {
     inputs.dir(rootProject.layout.projectDirectory.dir("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.layout.projectDirectory.dir("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("olderJava", providers.environmentVariable("LEDGER_HOOK_OLDER_JAVA").orElse(""))
-    // The cold start of the jar is measured and recorded (HK-017): the files are an output of the test task.
-    outputs.dir(layout.buildDirectory.dir("hook-metrics")).withPropertyName("hookMetrics")
     // Not cached: the tests start the real jar as processes and measure the wall time of each start (HK-017), and the time of
     // the machine is an input that Gradle cannot see. An unchanged run may still be up to date.
     outputs.doNotCacheIf("the tests measure the wall time of real java processes (HK-017)") { true }
@@ -187,9 +186,31 @@ tasks.test {
     systemProperty("ledger.hook.jar", layout.buildDirectory.file("client-plugins/codex/lib/$clientJarName").get().asFile.absolutePath)
     systemProperty("ledger.hook.resident.jar", tasks.bootJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
-    systemProperty("ledger.hook.metrics", layout.buildDirectory.dir("hook-metrics").get().asFile.absolutePath)
     systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
     // the installers of deploy/ run for real in a home folder of the test (INS-054)
     systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
     systemProperty("ledger.test.project-version", project.version.toString())
+}
+
+// The host-call timing tests (JUnit tag "host-timing": HK-014, HK-017, REM-008) assert the wall time of real calls against the
+// host limit. They are not part of test (and so not of check): a wall time measured while other test JVMs, compilers and
+// mutation runs of a parallel build share the processor says more about the scheduler than about the code. hookTimingTest runs
+// them alone; CI runs it in a step of its own with --no-parallel, after the full check. The load-independent signal of what a
+// cold start costs stays in test: ColdStartCostTest counts the classes that a start loads.
+val hostTimingTag = "host-timing"
+tasks.test {
+    startsTheRealJars()
+    useJUnitPlatform { excludeTags(hostTimingTag) }
+}
+val hookTimingTest = tasks.register<Test>("hookTimingTest") {
+    group = "verification"
+    description = "Runs the host-call timing tests of the client hook (tag $hostTimingTag) alone, outside check."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    startsTheRealJars()
+    useJUnitPlatform { includeTags(hostTimingTag) }
+    // The time of each call is measured and recorded (HK-017): the files are an output of this task.
+    outputs.dir(layout.buildDirectory.dir("hook-metrics")).withPropertyName("hookMetrics")
+    systemProperty("ledger.hook.metrics", layout.buildDirectory.dir("hook-metrics").get().asFile.absolutePath)
+    shouldRunAfter(tasks.test)
 }

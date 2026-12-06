@@ -107,6 +107,12 @@ jobs:
             -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw" \
             spotlessCheck check jacocoTestReport
 
+      # The host-call timing tests of the client hook (HK-014, HK-017, REM-008) are not part of check: they assert the wall
+      # time of real calls, which a parallel build would measure against other test JVMs. They run here alone.
+      - name: Run the Client Hook Timing Tests Alone
+        run: |
+          ./gradlew --no-daemon --no-parallel --max-workers=1 :ledger-client-hook:hookTimingTest
+
       - name: Upload JaCoCo execution data (Ubuntu)
         if: inputs.coverage-artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -268,6 +274,20 @@ jobs:
             "-Pledger.test.app-password-file=$appPwFile" `
             "-Djava.io.tmpdir=$testTmpSlash" `
             spotlessCheck check
+
+      # The host-call timing tests of the client hook (HK-014, HK-017, REM-008) are not part of check: they assert the wall
+      # time of real calls, which a parallel build would measure against other test JVMs. They run here alone.
+      - name: Run the Client Hook Timing Tests Alone
+        shell: pwsh
+        run: |
+          $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
+          New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
+          $env:TEMP = $testTmp
+          $env:TMP = $testTmp
+          $testTmpSlash = ($testTmp -replace '\\', '/')
+          .\gradlew.bat --no-daemon --no-parallel --max-workers=1 `
+            "-Djava.io.tmpdir=$testTmpSlash" `
+            :ledger-client-hook:hookTimingTest
 
       - name: Upload JaCoCo execution data (Windows)
         if: inputs.coverage-artifacts
