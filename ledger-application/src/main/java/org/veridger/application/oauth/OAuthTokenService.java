@@ -278,8 +278,7 @@ public class OAuthTokenService {
                 null);
         tokens.insertFamily(family);
 
-        String rawRefresh = randomUrlToken(32);
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
+        String rawRefresh = issueRefreshToken(familyId, narrowedScopes.orElseThrow(), now);
 
         Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
         String accessJwt = codec.mint(
@@ -345,9 +344,7 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
-        String nextRawRefresh = randomUrlToken(32);
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(nextRawRefresh).hex(), family.familyId(), now,
-                null));
+        String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
 
         Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
         String accessJwt = codec.mint(
@@ -366,6 +363,20 @@ public class OAuthTokenService {
                 request.policy().accessTokenTtl().toSeconds(),
                 nextRawRefresh,
                 effectiveScopes.orElseThrow());
+    }
+
+    /**
+     * Stores and answers a new refresh token of the family when the granted scopes hold {@code offline_access}, and
+     * answers {@code null} (no refresh token in the response) when they do not: a refresh token is the offline access
+     * that the scope names, so a client that did not ask for it, or narrowed it away, gets none.
+     */
+    private String issueRefreshToken(String familyId, String grantedScopes, Instant now) {
+        if (!OAuthUriPolicy.containsScope(grantedScopes, OAuthUriPolicy.SCOPE_OFFLINE_ACCESS)) {
+            return null;
+        }
+        String rawRefresh = randomUrlToken(32);
+        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
+        return rawRefresh;
     }
 
     private ClientAuthResult authenticateClient(ClientCredentials credentials) {

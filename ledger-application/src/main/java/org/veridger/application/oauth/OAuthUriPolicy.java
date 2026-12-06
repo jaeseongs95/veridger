@@ -249,6 +249,14 @@ public final class OAuthUriPolicy {
         return true;
     }
 
+    /** Whether a space-delimited scope string holds {@code scope} as one of its tokens. */
+    public static boolean containsScope(String scopes, String scope) {
+        if (scopes == null || scopes.isBlank()) {
+            return false;
+        }
+        return List.of(scopes.strip().split("\\s+")).contains(scope);
+    }
+
     private static String normalizePath(String rawPath) {
         if (rawPath == null || rawPath.isEmpty() || "/".equals(rawPath)) {
             return "";
