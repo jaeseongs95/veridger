@@ -1059,6 +1059,26 @@ function initializeAdminPage() {
   }
 
   document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
+
+  const oauthConsentForm = document.getElementById("oauth-consent-form");
+  if (oauthConsentForm) {
+    oauthConsentForm.addEventListener("submit", () => {
+      const modeInput = oauthConsentForm.querySelector('input[name="handoffMode"]');
+      if (modeInput) { modeInput.value = "page"; }
+    }, { signal: pageListeners.signal });
+    // the closed group of a project counts its chosen permissions, so a choice is visible without opening the group
+    oauthConsentForm.addEventListener("change", (event) => {
+      const group = event.target.closest?.(".oauth-project-scopes");
+      if (!group) { return; }
+      const boxes = group.querySelectorAll('input[name="projectScopes"]');
+      const chosen = group.querySelectorAll('input[name="projectScopes"]:checked').length;
+      formatCount(group.querySelector("[data-oauth-chosen]"), chosen, boxes.length);
+    }, { signal: pageListeners.signal });
+  }
+  const oauthCompleteLink = document.getElementById("oauth-complete-link");
+  if (oauthCompleteLink && oauthCompleteLink.href) {
+    window.location.replace(oauthCompleteLink.href);
+  }
 }
 
 function initializeMilestoneFilter(source) {

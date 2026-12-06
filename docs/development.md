@@ -99,6 +99,11 @@ machine (`--project veridger --report-task build/sonar/report-task.txt`); it rea
 file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the
 Gradle property, it takes the token from the first line of the file.
 
+The Gradle dependency cache of the workflows is saved only by every run on `main` (a push or a manual run), whose entries the
+runs of every branch and pull request restore, and by the pushes of a `release/**` branch, whose entries the later runs of that
+branch restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
+checks on `main`, so the cache that every run restores holds the dependencies of the latest release.
+
 1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.

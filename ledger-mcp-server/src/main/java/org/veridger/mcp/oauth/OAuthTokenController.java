@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.oauth;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.application.oauth.OAuthTokenService.ClientCredentials;
+import org.veridger.application.oauth.OAuthTokenService.RevokeOutcome;
+import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
+import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
+
+/**
+ * OAuth 2.1 token exchange ({@code POST /oauth/token}) and RFC 7009 revocation ({@code POST /oauth/revoke}) endpoints.
+ */
+@RestController
+@ConditionalOnOAuth
+public class OAuthTokenController {
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TokenResponseBody(
+            @JsonProperty("access_token") String accessToken,
+            @JsonProperty("token_type") String tokenType,
+            @JsonProperty("expires_in") long expiresIn,
+            @JsonProperty("refresh_token") String refreshToken,
+            @JsonProperty("scope") String scope) {
+    }
+
+    private final OAuthEndpointPolicy policy;
+    private final OAuthTokenService tokens;
+
+    public OAuthTokenController(OAuthEndpointPolicy policy, OAuthTokenService tokens) {
+        this.policy = policy;
+        this.tokens = tokens;
+    }
+
+    @PostMapping(path = "/oauth/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TokenResponseBody> token(
+            @RequestParam MultiValueMap<String, String> form,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
+        rejectDuplicateParameters(form);
+        ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
+                form.getFirst("client_secret"));
+        TokenOutcome outcome = tokens.exchange(new TokenRequest(
+                form.getFirst("grant_type"),
+                form.getFirst("code"),
+                form.getFirst("redirect_uri"),
+                form.getFirst("code_verifier"),
+                form.getFirst("refresh_token"),
+                form.getFirst("resource"),
+                form.getFirst("scope"),
+                credentials,
+                policy.tokenPolicy()));
+        return switch (outcome) {
+            case TokenOutcome.Rejected rejected -> {
+                OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
+                boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                throw new OAuthProtocolException(errorCode, challenge);
+            }
+            case TokenOutcome.Issued issued -> ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.PRAGMA, "no-cache")
+                    .body(new TokenResponseBody(
+                            issued.accessToken(),
+                            issued.tokenType(),
+                            issued.expiresIn(),
+                            issued.refreshToken(),
+                            issued.scope()));
+        };
+    }
+
+    @PostMapping(path = "/oauth/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> revoke(
+            @RequestParam MultiValueMap<String, String> form,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
+        rejectDuplicateParameters(form);
+        ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
+                form.getFirst("client_secret"));
+        RevokeOutcome outcome = tokens.revoke(new RevokeRequest(
+                form.getFirst("token"),
+                form.getFirst("token_type_hint"),
+                credentials,
+                policy.tokenPolicy()));
+        return switch (outcome) {
+            case RevokeOutcome.Rejected rejected -> {
+                OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
+                boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                throw new OAuthProtocolException(errorCode, challenge);
+            }
+            case RevokeOutcome.Succeeded ignored -> ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.PRAGMA, "no-cache")
+                    .build();
+        };
+    }
+
+    private static void rejectDuplicateParameters(MultiValueMap<String, String> form) {
+        if (form == null) {
+            throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
+        }
+        for (List<String> values : form.values()) {
+            if (values != null && values.size() > 1) {
+                throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
+            }
+        }
+    }
+
+    private static boolean hasBasicHeader(String authorizationHeader) {
+        return authorizationHeader != null && authorizationHeader.strip().regionMatches(true, 0, "Basic ", 0, 6);
+    }
+}

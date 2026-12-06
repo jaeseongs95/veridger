@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
+
+/**
+ * Bounded multi-batch retention runner for expired OAuth codes, revoked/expired token families and unused dynamically
+ * registered clients.
+ */
+@Component
+public class OAuthPruner {
+
+    public record Run(int deletedCodes, int deletedFamilies, int deletedRefreshTokens, int deletedClients, int batches,
+            boolean capped) {
+    }
+
+    private final OAuthPruneService pruneService;
+    private final Clock clock;
+
+    public OAuthPruner(OAuthPruneService pruneService, Clock clock) {
+        this.pruneService = pruneService;
+        this.clock = clock;
+    }
+
+    public Run prune(Duration retention) {
+        return prune(retention, OAuthPruneService.PRUNE_BATCH_SIZE, OAuthPruneService.PRUNE_MAX_BATCHES);
+    }
+
+    public Run prune(Duration retention, int batchSize, int maxBatches) {
+        if (retention == null || retention.compareTo(OAuthPruneService.MIN_RETENTION) < 0) {
+            throw new IllegalArgumentException("retention must be at least " + OAuthPruneService.MIN_RETENTION);
+        }
+        if (batchSize < 1 || maxBatches < 1) {
+            throw new IllegalArgumentException("batchSize and maxBatches must be at least 1");
+        }
+        Instant cutoff = clock.instant().minus(retention);
+        int codes = 0;
+        int families = 0;
+        int refreshTokens = 0;
+        int clients = 0;
+        for (int batch = 1; batch <= maxBatches; batch++) {
+            BatchPruneResult step = pruneService.pruneBatch(cutoff, batchSize);
+            codes += step.deletedCodes();
+            families += step.deletedFamilies();
+            refreshTokens += step.deletedRefreshTokens();
+            clients += step.deletedClients();
+            if (!step.full(batchSize)) {
+                return new Run(codes, families, refreshTokens, clients, batch, false);
+            }
+        }
+        return new Run(codes, families, refreshTokens, clients, maxBatches, true);
+    }
+}

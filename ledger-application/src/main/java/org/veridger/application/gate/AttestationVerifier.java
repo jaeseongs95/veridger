@@ -2,6 +2,7 @@
 
 package org.veridger.application.gate;
 
+import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.value.AuthorId;
 
@@ -10,7 +11,7 @@ import org.veridger.domain.value.AuthorId;
  * by the host key of the client PC, which the owner registered on this server; the author is the session that the host
  * names, and its grants decide what it may do.
  */
-public interface AttestationVerifier extends McpCallerResolver {
+public interface AttestationVerifier {
 
     /**
      * Checks the signed {@code _hostAttestation} token: its form, the host key that signed it, the binding to this call
@@ -24,16 +25,13 @@ public interface AttestationVerifier extends McpCallerResolver {
      * @param operationKey operation key of the call, or empty when none applies
      * @throws TrustException when {@code presented} is missing, unsigned, malformed or not proven
      */
-    @Override
     Proof prove(String presented, ToolCall call, String operationKey);
 
     /** As {@link #prove}, with a malformed author refused as AUTHOR_ID_FORMAT: the author the attestation names. */
-    @Override
     default AuthorId verify(String presented, ToolCall call, String operationKey) {
         return prove(presented, call, operationKey).requireAuthor();
     }
 
     /** As {@link #verify}, for a call that writes, inside the transaction of the write. */
-    @Override
     AuthorId verifyForWrite(String presented, ToolCall call, String operationKey);
 }

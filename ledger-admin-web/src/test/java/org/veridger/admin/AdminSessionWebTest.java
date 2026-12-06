@@ -30,6 +30,7 @@ import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.SessionSignIn;
+import org.veridger.admin.session.SignInChangeSweep;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -72,6 +73,9 @@ class AdminSessionWebTest {
 
     @Autowired
     private AdminSessionService sessionService;
+
+    @Autowired
+    private SignInChangeSweep signInChangeSweep;
 
     @Autowired
     private EnrolmentCodes enrolmentCodes;
@@ -630,6 +634,56 @@ class AdminSessionWebTest {
         Browser restarted = new Browser(mvc);
         restarted.perform(withUa(restarted.get("/sessions"), CHROME_WIN)
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, passkey.authToken()))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("FUP-10: with the passkey sign-in (the default), a live token family and a live OpenID Connect family are listed on /sessions until the revocation that runs when the admin web starts revokes them as SIGN_IN_CHANGED with one audit row of the server; after it /sessions lists neither, the passkey session is still listed and still opens it, and a second run revokes nothing and writes no row")
+    void familiesOfAnotherSignInLeaveTheSessionsPageWhenTheServerStarts() throws Exception {
+        String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
+        IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
+                        sessionService.credentialSalt()), client);
+        IssuedSession oidc = sessionService.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
+                client);
+        SignedInState passkey = signInWithPasskey(CHROME_WIN);
+        String passkeyFamily = jdbc.sql("SELECT family_id FROM admin_session_family WHERE sign_in_method = 'PASSKEY' "
+                + "AND revoked_at IS NULL ORDER BY created_at DESC, family_id DESC LIMIT 1").query(String.class).single();
+        String before = sessionsPage(passkey);
+        assertThat(before).contains(shortIdOf(token.familyId()), shortIdOf(oidc.familyId()), shortIdOf(passkeyFamily));
+        long lastAudit = jdbc.sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
+
+        int revoked = signInChangeSweep.sweep();
+
+        assertThat(revoked).as("the two families of this test and any other live one of another sign-in")
+                .isGreaterThanOrEqualTo(2);
+        for (IssuedSession family : List.of(token, oidc)) {
+            assertThat(jdbc.sql("SELECT revocation_reason || ':' || revoked_by FROM admin_session_family "
+                    + "WHERE family_id = :id").param("id", family.familyId()).query(String.class).single())
+                    .isEqualTo("SIGN_IN_CHANGED:system");
+        }
+        assertThat(jdbc.sql("SELECT actor || '|' || operation || '|' || subject || '|' || detail FROM owner_audit "
+                + "WHERE id > :after ORDER BY id").param("after", lastAudit).query(String.class).list())
+                .containsExactly("system|SIGN_IN_CHANGED|admin-session|revoked=" + revoked);
+        String after = sessionsPage(passkey);
+        assertThat(after).contains(shortIdOf(passkeyFamily)).doesNotContain(shortIdOf(token.familyId()),
+                shortIdOf(oidc.familyId()));
+
+        long afterSweep = jdbc.sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
+        assertThat(signInChangeSweep.sweep()).isZero();
+        assertThat(jdbc.sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single())
+                .isEqualTo(afterSweep);
+    }
+
+    /** The sessions page as the browser of {@code signedIn} sees it. */
+    private String sessionsPage(SignedInState signedIn) throws Exception {
+        return signedIn.browser().perform(withUa(signedIn.browser().get("/sessions"), CHROME_WIN))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    /** The short id of a family as the sessions page shows it, inside its code element. */
+    private static String shortIdOf(String familyId) {
+        return "<code>" + familyId.substring(0, 8) + "</code>";
     }
 
     /** A second live passkey (as an installation from before the one-passkey rule has it), so that one can be closed. */

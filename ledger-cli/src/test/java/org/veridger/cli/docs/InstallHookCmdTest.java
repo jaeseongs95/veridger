@@ -315,6 +315,36 @@ class InstallHookCmdTest {
         assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"");
     }
 
+    @Test
+    @DisplayName("RHS-03 a start that fails stops install-hook.cmd with a message that names what was done (the folder of the jars, the configuration file of each host), what was not (the Scheduled Task, the ledger-cli command, the smoke test) and what to run (this installer again with the same options); no step after the start runs")
+    void rhs03_aFailedStartSaysWhatWasDoneAndWhatToRun(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
+        env.put("FAKE_HOOK_START_EXIT", "2");
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Run run = install(tmp, sandbox, env, "--hosts=codex,claude,antigravity");
+
+        assertThat(run.exit()).as(run.output()).isNotZero();
+        assertThat(run.output().lines()).contains(
+                "ledger: the hook program is not available: the resident hook program did not get ready in time",
+                "install-hook.cmd: The resident hook program could not be started (exit code 2; the message of the hook is above).",
+                "install-hook.cmd: Done before the failure: the hook jars were installed in "
+                        + local.resolve("Programs/veridger-hook/4.1.0") + ", and the hook was written into the configuration of these hosts:",
+                "install-hook.cmd:   codex: " + home.resolve(".codex/hooks.json"),
+                "install-hook.cmd:   claude: " + home.resolve(".claude/settings.json"),
+                "install-hook.cmd:   antigravity: " + home.resolve(".gemini/config/hooks.json"),
+                "install-hook.cmd: Not done: the Scheduled Task that starts the program at logon, the ledger-cli command and the smoke test.",
+                "install-hook.cmd: The program may still be starting; its log is resident.log in its state folder under .veridger\\resident of your user folder.",
+                "install-hook.cmd: Run this installer again with the same options: it does the remaining steps.");
+        assertThat(home.resolve(".codex/hooks.json")).as("the configuration was written before the start").exists();
+        assertThat(sandbox.calls()).as("the Scheduled Task was not asked for").isEmpty();
+        assertThat(Files.readAllLines(tmp.resolve("hook-calls.log"))).as("the smoke test did not run").contains("start")
+                .doesNotContain("codex", "claude", "antigravity");
+    }
+
     // ---- I-0136: the Git Bash that Claude Code runs the hook in -------------------------------------------------------------
 
     private record Found(String path, List<String> warnings) {

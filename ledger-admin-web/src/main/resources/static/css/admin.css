@@ -4090,3 +4090,205 @@ form.settings-form {
 #deliverable-attachment .attachment-file + .attachment-file {
   margin-top: var(--space-3);
 }
+
+/* OAuth consent and entry: where the authorization goes, and what each requested scope allows */
+.oauth-redirect-host {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.oauth-redirect-host-label {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+
+.oauth-host {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.oauth-scope-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.oauth-scope-list code {
+  margin-right: 6px;
+}
+
+.scope-fieldset + .scope-fieldset {
+  margin-top: var(--space-3);
+}
+
+/* OAuth consent with many projects: a closed group per project and the decision kept at the bottom of the window */
+main.narrow.oauth-consent-page {
+  max-width: 760px;
+}
+
+.oauth-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.scope-fieldset.oauth-project {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  gap: 0;
+}
+
+.oauth-project-scopes > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.oauth-project-scopes[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.oauth-scope-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+}
+
+.oauth-scope-grid .scope-chip-control {
+  padding: 6px 10px 6px 32px;
+}
+
+.oauth-scope-grid .scope-chip input[type="checkbox"] {
+  top: 9px;
+}
+
+.oauth-consent-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: 0 -8px 16px -12px rgba(15, 23, 42, 0.35);
+}
+
+.oauth-consent-summary {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.oauth-consent-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* OAuth console tables: fixed columns that fit beside the menu at 1280 pixels; long IDs are clipped on screen and kept
+   whole in the title, the copy button and the text that assistive technology reads */
+.oauth-table {
+  table-layout: fixed;
+}
+
+.oauth-table thead th {
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+/* a badge wraps between its words, never inside one */
+.oauth-table .badge {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+.oauth-auth-method {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.oauth-table td {
+  overflow-wrap: anywhere;
+}
+
+.oauth-table td.cell-actions {
+  overflow-wrap: normal;
+}
+
+.oauth-id-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.oauth-id {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.oauth-client-name {
+  display: block;
+}
+
+.oauth-scopes code {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+}
+
+.oauth-redirects ul {
+  margin: 0;
+  padding-left: 1rem;
+}
+
+.oauth-clients-table .col-name { width: 16%; }
+.oauth-clients-table .col-id { width: 17%; }
+.oauth-clients-table .col-kind { width: 17%; }
+.oauth-clients-table .col-redirects { width: 19%; }
+.oauth-clients-table .col-time { width: 12%; }
+.oauth-clients-table .col-status { width: 11%; }
+.oauth-clients-table .col-actions { width: 8rem; }
+
+.oauth-families-table .col-id { width: 15%; }
+.oauth-families-table .col-author { width: 15%; }
+.oauth-families-table .col-client { width: 16%; }
+.oauth-families-table .col-scopes { width: 11%; }
+.oauth-families-table .col-time { width: 12%; }
+.oauth-families-table .col-status { width: 11%; }
+.oauth-families-table .col-actions { width: 8rem; }
+
+/* beside the menu below 1200 pixels, and on narrow screens, the columns that only add detail give their room to the rest */
+@media (min-width: 1024px) and (max-width: 1199px), (max-width: 900px) {
+  .oauth-table .oauth-optional {
+    display: none;
+  }
+}

@@ -41,6 +41,16 @@
 | `ledger.mcp.max-sessions` | MCP 서버 | 메모리에 유지할 수 있는 동시 Streamable HTTP MCP 세션 상한, 기본 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP 서버 | Streamable HTTP SSE keep-alive 핑 주기(`0s`로 설정하면 POST 전용 클라이언트용 비활성화), 기본 30s |
 | `ledger.attestation.window` | MCP 서버 | 호스트 증명의 발급 시각이 서버 시각과 앞뒤로 얼마나 벌어질 수 있는지(1초 이상의 ISO-8601 기간), 기본 PT5M |
+| `ledger.mcp.oauth.enabled` | MCP 서버 | 원격 MCP 클라이언트용 내장 OAuth 2.1 인가 서버를 켭니다. `/.well-known/` 아래의 탐색 문서, 서명 키 집합, `/oauth/token`, `/oauth/revoke`(`ledger.mcp.oauth.dcr-enabled`이면 `/oauth/register`도)를 제공하고, `/mcp`에서 `ledger.mcp.token`과 함께 OAuth 액세스 토큰을 받습니다. 기본 false. 꺼져 있으면 이 경로들은 없으며 다른 `ledger.mcp.oauth.*` 설정도 검사하지 않습니다. [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)을 참고하세요 |
+| `ledger.mcp.oauth.public-url` | MCP 서버 | OAuth를 켜면 필수입니다. 클라이언트가 접근하는 `/mcp`의 주소이며 예를 들어 `https://mcp.example.com/mcp`입니다. 토큰을 발급하는 대상인 보호 리소스이고, 그 `scheme://host[:port]`가 발급자(issuer)이며 그 아래에서 `/.well-known/*`와 `/oauth/*`를 제공합니다. `https`를 쓰며 평문 `http`는 루프백 호스트(`localhost`, `127.0.0.0/8`, `[::1]`)에만 허용합니다. 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없고, 경로가 없는 주소는 `/mcp`를 뜻합니다 |
+| `ledger.mcp.oauth.authorization-url` | MCP 서버 | OAuth를 켜면 필수입니다. 소유자의 브라우저가 접근하는 관리 웹 `/oauth/authorize`의 주소이며 예를 들어 `https://admin.example.com/oauth/authorize`입니다. `https` 규칙은 같고, 경로가 없는 주소에는 `/oauth/authorize`를 붙입니다 |
+| `ledger.mcp.oauth.key-directory` | MCP 서버 | OAuth를 켜면 필수입니다. `Ed25519` 서명 키 파일(`<key-id>.ed25519`)을 두는 폴더입니다. 서버가 시작할 때 서비스 계정만 읽을 수 있게 만들고(링크나 다른 계정이 읽을 수 있는 폴더는 `OAUTH_KEY_STORAGE_UNSAFE`로 거부), 키가 하나도 없으면 새 키를 만듭니다. `ledger.attachments.directory`와 비밀 디렉터리 밖에 두고 데이터베이스와 함께 백업합니다 |
+| `ledger.mcp.oauth.dcr-enabled` | MCP 서버 | MCP 서버에 닿는 누구나 `POST /oauth/register`(동적 클라이언트 등록, RFC 7591)로 클라이언트를 등록할 수 있는지 여부, 기본 false. 꺼져 있으면 이 경로는 `404`로 답하고 메타데이터에 `registration_endpoint`가 없습니다. 소유자는 `/oauth` 화면이나 `ledger-cli oauth-client-add`로 클라이언트를 등록합니다 |
+| `ledger.mcp.oauth.dcr-max-clients` | MCP 서버 | 동시에 살아 있을(해지되지 않은) 수 있는 동적 등록 클라이언트의 최대 수, 1부터 10000까지, 기본 100. 넘는 등록은 `503`과 `temporarily_unavailable`로 답합니다. 소유자가 등록한 클라이언트는 세지 않습니다 |
+| `ledger.mcp.oauth.access-token-ttl` | MCP 서버 | 액세스 토큰을 받아들이는 시간, 기본 15m, 양수. 은퇴한 서명 키가 자신이 서명한 토큰을 계속 검증하는 시간이기도 합니다 |
+| `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다 |
+| `ledger.mcp.oauth.prune-interval` | MCP 서버 | 만료되거나 해지된 인가 코드와 토큰 계열(그리고 쓰이지 않는 동적 등록 클라이언트)을 정리하는 주기, 기본 15m, 양수 |
+| `ledger.mcp.oauth.prune-retention` | MCP 서버 | 만료되거나 해지된 코드와 토큰 계열을 정리 전까지 보관하는 기간이자, 쓰이지 않는 동적 등록 클라이언트를 삭제하기 전에 지나야 하는 기간, 기본 7d, 15m 이상 |
 | `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
 | `ledger.admin.agent-token` | 관리 웹 | 필수: 에이전트의 bearer 토큰으로 `ledger.mcp.token`과 같은 값이어야 하고 `ledger.admin.token`과는 달라야 합니다. 관리 웹은 이 토큰을 `AGENT_TOKEN_FORBIDDEN`으로 거절합니다(비밀) |
 | `ledger.admin.allowed-hosts` | 관리 웹 | 허용하는 `Host` 값(DNS 리바인딩 방어), 기본 `127.0.0.1`과 `localhost` |
@@ -60,6 +70,8 @@
 | `ledger.admin.update.repository` | 관리 웹 | 릴리스를 조회할 GitHub 저장소(`owner/repo`), 기본 `jaeseongs95/veridger` |
 | `ledger.admin.update.directory` | 관리 웹 | 검증된 업데이트 JAR와 `request.properties`를 호스트 업데이터용으로 스테이징하는 디렉터리, 기본 `/etc/veridger/update` |
 | `ledger.admin.update.schema-migration-marker` | 관리 웹 | 설치기가 설정하는 PostgreSQL 스키마 자동 마이그레이션 확인 파일 |
+| `ledger.admin.oauth.enabled` | 관리 웹 | 관리 웹이 OAuth 화면을 제공하는지 여부입니다. 인가 진입 `/oauth/authorize`, 동의·완료 화면, `/oauth` 화면과 그 메뉴가 해당하며 기본 false입니다. 꺼져 있으면 소유자에게 이 경로들은 `404`로 답하고, 로그인하지 않은 브라우저에 열리는 경로도 없습니다. `ledger.mcp.oauth.enabled`와 함께 켭니다 |
+| `ledger.admin.oauth.mcp-resource-url` | 관리 웹 | 토큰을 발급하는 대상인 `/mcp`의 주소로, `ledger.mcp.oauth.public-url`과 같은 주소이며 기본 `http://127.0.0.1:8765/mcp`입니다. `https`를 쓰며 평문 `http`는 루프백 호스트에만 허용하고, 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없습니다. 다른 리소스를 요청하면 거부합니다 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
 | `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory` 밖이어야 합니다(안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
@@ -252,8 +264,16 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`(최대 약 272 KiB의
 `multipart/form-data` 청크)도 제공합니다. 이 경로의 자격은 베어러 토큰이 아니라 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`에 담긴 단기 서명 티켓입니다.
 따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 두 경로를 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
-MCP 서버로 전달해야 합니다. `/mcp`를 포함한 다른 모든 경로는 운영자가 원하는 인증 뒤에 둡니다. 서버는 유효한 티켓이 없는 요청을 `403`으로 거부합니다.
+MCP 서버로 전달해야 합니다. 그 밖의 경로는 운영자가 원하는 인증 뒤에 둘 수 있으며, OAuth를 켜면 다음 문단의 경로도 예외입니다. 서버는 유효한 티켓이 없는 요청을 `403`으로 거부합니다.
 자세한 내용은 [첨부](mcp.ko.md)를 참조하세요.
+
+OAuth를 켜면(`ledger.mcp.oauth.enabled`) 원격 MCP 클라이언트가 스스로 OAuth로 로그인하므로, 프록시는 MCP 서버 호스트 이름의 다음 경로도
+**클라이언트에게 사용자 로그인을 요구하지 않고** `Authorization` 헤더를 바꾸지 않은 채 MCP 서버로 전달해야 합니다. `/mcp`,
+`/.well-known/oauth-protected-resource`와 그 아래 경로, `/.well-known/oauth-authorization-server`, `/.well-known/jwks.json`, `/oauth/token`,
+`/oauth/revoke`, 그리고 `ledger.mcp.oauth.dcr-enabled`가 켜져 있으면 `/oauth/register`입니다. MCP 서버는 `/mcp`로 오는 모든 요청의 베어러 토큰이나
+OAuth 액세스 토큰을 직접 검사하고, 토큰이 없는 요청에는 `401`로 답합니다. 이 경로들의 스킴과 호스트 이름은 `ledger.mcp.oauth.public-url`의 것입니다.
+관리 웹의 `/oauth/authorize`와 동의 화면은 소유자의 브라우저만 열므로 관리 웹의 다른 경로처럼 운영자의 로그인 뒤에 두어도 됩니다. 관리 웹도
+소유자에게 로그인을 요구합니다. 절차는 [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)에 있습니다.
 
 ### Windows: 개인 PC 또는 서버
 

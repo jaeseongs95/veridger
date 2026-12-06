@@ -28,7 +28,7 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 
 ## Back up and restore
 
-Keep a consistent backup of the database, attachment files, attachment keys, and the settings and secrets needed to start the instance. Record the installed release and schema version with the backup. Use a quiesced instance or a backup method that gives a consistent set. Protect the backup with the same access restrictions as the instance.
+Keep a consistent backup of the database, attachment files, attachment keys, the OAuth signing key folder (`ledger.mcp.oauth.key-directory`, when OAuth is on), and the settings and secrets needed to start the instance. Record the installed release and schema version with the backup. Use a quiesced instance or a backup method that gives a consistent set. Protect the backup with the same access restrictions as the instance.
 
 Restore to an isolated instance with matching binaries and settings. Confirm both services start and can read the restored records. Run `ledger-cli attachments-check` and confirm there are zero missing or damaged attachments. A dump created for a schema update covers the database; include the attachment files and keys in your backup plan. See [attachment storage and checks](mcp.md#attachments).
 
@@ -42,6 +42,8 @@ Restore to an isolated instance with matching binaries and settings. Confirm bot
 | Service reports `SCHEMA_PENDING` | Check the installed binaries and migration history. Run the documented migration for that release with the schema owner and application grants. Preserve the recorded migration files and checksums. |
 | Reads work but a write returns `HOST_ATTESTATION_REQUIRED` | Check the host hook and the session identity using the [agent integration checklist](client-hooks.md#verify-the-connection). |
 | A write or `ledger_whoami` returns `ATTESTATION_SIGNATURE_INVALID` or `ATTESTATION_UNSIGNED` | The host key of the client PC is not registered on this server, was revoked, or was made for another server name, or an older hook sends the plain author. Compare `host-key-list` with the output of the hook command `host-key <server>`, and follow the [agent integration checklist](client-hooks.md#verify-the-connection). |
+| The MCP server stops with `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE` or `OAUTH_KEY_STORAGE_IO_ERROR` | The OAuth signing key folder or a key file cannot be used. Follow the [OAuth troubleshooting table](remote-mcp-clients.md#troubleshooting); restore an unusable key file from the backup. |
+| A remote OAuth client cannot connect, or its calls answer `401` or `403` | Follow the [OAuth troubleshooting table](remote-mcp-clients.md#troubleshooting). |
 | Write returns `SESSION_NOT_GRANTED` | Check the actual host and session ID, target project, permission, and expiry in **Session grants**. |
 
 For Linux logs and storage, start with `journalctl -u veridger.service -u veridger-admin.service -u veridger-updater.service -n 100` and `df -h /run /opt/veridger`. On Windows, consult the WinSW logs in the instance's `logs` directory. Keep credentials and session IDs out of shared incident notes.

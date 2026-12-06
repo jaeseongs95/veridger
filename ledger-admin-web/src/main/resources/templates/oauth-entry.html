@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{oauth.entry.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('oauth-entry')}"></th:block>
+<main id="main" class="narrow auth-page">
+  <div class="auth-card">
+    <header class="auth-heading">
+      <h1 th:text="#{oauth.entry.title}">MCP Client Authorization</h1>
+      <p class="hint" th:text="#{oauth.entry.intro}">An external MCP client is requesting authorization to connect to this Veridger server.</p>
+    </header>
+
+    <th:block th:fragment="requestFacts">
+      <p th:if="${client.registrationKind().name() == 'DCR'}" id="oauth-self-declared" class="alert alert-warning"
+         th:text="#{oauth.consent.selfDeclared(${client.clientName()})}">This client registered itself: the name is what it claims.</p>
+      <div class="oauth-redirect-host" id="oauth-redirect-host">
+        <span class="oauth-redirect-host-label" th:text="#{oauth.consent.redirectHostLabel}">The authorization is sent to</span>
+        <strong class="oauth-host" th:text="${redirectHost}">127.0.0.1:54321</strong>
+        <span class="hint" th:text="#{oauth.consent.redirectHostHint}">Continue only if you expect this host.</span>
+      </div>
+      <dl class="deliverable-facts">
+        <dt th:text="#{oauth.entry.client}">Client name</dt>
+        <dd><strong th:text="${client.clientName()}">MCP Client</strong></dd>
+        <dt th:text="#{oauth.entry.clientId}">Client ID</dt>
+        <dd><code th:text="${client.clientId()}">oc_example</code></dd>
+        <dt th:text="#{oauth.entry.redirectUri}">Callback URI</dt>
+        <dd><code th:text="${redirectUri}">http://127.0.0.1/callback</code></dd>
+        <dt th:text="#{oauth.entry.resourceUri}">Target MCP resource</dt>
+        <dd><code th:text="${resourceUri}">http://127.0.0.1:8765/mcp</code></dd>
+        <dt th:text="#{oauth.entry.scopes}">OAuth scopes</dt>
+        <dd>
+          <ul class="oauth-scope-list">
+            <li th:each="s : ${requestedScopes}">
+              <code th:text="${s}">mcp:tools</code>
+              <span th:text="#{${'oauth.scope.' + #strings.replace(s, ':', '_')}}">Call the ledger tools.</span>
+            </li>
+          </ul>
+        </dd>
+      </dl>
+    </th:block>
+
+    <p class="hint" th:text="#{oauth.entry.securityNote}">Continue to verify your owner session on this server and choose project permissions.</p>
+
+    <a id="oauth-entry-continue" class="button btn-full" th:href="${consentHref}" th:text="#{oauth.entry.continue}">Continue to review permissions</a>
+  </div>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

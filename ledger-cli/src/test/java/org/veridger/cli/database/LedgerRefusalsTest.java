@@ -137,4 +137,22 @@ class LedgerRefusalsTest {
         assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("project", "x")), Context.GENERIC,
                 ErrorCode.LEDGER_REFUSED, "NOT_FOUND");
     }
+
+    @Test
+    @DisplayName("OAW-17 oauth-client-revoke and oauth-grant-revoke: NOT_FOUND is NO_LIVE_OAUTH_CLIENT and NO_LIVE_OAUTH_GRANT "
+            + "without an argument; every other refusal is LEDGER_REFUSED")
+    void oauthRevoke() {
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", "x")), Context.OAUTH_CLIENT_REVOKE,
+                ErrorCode.NO_LIVE_OAUTH_CLIENT);
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("oauth_token_family", "x")),
+                Context.OAUTH_GRANT_REVOKE, ErrorCode.NO_LIVE_OAUTH_GRANT);
+        assertRefusedAs(new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of("x")), Context.OAUTH_GRANT_REVOKE,
+                ErrorCode.LEDGER_REFUSED, "ARTIFACT_NOT_FOUND");
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("x")), Context.HOST_KEY_REGISTER,
+                ErrorCode.LEDGER_REFUSED, "NOT_FOUND");
+        assertRefusedAs(new LookupException(LookupCode.NOT_FOUND, List.of("x")), Context.PASSKEY_CODE,
+                ErrorCode.LEDGER_REFUSED, "NOT_FOUND");
+        assertRefusedAs(ValidationException.invalid("client_id", ValidationReason.REQUIRED), Context.OAUTH_CLIENT_REVOKE,
+                ErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: client_id REQUIRED");
+    }
 }

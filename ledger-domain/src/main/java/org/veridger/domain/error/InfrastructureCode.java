@@ -82,7 +82,19 @@ public enum InfrastructureCode implements ErrorCode {
      * A service is configured with its own port for the actuator ({@code management.server.port} other than {@code server.port}): that
      * listener is not covered by the loopback-only binding, so the start is refused; {0} = the management port, {1} = the server port.
      */
-    MANAGEMENT_PORT_SEPARATE;
+    MANAGEMENT_PORT_SEPARATE,
+    /**
+     * There is no usable OAuth signing key for a key id: its key file lacks a line, does not decode to an Ed25519 key pair,
+     * is named for another key, or the key is not loaded; {0} = the key id (never the key).
+     */
+    OAUTH_SIGNING_KEY_UNUSABLE,
+    /**
+     * The OAuth key directory or a key file cannot be used: a link, not a directory or a regular file where one belongs, or it
+     * cannot be made owner-only; {0} = what.
+     */
+    OAUTH_KEY_STORAGE_UNSAFE,
+    /** The OAuth key directory could not be read or written; {0} = the class of the failure. */
+    OAUTH_KEY_STORAGE_IO_ERROR;
 
     @Override
     public ErrorCategory category() {

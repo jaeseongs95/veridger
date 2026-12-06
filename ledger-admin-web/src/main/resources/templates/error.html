@@ -2,7 +2,10 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head th:replace="~{fragments :: head(#{error.page.title})}"></head>
 <body>
-<th:block th:replace="~{fragments :: header('error')}"></th:block>
+<!-- a browser that is not signed in (the public OAuth entry, the sign-in) sees no menu and no sign-out -->
+<th:block th:with="chrome=${@ui.signedIn()} ? 'error' : 'public'">
+  <th:block th:replace="~{fragments :: header(${chrome})}"></th:block>
+</th:block>
 <main id="main" class="narrow">
   <div class="auth-card">
     <div>

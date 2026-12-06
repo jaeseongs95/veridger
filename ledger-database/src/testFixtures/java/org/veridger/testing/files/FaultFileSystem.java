@@ -1,0 +1,680 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.testing.files;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.file.AccessMode;
+import java.nio.file.CopyOption;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileStore;
+import java.nio.file.FileSystem;
+import java.nio.file.LinkOption;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.WatchEvent;
+import java.nio.file.WatchKey;
+import java.nio.file.WatchService;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.FileAttributeView;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.GroupPrincipal;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalLookupService;
+import java.nio.file.spi.FileSystemProvider;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * The default file system of the host with faults put in where a test asks for them: an operation on a path fails with
+ * an {@link IOException}, a path is reported as a symbolic link, a path shows a grant to another account that cannot be
+ * taken away (an ACL entry on a file system with ACLs, the group read bit on a POSIX one), and an account lookup fails.
+ * Everything else is done on the real files of the host, so what the code under test leaves behind is read back with
+ * the ordinary {@code java.nio.file.Files} on the real paths ({@link #real}).
+ */
+public final class FaultFileSystem extends FileSystem {
+
+    /** The operations a fault can be put on. */
+    public enum Operation {
+        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, ACCESS
+    }
+
+    /** An account no installation has: the principal of the grant that {@link #exposed} paths show. */
+    public record Stranger(String getName) implements UserPrincipal {
+    }
+
+    private final FileSystem delegate;
+    private final Provider provider;
+    private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
+    private Predicate<Path> links = path -> false;
+    private Predicate<Path> exposed = path -> false;
+    private Predicate<Path> others = path -> false;
+    private Function<String, IOException> lookupFailure = name -> null;
+    private final List<String> calls = new ArrayList<>();
+
+    public FaultFileSystem(FileSystem delegate) {
+        this.delegate = delegate;
+        this.provider = new Provider(delegate.provider());
+    }
+
+    /** The same path on this file system. */
+    public Path wrap(Path realPath) {
+        return realPath == null ? null : new FaultPath(this, realPath);
+    }
+
+    /** The path of the host behind a path of this file system. */
+    public static Path real(Path path) {
+        return path instanceof FaultPath fault ? fault.delegate : path;
+    }
+
+    /** The operation fails with an {@code IOException} on every path the test accepts. */
+    public FaultFileSystem failing(Operation operation, Predicate<Path> on) {
+        failures.put(operation, on);
+        return this;
+    }
+
+    /** The paths the test accepts are reported as symbolic links. */
+    public FaultFileSystem links(Predicate<Path> on) {
+        this.links = on;
+        return this;
+    }
+
+    /** The paths the test accepts show a grant to {@link Stranger} that setting their access does not remove. */
+    public FaultFileSystem exposed(Predicate<Path> on) {
+        this.exposed = on;
+        return this;
+    }
+
+    /** The paths the test accepts are reported as neither a regular file nor a directory nor a link. */
+    public FaultFileSystem others(Predicate<Path> on) {
+        this.others = on;
+        return this;
+    }
+
+    /** The predicate holds the {@code n}th time it holds for {@code on}, and only then. */
+    public static Predicate<Path> nth(int n, Predicate<Path> on) {
+        java.util.concurrent.atomic.AtomicInteger seen = new java.util.concurrent.atomic.AtomicInteger();
+        return path -> on.test(path) && seen.incrementAndGet() == n;
+    }
+
+    /** An account lookup by a name fails with the exception the function answers (null: the lookup is done). */
+    public FaultFileSystem lookups(Function<String, IOException> failure) {
+        this.lookupFailure = failure;
+        return this;
+    }
+
+    /** The faulted operations that were asked for, in order ({@code <operation> <file name>}). */
+    public List<String> calls() {
+        return List.copyOf(calls);
+    }
+
+    private void check(Operation operation, Path path) throws IOException {
+        Path real = real(path);
+        if (failures.getOrDefault(operation, p -> false).test(real)) {
+            calls.add(operation + " " + real.getFileName());
+            throw new IOException("simulated " + operation + " failure");
+        }
+    }
+
+    @Override
+    public FileSystemProvider provider() {
+        return provider;
+    }
+
+    @Override
+    public void close() {
+        throw new UnsupportedOperationException("the default file system cannot be closed");
+    }
+
+    @Override
+    public boolean isOpen() {
+        return delegate.isOpen();
+    }
+
+    @Override
+    public boolean isReadOnly() {
+        return delegate.isReadOnly();
+    }
+
+    @Override
+    public String getSeparator() {
+        return delegate.getSeparator();
+    }
+
+    @Override
+    public Iterable<Path> getRootDirectories() {
+        List<Path> roots = new ArrayList<>();
+        delegate.getRootDirectories().forEach(root -> roots.add(wrap(root)));
+        return roots;
+    }
+
+    @Override
+    public Iterable<FileStore> getFileStores() {
+        return delegate.getFileStores();
+    }
+
+    @Override
+    public Set<String> supportedFileAttributeViews() {
+        return delegate.supportedFileAttributeViews();
+    }
+
+    @Override
+    public Path getPath(String first, String... more) {
+        return wrap(delegate.getPath(first, more));
+    }
+
+    @Override
+    public PathMatcher getPathMatcher(String syntaxAndPattern) {
+        PathMatcher matcher = delegate.getPathMatcher(syntaxAndPattern);
+        return path -> matcher.matches(real(path));
+    }
+
+    @Override
+    public UserPrincipalLookupService getUserPrincipalLookupService() {
+        UserPrincipalLookupService real = delegate.getUserPrincipalLookupService();
+        return new UserPrincipalLookupService() {
+            @Override
+            public UserPrincipal lookupPrincipalByName(String name) throws IOException {
+                IOException failure = lookupFailure.apply(name);
+                if (failure != null) {
+                    calls.add("LOOKUP " + name);
+                    throw failure;
+                }
+                return real.lookupPrincipalByName(name);
+            }
+
+            @Override
+            public GroupPrincipal lookupPrincipalByGroupName(String group) throws IOException {
+                return real.lookupPrincipalByGroupName(group);
+            }
+        };
+    }
+
+    @Override
+    public WatchService newWatchService() throws IOException {
+        return delegate.newWatchService();
+    }
+
+    private final class Provider extends FileSystemProvider {
+
+        private final FileSystemProvider real;
+
+        Provider(FileSystemProvider real) {
+            this.real = real;
+        }
+
+        @Override
+        public String getScheme() {
+            return real.getScheme();
+        }
+
+        @Override
+        public FileSystem newFileSystem(URI uri, Map<String, ?> env) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileSystem getFileSystem(URI uri) {
+            return FaultFileSystem.this;
+        }
+
+        @Override
+        public Path getPath(URI uri) {
+            return wrap(real.getPath(uri));
+        }
+
+        @Override
+        public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options,
+                FileAttribute<?>... attrs) throws IOException {
+            boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
+            check(writes ? Operation.WRITE : Operation.READ, path);
+            return real.newByteChannel(real(path), options, attrs);
+        }
+
+        @Override
+        public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
+                throws IOException {
+            check(Operation.LIST, dir);
+            DirectoryStream<Path> inner = real.newDirectoryStream(real(dir), entry -> filter.accept(wrap(entry)));
+            return new DirectoryStream<>() {
+                @Override
+                public Iterator<Path> iterator() {
+                    Iterator<Path> entries = inner.iterator();
+                    return new Iterator<>() {
+                        @Override
+                        public boolean hasNext() {
+                            return entries.hasNext();
+                        }
+
+                        @Override
+                        public Path next() {
+                            return wrap(entries.next());
+                        }
+                    };
+                }
+
+                @Override
+                public void close() throws IOException {
+                    inner.close();
+                }
+            };
+        }
+
+        @Override
+        public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
+            check(Operation.CREATE_DIRECTORY, dir);
+            real.createDirectory(real(dir), attrs);
+        }
+
+        @Override
+        public void delete(Path path) throws IOException {
+            real.delete(real(path));
+        }
+
+        @Override
+        public void copy(Path source, Path target, CopyOption... options) throws IOException {
+            real.copy(real(source), real(target), options);
+        }
+
+        @Override
+        public void move(Path source, Path target, CopyOption... options) throws IOException {
+            check(Operation.MOVE, source);
+            real.move(real(source), real(target), options);
+        }
+
+        @Override
+        public boolean isSameFile(Path path, Path path2) throws IOException {
+            return real.isSameFile(real(path), real(path2));
+        }
+
+        @Override
+        public boolean isHidden(Path path) throws IOException {
+            return real.isHidden(real(path));
+        }
+
+        @Override
+        public FileStore getFileStore(Path path) throws IOException {
+            return real.getFileStore(real(path));
+        }
+
+        @Override
+        public void checkAccess(Path path, AccessMode... modes) throws IOException {
+            check(Operation.ACCESS, path);
+            real.checkAccess(real(path), modes);
+        }
+
+        @Override
+        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+            V view = real.getFileAttributeView(real(path), type, options);
+            if (view instanceof AclFileAttributeView acl && exposed.test(real(path))) {
+                return type.cast(new ExposedAcl(acl));
+            }
+            return view;
+        }
+
+        @Override
+        public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
+                throws IOException {
+            A attributes = real.readAttributes(real(path), type, options);
+            if (attributes instanceof PosixFileAttributes posix && exposed.test(real(path))) {
+                return type.cast(new ExposedPosix(posix));
+            }
+            if (type == BasicFileAttributes.class && others.test(real(path))) {
+                return type.cast(new OtherAttributes(attributes));
+            }
+            // a link is seen as one only when it is not followed: followed, it is the file it points at
+            if (links.test(real(path)) && type == BasicFileAttributes.class
+                    && List.of(options).contains(LinkOption.NOFOLLOW_LINKS)) {
+                return type.cast(new LinkAttributes(attributes));
+            }
+            return attributes;
+        }
+
+        @Override
+        public Map<String, Object> readAttributes(Path path, String attributes, LinkOption... options)
+                throws IOException {
+            return real.readAttributes(real(path), attributes, options);
+        }
+
+        @Override
+        public void setAttribute(Path path, String attribute, Object value, LinkOption... options) throws IOException {
+            real.setAttribute(real(path), attribute, value, options);
+        }
+    }
+
+    /** An ACL that shows a grant of reading to {@link Stranger} besides what is set. */
+    private record ExposedAcl(AclFileAttributeView real) implements AclFileAttributeView {
+
+        @Override
+        public String name() {
+            return real.name();
+        }
+
+        @Override
+        public List<AclEntry> getAcl() throws IOException {
+            List<AclEntry> acl = new ArrayList<>(real.getAcl());
+            acl.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(new Stranger("stranger"))
+                    .setPermissions(EnumSet.of(AclEntryPermission.READ_DATA)).build());
+            return acl;
+        }
+
+        @Override
+        public void setAcl(List<AclEntry> acl) throws IOException {
+            real.setAcl(acl);
+        }
+
+        @Override
+        public UserPrincipal getOwner() throws IOException {
+            return real.getOwner();
+        }
+
+        @Override
+        public void setOwner(UserPrincipal owner) throws IOException {
+            real.setOwner(owner);
+        }
+    }
+
+    /** POSIX attributes that show the group read bit besides the real mode. */
+    private record ExposedPosix(PosixFileAttributes real) implements PosixFileAttributes {
+
+        @Override
+        public UserPrincipal owner() {
+            return real.owner();
+        }
+
+        @Override
+        public GroupPrincipal group() {
+            return real.group();
+        }
+
+        @Override
+        public Set<PosixFilePermission> permissions() {
+            Set<PosixFilePermission> mode = EnumSet.noneOf(PosixFilePermission.class);
+            mode.addAll(real.permissions());
+            mode.add(PosixFilePermission.GROUP_READ);
+            return mode;
+        }
+
+        @Override
+        public FileTime lastModifiedTime() {
+            return real.lastModifiedTime();
+        }
+
+        @Override
+        public FileTime lastAccessTime() {
+            return real.lastAccessTime();
+        }
+
+        @Override
+        public FileTime creationTime() {
+            return real.creationTime();
+        }
+
+        @Override
+        public boolean isRegularFile() {
+            return real.isRegularFile();
+        }
+
+        @Override
+        public boolean isDirectory() {
+            return real.isDirectory();
+        }
+
+        @Override
+        public boolean isSymbolicLink() {
+            return real.isSymbolicLink();
+        }
+
+        @Override
+        public boolean isOther() {
+            return real.isOther();
+        }
+
+        @Override
+        public long size() {
+            return real.size();
+        }
+
+        @Override
+        public Object fileKey() {
+            return real.fileKey();
+        }
+    }
+
+    /** Basic attributes of a file that is neither regular nor a directory nor a link (a device, a pipe). */
+    private record OtherAttributes(BasicFileAttributes real) implements BasicFileAttributes {
+
+        @Override
+        public FileTime lastModifiedTime() {
+            return real.lastModifiedTime();
+        }
+
+        @Override
+        public FileTime lastAccessTime() {
+            return real.lastAccessTime();
+        }
+
+        @Override
+        public FileTime creationTime() {
+            return real.creationTime();
+        }
+
+        @Override
+        public boolean isRegularFile() {
+            return false;
+        }
+
+        @Override
+        public boolean isDirectory() {
+            return false;
+        }
+
+        @Override
+        public boolean isSymbolicLink() {
+            return false;
+        }
+
+        @Override
+        public boolean isOther() {
+            return true;
+        }
+
+        @Override
+        public long size() {
+            return real.size();
+        }
+
+        @Override
+        public Object fileKey() {
+            return real.fileKey();
+        }
+    }
+
+    /** Basic attributes of a symbolic link, read without following it (no regular file, no directory). */
+    private record LinkAttributes(BasicFileAttributes real) implements BasicFileAttributes {
+
+        @Override
+        public FileTime lastModifiedTime() {
+            return real.lastModifiedTime();
+        }
+
+        @Override
+        public FileTime lastAccessTime() {
+            return real.lastAccessTime();
+        }
+
+        @Override
+        public FileTime creationTime() {
+            return real.creationTime();
+        }
+
+        @Override
+        public boolean isRegularFile() {
+            return false;
+        }
+
+        @Override
+        public boolean isDirectory() {
+            return false;
+        }
+
+        @Override
+        public boolean isSymbolicLink() {
+            return true;
+        }
+
+        @Override
+        public boolean isOther() {
+            return false;
+        }
+
+        @Override
+        public long size() {
+            return real.size();
+        }
+
+        @Override
+        public Object fileKey() {
+            return real.fileKey();
+        }
+    }
+
+    private static final class FaultPath implements Path {
+
+        private final FaultFileSystem fs;
+        private final Path delegate;
+
+        FaultPath(FaultFileSystem fs, Path delegate) {
+            this.fs = fs;
+            this.delegate = delegate;
+        }
+
+        @Override
+        public FileSystem getFileSystem() {
+            return fs;
+        }
+
+        @Override
+        public boolean isAbsolute() {
+            return delegate.isAbsolute();
+        }
+
+        @Override
+        public Path getRoot() {
+            return fs.wrap(delegate.getRoot());
+        }
+
+        @Override
+        public Path getFileName() {
+            return fs.wrap(delegate.getFileName());
+        }
+
+        @Override
+        public Path getParent() {
+            return fs.wrap(delegate.getParent());
+        }
+
+        @Override
+        public int getNameCount() {
+            return delegate.getNameCount();
+        }
+
+        @Override
+        public Path getName(int index) {
+            return fs.wrap(delegate.getName(index));
+        }
+
+        @Override
+        public Path subpath(int beginIndex, int endIndex) {
+            return fs.wrap(delegate.subpath(beginIndex, endIndex));
+        }
+
+        @Override
+        public boolean startsWith(Path other) {
+            return delegate.startsWith(real(other));
+        }
+
+        @Override
+        public boolean endsWith(Path other) {
+            return delegate.endsWith(real(other));
+        }
+
+        @Override
+        public Path normalize() {
+            return fs.wrap(delegate.normalize());
+        }
+
+        @Override
+        public Path resolve(Path other) {
+            return fs.wrap(delegate.resolve(real(other)));
+        }
+
+        @Override
+        public Path relativize(Path other) {
+            return fs.wrap(delegate.relativize(real(other)));
+        }
+
+        @Override
+        public URI toUri() {
+            return delegate.toUri();
+        }
+
+        @Override
+        public java.io.File toFile() {
+            return delegate.toFile();
+        }
+
+        @Override
+        public Path toAbsolutePath() {
+            return fs.wrap(delegate.toAbsolutePath());
+        }
+
+        @Override
+        public Path toRealPath(LinkOption... options) throws IOException {
+            return fs.wrap(delegate.toRealPath(options));
+        }
+
+        @Override
+        public WatchKey register(WatchService watcher, WatchEvent.Kind<?>[] events, WatchEvent.Modifier... modifiers)
+                throws IOException {
+            return delegate.register(watcher, events, modifiers);
+        }
+
+        @Override
+        public int compareTo(Path other) {
+            return delegate.compareTo(real(other));
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof FaultPath that && fs == that.fs && delegate.equals(that.delegate);
+        }
+
+        @Override
+        public int hashCode() {
+            return delegate.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return delegate.toString();
+        }
+    }
+}

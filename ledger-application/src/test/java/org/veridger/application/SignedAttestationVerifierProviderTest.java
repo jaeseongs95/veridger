@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.security.Provider;
+import java.security.Security;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Arrays;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.gate.AttestationProperties;
+import org.veridger.application.gate.SignedAttestationVerifier;
+import org.veridger.database.repository.HostKeyStateRepository;
+
+/**
+ * OCV-22: the host attestation check cannot be made on a Java runtime without Ed25519: it refuses to start
+ * ({@code IllegalStateException} naming the missing generator) instead of starting without the key that keeps the time of
+ * an answer for an unknown host key equal to that for a known one. The provider is out of the provider list of this test
+ * JVM for the construction only and is put back in its place in {@code finally}.
+ */
+class SignedAttestationVerifierProviderTest {
+
+    @Test
+    @DisplayName("OCV-22: without an Ed25519 provider the attestation verifier is not made (IllegalStateException: This JDK has no Ed25519 key pair generator); with the provider back it is")
+    void noVerifierWithoutEd25519() {
+        // the construction reads no key; the repository is used by the checks only
+        HostKeyStateRepository keys = null;
+        AttestationProperties properties = new AttestationProperties(Duration.ofMinutes(5));
+        Provider[] before = Security.getProviders();
+        Provider[] ed25519 = Security.getProviders("KeyPairGenerator.Ed25519");
+        assertThat(ed25519).isNotEmpty();
+        try {
+            for (Provider provider : ed25519) {
+                Security.removeProvider(provider.getName());
+            }
+            assertThatThrownBy(() -> new SignedAttestationVerifier(keys, properties, Clock.systemUTC()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("This JDK has no Ed25519 key pair generator");
+        } finally {
+            for (Provider provider : ed25519) {
+                Security.insertProviderAt(provider, Arrays.asList(before).indexOf(provider) + 1);
+            }
+        }
+        assertThat(Security.getProviders()).containsExactly(before);
+        assertThat(new SignedAttestationVerifier(keys, properties, Clock.systemUTC())).isNotNull();
+    }
+}

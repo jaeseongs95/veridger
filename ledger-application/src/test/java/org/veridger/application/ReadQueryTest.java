@@ -7,9 +7,11 @@ import org.veridger.testing.TestOwners;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
@@ -636,16 +638,40 @@ class ReadQueryTest {
                 ValidationCode.VALIDATION_FAILED);
     }
 
+    /**
+     * Every row of a list, read page by page through the cursor, as a client reads it. The test schema is shared by all
+     * service test classes and every test adds a project of its own, so a list of all projects is as long as the run
+     * has made it; a test that looks only at the first page depends on how many tests ran before it.
+     */
+    private static <T> List<T> everyPage(int pageSize, Function<String, Page<T>> read) {
+        List<T> rows = new ArrayList<>();
+        String cursor = null;
+        do {
+            Page<T> page = read.apply(cursor);
+            assertThat(page.items()).hasSizeLessThanOrEqualTo(pageSize);
+            rows.addAll(page.items());
+            cursor = page.truncated() ? page.nextCursor() : null;
+        } while (cursor != null);
+        return rows;
+    }
+
     @Test
-    @DisplayName("MCR-P01: projects with id, code and title, ordered by code")
+    @DisplayName("MCR-P01 / FUP-01: projects with id, code and title, ordered by code, found however many projects there are")
     void p01_projects(Scenario s) {
-        Page<CatalogService.ProjectView> page = s.bean(CatalogService.class).projects(new ProjectsQuery(1000, null));
-        assertThat(page.items()).extracting(CatalogService.ProjectView::id).contains(s.projectId());
-        assertThat(page.items().stream().map(CatalogService.ProjectView::code).toList()).isSorted();
-        CatalogService.ProjectView mine = page.items().stream()
-                .filter(p -> Objects.equals(p.id(), s.projectId())).findFirst().orElseThrow();
-        assertThat(mine.code()).isEqualTo(s.code());
-        assertThat(mine.title()).startsWith("Project");
+        CatalogService catalog = s.bean(CatalogService.class);
+        long count = s.count("SELECT COUNT(*) FROM project");
+        int small = (int) Math.max(1, count / 3);
+        for (int pageSize : new int[] {1000, small}) {
+            List<CatalogService.ProjectView> all = everyPage(pageSize,
+                    cursor -> catalog.projects(new ProjectsQuery(pageSize, cursor)));
+            assertThat(all).as("page size %d", pageSize).hasSize((int) count)
+                    .extracting(CatalogService.ProjectView::id).doesNotHaveDuplicates().contains(s.projectId());
+            assertThat(all.stream().map(CatalogService.ProjectView::code).toList()).isSorted();
+            CatalogService.ProjectView mine = all.stream()
+                    .filter(p -> Objects.equals(p.id(), s.projectId())).findFirst().orElseThrow();
+            assertThat(mine.code()).isEqualTo(s.code());
+            assertThat(mine.title()).startsWith("Project");
+        }
     }
 
     @Test
@@ -657,9 +683,9 @@ class ReadQueryTest {
         codes.set(new CodeCommand("ISSUE_CATEGORY", added, "화면", "UI", "설명", "description", 33, null), TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", retired, "옛", "Old", null, null, 34, "INACTIVE"), TestOwners.OWNER);
         CatalogService catalog = s.bean(CatalogService.class);
-        var active = catalog.codes(new CodesQuery("ISSUE_CATEGORY", null, 1000, null)).items();
+        var active = everyPage(1000, cursor -> catalog.codes(new CodesQuery("ISSUE_CATEGORY", null, 1000, cursor)));
         assertThat(active).extracting(CatalogService.CodeView::code).contains(added).doesNotContain(retired);
-        var everything = catalog.codes(new CodesQuery("ISSUE_CATEGORY", true, 1000, null)).items();
+        var everything = everyPage(1000, cursor -> catalog.codes(new CodesQuery("ISSUE_CATEGORY", true, 1000, cursor)));
         assertThat(everything).extracting(CatalogService.CodeView::code).contains(added, retired);
         CatalogService.CodeView view = everything.stream().filter(c -> Objects.equals(c.code(), added)).findFirst()
                 .orElseThrow();

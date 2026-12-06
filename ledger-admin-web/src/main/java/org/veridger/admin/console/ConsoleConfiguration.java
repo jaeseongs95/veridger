@@ -32,7 +32,7 @@ import org.springframework.web.client.RestClient;
 @Configuration(proxyBeanMethods = false)
 @Conditional(DriverRegisteredCondition.class)
 @EnableScheduling
-@EnableConfigurationProperties({GrantsUiProperties.class, AdminSessionProperties.class})
+@EnableConfigurationProperties({GrantsUiProperties.class, AdminSessionProperties.class, OAuthUiProperties.class})
 @Import({LedgerApplicationConfiguration.class, PasskeyConfiguration.class})
 @ComponentScan(basePackageClasses = {ConsoleConfiguration.class, UpdateController.class}, excludeFilters = @ComponentScan.Filter(
         type = FilterType.CUSTOM, classes = TypeExcludeFilter.class))

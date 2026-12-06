@@ -6,7 +6,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.stereotype.Component;
 
 /**
- * The version marker that stands in front of every tool description, as the model reads it: {@code [Veridger 14.1.0]}.
+ * The version marker that stands in front of every tool description, as the model reads it: {@code [Veridger 14.2.0]}.
  *
  * <p>The marker is the version of the server, which is the version of the build, so it moves with every release by itself
  * and no tool declares a version of its own. It tells a client that holds a description with another version that it holds a

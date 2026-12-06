@@ -28,7 +28,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 
 ## 백업과 복구
 
-데이터베이스, 첨부 파일, 첨부 암호화 키, 인스턴스 기동에 필요한 설정과 비밀 값을 함께 백업합니다. 설치 버전과 스키마 버전도 기록합니다. 쓰기를 멈춘 상태에서 백업하거나 같은 시점의 일관된 사본을 확보할 수 있는 방식을 사용합니다. 백업에도 인스턴스와 같은 접근 제한을 적용합니다.
+데이터베이스, 첨부 파일, 첨부 암호화 키, OAuth 서명 키 폴더(OAuth를 켰다면 `ledger.mcp.oauth.key-directory`), 인스턴스 기동에 필요한 설정과 비밀 값을 함께 백업합니다. 설치 버전과 스키마 버전도 기록합니다. 쓰기를 멈춘 상태에서 백업하거나 같은 시점의 일관된 사본을 확보할 수 있는 방식을 사용합니다. 백업에도 인스턴스와 같은 접근 제한을 적용합니다.
 
 호환되는 실행 파일과 설정을 갖춘 격리 인스턴스에 복구합니다. 두 서비스가 기동하고 복구한 기록을 읽을 수 있는지 확인합니다. `ledger-cli attachments-check`를 실행해 누락·손상이 0건인지 확인합니다. 스키마 업데이트가 만드는 덤프는 데이터베이스를 담으므로 첨부 파일과 키는 백업 계획에 따로 포함합니다. [첨부 저장소와 점검](mcp.ko.md#첨부)
 
@@ -42,6 +42,8 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 | 서비스가 `SCHEMA_PENDING`을 보고 | 설치한 실행 파일 버전과 마이그레이션 이력을 확인합니다. 해당 릴리스의 문서에 따라 스키마 소유자 계정으로 마이그레이션하고 앱 계정 권한을 적용합니다. 적용된 스크립트와 체크섬은 보존합니다. |
 | 조회는 되지만 쓰기가 `HOST_ATTESTATION_REQUIRED`로 거절됨 | [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계에 따라 훅 동작과 세션 식별을 확인합니다. |
 | 쓰기나 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID` 또는 `ATTESTATION_UNSIGNED`로 거절됨 | 클라이언트 PC의 호스트 키가 이 서버에 등록되지 않았거나, 폐기되었거나, 다른 서버 이름으로 만든 키이거나, 옛 훅이 평문 작성자를 보낸 경우입니다. `host-key-list`를 훅 명령 `host-key <server>`의 출력과 비교하고 [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계를 따릅니다. |
+| MCP 서버가 `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE`, `OAUTH_KEY_STORAGE_IO_ERROR`로 멈춤 | OAuth 서명 키 폴더나 키 파일을 쓸 수 없습니다. [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따르고, 쓸 수 없는 키 파일은 백업에서 복구합니다. |
+| 원격 OAuth 클라이언트가 연결하지 못하거나 호출이 `401` 또는 `403`으로 응답 | [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따릅니다. |
 | 쓰기가 `SESSION_NOT_GRANTED`로 거절됨 | **세션 권한**에서 실제 호스트·세션 ID, 대상 프로젝트, 필요한 권한과 만료를 확인합니다. |
 
 Linux에서는 `journalctl -u veridger.service -u veridger-admin.service -u veridger-updater.service -n 100`과 `df -h /run /opt/veridger`로 로그와 여유 공간을 확인합니다. Windows에서는 인스턴스 `logs` 폴더의 WinSW 로그를 확인합니다. 공유하는 장애 기록에서는 비밀 값과 세션 ID를 제외합니다.

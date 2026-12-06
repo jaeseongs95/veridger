@@ -149,6 +149,7 @@ class HostKeyTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 real jar: the first process creates the key, the second process (a new JVM) reuses it; only the key folder changes outside the processes' own working files")
     void processesShareTheKey(HostScenario host, HookJar jar, TestWorkspace workspace) throws IOException {
+        jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), EMPTY);
         Run first = jar.run(stdin, host.client().argument());
         Path file = keyFile(jar.keyDirectory(), host);
@@ -290,6 +291,7 @@ class HostKeyTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-031 stdout and stderr of a stamping run and of the host-key command (in process and as a real process) never contain the private key text")
     void privateKeyNeverLeavesTheKeyFolder(HostScenario host, HookFixture fixture, HookJar jar) throws IOException {
+        jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), EMPTY);
         Run inProcess = fixture.runClean(host, stdin);
         String privateKey = privateKeyText(keyFile(fixture.keyDirectory(), host));

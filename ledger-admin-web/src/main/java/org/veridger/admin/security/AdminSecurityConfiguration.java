@@ -8,6 +8,7 @@ import java.util.Set;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.console.OAuthUiProperties;
 import org.veridger.admin.passkey.EnrollmentTokenService;
 import org.veridger.admin.passkey.PasskeyEndpointGate;
 import org.veridger.admin.passkey.OwnerAccounts;
@@ -116,9 +117,12 @@ public class AdminSecurityConfiguration {
             OwnerOidcUserService owners, ServerProperties server, ObjectProvider<PasskeyRelyingParty> parties,
             ObjectProvider<PasskeyLoginGuard> guards, ObjectProvider<PasskeyEndpointGate> gates,
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
-            AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler) throws Exception {
+            AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
+            OAuthUiProperties oauth) throws Exception {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
+        // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
+        boolean oauthEntry = console && oauth.enabled();
         boolean oidc = properties.effectiveSignIn() == SignInMethod.OIDC;
         boolean passkeySignIn = properties.effectiveSignIn() == SignInMethod.PASSKEY;
         http
@@ -138,6 +142,11 @@ public class AdminSecurityConfiguration {
                     } else {
                         // one sign-in at a time: with the token or OpenID Connect the passkey is for approvals, never for signing in
                         requests.requestMatchers("/login/webauthn", "/webauthn/authenticate/**").denyAll();
+                    }
+                    if (oauthEntry) {
+                        // OAuth 2.1 cross-site browser entry ONLY (exact GET /oauth/authorize, never a wildcard):
+                        // consent, ready, complete, and /oauth/** all fall through to OWNER_AUTHORITY below.
+                        requests.requestMatchers(HttpMethod.GET, "/oauth/authorize").permitAll();
                     }
                     requests.requestMatchers(HttpMethod.GET, "/api/session")
                             .hasAnyAuthority(AdminTokenProvider.OWNER_AUTHORITY, AdminTokenProvider.API_READ_AUTHORITY,

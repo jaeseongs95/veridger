@@ -108,7 +108,13 @@ public enum ValidationReason {
     /** {0} = the number of stored relations of the code: their ends are kept under the direction it has, so it cannot change. */
     DIRECTION_IN_USE,
     /** {0} = the earlier deliverable id that shares the same target, kind, reference and location. */
-    DUPLICATE_DELIVERABLE_KEY;
+    DUPLICATE_DELIVERABLE_KEY,
+    /** An OAuth redirect URI must be an absolute https URI or a loopback http URI without a fragment. */
+    OAUTH_REDIRECT_URI_INVALID,
+    /** An OAuth authorization handoff is missing, expired, already used, or belongs to another owner. */
+    OAUTH_HANDOFF_INVALID,
+    /** The OAuth signing key is the active one, which signs the new access tokens; another key must take its place first. */
+    OAUTH_KEY_ACTIVE;
 
     private static final String PREFIX = "reason.";
 
