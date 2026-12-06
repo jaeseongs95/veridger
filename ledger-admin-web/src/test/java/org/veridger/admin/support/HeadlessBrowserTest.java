@@ -4,15 +4,19 @@ package org.veridger.admin.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -82,6 +86,7 @@ class HeadlessBrowserTest {
         Path profile = profile();
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
+        Instant start = Instant.now();
         Thread runner = runner(profile, Duration.ofSeconds(3), failure);
         Set<ProcessHandle> tree = treeOf(runner, before);
         runner.join(TimeUnit.SECONDS.toMillis(90));
@@ -90,7 +95,7 @@ class HeadlessBrowserTest {
         assertThat(failure.get()).isInstanceOf(AssertionError.class).hasMessageContaining("did not finish");
         assertGone(tree);
         assertThat(profile).doesNotExist();
-        assertReleased(dir.resolve("out.txt"), dir.resolve("err.txt"));
+        assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
     @Test
@@ -100,6 +105,7 @@ class HeadlessBrowserTest {
         Path profile = profile();
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
+        Instant start = Instant.now();
         Thread runner = runner(profile, Duration.ofSeconds(120), failure);
         Set<ProcessHandle> tree = treeOf(runner, before);
         runner.interrupt();
@@ -109,7 +115,35 @@ class HeadlessBrowserTest {
         assertThat(failure.get()).isInstanceOf(InterruptedException.class);
         assertGone(tree);
         assertThat(profile).doesNotExist();
-        assertReleased(dir.resolve("out.txt"), dir.resolve("err.txt"));
+        assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
+    }
+
+    @Test
+    @DisplayName("AWM-18: a browser that keeps starting helpers while it is stopped: a helper started after the tree was read, "
+            + "and still starting as its parent is stopped, is stopped too, so no helper keeps the output files of the run open")
+    void awm18_helpersStartedWhileTheTreeIsStoppedAreStoppedToo() throws Exception {
+        // The check is that the output files can be deleted, which shows a stray child only where an open file cannot be
+        // deleted; the capability of the file system decides, as for the shell of the stand-in its separator does.
+        assumeTrue(HeadlessBrowser.windowsPaths() && anOpenFileCannotBeDeleted(),
+                "an open file can be deleted here, so a child left holding an output file would go unseen");
+        Path profile = profile();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Set<ProcessHandle> before = descendants();
+        Instant start = Instant.now();
+        // Until it is stopped, the shell starts a child that lives for a minute in the background, waits for a short ping and
+        // starts the next one, so a child is being started while the tree is read and stopped.
+        List<String> command = List.of(systemTool("cmd.exe"), "/d", "/c", "for", "/l", "%i", "in", "(1,0,2)", "do", "@(",
+                "start", "/b", systemTool("PING.EXE"), "-n", "60", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "1",
+                "127.0.0.1", "1>nul", ")");
+        Thread runner = runner(command, profile, Duration.ofSeconds(120), failure);
+        awaitChildren(runner, before, 5, failure);
+        runner.interrupt();
+        runner.join(TimeUnit.SECONDS.toMillis(90));
+
+        assertThat(runner.isAlive()).isFalse();
+        assertThat(failure.get()).isInstanceOf(InterruptedException.class);
+        assertThat(profile).doesNotExist();
+        assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
     @Test
@@ -138,6 +172,22 @@ class HeadlessBrowserTest {
         assertThat(outside.resolve("keep.txt")).hasContent("keep");
     }
 
+    /** Whether a file open for writing (as the run opens its output files) cannot be deleted until it is closed. */
+    private boolean anOpenFileCannotBeDeleted() throws IOException {
+        Path probe = dir.resolve("open.txt");
+        try (FileOutputStream open = new FileOutputStream(probe.toFile())) {
+            open.write('x');
+            try {
+                Files.delete(probe);
+                return false;
+            } catch (IOException held) {
+                return true;
+            }
+        } finally {
+            Files.deleteIfExists(probe);
+        }
+    }
+
     private Path profile() throws Exception {
         Path profile = Files.createDirectories(dir.resolve("profile"));
         Files.writeString(profile.resolve("Cookies"), "x");
@@ -149,6 +199,10 @@ class HeadlessBrowserTest {
         List<String> command = HeadlessBrowser.windowsPaths()
                 ? List.of(systemTool("cmd.exe"), "/d", "/c", systemTool("PING.EXE"), "-n", "60", "127.0.0.1")
                 : List.of("/bin/sh", "-c", "sleep 60; true");
+        return runner(command, profile, timeout, failure);
+    }
+
+    private Thread runner(List<String> command, Path profile, Duration timeout, AtomicReference<Throwable> failure) {
         Thread runner = new Thread(() -> {
             try {
                 HeadlessBrowser.run(command, dir.resolve("out.txt"), dir.resolve("err.txt"), profile, timeout);
@@ -160,18 +214,44 @@ class HeadlessBrowserTest {
         return runner;
     }
 
-    /** The processes the run started: waits until the shell and its child are both there. */
+    /**
+     * The processes the run started: waits until the shell and the program it runs are both there. Any child does not do:
+     * on Windows a console host joins the shell before the shell starts its program.
+     */
     private static Set<ProcessHandle> treeOf(Thread runner, Set<ProcessHandle> before) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Set<ProcessHandle> tree = new HashSet<>();
         while (System.nanoTime() < deadline && runner.isAlive()) {
             descendants().stream().filter(handle -> !before.contains(handle)).forEach(tree::add);
-            if (tree.stream().anyMatch(handle -> handle.parent().map(tree::contains).orElse(false))) {
+            if (tree.stream().anyMatch(handle -> isStandInChild(handle) && handle.parent().map(tree::contains).orElse(false))) {
                 return tree;
             }
             Thread.sleep(50);
         }
         throw new AssertionError("the stand-in and its child did not start: " + tree);
+    }
+
+    /** Waits until the shell of the run has started at least {@code count} of its programs. */
+    private static void awaitChildren(Thread runner, Set<ProcessHandle> before, int count, AtomicReference<Throwable> failure)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        Set<String> seen = new HashSet<>();
+        while (System.nanoTime() < deadline && runner.isAlive()) {
+            Set<ProcessHandle> started = descendants().stream().filter(handle -> !before.contains(handle))
+                    .collect(Collectors.toSet());
+            started.forEach(handle -> seen.add(handle.pid() + " " + handle.info().command().orElse("?")));
+            if (started.stream().filter(HeadlessBrowserTest::isStandInChild).count() >= count) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("the stand-in did not start " + count + " children: " + seen, failure.get());
+    }
+
+    /** Whether the process runs the program the shell of the stand-in starts (not the shell, not a console host). */
+    private static boolean isStandInChild(ProcessHandle handle) {
+        String program = HeadlessBrowser.windowsPaths() ? "\\ping.exe" : "/sleep";
+        return handle.info().command().map(command -> command.toLowerCase(Locale.ROOT).endsWith(program)).orElse(false);
     }
 
     private static void assertGone(Set<ProcessHandle> tree) {
@@ -186,7 +266,7 @@ class HeadlessBrowserTest {
      * of a process that was stopped by force a moment after the process itself is reported as ended (and a file scanner may
      * hold a new file for a moment), so the deletion is retried; a file still held after that is a handle left open.
      */
-    private static void assertReleased(Path... files) throws InterruptedException {
+    private static void assertReleased(Instant start, Path... files) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         for (Path file : files) {
             while (true) {
@@ -195,12 +275,27 @@ class HeadlessBrowserTest {
                     break;
                 } catch (IOException held) {
                     if (System.nanoTime() > deadline) {
-                        throw new AssertionError("the output file is still held after the run stopped: " + file, held);
+                        throw new AssertionError("the output file is still held after the run stopped: " + file
+                                + "; programs of the stand-in started since the run began and still alive: " + strays(start),
+                                held);
                     }
                     Thread.sleep(100);
                 }
             }
         }
+    }
+
+    /**
+     * What may hold a file of the run, to tell in a failure: every live process of the program the stand-in starts that began
+     * after the run did, with its process id and the id of the parent it names (a stopped parent is not shown).
+     */
+    private static List<String> strays(Instant start) {
+        return ProcessHandle.allProcesses().filter(HeadlessBrowserTest::isStandInChild)
+                .filter(handle -> handle.info().startInstant().map(started -> !started.isBefore(start)).orElse(false))
+                .map(handle -> handle.pid() + " " + handle.info().command().orElse("?") + " started "
+                        + handle.info().startInstant().map(Instant::toString).orElse("?") + " parent "
+                        + handle.parent().map(parent -> Long.toString(parent.pid())).orElse("gone"))
+                .toList();
     }
 
     private static Set<ProcessHandle> descendants() {

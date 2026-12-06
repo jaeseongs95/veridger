@@ -763,6 +763,86 @@ class SchemaMigratorTest {
         assertThat(tableExists("t_one")).isTrue();
     }
 
+    /**
+     * MCR-01: a second runner reaches a file with data checks (the shipped V32) while the first runner is inside that file. The
+     * first is held by a lock the test holds on a table that V32 changes late ({@code session_grant}), after it has taken
+     * {@code milestone_criterion} exclusively and before it drops {@code project_version_item}; the checks of V32 read both. The
+     * second runner must wait for the claim of the attempt (a transaction lock), not for a table of the file while it holds
+     * another one: when the first goes on, the two end without a deadlock, every version is applied once by one of them and the
+     * history holds one SUCCEEDED row per version.
+     */
+    @DisplayName("MCR-01: a second runner that reaches a file with data checks while the first runner is inside it waits for the claim, then skips the file; no deadlock")
+    @Test
+    void mcr01_theDataChecksOfASecondRunnerWaitForTheClaimOfTheFirst() throws Exception {
+        List<MigrationFile> shipped = shippedFiles();
+        Map<String, String> throughV31 = new LinkedHashMap<>();
+        Map<String, String> all = new LinkedHashMap<>();
+        for (MigrationFile file : shipped) {
+            if (file.version() <= 31) {
+                throughV31.put(file.fileName(), file.text());
+            }
+            all.put(file.fileName(), file.text());
+        }
+        migrator(files(throughV31)).migrate();
+        Path dir = files(all);
+        List<Integer> pending = shipped.stream().map(MigrationFile::version).filter(v -> v > 31).toList();
+        JdbcClient jdbc = JdbcClient.create(pool);
+        String secondWaitsFor;
+        List<Integer> first;
+        List<Integer> second;
+        try (Connection holder = pool.getConnection()) {
+            holder.setAutoCommit(false);
+            try (Statement lock = holder.createStatement()) {
+                lock.execute("LOCK TABLE session_grant IN ACCESS SHARE MODE");
+            }
+            int holderBackend = backendOf(holder);
+            try {
+                Future<List<Integer>> firstRun = Parallel.start(() -> migrator(dir).migrate());
+                int firstBackend = awaitBackendBlockedBy(jdbc, holderBackend);
+                assertThat(grantedModesOn(jdbc, firstBackend, "milestone_criterion"))
+                        .as("the first runner is inside V32: it holds milestone_criterion exclusively")
+                        .contains("AccessExclusiveLock");
+                assertThat(grantedModesOn(jdbc, firstBackend, "project_version_item"))
+                        .as("and has not dropped project_version_item yet").doesNotContain("AccessExclusiveLock");
+                Future<List<Integer>> secondRun = Parallel.start(() -> migrator(dir).migrate());
+                int secondBackend = awaitBackendBlockedBy(jdbc, firstBackend);
+                secondWaitsFor = awaitedLockOf(jdbc, secondBackend);
+
+                holder.commit();
+
+                first = firstRun.get(60, TimeUnit.SECONDS);
+                second = secondRun.get(60, TimeUnit.SECONDS);
+            } finally {
+                holder.rollback();
+            }
+        }
+        assertThat(secondWaitsFor).as("the second runner waits for the claim of the first, not for a table of the file")
+                .isEqualTo("transactionid");
+        assertThat(first).as("the first runner applied V32").startsWith(32);
+        assertThat(Stream.concat(first.stream(), second.stream()).sorted().toList())
+                .as("each pending version is applied once, by one of the two").isEqualTo(pending);
+        assertThat(history()).as("one row per version: attempt 1, SUCCEEDED")
+                .allMatch(r -> r.attempt() == 1 && r.outcome() == Outcome.SUCCEEDED);
+        assertThat(history().stream().map(Row::version)).containsExactlyElementsOf(
+                shipped.stream().map(MigrationFile::version).toList());
+        assertThat(tableExists("project_version_item")).isFalse();
+        assertThat(tableExists("milestone")).isTrue();
+    }
+
+    /** The lock modes that {@code backend} holds on the table {@code table} (of any schema; the backend works in one). */
+    private static List<String> grantedModesOn(JdbcClient jdbc, int backend, String table) {
+        return jdbc.sql("SELECT l.mode FROM pg_locks l JOIN pg_class c ON c.oid = l.relation "
+                + "WHERE l.pid = :pid AND l.granted AND c.relname = :table").param("pid", backend).param("table", table)
+                .query(String.class).list();
+    }
+
+    /** The kind of the lock that {@code backend} waits for, with the table when it is one ({@code relation:<name>}). */
+    private static String awaitedLockOf(JdbcClient jdbc, int backend) {
+        return jdbc.sql("SELECT l.locktype || COALESCE(':' || c.relname, '') FROM pg_locks l "
+                + "LEFT JOIN pg_class c ON c.oid = l.relation WHERE l.pid = :pid AND NOT l.granted")
+                .param("pid", backend).query(String.class).single();
+    }
+
     private static int backendOf(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery("SELECT pg_backend_pid()")) {
             rs.next();

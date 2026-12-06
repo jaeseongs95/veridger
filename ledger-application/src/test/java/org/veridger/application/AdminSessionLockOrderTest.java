@@ -4,7 +4,6 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -163,23 +162,29 @@ class AdminSessionLockOrderTest {
 
     /**
      * Runs {@code first} and then {@code second} while a second connection holds the audit counter, so that both wait for it in
-     * this order (the first one is waited for before the second one starts), lets the counter go, and returns the failure of
-     * each (null when it ended normally).
+     * this order, lets the counter go, and returns the failure of each (null when it ended normally).
+     *
+     * <p>The holder locks the counter row without writing it ({@code FOR UPDATE}), so the row keeps its version: the first
+     * operation waits for the holder while it holds the tuple lock of that version, and the second one waits for that tuple
+     * lock, that is for the first operation. When the holder commits, the first one writes the row it waited for and the
+     * second one then waits for the first one's commit, so they run in the order they queued. A holder that wrote the row
+     * would leave a new version at its commit: both waiters would let the old version go and race for the new one, and
+     * either could win.
      */
     private static List<Throwable> queuedOnTheAuditCounter(Scenario s, Runnable first, Runnable second) throws Exception {
         HeldTransaction<Integer> counter = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
+                .sql("SELECT name FROM id_counter WHERE name = 'OWNER_AUDIT' FOR UPDATE").query(String.class).list().size());
         int holder = counter.awaitHeld();
         Future<?> one = Parallel.start(() -> {
             first.run();
             return null;
         });
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        int firstWaiter = waiterFor(s, holder);
         Future<?> two = Parallel.start(() -> {
             second.run();
             return null;
         });
-        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10)).until(() -> lockWaits(s) >= 2);
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), firstWaiter);
         counter.release();
         List<Throwable> ended = new ArrayList<>();
         for (Future<?> call : List.of(one, two)) {
@@ -193,10 +198,15 @@ class AdminSessionLockOrderTest {
         return ended;
     }
 
-    /** How many statements of this database wait for a lock (the second operation waits behind the first one). */
-    private static long lockWaits(Scenario s) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
-                + "AND wait_event_type = 'Lock'").query(Long.class).single();
+    /**
+     * The backend that waits for a lock of {@code holder}, once there is one (the first operation, queued on the counter): the
+     * second operation is then waited for until it waits for this backend, that is until it is queued behind the first one and
+     * not merely waiting somewhere in the database.
+     */
+    private static int waiterFor(Scenario s, int holder) {
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
     }
 
     @Test
