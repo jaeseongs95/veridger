@@ -34,33 +34,75 @@ class OAuthOperatorDocsTest {
     private static final String ADMIN_PROPERTIES = "ledger-admin-web/src/main/java/org/veridger/admin/console/OAuthUiProperties.java";
     private static final String ENDPOINTS =
             "ledger-mcp-server/src/main/java/org/veridger/mcp/oauth/OAuthEndpointsSecurityConfiguration.java";
-    private static final Pattern COMPONENT = Pattern.compile(
-            "(?:@DefaultValue\\((\"(?:[^\"]*)\"|\"\" \\+ (\\w+))\\)\\s*)?(?:@NotNull\\s*)?[\\w.<>]+\\s+(\\w+)\\s*[,)]");
+    private static final String DEFAULT_VALUE = "@DefaultValue(";
+    private static final String CONSTANT_DEFAULT = "\"\" + ";
     private static final Pattern PATH_CONSTANT = Pattern.compile("private static final String \\w+ = \"(/[^\"]+)\";");
 
     private static String suffix(Language language) {
         return language == Language.KO ? ".ko.md" : ".md";
     }
 
-    /** The components of a record header (between its opening parenthesis and the brace) with their defaults. */
+    /**
+     * The components of a record header (between its opening parenthesis and the brace) with their defaults: the value of
+     * {@code @DefaultValue("...")}, the value of the constant that {@code @DefaultValue("" + NAME)} names, or {@code null}
+     * when the component has none. The header is split at the commas outside string literals and generic brackets, so the
+     * reading takes one pass over the header.
+     */
     private static Map<String, String> components(String source, String header) {
         int start = source.indexOf(header);
         assertThat(start).as("%s in the source", header).isNotNegative();
-        String parameters = source.substring(start + header.length(), source.indexOf('{', start));
+        String parameters = source.substring(start + header.length(), source.indexOf('{', start)).strip();
+        assertThat(parameters).as("the header %s ends with a parenthesis", header).endsWith(")");
         Map<String, String> components = new LinkedHashMap<>();
-        Matcher matcher = COMPONENT.matcher(parameters);
-        while (matcher.find()) {
-            String value = matcher.group(1);
-            if (matcher.group(2) != null) {
-                Matcher constant = Pattern.compile("\\b" + matcher.group(2) + " = ([0-9_]+);").matcher(source);
-                assertThat(constant.find()).as("the constant %s", matcher.group(2)).isTrue();
-                value = constant.group(1).replace("_", "");
-            } else if (value != null) {
-                value = value.substring(1, value.length() - 1);
-            }
-            components.put(kebab(matcher.group(3)), value);
+        for (String component : topLevel(parameters.substring(0, parameters.length() - 1))) {
+            String declaration = component.strip();
+            String name = declaration.substring(declaration.lastIndexOf(' ') + 1);
+            assertThat(name).as("the name of the component %s", declaration).matches("[a-z]\\w*");
+            components.put(kebab(name), defaultOf(source, declaration));
         }
         return components;
+    }
+
+    /** The parts of a component list, split at each comma that is neither in a string literal nor in generic brackets. */
+    private static List<String> topLevel(String parameters) {
+        List<String> parts = new ArrayList<>();
+        boolean quoted = false;
+        int depth = 0;
+        int from = 0;
+        for (int index = 0; index < parameters.length(); index++) {
+            char character = parameters.charAt(index);
+            if (character == '"') {
+                quoted = !quoted;
+            } else if (!quoted && character == '<') {
+                depth++;
+            } else if (!quoted && character == '>') {
+                depth--;
+            } else if (!quoted && depth == 0 && character == ',') {
+                parts.add(parameters.substring(from, index));
+                from = index + 1;
+            }
+        }
+        parts.add(parameters.substring(from));
+        return parts;
+    }
+
+    /** The default of one component, as the documentation must name it, or {@code null} when it has none. */
+    private static String defaultOf(String source, String component) {
+        if (!component.startsWith(DEFAULT_VALUE)) {
+            return null;
+        }
+        String argument = component.substring(DEFAULT_VALUE.length(), component.indexOf(')', component.lastIndexOf('"')));
+        if (argument.startsWith(CONSTANT_DEFAULT)) {
+            String constant = argument.substring(CONSTANT_DEFAULT.length()).strip();
+            String declaration = " " + constant + " = ";
+            int at = source.indexOf(declaration);
+            assertThat(at).as("the constant %s", constant).isNotNegative();
+            String value = source.substring(at + declaration.length(), source.indexOf(';', at)).strip();
+            assertThat(value).as("the constant %s is a number", constant).matches("[0-9_]+");
+            return value.replace("_", "");
+        }
+        assertThat(argument).as("the default of %s is a string literal", component).startsWith("\"").endsWith("\"");
+        return argument.substring(1, argument.length() - 1);
     }
 
     private static String kebab(String camel) {
