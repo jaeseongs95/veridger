@@ -187,6 +187,23 @@ class InstallHookShTest {
     }
 
     @Test
+    @DisplayName("RHS-05 the systemd user service ends only the process of its command (KillMode=process, in the section Service): a start that fails leaves the resident program that is still starting running, and a stop of the service ends the program through ExecStop")
+    void rhs05_theUserServiceKeepsTheProgramOfAFailedStart(@TempDir Path tmp) throws Exception {
+        requirePosix(tmp);
+        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
+        Path base = Files.createDirectories(tmp.resolve("base"));
+
+        Run run = install(tmp, environment(tmp, base, "Linux"), javaBin(), "--hosts=claude");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        List<String> lines = Files.readAllLines(base.resolve("config/systemd/user/veridger-hook-resident.service"));
+        assertThat(lines).containsOnlyOnce("KillMode=process");
+        assertThat(lines.indexOf("KillMode=process")).as("in the section Service")
+                .isGreaterThan(lines.indexOf("[Service]")).isLessThan(lines.indexOf("[Install]"));
+        assertThat(lines).anyMatch(line -> line.startsWith("ExecStop=") && line.endsWith(" stop"));
+    }
+
+    @Test
     @DisplayName("D0124-04 (I-0124) a registration that fails is a warning and the installation goes on; --no-autostart registers nothing and removes the unit of an earlier installation")
     void d0124_04_failureAndRemoval(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);

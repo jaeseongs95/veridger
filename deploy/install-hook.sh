@@ -358,6 +358,11 @@ register_autostart() {
         echo 'Type=oneshot'
         echo 'RemainAfterExit=yes'
         echo 'TimeoutStartSec=120'
+        # "start" starts the resident program in the control group of this service and returns when it is ready. When "start"
+        # fails (out of time while the program is still starting), the service fails, and the default KillMode=control-group
+        # would kill the program that was about to be ready; KillMode=process ends only the process of the command, which has
+        # ended already. A stop of the service runs ExecStop ("stop"), which ends the program itself.
+        echo 'KillMode=process'
         echo "ExecStart=$start_words start"
         echo "ExecStop=$start_words stop"
         echo '[Install]'
