@@ -17,6 +17,11 @@ import tools.jackson.databind.JsonNode;
  * directory. A host starts the hook in the directory of the project the user works on, which may be a clone of someone
  * else's repository with an {@code application.properties} or a {@code config/application.properties} of its own (Spring
  * Boot reads {@code ./} and {@code ./config/} by default).
+ *
+ * <p>The resident program that answers the calls is started first, in a directory of such a project, and is ready before the
+ * call ({@link HookJar#startResidentIn}): the subject is what the files of a project do to the program and to the client, not
+ * how long a start by a call takes (HK-017, REM-008), and the program reads its settings from its jar even when its working
+ * directory is the project (the light client starts it in the temporary folder of the system).
  */
 @ExtendWith(HookExtension.class)
 class ConfigurationIsolationTest {
@@ -33,6 +38,7 @@ class ConfigurationIsolationTest {
     @Test
     @DisplayName("HK-055 real jar started in a directory with application.properties files of its own: not one byte on stdout and none on stderr for empty input")
     void emptyInputInAProjectDirectory(HookJar jar) throws IOException {
+        jar.startResidentIn(jar.projectDirectory(PROJECT_FILES));
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of(), PROJECT_FILES, new byte[0], "claude").run();
         assertThat(run.stdout()).as("stdout bytes").isEmpty();
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
@@ -42,6 +48,7 @@ class ConfigurationIsolationTest {
     @Test
     @DisplayName("HK-055 real jar in a project directory: host-key still prints its three lines for the real account, and the key is made in the folder of the environment variable, not in the folder of the project")
     void hostKeyIgnoresTheSettingsOfTheProject(HookJar jar) throws IOException {
+        jar.startResidentIn(jar.projectDirectory(PROJECT_FILES));
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of(), PROJECT_FILES, new byte[0], "host-key", "ledger").run();
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
@@ -53,6 +60,7 @@ class ConfigurationIsolationTest {
     @Test
     @DisplayName("HK-055 real jar in a project directory: stamping still outputs clean JSON on stdout with zero banner/log contamination, signed with the key of the folder of the environment variable")
     void settingsOfTheProjectAreNotUsed(HookJar jar) throws IOException {
+        jar.startResidentIn(jar.projectDirectory(PROJECT_FILES));
         ClaudeHost claude = new ClaudeHost();
         JsonNode input = Json.of("{\"note\":\"isolated\"}");
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of(), PROJECT_FILES,
