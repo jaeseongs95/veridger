@@ -60,14 +60,15 @@ public final class TestSchemaServices {
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock,
             SqlBuilder sqlBuilder) {
         SchemaHistoryRepository history = history(dataSource);
-        ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history));
+        ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource))));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
         SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
         return new SchemaMigrator(history, applier, new PathMatchingResourcePatternResolver(), properties, clock, sqlBuilder,
-                encodings(dataSource, sqlBuilder), new MigrationDataCheckRepository(JdbcClient.create(dataSource)));
+                encodings(dataSource, sqlBuilder));
     }
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {

@@ -206,10 +206,10 @@ class SchemaFailureCodesTest {
         DataSource dataSource = databases.newDataSource();
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         UncreatableHistory history = new UncreatableHistory(dataSource);
-        SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history),
+        SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history,
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource))),
                 new PathMatchingResourcePatternResolver(), new SchemaProperties(locationOf(directory), true, null),
-                Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder),
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource)));
+                Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
 
         InfrastructureException failure = failureOf(migrator::migrate);
 

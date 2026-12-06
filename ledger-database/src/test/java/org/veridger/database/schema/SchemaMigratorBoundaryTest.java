@@ -32,7 +32,6 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
-import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -73,40 +72,41 @@ class SchemaMigratorBoundaryTest {
 
     private static SchemaMigrator newMigrator(SchemaHistoryRepository repo, SchemaFileApplier applier, Path dir,
             String schemaName, SqlBuilder sqlBuilder, DatabaseEncodingRepository encodings) {
-        return newMigrator(repo, applier, dir, schemaName, sqlBuilder, encodings, mock(MigrationDataCheckRepository.class));
-    }
-
-    private static SchemaMigrator newMigrator(SchemaHistoryRepository repo, SchemaFileApplier applier, Path dir,
-            String schemaName, SqlBuilder sqlBuilder, DatabaseEncodingRepository encodings,
-            MigrationDataCheckRepository dataChecks) {
         return new SchemaMigrator(repo, applier, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(dir.toUri().toString(), true, schemaName), FIXED_CLOCK, sqlBuilder, encodings,
-                dataChecks);
+                new SchemaProperties(dir.toUri().toString(), true, schemaName), FIXED_CLOCK, sqlBuilder, encodings);
     }
 
     @Test
-    @DisplayName("I0177-04: a data check that fails because another runner applied the file meanwhile skips the file; a data check that fails otherwise stops the run, and neither claims an attempt")
-    void aDataCheckThatFailsSkipsAFileAnotherRunnerAppliedAndStopsOtherwise(@TempDir Path dir) throws IOException {
+    @DisplayName("I0177-04: a data check that refuses the file inside its attempt reaches the caller as SCHEMA_DATA_CONFLICT and records no attempt; a data check that fails with a database error is a failed attempt")
+    void aDataCheckRefusalRecordsNoAttemptAndADataCheckErrorIsAFailedAttempt(@TempDir Path dir) throws IOException {
         writeV1(dir);
         Sha256 digest = Sha256.ofText(V1_SQL);
-        MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
-        when(checks.conflictsBefore("V1__unit.sql")).thenThrow(new DataAccessResourceFailureException("table gone"));
+        InfrastructureException conflict = new InfrastructureException(InfrastructureCode.SCHEMA_DATA_CONFLICT,
+                List.of("1", "V1__unit.sql", "some.check=2", "2"));
+        SchemaHistoryRepository refusedRepo = mock(SchemaHistoryRepository.class);
+        SchemaFileApplier refusing = mock(SchemaFileApplier.class);
+        when(refusedRepo.tableExists()).thenReturn(true);
+        when(refusedRepo.rows()).thenReturn(List.of());
+        doThrow(conflict).when(refusing).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
 
-        SchemaHistoryRepository appliedMeanwhile = mock(SchemaHistoryRepository.class);
-        SchemaFileApplier applier = mock(SchemaFileApplier.class);
-        when(appliedMeanwhile.tableExists()).thenReturn(true);
-        when(appliedMeanwhile.rows()).thenReturn(List.of())
-                .thenReturn(List.of(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.SUCCEEDED)));
-        assertThat(newMigrator(appliedMeanwhile, applier, dir, null, mockSqlBuilder(), mockUtf8Encodings(), checks)
-                .migrate()).isEmpty();
+        assertThatThrownBy(newMigrator(refusedRepo, refusing, dir, null, mockSqlBuilder(), mockUtf8Encodings())::migrate)
+                .isSameAs(conflict);
+        verify(refusedRepo, never()).append(any());
 
-        SchemaHistoryRepository stillPending = mock(SchemaHistoryRepository.class);
-        when(stillPending.tableExists()).thenReturn(true);
-        when(stillPending.rows()).thenReturn(List.of());
-        assertThatThrownBy(newMigrator(stillPending, applier, dir, null, mockSqlBuilder(), mockUtf8Encodings(), checks)::migrate)
-                .isInstanceOf(DataAccessResourceFailureException.class).hasMessageContaining("table gone");
-        verify(applier, never()).apply(any(), anyInt(), any(), any());
-        verify(stillPending, never()).append(any());
+        SchemaHistoryRepository erroredRepo = mock(SchemaHistoryRepository.class);
+        SchemaFileApplier erroring = mock(SchemaFileApplier.class);
+        when(erroredRepo.tableExists()).thenReturn(true);
+        when(erroredRepo.rows()).thenReturn(List.of());
+        doThrow(new DataAccessResourceFailureException("check failed"))
+                .when(erroring).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
+
+        assertThatThrownBy(newMigrator(erroredRepo, erroring, dir, null, mockSqlBuilder(), mockUtf8Encodings())::migrate)
+                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_MIGRATION_FAILED);
+                    assertThat(e.args()).containsExactly("1", "V1__unit.sql");
+                    assertThat(e.getCause()).hasMessageContaining("check failed");
+                });
+        verify(erroredRepo).append(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.FAILED));
     }
 
     @Test
