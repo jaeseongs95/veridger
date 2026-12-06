@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -59,6 +60,9 @@ public class OAuthAuthorizeController {
         }
     }
 
+    /** The input of the consent form that a refusal marks: the session author. */
+    private static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author");
+
     private final OAuthScreens screens;
     private final OAuthUiProperties oauthProperties;
     private final Pages pages;
@@ -103,7 +107,7 @@ public class OAuthAuthorizeController {
     ResponseEntity<Void> submitConsent(@ModelAttribute ConsentForm form, OwnerIdentity actor,
             HttpServletRequest request) {
         String location = screens.submitConsent(form.toSubmission(oauthProperties.mcpResourceUrl()), actor,
-                pages.failure(request, "oauth-consent"));
+                pages.failure(request, "oauth-consent", CONSENT_INPUTS));
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, location).build();
     }
 

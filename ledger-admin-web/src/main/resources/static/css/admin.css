@@ -4090,3 +4090,45 @@ form.settings-form {
 #deliverable-attachment .attachment-file + .attachment-file {
   margin-top: var(--space-3);
 }
+
+/* OAuth consent and entry: where the authorization goes, and what each requested scope allows */
+.oauth-redirect-host {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.oauth-redirect-host-label {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+
+.oauth-host {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.oauth-scope-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.oauth-scope-list code {
+  margin-right: 6px;
+}
+
+.scope-fieldset + .scope-fieldset {
+  margin-top: var(--space-3);
+}

@@ -2,6 +2,9 @@
 
 package org.veridger.admin.app;
 
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.console.OAuthUiProperties;
 
@@ -35,5 +38,14 @@ public class Ui {
     /** Whether the OAuth screens exist ({@code ledger.admin.oauth.enabled}, console mode only): the menu shows them only then. */
     public boolean oauth() {
         return console() && oauth.enabled();
+    }
+
+    /**
+     * Whether the request comes from a signed-in browser. The error page asks it: a browser that is not signed in (one that
+     * followed the public OAuth entry, for example) gets the page without the menu of the console and without sign-out.
+     */
+    public boolean signedIn() {
+        Authentication who = SecurityContextHolder.getContext().getAuthentication();
+        return who != null && who.isAuthenticated() && !(who instanceof AnonymousAuthenticationToken);
     }
 }
