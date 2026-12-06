@@ -49,7 +49,7 @@ public class OAuthKeyRetireCommand implements Command {
         }
         String keyId = operands.getFirst();
         CliLedger target = DatabaseBeans.require(ledger);
-        Retired retired = target.call(() -> target.oauthKeys().retire(keyId));
+        Retired retired = target.call(() -> target.oauthKeys().retire(keyId, target.actor()));
         String key = retired.outcome() == RetireOutcome.RETIRED ? "oauth-key-retire.retired" : "oauth-key-retire.already";
         output.info(messages.get(key, retired.keyId(), String.valueOf(retired.retiredAt())));
     }

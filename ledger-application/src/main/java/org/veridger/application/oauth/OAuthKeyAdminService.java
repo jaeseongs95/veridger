@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
@@ -18,6 +19,8 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * The owner's retirement of an OAuth signing key ({@code ledger-cli oauth-key-retire}). A retired key never signs again
@@ -27,8 +30,12 @@ import org.veridger.domain.rule.OAuthKeyState;
  * of the active key.
  *
  * <p>The active key is refused: the running server signs with it, so another key takes its place first (remove its
- * file from the key directory and restart the server). The retirement takes the number {@link Counter#OAUTH_SIGNING_KEY}
- * first, as the startup reconciliation does, so the two never interleave.
+ * file from the key directory and restart the server).
+ *
+ * <p>A retirement is recorded in the owner audit trail ({@code OAUTH_KEY_RETIRED}, the key id as its subject) in its
+ * transaction. As every owner operation without a grant, it takes the number of {@link Counter#OWNER_AUDIT} first, then
+ * {@link Counter#OAUTH_SIGNING_KEY}, which the startup reconciliation takes as well (it never takes the audit number), so
+ * the two never interleave. A refused retirement, and a call for a key retired before, change nothing and write no row.
  */
 @Service
 @Transactional
@@ -50,21 +57,27 @@ public class OAuthKeyAdminService {
 
     private final OAuthSigningKeyRepository signingKeys;
     private final IdAllocator ids;
+    private final OwnerAuditWriter audit;
     private final Clock clock;
 
-    public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, Clock clock) {
+    public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, OwnerAuditWriter audit,
+            Clock clock) {
         this.signingKeys = signingKeys;
         this.ids = ids;
+        this.audit = audit;
         this.clock = clock;
     }
 
     /**
-     * Retires the signing key {@code keyId}.
+     * Retires the signing key {@code keyId} on behalf of {@code actor}.
      *
      * @throws ValidationException {@code OAUTH_KEY_ACTIVE} for the active key; a blank or too long id
      * @throws LookupException NOT_FOUND when there is no such key
+     * @throws ConflictException CONCURRENT_MODIFICATION when the state of the key changed after it was read (also by a
+     *                           retirement of the same key that finished first); the transaction, with its audit number,
+     *                           is rolled back
      */
-    public Retired retire(String keyId) {
+    public Retired retire(String keyId, OwnerIdentity actor) {
         if (keyId == null || keyId.isBlank()) {
             throw ValidationException.invalid("key_id", ValidationReason.REQUIRED);
         }
@@ -73,20 +86,21 @@ public class OAuthKeyAdminService {
             throw ValidationException.invalid("key_id", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(KEY_ID_MAX));
         }
-        ids.next(Counter.OAUTH_SIGNING_KEY);
         OAuthSigningKey key = signingKeys.findByKeyId(trimmed)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oauth_signing_key", trimmed)));
         return switch (key.state()) {
             case RETIRED -> new Retired(key.keyId(), RetireOutcome.ALREADY_RETIRED, key.retiredAt());
             case ACTIVE -> throw ValidationException.invalid("key_id", ValidationReason.OAUTH_KEY_ACTIVE);
-            case VERIFY_ONLY -> {
+            case VERIFY_ONLY -> audit.recordFirst(actor, OwnerAction.OAUTH_KEY_RETIRED, key.keyId(), () -> {
+                ids.next(Counter.OAUTH_SIGNING_KEY);
                 Instant now = clock.instant();
                 if (!signingKeys.transitionState(key.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED, now)) {
+                    // the transaction rolls back, so the audit row whose number was taken is not written either
                     throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
                             List.of("oauth_signing_key " + key.keyId()));
                 }
-                yield new Retired(key.keyId(), RetireOutcome.RETIRED, now);
-            }
+                return new Retired(key.keyId(), RetireOutcome.RETIRED, now);
+            }, done -> "retired_at=" + done.retiredAt());
         };
     }
 }

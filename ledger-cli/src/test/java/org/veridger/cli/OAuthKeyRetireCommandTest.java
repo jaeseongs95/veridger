@@ -5,6 +5,8 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +21,8 @@ import org.veridger.cli.support.TestLedgerDatabase;
 /**
  * OAP-09 (CLI): {@code oauth-key-retire <key-id>} retires a {@code VERIFY_ONLY} signing key and prints when, answers
  * a key retired before without a change, and refuses the active key and an unknown key as {@code LEDGER_REFUSED}.
+ * OAP-20 (CLI): the retirement is recorded once in the owner audit trail with the process user as its actor; the
+ * second call and the refusals record nothing.
  */
 @ExtendWith(CliExtension.class)
 class OAuthKeyRetireCommandTest {
@@ -28,6 +32,10 @@ class OAuthKeyRetireCommandTest {
 
     @TempDir
     Path tmp;
+
+    private static List<Map<String, Object>> audit(JdbcClient jdbc) {
+        return jdbc.sql("SELECT actor, operation, subject FROM owner_audit").query().listOfRows();
+    }
 
     private static String state(JdbcClient jdbc, String keyId) {
         return jdbc.sql("SELECT key_state FROM oauth_signing_key WHERE key_id = :kid").param("kid", keyId)
@@ -52,6 +60,8 @@ class OAuthKeyRetireCommandTest {
             // the messages are checked by what both languages carry: the key id, the setting and the time
             assertThat(retiredOut.info()).contains(OLD, "ledger.mcp.oauth.access-token-ttl");
             assertThat(state(jdbc, OLD)).isEqualTo("RETIRED");
+            assertThat(audit(jdbc)).containsExactly(
+                    Map.of("actor", "cli:ops", "operation", "OAUTH_KEY_RETIRED", "subject", OLD));
             String retiredAt = jdbc.sql("SELECT retired_at FROM oauth_signing_key WHERE key_id = :kid")
                     .param("kid", OLD).query(java.sql.Timestamp.class).single().toInstant().toString();
 
@@ -72,6 +82,7 @@ class OAuthKeyRetireCommandTest {
             assertThat(unknown.exitCode()).isNotZero();
             assertThat(unknown.code()).contains(ErrorCode.LEDGER_REFUSED);
             assertThat(unknown.refusal().orElseThrow().arguments().getFirst()).startsWith("NOT_FOUND");
+            assertThat(audit(jdbc)).as("the second call and the refusals are not audited").hasSize(1);
         }
     }
 }
