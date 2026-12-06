@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -48,6 +49,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.mcp.support.ServletSessions;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -94,6 +96,9 @@ class OAuthProtocolServerTest {
 
     @Autowired
     private BoundedStreamableServerTransportProvider transport;
+
+    @Autowired
+    private ApplicationContext context;
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15)).build();
@@ -258,5 +263,40 @@ class OAuthProtocolServerTest {
         assertThat(nextWith(revokedStream, "\"revocation\"")).as("the stream of the revoked family").isEqualTo(END);
         assertThat(rawHttp.callTool(revokedSession, "ledger_projects", Map.of(),
                 Header.bearer(revoked.accessToken())).status()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("RES-07: with OAuth on, a request to /mcp without a token, with a wrong opaque or forged JWT-shaped token, or a GET without one is refused with 401 without a cookie and without a servlet session; an OAuth session (initialize, tools/list, its listening SSE stream) works with its Mcp-Session-Id and makes no servlet session either")
+    void noRequestToMcpMakesAServletSession(RawHttp rawHttp) throws Exception {
+        long before = ServletSessions.created(context);
+        String forged = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\"}".getBytes(StandardCharsets.UTF_8)) + "."
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        "{\"sub\":\"oauth:nobody\"}".getBytes(StandardCharsets.UTF_8)) + ".c2lnbmF0dXJl";
+        for (Reply refused : List.of(rawHttp.callToolWithoutSession("ledger_projects", Map.of()),
+                rawHttp.callToolWithoutSession("ledger_projects", Map.of(), Header.bearer("not-a-token-0123456789")),
+                rawHttp.callToolWithoutSession("ledger_projects", Map.of(), Header.bearer(forged)),
+                rawHttp.get("/mcp"))) {
+            assertThat(refused.status()).isEqualTo(401);
+            assertThat(refused.header("WWW-Authenticate")).hasValueSatisfying(challenge -> assertThat(challenge)
+                    .contains("resource_metadata=\"http://127.0.0.1:8765/.well-known/oauth-protected-resource\""));
+            assertThat(refused.header("Set-Cookie")).isEmpty();
+        }
+        assertThat(ServletSessions.created(context)).as("servlet sessions made by the refused requests").isEqualTo(before);
+
+        TokenResponseBody token = tokens(client(), null, null);
+        Header bearer = Header.bearer(token.accessToken());
+        Reply initialize = rawHttp.initialize(bearer);
+        assertThat(initialize.status()).isEqualTo(200);
+        assertThat(initialize.header("Set-Cookie")).isEmpty();
+        String sessionId = initialize.header("Mcp-Session-Id").orElseThrow();
+        rawHttp.initialized(sessionId, bearer);
+        Reply tools = rawHttp.listTools(sessionId, bearer);
+        assertThat(tools.status()).isEqualTo(200);
+        assertThat(tools.header("Set-Cookie")).isEmpty();
+        assertThat(tools.payload()).contains("ledger_projects");
+        awaitListening(listen(sessionId, token.accessToken()));
+
+        assertThat(ServletSessions.created(context)).as("servlet sessions made by the OAuth MCP session").isEqualTo(before);
     }
 }

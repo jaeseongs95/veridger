@@ -38,7 +38,7 @@ import org.veridger.mcp.oauth.OAuthBearerEntryPoint;
  * firewall refuses any other with 403, before anything else runs: the guard against DNS rebinding), a request with
  * an Origin header must come from an allowed origin, and everything on {@code /mcp} needs either the static agent
  * bearer token or a verified OAuth 2.1 EdDSA access JWT (401 without or with a wrong one). The server keeps no HTTP
- * session of its own.
+ * session of its own: no request, refused or served, makes one ({@link NoStoredCsrfTokens}).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -74,6 +74,10 @@ public class McpSecurityConfiguration {
         AccessDeniedHandlerImpl forbidden = new AccessDeniedHandlerImpl();
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // the CSRF filter keeps answering a request without a bearer token that it checks (the handler below turns
+                // its refusal into the bearer challenge), but its token is kept nowhere: the default repository would keep
+                // it in a new HTTP session, made for every such request
+                .csrf(csrf -> csrf.csrfTokenRepository(new NoStoredCsrfTokens()))
                 .exceptionHandling(ex -> ex.accessDeniedHandler((request, response, denied) -> {
                     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
                     boolean unauthenticated = auth == null || !auth.isAuthenticated()
