@@ -144,7 +144,7 @@ public class OAuthConsentService {
     public AuthorId suggestDefaultAuthor() {
         byte[] bytes = new byte[6];
         random.nextBytes(bytes);
-        return AuthorId.of("oauth:" + HexFormat.of().formatHex(bytes));
+        return AuthorId.of(AuthorId.OAUTH_PREFIX + HexFormat.of().formatHex(bytes));
     }
 
     /**
@@ -333,8 +333,8 @@ public class OAuthConsentService {
         if (!AuthorId.isSessionId(trimmed)) {
             throw new TrustException(TrustCode.AUTHOR_ID_FORMAT, List.of(trimmed));
         }
-        if (!trimmed.startsWith("oauth:")) {
-            throw ValidationException.invalid("author", ValidationReason.MUST_START_WITH, "oauth:");
+        if (!AuthorId.isOAuthSessionId(trimmed)) {
+            throw ValidationException.invalid("author", ValidationReason.MUST_START_WITH, AuthorId.OAUTH_PREFIX);
         }
         return AuthorId.of(trimmed);
     }
