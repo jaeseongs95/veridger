@@ -286,6 +286,12 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
         }
 
+        // the client row first, then the code: a revocation of the client (which locks the client row and then its
+        // families) either waits for this exchange and revokes the family it makes, or commits first and this
+        // exchange finds the client revoked and leaves the code unused
+        if (!clients.lockLive(client.clientId())) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT);
+        }
         String familyId = UUID.randomUUID().toString();
         if (!authCodes.consumeCode(authCode.id(), codeHash, familyId, now)) {
             OAuthAuthCode latest = authCodes.findByCodeHash(codeHash).orElse(authCode);

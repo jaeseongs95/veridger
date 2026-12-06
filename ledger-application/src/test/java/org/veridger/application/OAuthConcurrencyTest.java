@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthProtocolError;
+import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Parallel;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestClock;
+import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.value.Sha256;
+import org.veridger.testing.database.LockWaits;
+
+/**
+ * OAP-11: the OAuth paths that meet on the same rows. The meetings are made deterministic by the locks of
+ * the database (a connection holds a row, the operations under test are waited for in {@code pg_stat_activity}), not by
+ * the clock. No test retries a deadlock.
+ *
+ * <ul>
+ * <li>OAP-11: a code exchange and the revocation of its client. The exchange locks the client row (live) before it
+ * consumes the code, so whichever of the two takes the client row first, no token family of a revoked client is left
+ * live: the revocation that comes second revokes the new family, and an exchange that comes second is refused.</li>
+ * </ul>
+ */
+@LedgerServiceTest
+class OAuthConcurrencyTest {
+
+    private static final String REDIRECT = "https://client.example.test/cb";
+    private static final Duration DEADLINE = Duration.ofSeconds(30);
+
+    private static int waiterFor(Scenario s, int holder) {
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
+    }
+
+    /** Waits until the operation ended or waits for a lock that {@code holder} holds. */
+    private static void awaitDoneOrWaitingFor(Scenario s, Future<?> operation, int holder) {
+        await().atMost(DEADLINE).pollInterval(Duration.ofMillis(10))
+                .until(() -> operation.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), holder) > 0);
+    }
+
+    private static List<OAuthTokenFamily> liveFamiliesOf(Scenario s, String clientId) {
+        return s.bean(OAuthTokenRepository.class).findLiveFamilies(s.bean(TestClock.class).instant()).stream()
+                .filter(family -> family.clientId().equals(clientId)).toList();
+    }
+
+    private static <T> T outcome(Future<T> future) throws Exception {
+        try {
+            return future.get(60, TimeUnit.SECONDS);
+        } catch (ExecutionException failure) {
+            throw new AssertionError("the operation failed", failure.getCause());
+        }
+    }
+
+    @Test
+    @DisplayName("OAP-11: a client revocation that runs while a code exchange of the client is under way leaves no live family: the revocation waits for the exchange and revokes the family it made")
+    void revocationDuringExchangeRevokesTheNewFamily(Scenario s, @TempDir Path keys) throws Exception {
+        OAuthFlows.installKey(s, keys);
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+
+        HeldTransaction<Integer> codeRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT id FROM oauth_auth_code WHERE code_hash = :hash FOR UPDATE")
+                .param("hash", Sha256.ofText(code).hex()).query(Long.class).list().size());
+        int holder = codeRow.awaitHeld();
+        Future<TokenOutcome> exchange = Parallel.start(() -> OAuthFlows.exchange(s, clientId, code, REDIRECT,
+                OAuthFlows.VERIFIER, null));
+        int exchanging = waiterFor(s, holder);
+        Future<Integer> revocation = Parallel.start(() -> s.bean(OAuthAdminService.class)
+                .revokeClient(clientId, OAuthFlows.OWNER));
+        awaitDoneOrWaitingFor(s, revocation, exchanging);
+        codeRow.release();
+
+        TokenOutcome exchanged = outcome(exchange);
+        assertThat(outcome(revocation)).as("families the revocation revoked").isEqualTo(1);
+        assertThat(exchanged).isInstanceOf(TokenOutcome.Issued.class);
+        assertThat(liveFamiliesOf(s, clientId)).isEmpty();
+        assertThat(s.bean(OAuthTokenService.class).authenticateAccessToken(
+                ((TokenOutcome.Issued) exchanged).accessToken(), OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("OAP-11: a code exchange that starts while a client revocation is under way waits for it and is refused as invalid_client; its code stays unused and no family is made")
+    void exchangeDuringRevocationIsRefused(Scenario s, @TempDir Path keys) throws Exception {
+        OAuthFlows.installKey(s, keys);
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String first = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+        OAuthFlows.exchange(s, clientId, first, REDIRECT, OAuthFlows.VERIFIER, null);
+        String existingFamily = liveFamiliesOf(s, clientId).getFirst().familyId();
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+
+        HeldTransaction<Integer> familyRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
+                .param("id", existingFamily).query(String.class).list().size());
+        int holder = familyRow.awaitHeld();
+        Future<Integer> revocation = Parallel.start(() -> s.bean(OAuthAdminService.class)
+                .revokeClient(clientId, OAuthFlows.OWNER));
+        int revoking = waiterFor(s, holder);
+        Future<TokenOutcome> exchange = Parallel.start(() -> OAuthFlows.exchange(s, clientId, code, REDIRECT,
+                OAuthFlows.VERIFIER, null));
+        awaitDoneOrWaitingFor(s, exchange, revoking);
+        familyRow.release();
+
+        assertThat(outcome(revocation)).isEqualTo(1);
+        assertThat(outcome(exchange)).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
+        assertThat(liveFamiliesOf(s, clientId)).isEmpty();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_auth_code WHERE code_hash = :hash "
+                + "AND consumed_at IS NULL AND family_id IS NULL").param("hash", Sha256.ofText(code).hex())
+                .query(Long.class).single()).isEqualTo(1L);
+    }
+}
