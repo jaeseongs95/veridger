@@ -4,7 +4,7 @@
 
 ## MCP 클라이언트 설정
 
-호스트의 MCP 설정에서 인스턴스의 `/mcp` 주소를 Streamable HTTP 서버로 등록합니다. 같은 호스트에서는 기본 주소가 `http://127.0.0.1:8765/mcp`입니다. 인스턴스의 `ledger.mcp.token`을 Bearer 인증 정보로 사용합니다. 원격 인스턴스에는 운영자가 설정한 HTTPS 주소를 사용합니다.
+호스트의 MCP 설정에서 인스턴스의 `/mcp` 주소를 Streamable HTTP 서버로 등록합니다. 같은 호스트에서는 기본 주소가 `http://127.0.0.1:8765/mcp`입니다. 인스턴스의 `ledger.mcp.token`을 Bearer 인증 정보로 사용합니다. 원격 인스턴스에는 운영자가 설정한 HTTPS 주소를 사용합니다. 훅을 실행할 수 없는 클라이언트는 OAuth로 연결합니다. [원격 MCP 클라이언트](remote-mcp-clients.ko.md)를 참고하세요.
 
 ## 훅 설치와 갱신
 

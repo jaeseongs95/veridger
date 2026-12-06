@@ -20,6 +20,7 @@
 | [사용자 가이드](user-guide.ko.md) | 프로젝트·버전·명세·이슈·작업·출시 기준·이력 관리 |
 | [관리자 가이드](administration.ko.md) | 소유자 인증, 세션 권한, 첨부, 업데이트 설정 |
 | [에이전트 연동 가이드](client-hooks.ko.md) | MCP 연결, 호스트별 훅 설치, PC 호스트 키 등록과 연결 확인 |
+| [OAuth 원격 MCP 클라이언트](remote-mcp-clients.ko.md) | OAuth 켜기, 원격 MCP 클라이언트 등록과 승인, 해지, 서명 키 교체, 연결 문제 해결 |
 | [실전 활용 가이드](workflows.ko.md) | 다중 에이전트 협업, 독립 검수, 출시 판단 |
 | [아키텍처](architecture.ko.md) | 모듈, 도메인 모델, 트랜잭션과 신뢰 경계 |
 | [MCP 레퍼런스](mcp.ko.md) | 도구별 입력·출력·오류·권한 |

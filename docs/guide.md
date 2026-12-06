@@ -24,6 +24,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | [User guide](user-guide.md) | Navigate projects, versions, specifications, issues, tasks, release criteria, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
 | [Agent integration](client-hooks.md) | Connect an MCP client, install the host hook, register the host key of the PC, and verify the connection. |
+| [Remote MCP clients with OAuth](remote-mcp-clients.md) | Turn on OAuth, register and approve a remote MCP client, revoke it, replace the signing key, and solve connection problems. |
 | [Practical workflows](workflows.md) | Coordinate multiple agents, review evidence independently, and make release decisions. |
 | [Architecture](architecture.md) | Understand the modules, domain model, transactions, and trust boundaries. |
 | [MCP reference](mcp.md) | Find tool inputs, outputs, errors, and permission requirements. |
