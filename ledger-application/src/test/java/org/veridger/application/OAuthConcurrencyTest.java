@@ -7,7 +7,9 @@ import static org.awaitility.Awaitility.await;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -25,11 +27,12 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * OAP-11: the OAuth paths that meet on the same rows. The meetings are made deterministic by the locks of
+ * OAP-11 and OAP-12: the OAuth paths that meet on the same rows. The meetings are made deterministic by the locks of
  * the database (a connection holds a row, the operations under test are waited for in {@code pg_stat_activity}), not by
  * the clock. No test retries a deadlock.
  *
@@ -37,6 +40,9 @@ import org.veridger.testing.database.LockWaits;
  * <li>OAP-11: a code exchange and the revocation of its client. The exchange locks the client row (live) before it
  * consumes the code, so whichever of the two takes the client row first, no token family of a revoked client is left
  * live: the revocation that comes second revokes the new family, and an exchange that comes second is refused.</li>
+ * <li>OAP-12: the pruning of the token families and the revocation of every family of a client lock the family rows one
+ * at a time in the order of their ids, whatever plan the database chooses for either statement, so they never
+ * deadlock.</li>
  * </ul>
  */
 @LedgerServiceTest
@@ -126,5 +132,53 @@ class OAuthConcurrencyTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_auth_code WHERE code_hash = :hash "
                 + "AND consumed_at IS NULL AND family_id IS NULL").param("hash", Sha256.ofText(code).hex())
                 .query(Long.class).single()).isEqualTo(1L);
+    }
+
+    private static OAuthTokenFamily expiredFamily(String familyId, String clientId, Instant expiresAt) {
+        return new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:prune-race"), OAuthFlows.RESOURCE_URI,
+                "mcp:tools offline_access", OAuthFlows.OWNER.value(), expiresAt.minus(Duration.ofDays(30)),
+                expiresAt.minus(Duration.ofDays(30)), expiresAt, null, null, null);
+    }
+
+    @Test
+    @DisplayName("OAP-12: the pruning and the revocation of every family of a client lock the shared family rows in one order and never deadlock, even when the database reads the rows of one by their ids and of the other by their expiry")
+    void pruneAndClientRevocationNeverDeadlock(Scenario s) throws Exception {
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
+        String suffix = UUID.randomUUID().toString().substring(1);
+        String low = "a" + suffix;
+        String middle = "b" + suffix;
+        String high = "c" + suffix;
+        Instant longAgo = Instant.parse("2001-01-01T00:00:00Z");
+        // ids in the order low, middle, high; expiry in the order high, middle, low
+        families.insertFamily(expiredFamily(high, clientId, longAgo));
+        families.insertFamily(expiredFamily(middle, clientId, longAgo.plus(Duration.ofDays(1))));
+        families.insertFamily(expiredFamily(low, clientId, longAgo.plus(Duration.ofDays(2))));
+        Instant cutoff = longAgo.plus(Duration.ofDays(10));
+
+        HeldTransaction<Integer> middleRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
+                .param("id", middle).query(String.class).list().size());
+        int holder = middleRow.awaitHeld();
+        // index plans: the pruning reads the rows by their id (primary key), the revocation by their expiry
+        Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() -> {
+            s.ctx().jdbc().sql("SET LOCAL enable_seqscan = off").update();
+            s.ctx().jdbc().sql("SET LOCAL enable_bitmapscan = off").update();
+            return families.pruneExpiredAndRevoked(cutoff, 200);
+        }));
+        int pruning = waiterFor(s, holder);
+        Future<Integer> revocation = Parallel.start(() -> s.ctx().tx(() -> {
+            s.ctx().jdbc().sql("SET LOCAL enable_seqscan = off").update();
+            s.ctx().jdbc().sql("SET LOCAL enable_bitmapscan = off").update();
+            return s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER);
+        }));
+        awaitDoneOrWaitingFor(s, revocation, pruning);
+        middleRow.release();
+
+        assertThat(outcome(prune).deletedFamilies()).isEqualTo(3);
+        assertThat(outcome(revocation)).as("the pruning removed the families first").isZero();
+        assertThat(families.findFamily(low)).isEmpty();
+        assertThat(families.findFamily(middle)).isEmpty();
+        assertThat(families.findFamily(high)).isEmpty();
     }
 }
