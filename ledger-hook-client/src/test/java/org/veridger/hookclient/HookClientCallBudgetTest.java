@@ -169,7 +169,10 @@ class HookClientCallBudgetTest {
             assertThatThrownBy(() -> hook.call(CALL)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
-            assertThat(sleeper.isAlive()).as("the program was not ended").isTrue();
+            // a forced end is asynchronous on Windows (the process can still look alive just after it, and on a loaded PC
+            // for more than a second), so the program is given the 5 s that the other tests allow an end: one that was
+            // ended is gone by then, one that was not sleeps on
+            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
         } finally {
             sleeper.destroyForcibly();
         }
@@ -188,9 +191,10 @@ class HookClientCallBudgetTest {
                     .isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
-            // a forced end is asynchronous on Windows (the process can still look alive just after it), so the program is
-            // given a second to end: one that was ended is gone by then, one that was not sleeps on
-            assertThat(sleeper.waitFor(1, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
+            // a forced end is asynchronous on Windows (the process can still look alive just after it, and on a loaded PC
+            // for more than a second), so the program is given the 5 s that the other tests allow an end: one that was
+            // ended is gone by then, one that was not sleeps on
+            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
             assertThat(parts.state().logFile()).as("no program was started in its place").doesNotExist();
         } finally {
             sleeper.destroyForcibly();
