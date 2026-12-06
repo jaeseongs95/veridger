@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -85,7 +86,8 @@ class HookClientStartDeadlineTest {
             assertThat(exit).as("the host call fails the way an unanswerable call fails").isEqualTo(2);
             assertThat(out.toByteArray()).isEmpty();
             assertThat(err.toString(StandardCharsets.UTF_8)).startsWith("ledger: the hook program is not available: ")
-                    .contains("being started by another call");
+                    .contains("being started by another call", "it goes on starting: try the call again in a few seconds",
+                            "the log of the resident hook program is " + state.logFile());
             assertThat(callMillis).as("the host call waited its own deadline").isGreaterThanOrEqualTo(HookClient.START_DEADLINE_MILLIS);
             assertThat(startDoneWhenTheCallEnded).as("the host call did not wait for the start to end").isFalse();
 
@@ -100,6 +102,41 @@ class HookClientStartDeadlineTest {
             pool.awaitTermination(70, TimeUnit.SECONDS);
             endStubs(state);
             ResidentLauncherLifecycleTest.awaitRuntimeCleanup(home);
+        }
+    }
+
+    @Test
+    @DisplayName("RHS-07 a start that runs out of its deadline says that the program goes on starting, that the call can be tried again in a few seconds, and where the log of the program is")
+    void aStartOutOfTimeSaysWhatToDo(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Path tmp = Files.createDirectories(dir.resolve("tmp"));
+        Path keyDir = Files.createDirectories(dir.resolve("keys"));
+        Path clientJar = ResidentLauncherLifecycleTest.createStubJar(dir, LateResidentStub.class);
+        ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
+                keyDir.toString(), currentJavaExecutable(), tmp, clientJar);
+        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
+        ResidentJar jar = ResidentJar.besideClient(clientJar);
+        ResidentProcess processes = new ResidentProcess();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, new ResidentFinder(addressFile, processes),
+                new ResidentClient(new Wire(), 2_000), processes, addressFile);
+        try {
+            assertThatThrownBy(() -> launcher.ensureRunning(300)).isInstanceOf(ResidentException.class)
+                    .hasMessage("the resident hook program did not get ready in time; it goes on starting: try the call again "
+                            + "in a few seconds (the log of the resident hook program is " + state.logFile() + ")");
+        } finally {
+            long named = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!hasStub(state) && System.nanoTime() < named) {
+                Thread.sleep(20L);
+            }
+            endStubs(state);
+            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(home);
+        }
+    }
+
+    private static boolean hasStub(StateFolder state) throws IOException {
+        try (var entries = Files.list(state.directory())) {
+            return entries.anyMatch(path -> path.getFileName().toString().startsWith("stub-"));
         }
     }
 

@@ -83,7 +83,8 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   asks the running program to end, ends it if it does not, and starts the new one.
 - If the program cannot be reached or started, the call fails the way an unanswerable call always failed: exit code 2 and, on the
   standard error, `ledger: the hook program is not available` with the reason; the server then refuses the write with
-  `HOST_ATTESTATION_REQUIRED`. Read `resident.log` in the state folder; check that `ledger-client-hook.jar` and
+  `HOST_ATTESTATION_REQUIRED`. When the program was still starting at the end of the wait, the message says that it goes on
+  starting, to try the call again in a few seconds, and the path of its `resident.log`. Read `resident.log` in the state folder; check that `ledger-client-hook.jar` and
   `ledger-hook-resident.jar` are in the same folder and that `java` is JDK 25 or later. `java -jar ledger-client-hook.jar stop` ends a
   program that behaves oddly; the next call starts a new one. The folders `resident` and `resident-runtime` can be deleted while no
   program runs.

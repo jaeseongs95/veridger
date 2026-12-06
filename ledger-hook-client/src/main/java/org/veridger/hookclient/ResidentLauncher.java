@@ -93,7 +93,7 @@ public final class ResidentLauncher {
                     }
                     if (System.nanoTime() >= end) {
                         throw new ResidentException("the resident hook program is being started by another call and was not "
-                                + "ready in time; try the call again");
+                                + "ready in time; it goes on starting: " + retryHint(state.logFile()));
                     }
                     pause();
                 }
@@ -109,6 +109,14 @@ public final class ResidentLauncher {
         while (processes.isLive(address) && System.nanoTime() < end) {
             pause();
         }
+    }
+
+    /**
+     * What the user can do when a start ran out of time: nothing kills the program for being slow, so the call can be tried
+     * again in a few seconds, and the log of the program says what it did.
+     */
+    static String retryHint(Path logFile) {
+        return "try the call again in a few seconds (the log of the resident hook program is " + logFile + ")";
     }
 
     private ResidentAddress startUnderLock(OwnerOnlyFiles files, long end) throws IOException, ResidentException {
@@ -134,8 +142,8 @@ public final class ResidentLauncher {
                 }
                 pause();
             }
-            throw new ResidentException("the resident hook program did not get ready in time; it goes on starting, "
-                    + "try the call again");
+            throw new ResidentException("the resident hook program did not get ready in time; it goes on starting: "
+                    + retryHint(state.logFile()));
         }
     }
 

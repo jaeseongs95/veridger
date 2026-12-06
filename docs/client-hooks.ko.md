@@ -76,7 +76,8 @@
   플러그인은 언제든 갱신하거나 삭제할 수 있습니다. 프로그램 파일의 판이 다른 클라이언트(갱신된 플러그인)는 실행 중인 프로그램에 끝내 달라고
   요청하고, 끝나지 않으면 끝낸 뒤 새 프로그램을 띄웁니다.
 - 프로그램에 닿지 못하거나 띄우지 못하면 호출은 답할 수 없는 호출이 늘 그랬듯 실패합니다. 종료 코드 2와 표준 오류의
-  `ledger: the hook program is not available`(뒤에 이유)이며, 서버는 그 쓰기를 `HOST_ATTESTATION_REQUIRED`로 거절합니다. 상태 폴더의
+  `ledger: the hook program is not available`(뒤에 이유)이며, 서버는 그 쓰기를 `HOST_ATTESTATION_REQUIRED`로 거절합니다. 기다림이 끝날 때
+  프로그램이 아직 시작 중이었다면, 메시지는 프로그램이 계속 시작 중이니 몇 초 뒤 호출을 다시 시도하라고 하고 그 `resident.log`의 경로를 알려 줍니다. 상태 폴더의
   `resident.log`를 읽고, `ledger-client-hook.jar`와 `ledger-hook-resident.jar`가 같은 폴더에 있는지, `java`가 JDK 25 이상인지 확인합니다.
   `java -jar ledger-client-hook.jar stop`은 이상하게 동작하는 프로그램을 끝내며, 다음 호출이 새 프로그램을 띄웁니다. 프로그램이 실행 중이
   아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다.
