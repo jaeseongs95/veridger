@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -185,6 +186,7 @@ class ResidentProgramTest {
     }
 
     @Test
+    @Tag(JarProcessTest.HOST_TIMING)
     @DisplayName("R9-D0096-I when an enclosing caller invokes the light client via pipes, the started resident program does not inherit and hold the enclosing caller's stdout/stderr pipes open")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");

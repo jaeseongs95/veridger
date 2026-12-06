@@ -107,7 +107,7 @@ jobs:
             -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw" \
             spotlessCheck check jacocoTestReport
 
-      # The host-call timing tests of the client hook (HK-014, HK-017, REM-008) are not part of check: they assert the wall
+      # The host-call timing tests of the client hook (HK-014, HK-017, REM-008, R9-D0096-I relay) are not part of check: they assert the wall
       # time of real calls, which a parallel build would measure against other test JVMs. They run here alone.
       - name: Run the Client Hook Timing Tests Alone
         run: |
@@ -275,7 +275,7 @@ jobs:
             "-Djava.io.tmpdir=$testTmpSlash" `
             spotlessCheck check
 
-      # The host-call timing tests of the client hook (HK-014, HK-017, REM-008) are not part of check: they assert the wall
+      # The host-call timing tests of the client hook (HK-014, HK-017, REM-008, R9-D0096-I relay) are not part of check: they assert the wall
       # time of real calls, which a parallel build would measure against other test JVMs. They run here alone.
       - name: Run the Client Hook Timing Tests Alone
         shell: pwsh
