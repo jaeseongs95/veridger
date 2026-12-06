@@ -171,7 +171,7 @@ public class OAuthAdminService {
         ClientRow existing = clients.findByClientId(trimmedId)
                 .filter(row -> row.revokedAt() == null)
                 .orElseThrow(() -> noLive("oauth_client", trimmedId));
-        return audit.recordFirst(actor, OwnerAction.OAUTH_CLIENT_REVOKED, existing.clientId(), () -> {
+        int cascaded = audit.recordFirst(actor, OwnerAction.OAUTH_CLIENT_REVOKED, existing.clientId(), () -> {
             Instant now = clock.instant();
             if (!clients.revoke(existing.clientId(), now, actor.value())) {
                 // the transaction rolls back, so the audit row whose number was taken is not written either
@@ -179,7 +179,9 @@ public class OAuthAdminService {
             }
             return tokens.revokeLiveFamiliesForClient(existing.clientId(), now, actor.value(),
                     OAuthRevocationReason.CLIENT_REVOKED);
-        }, cascaded -> "client_name=" + existing.clientName() + " cascaded_families=" + cascaded);
+        }, count -> "client_name=" + existing.clientName() + " cascaded_families=" + count);
+        OAuthOperationsLog.clientRevoked(existing.clientId(), cascaded, actor.value());
+        return cascaded;
     }
 
     /**
@@ -207,6 +209,8 @@ public class OAuthAdminService {
                     return trimmedId;
                 },
                 revoked -> "family_id=" + revoked);
+        OAuthOperationsLog.familyRevoked(trimmedId, existing.clientId(), OAuthRevocationReason.OWNER_REVOKED,
+                actor.value());
         return existing;
     }
 
@@ -251,6 +255,7 @@ public class OAuthAdminService {
         ClientRow row = new ClientRow(clientId, secretHash, name, json.write(redirects), kind, authMethod, now,
                 createdBy, null, null);
         clients.insert(row);
+        OAuthOperationsLog.clientRegistered(clientId, kind, authMethod, createdBy);
         return new RegisteredClient(toDomain(row), rawSecret);
     }
 
