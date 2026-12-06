@@ -227,19 +227,19 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
         OAuthAuthCode authCode = found.orElseThrow();
+        boolean ownCode = Objects.equals(client.clientId(), authCode.clientId());
+        boolean verifierMatches = pkceMatches(authCode, request.codeVerifier());
         if (authCode.consumedAt() != null) {
-            if (authCode.familyId() != null) {
+            // RFC 6749 section 4.1.2: the tokens of a code used twice are revoked, but only on a replay by the client
+            // the code was issued to (authenticated above) that also proves the PKCE verifier bound to the code; a
+            // replay by any other caller is refused and changes nothing
+            if (authCode.familyId() != null && ownCode && verifierMatches) {
                 tokens.revokeFamily(authCode.familyId(), now, "oauth:code-replay", OAuthRevocationReason.CODE_REPLAY);
             }
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
-        if (!Objects.equals(client.clientId(), authCode.clientId())
-                || !Objects.equals(request.redirectUri(), authCode.redirectUri())
-                || !authCode.expiresAt().isAfter(now)) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
-        }
-        String computedChallenge = pkceS256(request.codeVerifier());
-        if (!MessageDigest.isEqual(utf8(authCode.codeChallenge()), utf8(computedChallenge))) {
+        if (!ownCode || !Objects.equals(request.redirectUri(), authCode.redirectUri())
+                || !authCode.expiresAt().isAfter(now) || !verifierMatches) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
@@ -498,6 +498,11 @@ public class OAuthTokenService {
             return Optional.empty();
         }
         return Optional.of(boundResource);
+    }
+
+    /** Whether the PKCE {@code S256} challenge of the code is that of the verifier, compared in constant time. */
+    private static boolean pkceMatches(OAuthAuthCode authCode, String codeVerifier) {
+        return MessageDigest.isEqual(utf8(authCode.codeChallenge()), utf8(pkceS256(codeVerifier)));
     }
 
     private static String pkceS256(String codeVerifier) {
