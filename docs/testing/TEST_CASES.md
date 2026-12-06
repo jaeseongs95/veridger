@@ -3581,3 +3581,48 @@ The word `start` of the light client is run by the installers and the login serv
 | RHS-03 | DOCS | `deploy/install-hook.cmd` run for Codex, Claude Code and Antigravity with a fake hook jar whose `start` fails with exit 2 and the message of a start that is out of time (`InstallHookCmdTest`, the schtasks of the test) | the installation | it fails; the output has the message of the hook and, each on a line of its own, that the program could not be started (exit code 2), that the jars were installed in the folder of the version and the hook written into the configuration file of each of the three hosts (each path named), that the Scheduled Task, the `ledger-cli` command and the smoke test were not done, where `resident.log` is, and to run the installer again with the same options; the configuration of Codex exists, the Task Scheduler was not asked, and no hook call of a host (the smoke test) was made | hook start deadline | no |
 | RHS-04 | DOCS | the same with `deploy/install-hook.sh` on a POSIX host (`InstallHookShTest`, the systemctl and uname of the test; skipped on Windows) | the installation | the same lines, with the start at login instead of the Scheduled Task; nothing was registered with systemd and no smoke test ran | hook start deadline | no |
 | RHS-05 | DOCS | `deploy/install-hook.sh` run on Linux with the `systemctl` and `uname` of the test (`InstallHookShTest`) | the installation writes the systemd user service | the section `[Service]` has `KillMode=process` once, and `ExecStop` runs `stop`: a `start` that fails (out of time while the program is still starting) leaves that program running instead of the default `control-group` kill, and a stop of the service ends the program through `stop`. Measured with systemd 259 (a user manager under WSL 2): with no `KillMode` line the program of a failed `start` was killed, with `KillMode=process` it kept running; with both, a successful `start` left the service active and a stop ended the program | hook start deadline | no |
+
+### 72.1 How the real-jar tests of `ledger-client-hook` get their resident program
+
+A cold start of the resident program costs processor time; on a machine that runs other test JVMs at the same time it can take longer than a host call waits for it, and the call then fails. A test whose subject is not that start therefore starts the program first, through the product path: the word `start` (`HookJar.prepareResident`, with the environment that the test gives the program, so a program that a call would have started with that environment is started with it). A test whose subject is a program that a call starts (the recovery after a restart of the PC, the environment that such a program inherits, a stale or broken program that a call replaces) is left as it is. `HookJar.startResidentIn` (the program started directly in a working directory of the test) is for HK-055 only. Classes: **prepared** (the program is started with `start` before the calls), **call-started** (the subject is a program started by a call: unchanged), **start word** (the test runs `start` itself, before and after), **no start** (the call ends before any program is started), **own start** (the test starts the program in another way).
+
+| Test (class, method) | Cases | Class | Why |
+|---|---|---|---|
+| `JarProcessTest` `cleanChannels`, `stampedChannelsAreClean`, `malformedThroughTheJar` | HK-016 | prepared | the subject is the bytes of the answer |
+| `JarProcessTest` `outputIsUtf8WhateverTheJvmDefaults` | HK-015 | call-started | a program started by the call inherits `LC_ALL=C` and `LANG=C` of that call |
+| `JarProcessTest` `aCallStartsTheResidentProgramWhenNoneRuns` | HK-017 | call-started | the time of a call that starts the program (separate timing step, section 72.2) |
+| `JarProcessTest` `callsToARunningResidentProgramAreInsideTheLimit` | HK-017 | start word | the time of a call to a running program (separate timing step) |
+| `JarProcessTest` `oneMegabyteThroughTheJar` | HK-014 | start word | the time of a 1 MB call to a running program (separate timing step) |
+| `JarProcessTest` `argumentIsAnEnum` | HK-020 | prepared | the subject is the usage error of the answer |
+| `JarProcessTest` `runsWithOnlyTheJar` | HK-021 | prepared | the subject is the client jar alone on JDK 25 |
+| `JarProcessTest` `olderJdkFailsClearly` | HK-021 | no start | the JVM refuses the jar before any code runs |
+| `JarProcessTest` `rem008_concurrentFirstCallsStartOneResidentProgramInsideTheLimit` | REM-008 | call-started | four calls that find no program start exactly one (separate timing step) |
+| `ResidentProgramTest` `theLightClientLoadsOnlyJavaBase` | R9-D0096-D | prepared | the subject is the classes of the light client |
+| `ResidentProgramTest` `theResidentProgramOutlivesTheCallAndDoesNotHoldItsPipes`, `theResidentProgramDoesNotHoldAnEnclosingCallersPipe` | R9-D0096-I | call-started | a program started by a call must not hold the pipes of that call |
+| `ResidentProgramTest` `staleAddressFilesAreIgnored`, `aKilledResidentProgramIsReplaced` | R9-D0096-J | call-started | a call that finds a stale address file starts a program |
+| `ResidentProgramTest` `anotherBuildReplacesTheRunningProgram`, `aProgramOfAnotherBuildThatDoesNotAnswerIsEnded`, `aLiveProgramThatRefusesCallsIsReplaced` | R9-D0096-K | call-started | a call replaces a program of another build or a broken one |
+| `ResidentProgramTest` `thePluginFolderIsNotLocked` | R9-D0096-L | prepared | the subject is the files of the plugin folder while the program runs |
+| `ResidentProgramTest` `onlyTheOwnerCanCallTheProgram`, `oversizedAndMalformedRequestsAreRefused` | R9-D0096-M | prepared | the subject is the requests that the running program refuses |
+| `ResidentProgramTest` `listensOnTheLoopbackOnly` | R9-D0096-N | prepared | the subject is the address the program listens on |
+| `ResidentProgramTest` `theStateIsOwnerOnly` | R9-D0096-G | prepared | the subject is the protection of the state folder |
+| `ResidentProgramTest` `aResidentProgramThatIsNotCalledKeepsRunning` | R9-D0096-O | start word | already started with `start` |
+| `ResidentProgramTest` `theStartCommandStartsTheProgramAndIsIdempotent`, `theStartCommandAfterStopAndForAnotherBuild`, `theStartCommandFailsWhenTheProgramCannotRun` | R9-I0122-A .. C | start word | the subject is the word `start` |
+| `ResidentProgramTest` `noProgramFileIsAFailedCall` | R9-D0096-P | no start | there is no program file to start |
+| `ResidentProgramTest` `aProgramThatCannotRunIsAFailedCall` | R9-D0096-P | call-started | a call sees the program it started end at once |
+| `ResidentProgramTest` `theStopCommand` | R9-D0096-Q | prepared | the program that `stop` ends is started with `start`; the last call, whose subject is the new program after `stop`, still starts it |
+| `ResidentProgramTest` `aSecondProgramOnTheSameStateFolderEndsAtOnce` | R9-D0096-R | prepared | the subject is the instance lock (the second program is started directly) |
+| `ResidentProgramTest` `jvmLogLinesNeverReachStdout` | R9-D0096-S | prepared | the subject is the standard output of the client JVM |
+| `ResidentProgramTest` `oneResidentProgramPerKeyFolder` | R9-D0096-T | prepared | both programs (two key folders) are started with `start` |
+| `HostKeyCommandTest` `processUsesTheFolderOfTheVariable` | HK-028 | prepared | both programs (two key folders) are started with `start` |
+| `HostKeyCommandTest` `printsThePublicKey`, `refusesAnInvalidServer` | HK-029 | prepared | the subject is the answer of `host-key` |
+| `HostKeyCommandTest` `thePrintedBlockIsReadBackByTheRegistrationSide` | HK-039 | prepared | the subject is the printed block |
+| `HostKeyCommandTest` `refusesARelativeKeyFolder` | HK-036 | prepared | the program of that (relative) key folder is started with `start` |
+| `HostKeyTest` `processesShareTheKey` | HK-024 | prepared | the subject is the key file |
+| `HostKeyTest` `privateKeyNeverLeavesTheKeyFolder` | HK-031 | prepared | the subject is the output |
+| `LoggingTest` `debugLineGoesToTheLogFile` | HK-052 | prepared | started with `start` and `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG` |
+| `LoggingTest` `defaultLevelLogsNothing` | HK-052 | prepared | the subject is the standard error |
+| `StartupOutputTest` `noOutputForEmptyInput`, `hostKeyIsThreeLinesAlone`, `stdoutIsTheAnswerAlone`, `commandLineWordsAreNeverSettings` | HK-050 | prepared | the subject is the output of a call |
+| `StartupOutputTest` `loggingNeverReachesStdout` | HK-050 | prepared | started with `start` and `DEBUG=true`, `LOGGING_LEVEL_ROOT=DEBUG` |
+| `ConfigurationIsolationTest` (3 methods) | HK-055 | own start | `HookJar.startResidentIn` in a project directory with hostile settings: a condition the product path never makes (section 72.3) |
+| `ColdStartCostTest` `aColdStartDoesNotListTheLocalesOfTheJdk` | R9-D0096 | own start | `ResidentProbe` starts the program directly to log its class loading |
+| `InstallScriptStartsResidentTest` `theInstallerLeavesTheResidentProgramRunning` | INS-054 | start word | the installer runs `start` |

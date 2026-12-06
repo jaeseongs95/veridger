@@ -111,6 +111,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-D the light client of a call loads no class of Spring, Jackson, SLF4J or Logback, no class of a JDK module beyond java.base, and from its jar only its own classes and the file protection of ledger-files (fails the test, not a time)")
     void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
+        jar.prepareResident();
         answered(jar);
         Path classLog = workspace.work().resolve("client-class-load.log");
         // -Xshare:off: every class names the module it comes from (jrt:/java.base), where the shared archive would hide it
@@ -399,6 +400,7 @@ class ResidentProgramTest {
     void thePluginFolderIsNotLocked(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
+        jar.prepareResident();
         answered(jar);
         ResidentAddress resident = theResident(jar);
 
@@ -427,6 +429,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-M a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and reaches the hook (no key is made, the program keeps running); the secret never appears in the log file or in any output")
     void onlyTheOwnerCanCallTheProgram(HookJar jar) throws Exception {
+        jar.prepareResident();
         Run first = jar.run(new byte[0], "codex");
         assertThat(first.exit()).isZero();
         ResidentAddress resident = theResident(jar);
@@ -472,6 +475,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-M a request that declares a body beyond the limit is refused with 413 before the body is read, and a call with a body that is no call is refused with 400; the program goes on")
     void oversizedAndMalformedRequestsAreRefused(HookJar jar) throws Exception {
+        jar.prepareResident();
         jar.run(new byte[0], "codex");
         ResidentAddress resident = theResident(jar);
         String credentials = Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8));
@@ -495,6 +499,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-N the resident program accepts connections on 127.0.0.1 only: a connection to the port on any other address of this machine is refused")
     void listensOnTheLoopbackOnly(HookJar jar) throws Exception {
+        jar.prepareResident();
         answered(jar);
         ResidentAddress resident = theResident(jar);
         List<InetAddress> others = Collections.list(NetworkInterface.getNetworkInterfaces()).stream()
@@ -537,6 +542,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-G the state folder, its address file, its lock files, its log and the folder of the program copy are open to no other account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs)")
     void theStateIsOwnerOnly(HookJar jar, TestWorkspace workspace) throws Exception {
+        jar.prepareResident();
         answered(jar);
         StateFolder state = stateOf(jar);
         Path runtime = workspace.home().resolve(".veridger").resolve("resident-runtime");
@@ -677,6 +683,7 @@ class ResidentProgramTest {
         assertThat(nothing.stdout()).isEmpty();
         assertThat(nothing.stderr()).isEmpty();
 
+        jar.prepareResident();
         answered(jar);
         ResidentAddress resident = theResident(jar);
         Run stopped = jar.run(new byte[0], "stop");
@@ -695,6 +702,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-R a second resident program started on the same state folder ends at once (the instance lock), and leaves the address file and the first program as they were")
     void aSecondProgramOnTheSameStateFolderEndsAtOnce(HookJar jar, TestWorkspace workspace) throws Exception {
+        jar.prepareResident();
         answered(jar);
         ResidentAddress first = theResident(jar);
         try (ResidentProbe second = ResidentProbe.start(workspace, stateOf(jar).directory(), List.of("-XX:+UseSerialGC"),
@@ -711,6 +719,7 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-S a JVM that would print a log line of its own (a shared archive that cannot be used) prints none with the options of the host command: stdout holds only the answer; without -Xlog:disable the same JVM puts that line on stdout, which is why the option is there")
     void jvmLogLinesNeverReachStdout(HookJar jar, TestWorkspace workspace) throws Exception {
+        jar.prepareResident();
         Path missingArchive = workspace.root().resolve("no-such-archive.jsa");
         Run run = jar.start(HookJar.JAVA, List.of("-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto"), Map.of(), stdin, "codex")
                 .run();
@@ -731,8 +740,10 @@ class ResidentProgramTest {
     @Test
     @DisplayName("R9-D0096-T a client with another key folder gets another resident program (and another state folder): the program that holds the keys of one folder never signs with another")
     void oneResidentProgramPerKeyFolder(HookJar jar, TestWorkspace workspace) throws Exception {
+        jar.prepareResident();
         answered(jar);
         Path elsewhere = workspace.root().resolve("elsewhere");
+        jar.prepareResident(Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()));
         Run other = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()), stdin, "codex").run();
         assertThat(other.exit()).isZero();
 

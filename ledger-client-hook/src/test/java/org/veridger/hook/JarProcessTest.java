@@ -60,6 +60,7 @@ class JarProcessTest {
     @MethodSource("cleanChannelCases")
     @DisplayName("HK-016 real jar: stdout is at most one line of JSON, stderr is empty, exit 0 (deny, pass-through, empty input)")
     void cleanChannels(HostScenario host, byte[] stdin, Optional<JsonNode> expected, HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(stdin, host.client().argument());
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
@@ -71,6 +72,7 @@ class JarProcessTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: a stamped answer is one line of JSON, stderr is empty, exit 0, and its token verifies with the key in the key folder")
     void stampedChannelsAreClean(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(host.event(host.toolName("issue_save"), KOREAN_INPUT), host.client().argument());
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
@@ -83,6 +85,7 @@ class JarProcessTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Codex and Antigravity deny on stdout, exit 0")
     void malformedThroughTheJar(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident();
         InputErrorTest.assertMalformedAnswer(host, jar.run(bytes("{"), host.client().argument()));
     }
 
@@ -208,6 +211,7 @@ class JarProcessTest {
     @MethodSource("invalidArguments")
     @DisplayName("HK-020 the argument must be exactly claude, codex or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
     void argumentIsAnEnum(List<String> arguments, HookJar jar, HookFixture fixture) throws IOException {
+        jar.prepareResident();
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), Json.of("{}"));
         String[] args = arguments.toArray(String[]::new);
@@ -225,6 +229,7 @@ class JarProcessTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-021 java -jar with nothing but the client jar and the resident program next to it (empty working directory, no CLASSPATH) runs on this JDK 25")
     void runsWithOnlyTheJar(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident();
         assertThat(Runtime.version().feature()).isGreaterThanOrEqualTo(25);
         JsonNode input = Json.of("{}");
         Run run = jar.run(host.event(host.toolName("whoami"), input), host.client().argument());

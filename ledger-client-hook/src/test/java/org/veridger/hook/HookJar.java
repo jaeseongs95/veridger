@@ -141,7 +141,35 @@ final class HookJar {
      * when the process returns. The tests that time a call to a running program prepare it with this word.
      */
     Run startResident() throws IOException {
-        return run(new byte[0], "start");
+        return startResident(Map.of());
+    }
+
+    /**
+     * The word {@code start} with these variables in the environment of the light client (and so of the resident program that
+     * it starts): a key folder of its own, or the logging level that a test asks of the program.
+     */
+    Run startResident(Map<String, String> env) throws IOException {
+        return start(JAVA, List.of(), env, new byte[0], "start").run();
+    }
+
+    /**
+     * Starts the resident program of this home and key folder the way the installation does (the word {@code start}, the
+     * product path) for a test whose subject is not the start of the program: the calls of the test then reach a program that
+     * runs, so the result does not depend on how long a cold start takes on a loaded machine. Whether a call that finds no
+     * program starts one in time is the subject of HK-017 and REM-008, and the tests whose subject is a program started by a
+     * call do not use this (TEST_CASES, section 72). Fails the test with what {@code start} printed when it does not succeed.
+     */
+    void prepareResident() throws IOException {
+        prepareResident(Map.of());
+    }
+
+    /** {@link #prepareResident()} with these variables in the environment of the program ({@link #startResident(Map)}). */
+    void prepareResident(Map<String, String> env) throws IOException {
+        Run started = startResident(env);
+        if (started.exit() != 0) {
+            throw new AssertionError("the word start did not start the resident program (exit " + started.exit() + "): "
+                    + started.err());
+        }
     }
 
     /**
