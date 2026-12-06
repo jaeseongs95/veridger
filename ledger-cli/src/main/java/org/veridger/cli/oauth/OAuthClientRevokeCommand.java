@@ -14,6 +14,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
+import org.veridger.cli.database.LedgerRefusals;
 
 /**
  * {@code oauth-client-revoke <client-id>}: revokes an OAuth 2.1 client and cascades revocation to every live token
@@ -47,7 +48,8 @@ public class OAuthClientRevokeCommand implements Command {
         }
         String clientId = operands.getFirst();
         CliLedger target = DatabaseBeans.require(ledger);
-        int cascaded = target.call(() -> target.oauth().revokeClient(clientId, target.actor()));
+        int cascaded = target.call(LedgerRefusals.Context.OAUTH_CLIENT_REVOKE,
+                () -> target.oauth().revokeClient(clientId, target.actor()));
         output.info(messages.get("oauth-client-revoke.revoked", clientId.strip(), Integer.toString(cascaded)));
     }
 }

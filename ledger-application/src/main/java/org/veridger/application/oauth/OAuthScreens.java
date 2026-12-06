@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -37,6 +38,7 @@ import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -102,10 +104,7 @@ public class OAuthScreens {
     public PageModel entryPage(AuthorizeQuery query) {
         ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(query);
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("client", checked.client());
-        model.put("redirectUri", checked.redirectUri());
-        model.put("resourceUri", checked.resourceUri());
-        model.put("grantedScopes", checked.grantedScopes());
+        putRequestFacts(model, checked);
         model.put("consentHref", buildConsentHref(query));
         return PageModel.of(model);
     }
@@ -166,6 +165,7 @@ public class OAuthScreens {
                     String.valueOf(submission.decision()));
         }
 
+        requireSessionAuthorFormat(submission.author());
         List<ProjectGrantSelection> selections = parseProjectScopeSelections(submission.projectScopes());
         ApprovalHandoff handoff = consentService.approve(
                 new ApproveCommand(submission.query(), submission.author(), selections, submission.note()),
@@ -269,14 +269,31 @@ public class OAuthScreens {
     private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {
         List<ProjectView> activeProjects = choices.project(null).projects();
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("client", checked.client());
-        model.put("redirectUri", checked.redirectUri());
-        model.put("resourceUri", checked.resourceUri());
-        model.put("grantedScopes", checked.grantedScopes());
+        putRequestFacts(model, checked);
         model.put("projects", activeProjects);
         model.put("scopes", Scope.assignable());
         model.put("consentForm", form);
         return model;
+    }
+
+    /**
+     * What the entry and the consent page show of a validated request: the client, the exact callback URI and the host the
+     * browser returns the authorization to (shown on its own, so the owner judges the destination rather than the name a
+     * dynamically registered client gave itself), the resource, and the granted scopes as one string and one by one.
+     */
+    private static void putRequestFacts(Map<String, Object> model, ValidatedAuthorizeRequest checked) {
+        model.put("client", checked.client());
+        model.put("redirectUri", checked.redirectUri());
+        model.put("redirectHost", hostOf(checked.redirectUri()));
+        model.put("resourceUri", checked.resourceUri());
+        model.put("grantedScopes", checked.grantedScopes());
+        model.put("requestedScopes", List.of(checked.grantedScopes().split(" ")));
+    }
+
+    /** The host and, when the URI names one, the port of a redirect URI that the consent service has validated. */
+    static String hostOf(String redirectUri) {
+        URI uri = URI.create(redirectUri);
+        return uri.getPort() < 0 ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
     }
 
     private PageModel consoleModel(String mcpResourceUrl, ManualClientInput form) {
@@ -313,6 +330,17 @@ public class OAuthScreens {
         model.put("authMethods", List.of(OAuthClientAuthMethod.values()));
         model.put("manualClientForm", form);
         return new PageModel(model, sessions);
+    }
+
+    /**
+     * A typed author that is no session author at all is refused as a failure of the {@code author} input, so the page
+     * marks the field (the prefix {@code oauth:} itself is the consent service's rule, reported on the same input). A blank
+     * author is left to the service, which suggests one.
+     */
+    private static void requireSessionAuthorFormat(String author) {
+        if (author != null && !author.isBlank() && !AuthorId.isSessionId(author.strip())) {
+            throw ValidationException.invalid("author", ValidationReason.MUST_MATCH, "oauth:<session-id>");
+        }
     }
 
     private static Set<String> normalizeSelectedTokens(List<String> projectScopes) {

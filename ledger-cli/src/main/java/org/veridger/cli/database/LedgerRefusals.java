@@ -37,7 +37,11 @@ public final class LedgerRefusals {
         /** {@code host-key-revoke}. */
         HOST_KEY_REVOKE,
         /** {@code passkey-code}: a live passkey refuses a code that could not be used (one passkey is allowed). */
-        PASSKEY_CODE
+        PASSKEY_CODE,
+        /** {@code oauth-client-revoke}. */
+        OAUTH_CLIENT_REVOKE,
+        /** {@code oauth-grant-revoke}. */
+        OAUTH_GRANT_REVOKE
     }
 
     public FailureException translate(LedgerException refused, Context context) {
@@ -67,10 +71,15 @@ public final class LedgerRefusals {
     }
 
     private static FailureException lookup(LookupException refused, Context context) {
-        if (context == Context.HOST_KEY_REVOKE && refused.code() == LookupCode.NOT_FOUND) {
-            return new FailureException(ErrorCode.NO_LIVE_HOST_KEY, refused);
+        if (refused.code() != LookupCode.NOT_FOUND) {
+            return generic(refused);
         }
-        return generic(refused);
+        return switch (context) {
+            case HOST_KEY_REVOKE -> new FailureException(ErrorCode.NO_LIVE_HOST_KEY, refused);
+            case OAUTH_CLIENT_REVOKE -> new FailureException(ErrorCode.NO_LIVE_OAUTH_CLIENT, refused);
+            case OAUTH_GRANT_REVOKE -> new FailureException(ErrorCode.NO_LIVE_OAUTH_GRANT, refused);
+            case GENERIC, HOST_KEY_REGISTER, PASSKEY_CODE -> generic(refused);
+        };
     }
 
     private static FailureException validation(ValidationException refused, Context context) {

@@ -4,6 +4,8 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,8 +35,12 @@ import org.veridger.domain.value.OwnerIdentity;
  *   <li>{@code GET /oauth/complete} — {@code OWNER_AUTHORITY}-protected single-use handoff redemption issuing the
  *       authorization code in memory without ever persisting plaintext codes.</li>
  * </ul>
+ *
+ * <p>The controller exists only when {@code ledger.admin.oauth.enabled} is {@code true}; otherwise these routes answer
+ * {@code 404} and the security chain opens none of them.
  */
 @Controller
+@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED)
 public class OAuthAuthorizeController {
 
     /** Form payload bound on {@code POST /oauth/authorize/consent}. */
@@ -53,6 +59,9 @@ public class OAuthAuthorizeController {
                     handoffMode);
         }
     }
+
+    /** The input of the consent form that a refusal marks: the session author. */
+    private static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author");
 
     private final OAuthScreens screens;
     private final OAuthUiProperties oauthProperties;
@@ -98,7 +107,7 @@ public class OAuthAuthorizeController {
     ResponseEntity<Void> submitConsent(@ModelAttribute ConsentForm form, OwnerIdentity actor,
             HttpServletRequest request) {
         String location = screens.submitConsent(form.toSubmission(oauthProperties.mcpResourceUrl()), actor,
-                pages.failure(request, "oauth-consent"));
+                pages.failure(request, "oauth-consent", CONSENT_INPUTS));
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, location).build();
     }
 

@@ -159,6 +159,8 @@ public class OAuthTokenService {
             Optional<OAuthTokenFamily> family = tokens.findFamily(refreshRow.orElseThrow().familyId());
             if (family.isPresent() && Objects.equals(client.clientId(), family.orElseThrow().clientId())) {
                 tokens.revokeFamily(family.orElseThrow().familyId(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
+                OAuthOperationsLog.familyRevoked(family.orElseThrow().familyId(), client.clientId(),
+                        OAuthRevocationReason.TOKEN_REVOKED, actor);
             }
             return new RevokeOutcome.Succeeded();
         }
@@ -169,6 +171,8 @@ public class OAuthTokenService {
                     expectedAudience.orElseThrow(), now);
             if (claims.isPresent() && Objects.equals(client.clientId(), claims.orElseThrow().cid())) {
                 tokens.revokeFamily(claims.orElseThrow().fam(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
+                OAuthOperationsLog.familyRevoked(claims.orElseThrow().fam(), client.clientId(),
+                        OAuthRevocationReason.TOKEN_REVOKED, actor);
             }
         }
         return new RevokeOutcome.Succeeded();
@@ -230,6 +234,7 @@ public class OAuthTokenService {
         if (authCode.consumedAt() != null) {
             if (authCode.familyId() != null) {
                 tokens.revokeFamily(authCode.familyId(), now, "oauth:code-replay", OAuthRevocationReason.CODE_REPLAY);
+                OAuthOperationsLog.codeReplayed(client.clientId(), authCode.familyId());
             }
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
@@ -258,6 +263,7 @@ public class OAuthTokenService {
             OAuthAuthCode latest = authCodes.findByCodeHash(codeHash).orElse(authCode);
             if (latest.familyId() != null) {
                 tokens.revokeFamily(latest.familyId(), now, "oauth:code-replay", OAuthRevocationReason.CODE_REPLAY);
+                OAuthOperationsLog.codeReplayed(client.clientId(), latest.familyId());
             }
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
@@ -292,6 +298,8 @@ public class OAuthTokenService {
                 now,
                 accessExpiresAt);
 
+        OAuthOperationsLog.familyIssued(familyId, client.clientId(), authCode.authorId().value(),
+                narrowedScopes.orElseThrow());
         return new TokenOutcome.Issued(
                 accessJwt,
                 "Bearer",
@@ -321,6 +329,7 @@ public class OAuthTokenService {
         }
         if (!refreshRow.isUnrotated()) {
             tokens.revokeFamily(family.familyId(), now, "oauth:reuse-guard", OAuthRevocationReason.REUSE_DETECTED);
+            OAuthOperationsLog.refreshTokenReused(client.clientId(), family.familyId());
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
         if (!family.isLiveAt(now)) {
@@ -339,6 +348,7 @@ public class OAuthTokenService {
 
         if (!tokens.markRefreshTokenRotated(oldRefreshHash, now)) {
             tokens.revokeFamily(family.familyId(), now, "oauth:reuse-guard", OAuthRevocationReason.REUSE_DETECTED);
+            OAuthOperationsLog.refreshTokenReused(client.clientId(), family.familyId());
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
         if (!tokens.touchRefreshedFamily(family.familyId(), now)) {
@@ -360,6 +370,7 @@ public class OAuthTokenService {
                 now,
                 accessExpiresAt);
 
+        OAuthOperationsLog.familyRefreshed(family.familyId(), client.clientId());
         return new TokenOutcome.Issued(
                 accessJwt,
                 "Bearer",

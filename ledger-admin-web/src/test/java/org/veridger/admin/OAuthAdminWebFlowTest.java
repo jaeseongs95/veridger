@@ -25,6 +25,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -45,6 +46,7 @@ import org.veridger.domain.value.Sha256;
  * redemption, and the {@code /oauth} management console.
  */
 @AdminTest
+@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -388,6 +390,61 @@ class OAuthAdminWebFlowTest {
         assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-2");
         assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
+    }
+
+    @Test
+    @DisplayName("OAW-04: with ledger.admin.oauth.enabled=true the menu of the console has the OAuth entry and the anonymous "
+            + "entry route is open (the routes themselves: OAUTH-WEB-01 .. 04)")
+    void oaw04_switchOnShowsMenuAndOpensEntry() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String html = owner.perform(owner.get("/projects")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/oauth\"");
+        owner.perform(owner.get("/oauth")).andExpect(status().isOk());
+
+        // the anonymous permission is the exact GET entry only: an unknown client is the 404 of the entry page, not /login
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/oauth/authorize").param("client_id", "oc_missing"))
+                .andExpect(status().isNotFound());
+        anonymous.perform(anonymous.get("/oauth"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    @Test
+    @DisplayName("OAW-16: the token family table of /oauth shows each family ID (the ID oauth-grant-revoke takes) with a copy "
+            + "button, in English and Korean; revoking a family that is revoked already is refused (404 on the console "
+            + "page) and writes no second audit row")
+    void oaw16_consoleShowsFamilyIdsAndRefusesSecondRevoke() throws Exception {
+        String clientId = registerPublicClient("Family Id Client", CALLBACK_URI);
+        String familyId = UUID.randomUUID().toString();
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    :fid, :cid, 'oauth:id-web', :res, 'mcp:tools', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("fid", familyId).param("cid", clientId).param("res", RESOURCE_URI).update();
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("<th scope=\"col\">Family ID</th>").contains("<code>" + familyId + "</code>")
+                .contains("data-copy=\"" + familyId + "\"");
+        String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("<th scope=\"col\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
+
+        String csrf = owner.csrfOf("/oauth");
+        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(redirectedUrl("/oauth"));
+        String refused = owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("id=\"oauth-families-heading\"").contains("alert alert-danger");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_REVOKED' AND subject = :s")
+                .param("s", "oauth:id-web|" + clientId).query(Integer.class).single()).isEqualTo(1);
     }
 
     private String registerPublicClient(String name, String redirectUri) {
