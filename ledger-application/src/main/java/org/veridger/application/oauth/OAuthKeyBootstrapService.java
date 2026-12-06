@@ -13,6 +13,8 @@ import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
@@ -38,7 +40,8 @@ public class OAuthKeyBootstrapService {
 
     /**
      * Serializes startup key reconciliation on {@link Counter#OAUTH_SIGNING_KEY}, registers any newly generated disk
-     * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key.
+     * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key. A
+     * {@code RETIRED} row keeps its state: when no key on disk is live the reconciliation fails.
      */
     public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys) {
         if (diskKeys == null || diskKeys.isEmpty()) {
@@ -84,11 +87,10 @@ public class OAuthKeyBootstrapService {
         }
 
         if (chosenActive == null) {
-            LoadedKey fallback = diskKeys.getFirst();
-            OAuthSigningKey row = byId.get(fallback.keyId());
-            signingKeys.transitionState(row.keyId(), row.state(), OAuthKeyState.ACTIVE, null);
-            chosenActive = new OAuthSigningKey(row.keyId(), row.publicKey(), OAuthKeyState.ACTIVE, row.createdAt(),
-                    null);
+            // every key on disk is RETIRED: a retired key never signs or verifies again, so the startup refuses it
+            // rather than bring it back
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING,
+                    List.of("oauth signing keys on disk are all retired"));
         }
         return chosenActive;
     }
