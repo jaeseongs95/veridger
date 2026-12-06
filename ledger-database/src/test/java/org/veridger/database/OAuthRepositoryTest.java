@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.database.repository.Counter;
+import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.OAuthAuthCodeRepository;
+import org.veridger.database.repository.OAuthClientRepository;
+import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.database.repository.OAuthTokenRepository.PruneResult;
+import org.veridger.database.support.DatabaseTest;
+import org.veridger.database.support.LedgerTestContext;
+import org.veridger.domain.model.OAuthAuthCode;
+import org.veridger.domain.model.OAuthRefreshToken;
+import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthRevocationReason;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.JsonDocument;
+import org.veridger.domain.value.Sha256;
+
+@DatabaseTest
+class OAuthRepositoryTest {
+
+    private static final Instant START = Instant.parse("2026-12-05T10:00:00Z");
+
+    private LedgerTestContext ctx;
+    private OAuthSigningKeyRepository signingKeys;
+    private OAuthClientRepository clients;
+    private OAuthAuthCodeRepository authCodes;
+    private OAuthTokenRepository tokens;
+    private IdAllocator ids;
+
+    @BeforeEach
+    void setUp(LedgerTestContext context) {
+        ctx = context;
+        signingKeys = ctx.bean(OAuthSigningKeyRepository.class);
+        clients = ctx.bean(OAuthClientRepository.class);
+        authCodes = ctx.bean(OAuthAuthCodeRepository.class);
+        tokens = ctx.bean(OAuthTokenRepository.class);
+        ids = ctx.bean(IdAllocator.class);
+    }
+
+    @Test
+    @DisplayName("OAUTH-DB-01: signing key metadata inserts, lists verifying keys, and transitions state atomically")
+    void signingKeyLifecycle() {
+        String kid = UUID.randomUUID().toString().replace("-", "");
+        OAuthSigningKey active = new OAuthSigningKey(kid, "MCowBQYDK2VwAyEAb2sj2aOS6oB3cJZE5jcZO8BmfMJoX1qwJsXzxaczA1o=",
+                OAuthKeyState.ACTIVE, START, null);
+        ctx.tx(() -> {
+            signingKeys.insert(active);
+            return null;
+        });
+
+        assertThat(signingKeys.findByKeyId(kid)).contains(active);
+        assertThat(signingKeys.findVerifyingOrdered()).extracting(OAuthSigningKey::keyId).contains(kid);
+
+        assertThat(ctx.tx(() -> signingKeys.transitionState(kid, OAuthKeyState.ACTIVE, OAuthKeyState.VERIFY_ONLY, null)))
+                .isTrue();
+        assertThat(ctx.tx(() -> signingKeys.transitionState(kid, OAuthKeyState.ACTIVE, OAuthKeyState.RETIRED, START)))
+                .isFalse();
+        assertThat(ctx.tx(() -> signingKeys.transitionState(kid, OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED,
+                START.plusSeconds(60)))).isTrue();
+        assertThat(signingKeys.findVerifyingOrdered()).extracting(OAuthSigningKey::keyId).doesNotContain(kid);
+        assertThat(signingKeys.findAllOrdered()).extracting(OAuthSigningKey::keyId).contains(kid);
+    }
+
+    @Test
+    @DisplayName("OAUTH-DB-02: OAuth client, handoff-to-code transition, single-use code consumption, rotation, revocation, and pruning")
+    void clientCodeAndTokenFamilyLifecycle() {
+        String clientId = "cid-" + UUID.randomUUID();
+        ClientRow client = new ClientRow(clientId, null, "Remote MCP", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null);
+        ctx.tx(() -> {
+            clients.insert(client);
+            return null;
+        });
+        assertThat(clients.findByClientId(clientId)).contains(client);
+        assertThat(clients.findAllOrdered()).extracting(ClientRow::clientId).contains(clientId);
+
+        String handoffHash = Sha256.ofText("handoff-" + UUID.randomUUID()).hex();
+        String codeHash = Sha256.ofText("code-" + UUID.randomUUID()).hex();
+        AuthorId author = AuthorId.of("oauth:g-" + UUID.randomUUID().toString().substring(0, 8));
+
+        long codeId = ctx.tx(() -> {
+            long id = ids.next(Counter.OAUTH_AUTH_CODE);
+            authCodes.insertHandoff(new OAuthAuthCode(id, handoffHash, null, clientId, author, "passkey:owner",
+                    "http://127.0.0.1:8080/cb", "st-1", "challenge-1", "https://mcp.example.test/mcp", "mcp:tools",
+                    START, START.plusSeconds(60), null, START.plusSeconds(120), null, null));
+            return id;
+        });
+
+        // Wrong owner cannot redeem handoff
+        assertThat(ctx.tx(() -> authCodes.issueCodeForHandoff(handoffHash, "passkey:other", codeHash,
+                START.plusSeconds(5)))).isFalse();
+        // Matching owner redeems handoff once; second attempt fails
+        assertThat(ctx.tx(() -> authCodes.issueCodeForHandoff(handoffHash, "passkey:owner", codeHash,
+                START.plusSeconds(5)))).isTrue();
+        assertThat(ctx.tx(() -> authCodes.issueCodeForHandoff(handoffHash, "passkey:owner", codeHash,
+                START.plusSeconds(6)))).isFalse();
+
+        OAuthAuthCode issued = authCodes.findByCodeHash(codeHash).orElseThrow();
+        assertThat(issued.id()).isEqualTo(codeId);
+        assertThat(issued.handedOffAt()).isEqualTo(START.plusSeconds(5));
+
+        String familyId = UUID.randomUUID().toString();
+        String refreshHash1 = Sha256.ofText("rt-1-" + UUID.randomUUID()).hex();
+        String refreshHash2 = Sha256.ofText("rt-2-" + UUID.randomUUID()).hex();
+
+        assertThat(ctx.tx(() -> {
+            boolean won = authCodes.consumeCode(codeId, codeHash, familyId, START.plusSeconds(10));
+            tokens.insertFamily(new OAuthTokenFamily(familyId, clientId, author, "https://mcp.example.test/mcp",
+                    "mcp:tools", "passkey:owner", START.plusSeconds(10), START.plusSeconds(10),
+                    START.plusSeconds(3600), null, null, null));
+            tokens.insertRefreshToken(new OAuthRefreshToken(refreshHash1, familyId, START.plusSeconds(10), null));
+            return won;
+        })).isTrue();
+
+        // Second code consumption fails and familyId is recorded on the consumed code row
+        assertThat(ctx.tx(() -> authCodes.consumeCode(codeId, codeHash, UUID.randomUUID().toString(),
+                START.plusSeconds(11)))).isFalse();
+        assertThat(authCodes.findByCodeHash(codeHash).orElseThrow().familyId()).isEqualTo(familyId);
+
+        // Rotate refresh token once
+        assertThat(ctx.tx(() -> {
+            boolean rotated = tokens.markRefreshTokenRotated(refreshHash1, START.plusSeconds(20));
+            boolean touched = tokens.touchRefreshedFamily(familyId, START.plusSeconds(20));
+            tokens.insertRefreshToken(new OAuthRefreshToken(refreshHash2, familyId, START.plusSeconds(20), null));
+            return rotated && touched;
+        })).isTrue();
+        assertThat(ctx.tx(() -> tokens.markRefreshTokenRotated(refreshHash1, START.plusSeconds(21)))).isFalse();
+        assertThat(tokens.findLiveFamilies(START.plusSeconds(30))).extracting(OAuthTokenFamily::familyId)
+                .contains(familyId);
+
+        // Client revocation cascades through repository helper
+        assertThat(ctx.tx(() -> {
+            boolean clientRevoked = clients.revoke(clientId, START.plusSeconds(40), "passkey:owner");
+            int famRevoked = tokens.revokeLiveFamiliesForClient(clientId, START.plusSeconds(40), "passkey:owner",
+                    OAuthRevocationReason.CLIENT_REVOKED);
+            return clientRevoked && famRevoked == 1;
+        })).isTrue();
+
+        assertThat(tokens.findFamily(familyId).orElseThrow().revocationReason())
+                .isEqualTo(OAuthRevocationReason.CLIENT_REVOKED);
+
+        // Prune expired code and revoked family past retention cutoff
+        int prunedCodes = ctx.tx(() -> authCodes.pruneExpired(START.plusSeconds(300), 50));
+        PruneResult prunedTokens = ctx.tx(() -> tokens.pruneExpiredAndRevoked(START.plusSeconds(300), 50));
+        assertThat(prunedCodes).isGreaterThanOrEqualTo(1);
+        assertThat(prunedTokens.deletedFamilies()).isGreaterThanOrEqualTo(1);
+        assertThat(prunedTokens.deletedTokens()).isGreaterThanOrEqualTo(2);
+    }
+}

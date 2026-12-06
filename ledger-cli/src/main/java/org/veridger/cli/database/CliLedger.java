@@ -8,6 +8,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.ProjectService;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.LedgerException;
@@ -27,17 +28,20 @@ public final class CliLedger {
     private final GrantService grants;
     private final PasskeyService passkeys;
     private final HostKeyService hostKeys;
+    private final OAuthAdminService oauth;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
 
     public CliLedger(ProjectService projects, CommonCodeService codes, GrantService grants, PasskeyService passkeys,
-            HostKeyService hostKeys, CliActor actor, SchemaReadiness readiness, LedgerRefusals refusals) {
+            HostKeyService hostKeys, OAuthAdminService oauth, CliActor actor, SchemaReadiness readiness,
+            LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
         this.grants = grants;
         this.passkeys = passkeys;
         this.hostKeys = hostKeys;
+        this.oauth = oauth;
         this.actor = actor;
         this.readiness = readiness;
         this.refusals = refusals;
@@ -63,6 +67,11 @@ public final class CliLedger {
     /** The public keys of the client PCs that sign the author attestation ({@code host-key-register}, {@code host-key-revoke}). */
     public HostKeyService hostKeys() {
         return hostKeys;
+    }
+
+    /** OAuth 2.1 clients and token families ({@code oauth-client-add}, {@code oauth-client-list}, {@code oauth-client-revoke}, {@code oauth-grant-revoke}). */
+    public OAuthAdminService oauth() {
+        return oauth;
     }
 
     /** The audit actor {@code cli:<process user>}. */

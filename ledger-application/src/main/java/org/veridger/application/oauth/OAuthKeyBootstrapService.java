@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
+import org.veridger.database.repository.Counter;
+import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.domain.rule.OAuthKeyState;
+
+/**
+ * Reconciles on-disk Ed25519 public key metadata with {@code oauth_signing_key} in a single serialized transaction
+ * (never touching files on disk inside {@code @Transactional}).
+ */
+@Service
+@Transactional
+public class OAuthKeyBootstrapService {
+
+    private final OAuthSigningKeyRepository signingKeys;
+    private final IdAllocator ids;
+    private final Clock clock;
+
+    public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, Clock clock) {
+        this.signingKeys = signingKeys;
+        this.ids = ids;
+        this.clock = clock;
+    }
+
+    /**
+     * Serializes startup key reconciliation on {@link Counter#OAUTH_SIGNING_KEY}, registers any newly generated disk
+     * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key.
+     */
+    public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys) {
+        if (diskKeys == null || diskKeys.isEmpty()) {
+            throw ValidationException.invalid("diskKeys", ValidationReason.REQUIRED);
+        }
+        ids.next(Counter.OAUTH_SIGNING_KEY);
+        Instant now = clock.instant();
+        Map<String, LoadedKey> onDisk = new LinkedHashMap<>();
+        for (LoadedKey key : diskKeys) {
+            onDisk.put(key.keyId(), key);
+        }
+
+        List<OAuthSigningKey> existing = signingKeys.findAllOrdered();
+        Map<String, OAuthSigningKey> byId = new LinkedHashMap<>();
+        OAuthSigningKey chosenActive = null;
+
+        for (OAuthSigningKey row : existing) {
+            byId.put(row.keyId(), row);
+            if (row.state() == OAuthKeyState.ACTIVE) {
+                if (onDisk.containsKey(row.keyId()) && chosenActive == null) {
+                    chosenActive = row;
+                } else {
+                    signingKeys.transitionState(row.keyId(), OAuthKeyState.ACTIVE, OAuthKeyState.VERIFY_ONLY, null);
+                }
+            }
+        }
+
+        for (LoadedKey diskKey : diskKeys) {
+            OAuthSigningKey existingRow = byId.get(diskKey.keyId());
+            if (existingRow == null) {
+                OAuthKeyState initialState = chosenActive == null ? OAuthKeyState.ACTIVE : OAuthKeyState.VERIFY_ONLY;
+                OAuthSigningKey inserted = new OAuthSigningKey(diskKey.keyId(), diskKey.publicKey(), initialState, now,
+                        null);
+                signingKeys.insert(inserted);
+                if (chosenActive == null) {
+                    chosenActive = inserted;
+                }
+            } else if (chosenActive == null && existingRow.state() == OAuthKeyState.VERIFY_ONLY) {
+                signingKeys.transitionState(existingRow.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.ACTIVE, null);
+                chosenActive = new OAuthSigningKey(existingRow.keyId(), existingRow.publicKey(), OAuthKeyState.ACTIVE,
+                        existingRow.createdAt(), null);
+            }
+        }
+
+        if (chosenActive == null) {
+            LoadedKey fallback = diskKeys.getFirst();
+            OAuthSigningKey row = byId.get(fallback.keyId());
+            signingKeys.transitionState(row.keyId(), row.state(), OAuthKeyState.ACTIVE, null);
+            chosenActive = new OAuthSigningKey(row.keyId(), row.publicKey(), OAuthKeyState.ACTIVE, row.createdAt(),
+                    null);
+        }
+        return chosenActive;
+    }
+
+    /** Lists all verifying public key rows for JWKS publication. */
+    @Transactional(readOnly = true)
+    public List<OAuthSigningKey> listVerifyingKeys() {
+        return signingKeys.findVerifyingOrdered();
+    }
+}

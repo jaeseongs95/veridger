@@ -5,11 +5,11 @@ package org.veridger.mcp.security;
 import jakarta.servlet.DispatcherType;
 import java.util.Locale;
 import java.util.Set;
-import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -22,7 +22,6 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.csrf.CsrfException;
@@ -30,12 +29,16 @@ import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.HttpStatusRequestRejectedHandler;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
+import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.mcp.oauth.McpBearerAuthenticationProvider;
+import org.veridger.mcp.oauth.OAuthBearerEntryPoint;
 
 /**
  * The transport security of the server, all of it Spring Security: the Host header must be on the allow list (the
  * firewall refuses any other with 403, before anything else runs: the guard against DNS rebinding), a request with
- * an Origin header must come from an allowed origin, and everything but the health endpoint needs the bearer token
- * of the agents (401 without or with a wrong one). The server keeps no session of its own.
+ * an Origin header must come from an allowed origin, and everything on {@code /mcp} needs either the static agent
+ * bearer token or a verified OAuth 2.1 EdDSA access JWT (401 without or with a wrong one). The server keeps no HTTP
+ * session of its own.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -64,10 +67,10 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain mcpSecurity(HttpSecurity http, AgentTokenProvider tokens,
-            TransportOriginAuthorization origin) throws Exception {
-        AuthenticationManager agents = new ProviderManager(tokens);
-        BearerTokenAuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
+    @Order(3)
+    SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
+            OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin) throws Exception {
+        AuthenticationManager agents = new ProviderManager(bearerTokens);
         AccessDeniedHandlerImpl forbidden = new AccessDeniedHandlerImpl();
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -88,7 +91,9 @@ public class McpSecurityConfiguration {
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).access(origin)
                         .anyRequest().access(AuthorizationManagers.allOf(origin,
                                 AuthenticatedAuthorizationManager.authenticated())))
-                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(request -> agents))
+                .oauth2ResourceServer(resource -> resource
+                        .authenticationManagerResolver(request -> agents)
+                        .authenticationEntryPoint(bearerEntryPoint))
                 .build();
     }
 }

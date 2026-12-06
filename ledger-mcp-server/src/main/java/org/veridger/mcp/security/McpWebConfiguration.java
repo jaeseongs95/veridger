@@ -9,8 +9,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Registers the size check strictly on the authenticated MCP endpoint, after the security chain (so unauthenticated
- * endpoints such as {@code /healthz} never buffer chunked request bodies).
+ * Registers the size check strictly on the authenticated MCP endpoint and public {@code /oauth/*} endpoints, after the
+ * security chain (so unauthenticated probe endpoints such as {@code /healthz} never buffer chunked request bodies).
  */
 @Configuration(proxyBeanMethods = false)
 public class McpWebConfiguration {
@@ -24,7 +24,7 @@ public class McpWebConfiguration {
     FilterRegistrationBean<RequestSizeFilter> requestSizeFilterRegistration(RequestSizeFilter filter,
             McpServerStreamableHttpProperties streamableProperties) {
         FilterRegistrationBean<RequestSizeFilter> registration = new FilterRegistrationBean<>(filter);
-        registration.addUrlPatterns(streamableProperties.getMcpEndpoint());
+        registration.addUrlPatterns(streamableProperties.getMcpEndpoint(), "/oauth/*");
         registration.setOrder(SecurityFilterProperties.DEFAULT_FILTER_ORDER + 1);
         return registration;
     }

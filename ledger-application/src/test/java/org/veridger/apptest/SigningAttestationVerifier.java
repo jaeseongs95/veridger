@@ -5,6 +5,7 @@ package org.veridger.apptest;
 import java.time.Clock;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.AttestationVerifier;
+import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.domain.value.AuthorId;

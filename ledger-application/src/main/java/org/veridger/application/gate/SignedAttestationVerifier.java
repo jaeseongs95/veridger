@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.AttestationToken;

@@ -39,6 +39,10 @@
 | `host-key-register` | `host-key-register <label> <public-key-or-block> <fingerprint>` | 클라이언트 PC에서 훅의 `host-key <server>`가 출력한 공개키를 그 PC를 나타내는 라벨로 등록합니다. 둘째 인자는 키만이거나 출력된 세 줄이며, 지문이 키와 맞지 않으면 거절합니다. 같은 라벨에 같은 키를 다시 등록하면 아무것도 바뀌지 않고, 같은 키를 다른 라벨로 등록하거나 유효한 라벨에 다른 키를 등록하면 거절합니다 |
 | `host-key-revoke` | `host-key-revoke <fingerprint-or-label>` | 지문이나 라벨이 가리키는 유효한 호스트 키를 닫습니다. 행은 닫힌 채 남으며, 그 PC의 키를 다시 등록할 때까지 그 PC의 세션은 거절됩니다(`ATTESTATION_SIGNATURE_INVALID`). 세션의 부여는 그대로 남습니다 |
 | `host-key-list` | `host-key-list` | 유효한 호스트 키를 라벨, 지문, 등록 시각, 등록한 사람과 함께 나열합니다 |
+| `oauth-client-add` | `oauth-client-add <name> <redirect-uri>... [--auth-method=<method>]` | OAuth 2.1 MCP 클라이언트를 수동으로 등록합니다(`--auth-method`는 `none`, `client_secret_post`, `client_secret_basic` 중 하나이며 기밀 클라이언트는 시크릿을 한 번만 출력하고 SHA-256 해시만 저장합니다) |
+| `oauth-client-list` | `oauth-client-list` | 활성 OAuth 2.1 클라이언트를 나열합니다 |
+| `oauth-client-revoke` | `oauth-client-revoke <client-id>` | OAuth 2.1 클라이언트를 해지하고 해당 클라이언트에 발급된 활성 토큰 계열을 모두 함께 해지합니다 |
+| `oauth-grant-revoke` | `oauth-grant-revoke <family-id>` | OAuth 2.1 토큰 계열 하나를 즉시 해지합니다 |
 | `attachments-check` | `attachments-check [--purge-orphans]` | 첨부를 그 파일 및 키와 맞춰 봅니다. 어느 행도 가리키지 않는 파일과 `attachments-rekey`가 대체한 파일은 지우지 않고 `orphans/`로 옮기며, `orphans/`에 있던 파일의 행이 다시 생겼으면 되돌립니다. 보고서는 건수와, 없어졌거나 손상되었거나 어느 이력 행도 가리키지 않는 첨부의 ID(저장 키나 경로는 출력하지 않습니다)를 보여 주고, 없어졌거나 손상된 첨부가 있으면 종료 코드는 `1`입니다. 키 파일이 없거나 디스크를 읽을 수 없으면 점검은 그 오류로 멈추며, 손상된 파일로 보고하지 않습니다. `--purge-orphans`는 먼저 `orphans/`에서 어느 행도 가리키지 않는 파일을 지우고(행이 다시 생긴 파일은 지우지 않고 점검이 되돌립니다) 그 수를 감사 기록에 남깁니다 |
 | `attachments-rekey` | `attachments-rekey --from=<keyId>` | 키 `<keyId>`로 쓴 첨부 파일을 활성 키 `ledger.attachments.active-key-id`(다른 키여야 합니다)로 다시 씁니다. 옛 파일은 `ledger.attachments.orphan-grace`가 지난 뒤 `attachments-check`가 `orphans/`로 옮깁니다 |
 | `attachments-key-create` | `attachments-key-create` | 키 디렉터리에 새 256비트 키 파일을 만들고(서비스 계정만 읽을 수 있습니다. Windows에서는 설치한 사용자와, 읽기만 하는 LocalService) 키 ID를 출력합니다. 키 자체는 출력하지 않으며, 새 업로드를 그 키로 쓰려면 `ledger.attachments.active-key-id`를 그 값으로 설정합니다 |

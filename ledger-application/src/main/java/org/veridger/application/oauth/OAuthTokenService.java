@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.oauth.OAuthAccessTokenCodec.AccessTokenClaims;
+import org.veridger.database.repository.OAuthAuthCodeRepository;
+import org.veridger.database.repository.OAuthClientRepository;
+import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.domain.model.OAuthAuthCode;
+import org.veridger.domain.model.OAuthRefreshToken;
+import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthRevocationReason;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.Sha256;
+
+/**
+ * OAuth 2.1 token endpoint ({@code authorization_code} + PKCE {@code S256}, {@code refresh_token} rotation with reuse
+ * family revocation), RFC 7009 token revocation, and read-only transport access-token authentication.
+ *
+ * <p>Protocol failures return {@link TokenOutcome.Rejected} rather than throwing unchecked exceptions so security
+ * state transitions (such as revoking an entire token family upon authorization-code replay or refresh-token reuse)
+ * commit durably to the database.
+ */
+@Service
+@Transactional
+public class OAuthTokenService {
+
+    private static final Pattern PKCE_VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
+    private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
+    /** Constant-work dummy hash compared when a public or unknown client secret is checked. */
+    private static final byte[] DUMMY_SECRET_HASH = Sha256.ofText("veridger-oauth-dummy-secret").hex()
+            .getBytes(StandardCharsets.UTF_8);
+
+    /** Client credentials extracted from HTTP Basic {@code Authorization} header and/or form parameters. */
+    public record ClientCredentials(String basicAuthorizationHeader, String formClientId, String formClientSecret) {
+    }
+
+    /** Server policy configuration passed into token issuance and verification calls. */
+    public record TokenPolicy(String issuer, String expectedResourceUri, Duration accessTokenTtl,
+            Duration refreshTokenTtl) {
+    }
+
+    /** Parameters of {@code POST /oauth/token} ({@code authorization_code} or {@code refresh_token}). */
+    public record TokenRequest(String grantType, String code, String redirectUri, String codeVerifier,
+            String refreshToken, String resource, String scope, ClientCredentials credentials, TokenPolicy policy) {
+    }
+
+    /** Parameters of {@code POST /oauth/revoke} (RFC 7009). */
+    public record RevokeRequest(String token, String tokenTypeHint, ClientCredentials credentials, TokenPolicy policy) {
+    }
+
+    /** Result of {@code POST /oauth/token}. */
+    public sealed interface TokenOutcome {
+        record Issued(String accessToken, String tokenType, long expiresIn, String refreshToken, String scope)
+                implements TokenOutcome {
+        }
+
+        record Rejected(OAuthProtocolError error) implements TokenOutcome {
+        }
+    }
+
+    /** Result of {@code POST /oauth/revoke}. */
+    public sealed interface RevokeOutcome {
+        record Succeeded() implements RevokeOutcome {
+        }
+
+        record Rejected(OAuthProtocolError error) implements RevokeOutcome {
+        }
+    }
+
+    /** Verified OAuth caller returned by {@link #authenticateAccessToken} for {@code /mcp} transport binding. */
+    public record AuthenticatedOAuthCaller(AuthorId authorId, String clientId, String familyId, String grantedScopes) {
+    }
+
+    private sealed interface ClientAuthResult {
+        record Authenticated(ClientRow client) implements ClientAuthResult {
+        }
+
+        record Failed(OAuthProtocolError error) implements ClientAuthResult {
+        }
+    }
+
+    private record BasicPair(String clientId, String clientSecret) {
+    }
+
+    private final OAuthClientRepository clients;
+    private final OAuthAuthCodeRepository authCodes;
+    private final OAuthTokenRepository tokens;
+    private final OAuthAccessTokenCodec codec;
+    private final Clock clock;
+    private final SecureRandom random = new SecureRandom();
+
+    public OAuthTokenService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
+            OAuthTokenRepository tokens, OAuthAccessTokenCodec codec, Clock clock) {
+        this.clients = clients;
+        this.authCodes = authCodes;
+        this.tokens = tokens;
+        this.codec = codec;
+        this.clock = clock;
+    }
+
+    /** Handles both {@code authorization_code} and {@code refresh_token} grants on {@code POST /oauth/token}. */
+    public TokenOutcome exchange(TokenRequest request) {
+        if (request == null || request.policy() == null || request.grantType() == null || request.grantType().isBlank()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
+        }
+        ClientAuthResult auth = authenticateClient(request.credentials());
+        if (auth instanceof ClientAuthResult.Failed failed) {
+            return new TokenOutcome.Rejected(failed.error());
+        }
+        ClientRow client = ((ClientAuthResult.Authenticated) auth).client();
+
+        if ("authorization_code".equals(request.grantType())) {
+            return exchangeAuthorizationCode(client, request);
+        }
+        if ("refresh_token".equals(request.grantType())) {
+            return exchangeRefreshToken(client, request);
+        }
+        return new TokenOutcome.Rejected(OAuthProtocolError.UNSUPPORTED_GRANT_TYPE);
+    }
+
+    /** Handles RFC 7009 token revocation ({@code POST /oauth/revoke}). */
+    public RevokeOutcome revoke(RevokeRequest request) {
+        if (request == null || request.policy() == null || request.token() == null || request.token().isBlank()) {
+            return new RevokeOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
+        }
+        ClientAuthResult auth = authenticateClient(request.credentials());
+        if (auth instanceof ClientAuthResult.Failed failed) {
+            return new RevokeOutcome.Rejected(failed.error());
+        }
+        ClientRow client = ((ClientAuthResult.Authenticated) auth).client();
+        String rawToken = request.token().strip();
+        Instant now = clock.instant();
+        String actor = "client:" + client.clientId();
+
+        String tokenHash = Sha256.ofText(rawToken).hex();
+        Optional<OAuthRefreshToken> refreshRow = tokens.findRefreshToken(tokenHash);
+        if (refreshRow.isPresent()) {
+            Optional<OAuthTokenFamily> family = tokens.findFamily(refreshRow.orElseThrow().familyId());
+            if (family.isPresent() && Objects.equals(client.clientId(), family.orElseThrow().clientId())) {
+                tokens.revokeFamily(family.orElseThrow().familyId(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
+            }
+            return new RevokeOutcome.Succeeded();
+        }
+
+        Optional<String> expectedAudience = OAuthUriPolicy.canonicalHttpUri(request.policy().expectedResourceUri());
+        if (expectedAudience.isPresent()) {
+            Optional<AccessTokenClaims> claims = codec.verifyJwt(rawToken, request.policy().issuer(),
+                    expectedAudience.orElseThrow(), now);
+            if (claims.isPresent() && Objects.equals(client.clientId(), claims.orElseThrow().cid())) {
+                tokens.revokeFamily(claims.orElseThrow().fam(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
+            }
+        }
+        return new RevokeOutcome.Succeeded();
+    }
+
+    /**
+     * Read-only verification of an EdDSA Bearer access token on {@code /mcp}: checks cryptographic signature,
+     * {@code iss}, {@code aud}, {@code exp}, and performs a read-only database liveness check on both
+     * {@code oauth_token_family} and {@code oauth_client} (zero row locks, immediate revocation enforcement for all
+     * read and write MCP tools).
+     */
+    @Transactional(readOnly = true)
+    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
+            String expectedResourceUri) {
+        if (rawJwt == null || rawJwt.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<String> canonicalAudience = OAuthUriPolicy.canonicalHttpUri(expectedResourceUri);
+        if (canonicalAudience.isEmpty()) {
+            return Optional.empty();
+        }
+        Instant now = clock.instant();
+        Optional<AccessTokenClaims> verified = codec.verifyJwt(rawJwt, expectedIssuer, canonicalAudience.orElseThrow(),
+                now);
+        if (verified.isEmpty()) {
+            return Optional.empty();
+        }
+        AccessTokenClaims claims = verified.orElseThrow();
+        Optional<OAuthTokenFamily> familyOpt = tokens.findFamily(claims.fam());
+        if (familyOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        OAuthTokenFamily family = familyOpt.orElseThrow();
+        if (!family.isLiveAt(now)
+                || !Objects.equals(claims.cid(), family.clientId())
+                || !Objects.equals(claims.sub(), family.authorId().value())) {
+            return Optional.empty();
+        }
+        Optional<ClientRow> clientOpt = clients.findByClientId(claims.cid());
+        if (clientOpt.isEmpty() || clientOpt.orElseThrow().revokedAt() != null) {
+            return Optional.empty();
+        }
+        return Optional.of(new AuthenticatedOAuthCaller(family.authorId(), claims.cid(), claims.fam(), claims.scope()));
+    }
+
+    private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request) {
+        if (request.code() == null || request.code().isBlank()
+                || request.codeVerifier() == null || !PKCE_VERIFIER.matcher(request.codeVerifier()).matches()
+                || request.redirectUri() == null || request.redirectUri().isBlank()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
+        }
+        Instant now = clock.instant();
+        String codeHash = Sha256.ofText(request.code().strip()).hex();
+        Optional<OAuthAuthCode> found = authCodes.findByCodeHash(codeHash);
+        if (found.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        OAuthAuthCode authCode = found.orElseThrow();
+        if (authCode.consumedAt() != null) {
+            if (authCode.familyId() != null) {
+                tokens.revokeFamily(authCode.familyId(), now, "oauth:code-replay", OAuthRevocationReason.CODE_REPLAY);
+            }
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        if (!Objects.equals(client.clientId(), authCode.clientId())
+                || !Objects.equals(request.redirectUri(), authCode.redirectUri())
+                || !authCode.expiresAt().isAfter(now)) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        String computedChallenge = pkceS256(request.codeVerifier());
+        if (!MessageDigest.isEqual(utf8(authCode.codeChallenge()), utf8(computedChallenge))) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+
+        Optional<String> targetAudience = resolveTargetAudience(request.resource(), authCode.resourceUri(),
+                request.policy().expectedResourceUri());
+        if (targetAudience.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET);
+        }
+        Optional<String> narrowedScopes = OAuthUriPolicy.narrowScopes(request.scope(), authCode.grantedScopes());
+        if (narrowedScopes.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
+        }
+
+        String familyId = UUID.randomUUID().toString();
+        if (!authCodes.consumeCode(authCode.id(), codeHash, familyId, now)) {
+            OAuthAuthCode latest = authCodes.findByCodeHash(codeHash).orElse(authCode);
+            if (latest.familyId() != null) {
+                tokens.revokeFamily(latest.familyId(), now, "oauth:code-replay", OAuthRevocationReason.CODE_REPLAY);
+            }
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+
+        Instant familyExpiresAt = now.plus(request.policy().refreshTokenTtl());
+        OAuthTokenFamily family = new OAuthTokenFamily(
+                familyId,
+                client.clientId(),
+                authCode.authorId(),
+                targetAudience.orElseThrow(),
+                narrowedScopes.orElseThrow(),
+                authCode.ownerIdentity(),
+                now,
+                now,
+                familyExpiresAt,
+                null,
+                null,
+                null);
+        tokens.insertFamily(family);
+
+        String rawRefresh = randomUrlToken(32);
+        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
+
+        Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
+        String accessJwt = codec.mint(
+                request.policy().issuer(),
+                targetAudience.orElseThrow(),
+                authCode.authorId(),
+                client.clientId(),
+                familyId,
+                narrowedScopes.orElseThrow(),
+                now,
+                accessExpiresAt);
+
+        return new TokenOutcome.Issued(
+                accessJwt,
+                "Bearer",
+                request.policy().accessTokenTtl().toSeconds(),
+                rawRefresh,
+                narrowedScopes.orElseThrow());
+    }
+
+    private TokenOutcome exchangeRefreshToken(ClientRow client, TokenRequest request) {
+        if (request.refreshToken() == null || request.refreshToken().isBlank()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
+        }
+        Instant now = clock.instant();
+        String oldRefreshHash = Sha256.ofText(request.refreshToken().strip()).hex();
+        Optional<OAuthRefreshToken> tokenOpt = tokens.findRefreshToken(oldRefreshHash);
+        if (tokenOpt.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        OAuthRefreshToken refreshRow = tokenOpt.orElseThrow();
+        Optional<OAuthTokenFamily> familyOpt = tokens.findFamily(refreshRow.familyId());
+        if (familyOpt.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        OAuthTokenFamily family = familyOpt.orElseThrow();
+        if (!Objects.equals(client.clientId(), family.clientId())) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        if (!refreshRow.isUnrotated()) {
+            tokens.revokeFamily(family.familyId(), now, "oauth:reuse-guard", OAuthRevocationReason.REUSE_DETECTED);
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        if (!family.isLiveAt(now)) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+
+        Optional<String> targetAudience = resolveTargetAudience(request.resource(), family.resourceUri(),
+                request.policy().expectedResourceUri());
+        if (targetAudience.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET);
+        }
+        Optional<String> effectiveScopes = OAuthUriPolicy.narrowScopes(request.scope(), family.grantedScopes());
+        if (effectiveScopes.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
+        }
+
+        if (!tokens.markRefreshTokenRotated(oldRefreshHash, now)) {
+            tokens.revokeFamily(family.familyId(), now, "oauth:reuse-guard", OAuthRevocationReason.REUSE_DETECTED);
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+        if (!tokens.touchRefreshedFamily(family.familyId(), now)) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
+
+        String nextRawRefresh = randomUrlToken(32);
+        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(nextRawRefresh).hex(), family.familyId(), now,
+                null));
+
+        Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
+        String accessJwt = codec.mint(
+                request.policy().issuer(),
+                targetAudience.orElseThrow(),
+                family.authorId(),
+                client.clientId(),
+                family.familyId(),
+                effectiveScopes.orElseThrow(),
+                now,
+                accessExpiresAt);
+
+        return new TokenOutcome.Issued(
+                accessJwt,
+                "Bearer",
+                request.policy().accessTokenTtl().toSeconds(),
+                nextRawRefresh,
+                effectiveScopes.orElseThrow());
+    }
+
+    private ClientAuthResult authenticateClient(ClientCredentials credentials) {
+        if (credentials == null) {
+            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+        }
+        boolean hasBasic = credentials.basicAuthorizationHeader() != null
+                && !credentials.basicAuthorizationHeader().isBlank();
+        boolean hasFormSecret = credentials.formClientSecret() != null && !credentials.formClientSecret().isBlank();
+        // RFC 6749 section 2.3: clients MUST NOT use more than one authentication mechanism in each request
+        if (hasBasic && hasFormSecret) {
+            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_REQUEST);
+        }
+
+        String resolvedClientId;
+        String presentedSecret = null;
+        OAuthClientAuthMethod presentedMethod;
+
+        if (hasBasic) {
+            Optional<BasicPair> basic = parseBasicHeader(credentials.basicAuthorizationHeader());
+            if (basic.isEmpty()) {
+                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+            }
+            BasicPair pair = basic.orElseThrow();
+            if (credentials.formClientId() != null && !credentials.formClientId().isBlank()
+                    && !Objects.equals(pair.clientId(), credentials.formClientId().strip())) {
+                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_REQUEST);
+            }
+            resolvedClientId = pair.clientId();
+            presentedSecret = pair.clientSecret();
+            presentedMethod = OAuthClientAuthMethod.CLIENT_SECRET_BASIC;
+        } else {
+            if (credentials.formClientId() == null || credentials.formClientId().isBlank()) {
+                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+            }
+            resolvedClientId = credentials.formClientId().strip();
+            if (hasFormSecret) {
+                presentedSecret = credentials.formClientSecret();
+                presentedMethod = OAuthClientAuthMethod.CLIENT_SECRET_POST;
+            } else {
+                presentedMethod = OAuthClientAuthMethod.NONE;
+            }
+        }
+
+        Optional<ClientRow> clientOpt = clients.findByClientId(resolvedClientId);
+        if (clientOpt.isEmpty() || clientOpt.orElseThrow().revokedAt() != null) {
+            MessageDigest.isEqual(DUMMY_SECRET_HASH, utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex()));
+            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+        }
+        ClientRow client = clientOpt.orElseThrow();
+        if (client.authMethod() != presentedMethod) {
+            MessageDigest.isEqual(DUMMY_SECRET_HASH, utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex()));
+            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+        }
+        if (client.authMethod() != OAuthClientAuthMethod.NONE) {
+            byte[] expectedHash = utf8(client.secretHash());
+            byte[] actualHash = utf8(Sha256.ofText(presentedSecret).hex());
+            if (!MessageDigest.isEqual(expectedHash, actualHash)) {
+                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+            }
+        }
+        return new ClientAuthResult.Authenticated(client);
+    }
+
+    private static Optional<BasicPair> parseBasicHeader(String header) {
+        String trimmed = header.strip();
+        if (trimmed.length() < 7 || !trimmed.regionMatches(true, 0, "Basic ", 0, 6)) {
+            return Optional.empty();
+        }
+        byte[] decodedBytes;
+        try {
+            decodedBytes = Base64.getDecoder().decode(trimmed.substring(6).strip());
+        } catch (IllegalArgumentException badBase64) {
+            return Optional.empty();
+        }
+        String decoded;
+        try {
+            decoded = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(decodedBytes))
+                    .toString();
+        } catch (CharacterCodingException badUtf8) {
+            return Optional.empty();
+        }
+        int colon = decoded.indexOf(':');
+        if (colon <= 0 || colon == decoded.length() - 1) {
+            return Optional.empty();
+        }
+        Optional<String> rawId = urlDecodeFormComponent(decoded.substring(0, colon));
+        Optional<String> rawSecret = urlDecodeFormComponent(decoded.substring(colon + 1));
+        if (rawId.isEmpty() || rawSecret.isEmpty() || rawId.orElseThrow().isEmpty()
+                || rawSecret.orElseThrow().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new BasicPair(rawId.orElseThrow(), rawSecret.orElseThrow()));
+    }
+
+    /** RFC 6749 section 2.3.1: client_id and client_secret in HTTP Basic use application/x-www-form-urlencoded encoding. */
+    private static Optional<String> urlDecodeFormComponent(String encoded) {
+        try {
+            return Optional.of(URLDecoder.decode(encoded, StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException malformedPercent) {
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<String> resolveTargetAudience(String requestedResource, String boundResource,
+            String serverResourceUri) {
+        Optional<String> canonicalServer = OAuthUriPolicy.canonicalHttpUri(serverResourceUri);
+        if (canonicalServer.isEmpty() || !Objects.equals(canonicalServer.orElseThrow(), boundResource)) {
+            return Optional.empty();
+        }
+        if (requestedResource == null || requestedResource.isBlank()) {
+            return Optional.of(boundResource);
+        }
+        Optional<String> canonicalRequested = OAuthUriPolicy.canonicalHttpUri(requestedResource);
+        if (canonicalRequested.isEmpty() || !Objects.equals(boundResource, canonicalRequested.orElseThrow())) {
+            return Optional.empty();
+        }
+        return Optional.of(boundResource);
+    }
+
+    private static String pkceS256(String codeVerifier) {
+        try {
+            byte[] sha = MessageDigest.getInstance("SHA-256")
+                    .digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
+            return URL_ENCODER.encodeToString(sha);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("Missing SHA-256", impossible);
+        }
+    }
+
+    private static byte[] utf8(String text) {
+        return text == null ? new byte[0] : text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String randomUrlToken(int byteLength) {
+        byte[] bytes = new byte[byteLength];
+        random.nextBytes(bytes);
+        return URL_ENCODER.encodeToString(bytes);
+    }
+}

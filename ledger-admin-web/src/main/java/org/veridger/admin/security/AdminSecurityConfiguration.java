@@ -139,7 +139,10 @@ public class AdminSecurityConfiguration {
                         // one sign-in at a time: with the token or OpenID Connect the passkey is for approvals, never for signing in
                         requests.requestMatchers("/login/webauthn", "/webauthn/authenticate/**").denyAll();
                     }
-                    requests.requestMatchers(HttpMethod.GET, "/api/session")
+                    // OAuth 2.1 cross-site browser entry ONLY (exact GET /oauth/authorize, never a wildcard):
+                    // consent, ready, complete, and /oauth/** all fall through to OWNER_AUTHORITY below.
+                    requests.requestMatchers(HttpMethod.GET, "/oauth/authorize").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/session")
                             .hasAnyAuthority(AdminTokenProvider.OWNER_AUTHORITY, AdminTokenProvider.API_READ_AUTHORITY,
                                     OwnerAccounts.ENROLL_AUTHORITY)
                             .requestMatchers(HttpMethod.GET, "/api/**")

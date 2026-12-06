@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{oauth.consent.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
+<main id="main" class="narrow">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{oauth.consent.title}">Authorize MCP Client</h1>
+      <p class="hint" th:text="#{oauth.consent.intro}">Review the requesting client, assign an isolated OAuth session author, and select optional initial project permissions.</p>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="oauth-client-summary-heading">
+    <div class="card-header">
+      <h2 id="oauth-client-summary-heading" th:text="${client.clientName()}">MCP Client</h2>
+      <span class="badge" th:text="#{${'oauth.regKind.' + client.registrationKind().name()}}">DCR</span>
+    </div>
+    <dl class="deliverable-facts">
+      <dt th:text="#{oauth.entry.clientId}">Client ID</dt>
+      <dd><code th:text="${client.clientId()}">oc_example</code></dd>
+      <dt th:text="#{oauth.entry.redirectUri}">Callback URI</dt>
+      <dd><code th:text="${redirectUri}">http://127.0.0.1/callback</code></dd>
+      <dt th:text="#{oauth.entry.resourceUri}">Target MCP resource</dt>
+      <dd><code th:text="${resourceUri}">http://127.0.0.1:8765/mcp</code></dd>
+      <dt th:text="#{oauth.entry.scopes}">OAuth scopes</dt>
+      <dd><code th:text="${grantedScopes}">mcp:tools</code></dd>
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="oauth-consent-form-heading">
+    <div class="card-header">
+      <h2 id="oauth-consent-form-heading" th:text="#{oauth.consent.projectsTitle}">Session identity and project permissions</h2>
+    </div>
+
+    <p class="alert alert-warning" role="status" th:text="#{oauth.consent.verifyWarning}">
+      Independent verification rule: do not grant verify alongside write permissions to the same session if this client writes items that require independent review.
+    </p>
+
+    <form id="oauth-consent-form" method="post" th:action="@{/oauth/authorize/consent}" class="form-wide">
+      <input type="hidden" name="clientId" th:value="${consentForm.clientId()}">
+      <input type="hidden" name="redirectUri" th:value="${consentForm.redirectUri()}">
+      <input type="hidden" name="responseType" th:value="${consentForm.responseType()}">
+      <input type="hidden" name="state" th:value="${consentForm.state()}">
+      <input type="hidden" name="codeChallenge" th:value="${consentForm.codeChallenge()}">
+      <input type="hidden" name="codeChallengeMethod" th:value="${consentForm.codeChallengeMethod()}">
+      <input type="hidden" name="resource" th:value="${consentForm.resource()}">
+      <input type="hidden" name="scope" th:value="${consentForm.scope()}">
+      <input type="hidden" name="handoffMode" value="">
+
+      <div class="form-field">
+        <label for="oauth-author" th:text="#{oauth.consent.authorLabel}">Session author ID</label>
+        <input id="oauth-author" name="author" type="text" required
+               th:value="${consentForm.author()}"
+               aria-describedby="oauth-author-hint">
+        <p id="oauth-author-hint" class="hint" th:text="#{oauth.consent.authorHint}">Must begin with oauth: (for example oauth:agent-dev). Read tools work immediately; write and review tools follow the project scopes selected below.</p>
+      </div>
+
+      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve read-only MCP access now and grant project scopes later from Grants.</p>
+
+      <div th:if="${!#lists.isEmpty(projects)}" class="deliverable-list">
+        <article th:each="p : ${projects}" class="deliverable-card">
+          <div class="deliverable-card-head">
+            <div>
+              <strong th:text="${p.displayName()}">Project</strong>
+              <code th:text="${p.id()}">proj</code>
+            </div>
+          </div>
+          <div class="scope-checkboxes">
+            <label th:each="s : ${scopes}" class="checkbox-inline">
+              <input type="checkbox" name="projectScopes"
+                     th:value="${p.id() + ':' + s.token()}"
+                     th:checked="${consentForm.hasProjectScope(p.id(), s.token())}">
+              <span th:text="#{${'grants.scope.' + s.token()}}">scope</span>
+            </label>
+          </div>
+        </article>
+      </div>
+
+      <div class="form-field">
+        <label for="oauth-note" th:text="#{oauth.consent.noteLabel}">Audit note (optional)</label>
+        <input id="oauth-note" name="note" type="text" maxlength="500"
+               th:value="${consentForm.note()}"
+               aria-describedby="oauth-note-hint">
+        <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
+      </div>
+
+      <div class="modal-footer-actions">
+        <button type="submit" name="decision" value="deny" class="secondary" th:text="#{oauth.consent.deny}">Deny</button>
+        <button type="submit" name="decision" value="approve" th:text="#{oauth.consent.approve}">Approve connection</button>
+      </div>
+    </form>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

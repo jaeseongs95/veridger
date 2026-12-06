@@ -1059,6 +1059,18 @@ function initializeAdminPage() {
   }
 
   document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
+
+  const oauthConsentForm = document.getElementById("oauth-consent-form");
+  if (oauthConsentForm) {
+    oauthConsentForm.addEventListener("submit", () => {
+      const modeInput = oauthConsentForm.querySelector('input[name="handoffMode"]');
+      if (modeInput) { modeInput.value = "page"; }
+    }, { signal: pageListeners.signal });
+  }
+  const oauthCompleteLink = document.getElementById("oauth-complete-link");
+  if (oauthCompleteLink && oauthCompleteLink.href) {
+    window.location.replace(oauthCompleteLink.href);
+  }
 }
 
 function initializeMilestoneFilter(source) {

@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.PageSessions;
+import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
+import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
+import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
+import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
+import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
+import org.veridger.application.oauth.OAuthConsentService.CompletedRedirect;
+import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
+import org.veridger.application.oauth.OAuthConsentService.ValidatedAuthorizeRequest;
+import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.LedgerSession;
+import org.veridger.domain.model.OAuthClient;
+import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.Scope;
+import org.veridger.domain.value.OwnerIdentity;
+
+/**
+ * Application screen service for the OAuth 2.1 browser authorization flow ({@code /oauth/authorize},
+ * {@code /oauth/authorize/consent}, {@code /oauth/authorize/ready}, {@code /oauth/complete}) and the owner management
+ * console ({@code /oauth}).
+ *
+ * <p>Every controller handler in {@code ledger-admin-web} delegates to exactly one method on this service without
+ * branching ({@code ARC-021}).
+ */
+@Service
+@Transactional
+public class OAuthScreens {
+
+    /** Form payload submitted from {@code POST /oauth/authorize/consent}. */
+    public record ConsentSubmission(AuthorizeQuery query, String author, List<String> projectScopes, String note,
+            String decision, String handoffMode) {
+    }
+
+    /** Preserved consent form state rendered on {@code oauth-consent.html}. */
+    public record ConsentFormState(String clientId, String redirectUri, String responseType, String state,
+            String codeChallenge, String codeChallengeMethod, String resource, String scope, String author,
+            Set<String> selectedProjectScopes, String note) {
+
+        public boolean hasProjectScope(String projectId, String scopeToken) {
+            return selectedProjectScopes.contains(projectId + ":" + scopeToken);
+        }
+    }
+
+    /** Request parameters received on {@code GET /oauth/authorize/ready} and {@code GET /oauth/complete}. */
+    public record CompleteRequest(String handoff, String denied, String clientId, String redirectUri, String state,
+            String expectedResourceUri) {
+    }
+
+    /** Form payload for manual client registration on {@code /oauth}. */
+    public record ManualClientInput(String clientName, String redirectUrisText, String authMethod) {
+    }
+
+    /** One-time result shown to the owner immediately after manual client registration. */
+    public record CreatedManualClient(String clientId, String clientName, String authMethod, String clientSecret) {
+    }
+
+    private final OAuthConsentService consentService;
+    private final OAuthAdminService adminService;
+    private final ChoiceLists choices;
+    private final PageSessions pageSessions;
+    private final Clock clock;
+
+    public OAuthScreens(OAuthConsentService consentService, OAuthAdminService adminService, ChoiceLists choices,
+            PageSessions pageSessions, Clock clock) {
+        this.consentService = consentService;
+        this.adminService = adminService;
+        this.choices = choices;
+        this.pageSessions = pageSessions;
+        this.clock = clock;
+    }
+
+    /**
+     * Validates an incoming OAuth 2.1 authorization request on the public {@code GET /oauth/authorize} entry route and
+     * builds the same-origin navigation target to {@code /oauth/authorize/consent}.
+     */
+    @Transactional(readOnly = true)
+    public PageModel entryPage(AuthorizeQuery query) {
+        ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(query);
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("client", checked.client());
+        model.put("redirectUri", checked.redirectUri());
+        model.put("resourceUri", checked.resourceUri());
+        model.put("grantedScopes", checked.grantedScopes());
+        model.put("consentHref", buildConsentHref(query));
+        return PageModel.of(model);
+    }
+
+    /**
+     * Renders the owner-authenticated consent page ({@code GET /oauth/authorize/consent}) with active projects,
+     * assignable scopes, and a fresh suggested {@code oauth:<id>} session identifier.
+     */
+    @Transactional(readOnly = true)
+    public PageModel consentPage(AuthorizeQuery query) {
+        ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(query);
+        ConsentFormState form = new ConsentFormState(
+                query.clientId(),
+                query.redirectUri(),
+                query.responseType(),
+                query.state(),
+                query.codeChallenge(),
+                query.codeChallengeMethod(),
+                query.resource(),
+                query.scope(),
+                consentService.suggestDefaultAuthor().value(),
+                Set.of(),
+                "");
+        return PageModel.of(consentModel(checked, form));
+    }
+
+    /**
+     * Processes {@code POST /oauth/authorize/consent} (owner approval or denial) and returns the internal {@code 303}
+     * redirect target ({@code /oauth/complete?...} by default, or {@code /oauth/authorize/ready?...} when submitted in
+     * browser page mode so CSP {@code form-action 'self'} never blocks cross-origin callback redirects).
+     */
+    public String submitConsent(ConsentSubmission submission, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        if (submission == null) {
+            throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
+        }
+        ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(submission.query());
+        ConsentFormState preserved = new ConsentFormState(
+                submission.query().clientId(),
+                submission.query().redirectUri(),
+                submission.query().responseType(),
+                submission.query().state(),
+                submission.query().codeChallenge(),
+                submission.query().codeChallengeMethod(),
+                submission.query().resource(),
+                submission.query().scope(),
+                submission.author() == null ? "" : submission.author(),
+                normalizeSelectedTokens(submission.projectScopes()),
+                submission.note() == null ? "" : submission.note());
+        failure.show(() -> PageModel.of(consentModel(checked, preserved)));
+
+        boolean pageMode = "page".equals(submission.handoffMode());
+        if ("deny".equals(submission.decision())) {
+            String queryPart = buildDenyQuery(checked.client().clientId(), checked.redirectUri(), checked.state());
+            return (pageMode ? "/oauth/authorize/ready?" : "/oauth/complete?") + queryPart;
+        }
+        if (!"approve".equals(submission.decision())) {
+            throw ValidationException.invalid("decision", ValidationReason.UNKNOWN_VALUE, List.of("approve", "deny"),
+                    String.valueOf(submission.decision()));
+        }
+
+        List<ProjectGrantSelection> selections = parseProjectScopeSelections(submission.projectScopes());
+        ApprovalHandoff handoff = consentService.approve(
+                new ApproveCommand(submission.query(), submission.author(), selections, submission.note(), null),
+                actor);
+        String queryPart = "handoff=" + encode(handoff.rawHandoff());
+        return (pageMode ? "/oauth/authorize/ready?" : "/oauth/complete?") + queryPart;
+    }
+
+    /**
+     * Renders the same-origin completion bridge page ({@code GET /oauth/authorize/ready}) that navigates via a top-level
+     * {@code GET} link to {@code /oauth/complete} without consuming the single-use handoff prematurely.
+     */
+    @Transactional(readOnly = true)
+    public PageModel readyPage(CompleteRequest request) {
+        if (request == null) {
+            throw ValidationException.invalid("handoff", ValidationReason.OAUTH_HANDOFF_INVALID);
+        }
+        String completeHref;
+        if ("true".equals(request.denied())) {
+            consentService.deny(new AuthorizeQuery(request.clientId(), request.redirectUri(), "code", request.state(),
+                    null, "S256", null, null, request.expectedResourceUri()));
+            completeHref = "/oauth/complete?" + buildDenyQuery(request.clientId(), request.redirectUri(),
+                    request.state());
+        } else {
+            if (request.handoff() == null || request.handoff().isBlank()) {
+                throw ValidationException.invalid("handoff", ValidationReason.OAUTH_HANDOFF_INVALID);
+            }
+            completeHref = "/oauth/complete?handoff=" + encode(request.handoff().strip());
+        }
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("completeHref", completeHref);
+        return PageModel.of(model);
+    }
+
+    /**
+     * Executes {@code GET /oauth/complete}: redeems a single-use {@code handoff} token into an authorization code (or
+     * completes a verified {@code access_denied} response) and returns the exact client redirect URI.
+     */
+    public CompletedRedirect complete(CompleteRequest request, OwnerIdentity actor) {
+        if (request != null && "true".equals(request.denied())) {
+            return consentService.deny(new AuthorizeQuery(request.clientId(), request.redirectUri(), "code",
+                    request.state(), null, "S256", null, null, request.expectedResourceUri()));
+        }
+        return consentService.completeHandoff(request == null ? null : request.handoff(), actor);
+    }
+
+    /** Renders the {@code /oauth} owner management page (registered clients and token families). */
+    @Transactional(readOnly = true)
+    public PageModel consolePage(String mcpResourceUrl) {
+        return consoleModel(mcpResourceUrl, new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()));
+    }
+
+    /** Registers a manual OAuth client from {@code POST /oauth/clients} and returns its one-time credentials. */
+    public CreatedManualClient createManualClient(ManualClientInput form, String mcpResourceUrl, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        ManualClientInput preserved = form == null
+                ? new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())
+                : new ManualClientInput(
+                        form.clientName() == null ? "" : form.clientName(),
+                        form.redirectUrisText() == null ? "" : form.redirectUrisText(),
+                        form.authMethod() == null ? OAuthClientAuthMethod.NONE.wireValue() : form.authMethod());
+        failure.show(() -> consoleModel(mcpResourceUrl, preserved));
+        if (form == null || form.clientName() == null || form.clientName().isBlank()) {
+            throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
+        }
+        List<String> uris = splitRedirectUris(form.redirectUrisText());
+        if (uris.isEmpty()) {
+            throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
+        }
+        String rawMethod = form.authMethod() == null || form.authMethod().isBlank()
+                ? OAuthClientAuthMethod.NONE.wireValue()
+                : form.authMethod().strip();
+        Optional<OAuthClientAuthMethod> parsedMethod = OAuthClientAuthMethod.fromWireValue(rawMethod);
+        if (parsedMethod.isEmpty()) {
+            throw ValidationException.invalid("authMethod", ValidationReason.UNKNOWN_VALUE,
+                    Arrays.stream(OAuthClientAuthMethod.values()).map(OAuthClientAuthMethod::wireValue).toList(),
+                    rawMethod);
+        }
+        RegisteredClient created = adminService.registerManualClient(
+                new ManualClientCommand(form.clientName(), uris, parsedMethod.orElseThrow()), actor);
+        return new CreatedManualClient(created.client().clientId(), created.client().clientName(),
+                created.client().authMethod().wireValue(), created.clientSecret());
+    }
+
+    /** Revokes an OAuth client and cascades revocation to its active token families. */
+    public void revokeClient(String clientId, String mcpResourceUrl, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> consoleModel(mcpResourceUrl,
+                new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())));
+        adminService.revokeClient(clientId, actor);
+    }
+
+    /** Revokes an individual OAuth token family immediately. */
+    public void revokeFamily(String familyId, String mcpResourceUrl, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> consoleModel(mcpResourceUrl,
+                new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())));
+        adminService.revokeTokenFamily(familyId, actor);
+    }
+
+    private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {
+        List<ProjectView> activeProjects = choices.project(null).projects();
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("client", checked.client());
+        model.put("redirectUri", checked.redirectUri());
+        model.put("resourceUri", checked.resourceUri());
+        model.put("grantedScopes", checked.grantedScopes());
+        model.put("projects", activeProjects);
+        model.put("scopes", Scope.assignable());
+        model.put("consentForm", form);
+        return model;
+    }
+
+    private PageModel consoleModel(String mcpResourceUrl, ManualClientInput form) {
+        Instant now = clock.instant();
+        List<OAuthClient> allClients = adminService.listClients();
+        List<OAuthTokenFamily> allFamilies = adminService.listFamilies();
+        Map<String, String> clientNames = new LinkedHashMap<>();
+        int liveClientCount = 0;
+        for (OAuthClient client : allClients) {
+            clientNames.put(client.clientId(), client.clientName());
+            if (client.isLive()) {
+                liveClientCount++;
+            }
+        }
+        Map<String, Boolean> familyLive = new LinkedHashMap<>();
+        int liveFamilyCount = 0;
+        for (OAuthTokenFamily family : allFamilies) {
+            boolean live = family.isLiveAt(now)
+                    && allClients.stream().anyMatch(c -> Objects.equals(c.clientId(), family.clientId()) && c.isLive());
+            familyLive.put(family.familyId(), live);
+            if (live) {
+                liveFamilyCount++;
+            }
+        }
+        List<LedgerSession> sessions = pageSessions.of(allFamilies.stream().map(f -> f.authorId().value()));
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("clients", allClients);
+        model.put("families", allFamilies);
+        model.put("clientNames", clientNames);
+        model.put("familyLive", familyLive);
+        model.put("liveClientCount", liveClientCount);
+        model.put("liveFamilyCount", liveFamilyCount);
+        model.put("mcpResourceUrl", mcpResourceUrl);
+        model.put("authMethods", List.of(OAuthClientAuthMethod.values()));
+        model.put("manualClientForm", form);
+        return new PageModel(model, sessions);
+    }
+
+    private static Set<String> normalizeSelectedTokens(List<String> projectScopes) {
+        if (projectScopes == null || projectScopes.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String item : projectScopes) {
+            if (item != null && !item.isBlank()) {
+                normalized.add(item.strip());
+            }
+        }
+        return Set.copyOf(normalized);
+    }
+
+    private static List<ProjectGrantSelection> parseProjectScopeSelections(List<String> projectScopes) {
+        if (projectScopes == null || projectScopes.isEmpty()) {
+            return List.of();
+        }
+        Map<String, List<String>> grouped = new LinkedHashMap<>();
+        for (String entry : projectScopes) {
+            if (entry == null || entry.isBlank()) {
+                continue;
+            }
+            String trimmed = entry.strip();
+            int colon = trimmed.indexOf(':');
+            if (colon <= 0 || colon == trimmed.length() - 1) {
+                throw ValidationException.invalid("projectScopes", ValidationReason.MUST_MATCH, "<project>:<scope>");
+            }
+            String project = trimmed.substring(0, colon).strip();
+            String scope = trimmed.substring(colon + 1).strip();
+            grouped.computeIfAbsent(project, ignored -> new ArrayList<>()).add(scope);
+        }
+        List<ProjectGrantSelection> selections = new ArrayList<>(grouped.size());
+        grouped.forEach((project, scopes) -> selections.add(new ProjectGrantSelection(project, List.copyOf(scopes))));
+        return List.copyOf(selections);
+    }
+
+    private static List<String> splitRedirectUris(String rawText) {
+        if (rawText == null || rawText.isBlank()) {
+            return List.of();
+        }
+        List<String> uris = new ArrayList<>();
+        for (String part : rawText.split("[\\r\\n,]+")) {
+            String trimmed = part.strip();
+            if (!trimmed.isEmpty()) {
+                uris.add(trimmed);
+            }
+        }
+        return List.copyOf(uris);
+    }
+
+    private static String buildConsentHref(AuthorizeQuery query) {
+        StringBuilder sb = new StringBuilder("/oauth/authorize/consent");
+        char sep = '?';
+        sep = appendQueryParam(sb, sep, "client_id", query.clientId());
+        sep = appendQueryParam(sb, sep, "redirect_uri", query.redirectUri());
+        sep = appendQueryParam(sb, sep, "response_type", query.responseType());
+        sep = appendQueryParam(sb, sep, "state", query.state());
+        sep = appendQueryParam(sb, sep, "code_challenge", query.codeChallenge());
+        sep = appendQueryParam(sb, sep, "code_challenge_method", query.codeChallengeMethod());
+        sep = appendQueryParam(sb, sep, "resource", query.resource());
+        appendQueryParam(sb, sep, "scope", query.scope());
+        return sb.toString();
+    }
+
+    private static String buildDenyQuery(String clientId, String redirectUri, String state) {
+        StringBuilder sb = new StringBuilder();
+        char sep = 0;
+        sep = appendRawParam(sb, sep, "denied", "true");
+        sep = appendRawParam(sb, sep, "client_id", clientId);
+        sep = appendRawParam(sb, sep, "redirect_uri", redirectUri);
+        appendRawParam(sb, sep, "state", state);
+        return sb.toString();
+    }
+
+    private static char appendQueryParam(StringBuilder sb, char sep, String name, String value) {
+        if (value == null || value.isBlank()) {
+            return sep;
+        }
+        sb.append(sep).append(name).append('=').append(encode(value));
+        return '&';
+    }
+
+    private static char appendRawParam(StringBuilder sb, char sep, String name, String value) {
+        if (value == null || value.isBlank()) {
+            return sep;
+        }
+        if (sep != 0) {
+            sb.append(sep);
+        }
+        sb.append(name).append('=').append(encode(value));
+        return '&';
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+}

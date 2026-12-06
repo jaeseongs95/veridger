@@ -16,7 +16,7 @@
 
   <!-- Desktop left sidebar / mobile off-canvas drawer (hidden on login, setup, and enrollment sessions) -->
   <aside id="sidebar" class="sidebar" data-open="false"
-         th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login'}">
+         th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow'}">
     <div class="sidebar-brand">
       <a class="brand-link" th:href="@{/}">
         <span class="brand-mark" aria-hidden="true">
@@ -86,6 +86,10 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
             <span th:text="#{nav.grants}">Grants</span>
           </a></li>
+          <li><a th:href="@{/oauth}" th:attr="aria-current=${active == 'oauth'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+            <span th:text="#{nav.oauth}">OAuth clients</span>
+          </a></li>
         </ul>
       </div>
 
@@ -117,13 +121,13 @@
     </nav>
   </aside>
   <div id="sidebar-backdrop" class="sidebar-backdrop" hidden
-       th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login'}"></div>
+       th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow'}"></div>
 
   <header class="topbar">
     <div class="topbar-left">
       <button type="button" id="sidebar-open" class="secondary btn-sm menu-toggle"
               aria-controls="sidebar" aria-expanded="false"
-              th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login'}"
+              th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow'}"
               th:attr="aria-label=#{nav.menu.open}">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line>
@@ -137,7 +141,7 @@
         </span>
         <span>Veridger</span>
       </span>
-      <nav class="topbar-location" th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login'}"
+      <nav class="topbar-location" th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow'}"
            th:attr="aria-label=#{nav.location}">
         <a th:if="${active != 'overview'}" th:href="@{/}" th:text="#{nav.overview}">Overview</a>
         <span th:if="${active != 'overview'}" class="breadcrumb-sep" aria-hidden="true">/</span>
@@ -154,14 +158,14 @@
         </svg>
         <span data-theme-text th:text="#{theme.system}">System</span>
       </button>
-      <form th:if="${active != 'login'}" method="post" th:action="@{/logout}" class="logout">
+      <form th:if="${active != 'login' and active != 'oauth-entry'}" method="post" th:action="@{/logout}" class="logout">
         <button type="submit" class="secondary btn-sm" th:text="#{nav.logout}">Sign out</button>
       </form>
     </div>
   </header>
 
   <div class="global-alerts">
-    <p th:if="${@ui.setup() and active != 'login'}" class="alert alert-warning notice" role="status" th:text="#{setup.notice}">Setup mode.</p>
+    <p th:if="${@ui.setup() and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow'}" class="alert alert-warning notice" role="status" th:text="#{setup.notice}">Setup mode.</p>
     <p th:if="${flashKey != null}" class="alert alert-success" role="status"
        th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
     <div th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert">
@@ -174,7 +178,7 @@
   <div id="ui-toast" class="toast-region" aria-live="polite" aria-atomic="true"
        th:attr="data-copied=#{common.copied},data-copy-failed=#{common.copyFailed}"></div>
   <p id="navigation-status" class="sr-only" role="status"
-     th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login'}"
+     th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed}"></p>
 </th:block>
 

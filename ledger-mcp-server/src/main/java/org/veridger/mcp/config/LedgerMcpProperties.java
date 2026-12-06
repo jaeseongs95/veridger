@@ -5,6 +5,7 @@ package org.veridger.mcp.config;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -12,21 +13,23 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
+import org.veridger.application.oauth.OAuthUriPolicy;
 
 /**
  * Settings of the MCP server ({@code ledger.mcp.*}). The token is not part of any configuration file: in a
  * deployment it arrives through the secret store (a configtree property source), so its value is never printed.
  *
- * @param token            the bearer token the agents present (at least 16 characters). It is not checked by Bean
- *                         Validation: Boot prints the rejected value of a binding violation, and this one is a secret;
- *                         {@code AgentTokenProvider} checks it and names only the key
- * @param allowedHosts     host names a request may carry in its Host header (case does not matter)
- * @param allowedOrigins   origins a browser request may carry; a request without an Origin header is not a browser request
- * @param maxRequestSize   the largest request body
+ * @param token              the bearer token the agents present (at least 16 characters). It is not checked by Bean
+ *                           Validation: Boot prints the rejected value of a binding violation, and this one is a secret;
+ *                           {@code AgentTokenProvider} checks it and names only the key
+ * @param allowedHosts       host names a request may carry in its Host header (case does not matter)
+ * @param allowedOrigins     origins a browser request may carry; a request without an Origin header is not a browser request
+ * @param maxRequestSize     the largest request body
  * @param codePollInterval   how often the common-code revision is read to notice changes made by another process
  * @param sessionIdleTimeout how long an inactive Streamable HTTP MCP session may stay in memory before eviction
  * @param maxSessions        maximum number of concurrent Streamable HTTP MCP sessions held in memory
  * @param keepAliveInterval  interval for Streamable HTTP SSE keep-alive pings to detect dead client connections
+ * @param oauth              optional standard OAuth 2.1 authorization server settings ({@code ledger.mcp.oauth.*})
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.mcp")
@@ -36,22 +39,50 @@ public record LedgerMcpProperties(String token,
         @DefaultValue("5s") @NotNull Duration codePollInterval,
         @DefaultValue("30m") @NotNull Duration sessionIdleTimeout,
         @DefaultValue("1000") long maxSessions,
-        @DefaultValue("30s") @NotNull Duration keepAliveInterval) {
+        @DefaultValue("30s") @NotNull Duration keepAliveInterval,
+        @DefaultValue OAuth oauth) {
 
     public static final Duration DEFAULT_SESSION_IDLE_TIMEOUT = Duration.ofMinutes(30);
     public static final long DEFAULT_MAX_SESSIONS = 1000L;
     public static final Duration DEFAULT_KEEP_ALIVE_INTERVAL = Duration.ofSeconds(30);
 
+    /** Standard OAuth 2.1 settings ({@code ledger.mcp.oauth.*}). */
+    public record OAuth(
+            @DefaultValue("false") boolean enabled,
+            String publicUrl,
+            String authorizationUrl,
+            Path keyDirectory,
+            @DefaultValue("true") boolean dcrEnabled,
+            @DefaultValue("15m") @NotNull Duration accessTokenTtl,
+            @DefaultValue("30d") @NotNull Duration refreshTokenTtl,
+            @DefaultValue("2m") @NotNull Duration authCodeTtl,
+            @DefaultValue("15m") @NotNull Duration pruneInterval,
+            @DefaultValue("7d") @NotNull Duration pruneRetention) {
+
+        public static OAuth disabled() {
+            return new OAuth(false, null, null, null, true, Duration.ofMinutes(15), Duration.ofDays(30),
+                    Duration.ofMinutes(2), Duration.ofMinutes(15), Duration.ofDays(7));
+        }
+    }
+
     @ConstructorBinding
     public LedgerMcpProperties {
         allowedHosts = List.copyOf(allowedHosts);
         allowedOrigins = List.copyOf(allowedOrigins);
+        oauth = oauth == null ? OAuth.disabled() : oauth;
     }
 
     public LedgerMcpProperties(String token, List<String> allowedHosts, List<String> allowedOrigins,
             DataSize maxRequestSize, Duration codePollInterval) {
         this(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, DEFAULT_SESSION_IDLE_TIMEOUT,
-                DEFAULT_MAX_SESSIONS, DEFAULT_KEEP_ALIVE_INTERVAL);
+                DEFAULT_MAX_SESSIONS, DEFAULT_KEEP_ALIVE_INTERVAL, OAuth.disabled());
+    }
+
+    public LedgerMcpProperties(String token, List<String> allowedHosts, List<String> allowedOrigins,
+            DataSize maxRequestSize, Duration codePollInterval, Duration sessionIdleTimeout, long maxSessions,
+            Duration keepAliveInterval) {
+        this(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, sessionIdleTimeout, maxSessions,
+                keepAliveInterval, OAuth.disabled());
     }
 
     /** The maximum request size must be at least 1 byte and fit in an in-memory buffer check ({@code maxBytes + 1}). */
@@ -95,12 +126,42 @@ public record LedgerMcpProperties(String token,
                 && (keepAliveInterval.isZero() || sessionIdleTimeout.compareTo(keepAliveInterval) > 0);
     }
 
+    /** When OAuth 2.1 is enabled, public URL, authorization URL, and key directory must all be configured and valid. */
+    @AssertTrue(message = "ledger.mcp.oauth.public-url, authorization-url, and key-directory are required when OAuth is enabled")
+    public boolean isOAuthUrlsAndKeyDirectoryUsable() {
+        if (oauth == null || !oauth.enabled()) {
+            return true;
+        }
+        return oauth.keyDirectory() != null
+                && OAuthUriPolicy.canonicalHttpUri(oauth.publicUrl()).isPresent()
+                && OAuthUriPolicy.canonicalHttpUri(oauth.authorizationUrl()).isPresent();
+    }
+
+    /** When OAuth 2.1 is enabled, token, code, and pruning durations must be positive and coherent. */
+    @AssertTrue(message = "ledger.mcp.oauth durations must be positive and refresh-token-ttl must exceed access-token-ttl")
+    public boolean isOAuthDurationsUsable() {
+        if (oauth == null || !oauth.enabled()) {
+            return true;
+        }
+        return isPositive(oauth.accessTokenTtl())
+                && isPositive(oauth.refreshTokenTtl())
+                && oauth.refreshTokenTtl().compareTo(oauth.accessTokenTtl()) > 0
+                && isPositive(oauth.authCodeTtl())
+                && isPositive(oauth.pruneInterval())
+                && oauth.pruneRetention() != null
+                && oauth.pruneRetention().compareTo(Duration.ofMinutes(1)) >= 0;
+    }
+
+    private static boolean isPositive(Duration value) {
+        return value != null && !value.isNegative() && !value.isZero();
+    }
+
     /** The token is a secret: it never appears in a log line or a failure text made from this record. */
     @Override
     public String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
                 + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions
-                + ", keepAliveInterval=" + keepAliveInterval + "]";
+                + ", keepAliveInterval=" + keepAliveInterval + ", oauthEnabled=" + oauth.enabled() + "]";
     }
 }
