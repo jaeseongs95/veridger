@@ -19,7 +19,8 @@ import org.veridger.application.oauth.OAuthUriPolicy;
 public record OAuthUiProperties(
         @DefaultValue("http://127.0.0.1:8765/mcp") String mcpResourceUrl) {
 
-    @AssertTrue(message = "ledger.admin.oauth.mcp-resource-url must be an http or https URL without query, fragment, or user information")
+    @AssertTrue(message = "ledger.admin.oauth.mcp-resource-url must be an https URL (plain http for a loopback host only)"
+            + " without query, fragment, or user information")
     public boolean isMcpResourceUrlUsable() {
         return OAuthUriPolicy.canonicalHttpUri(mcpResourceUrl).isPresent();
     }

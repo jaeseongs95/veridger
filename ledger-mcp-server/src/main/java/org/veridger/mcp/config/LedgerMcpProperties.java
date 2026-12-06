@@ -127,7 +127,8 @@ public record LedgerMcpProperties(String token,
     }
 
     /** When OAuth 2.1 is enabled, public URL, authorization URL, and key directory must all be configured and valid. */
-    @AssertTrue(message = "ledger.mcp.oauth.public-url, authorization-url, and key-directory are required when OAuth is enabled")
+    @AssertTrue(message = "ledger.mcp.oauth.public-url, authorization-url, and key-directory are required when OAuth is enabled;"
+            + " the URLs use https (plain http for a loopback host only)")
     public boolean isOAuthUrlsAndKeyDirectoryUsable() {
         if (oauth == null || !oauth.enabled()) {
             return true;
