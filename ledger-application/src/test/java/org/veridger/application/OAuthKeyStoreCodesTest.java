@@ -28,7 +28,7 @@ class OAuthKeyStoreCodesTest {
 
     @Test
     @DisplayName("OAW-18 (a): no active key, an unknown active key, and key files that lack a line, are named for another key "
-            + "or do not decode are OAUTH_SIGNING_KEY_UNUSABLE naming the key id")
+            + "or do not decode are OAUTH_SIGNING_KEY_UNUSABLE naming the key id; other lines of a key file are passed over")
     void oaw18_unusableKeys(@TempDir Path temp) throws IOException {
         OAuthKeyStore empty = new OAuthKeyStore();
         expect(empty::requireActiveSigningMaterial, InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "oauth-active-key");
@@ -55,6 +55,10 @@ class OAuthKeyStoreCodesTest {
         expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_garbled");
         Files.delete(garbled);
 
+        // a blank line and a line of other text between the two lines of the key are passed over
+        List<String> keyLines = validText.lines().toList();
+        Files.writeString(valid, keyLines.get(0) + "\n\n# kept by the operator\n" + keyLines.get(1) + "\n",
+                StandardCharsets.UTF_8);
         OAuthKeyStore reloaded = new OAuthKeyStore();
         assertThat(reloaded.prepareOnDisk(keys)).extracting(LoadedKey::keyId).containsExactly(loaded.getFirst().keyId());
         assertThat(reloaded.requireActiveSigningMaterial().keyId()).isEqualTo(loaded.getFirst().keyId());
