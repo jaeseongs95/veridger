@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * One run of the light client: the words of the command line, the standard input of the host and the two output streams in,
@@ -27,25 +29,62 @@ public final class ClientCommand {
     /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
     static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
 
+    /**
+     * The most of the time before the first line of the client that a host call counts against its budget. The time is read off
+     * the wall clock (the start of the process is known only there), and a step of that clock must not spend the budget alone.
+     */
+    static final long BEFORE_MAIN_CAP_MILLIS = 5_000;
+
     private static final int EXIT_FAILED = 2;
     private static final byte[] OUTPUT_FAILED = "ledger: could not write the hook output\n".getBytes(StandardCharsets.UTF_8);
 
     private final HookClient hook;
     private final int maxStdinBytes;
+    private final LongSupplier began;
 
+    /** A command whose host call begins when it runs ({@link System#nanoTime}). */
     public ClientCommand(HookClient hook) {
         this(hook, MAX_STDIN_BYTES);
     }
 
     ClientCommand(HookClient hook, int maxStdinBytes) {
+        this(hook, maxStdinBytes, System::nanoTime);
+    }
+
+    /**
+     * @param began when the host call began ({@link System#nanoTime}); the process of the client gives
+     *              {@link #processStarted()}, since the host counts its 10 seconds from the start of the process
+     */
+    ClientCommand(HookClient hook, int maxStdinBytes, LongSupplier began) {
         this.hook = hook;
         this.maxStdinBytes = maxStdinBytes;
+        this.began = began;
+    }
+
+    /**
+     * When the process of this client started, on the clock of {@link System#nanoTime}: the start of a JVM takes a part of the
+     * 10 seconds of a hook too, under load a second or more, and the budget of the host call is to cover it.
+     */
+    static long processStarted() {
+        long nowMillis = System.currentTimeMillis();
+        long nowNanos = System.nanoTime();
+        return startedNanos(ProcessHandle.current().info().startInstant().map(Instant::toEpochMilli).orElse(nowMillis), nowMillis,
+                nowNanos);
+    }
+
+    /**
+     * The moment {@code startMillis} on the clock of {@code nowNanos}: {@code startMillis} and {@code nowMillis} are wall clock
+     * times (a platform that does not tell the start gives now), and the time between them is counted from 0 (a start after now
+     * is a step of the clock) to {@link #BEFORE_MAIN_CAP_MILLIS}.
+     */
+    static long startedNanos(long startMillis, long nowMillis, long nowNanos) {
+        return nowNanos - Math.clamp(nowMillis - startMillis, 0L, BEFORE_MAIN_CAP_MILLIS) * 1_000_000L;
     }
 
     /** Runs the command and returns the exit code of the process. */
     public int run(String[] arguments, InputStream in, PrintStream out, PrintStream err) {
         // the budget of a host call begins before its input is read: the host counts its 10 seconds from the start
-        long began = System.nanoTime();
+        long began = this.began.getAsLong();
         try {
             if (arguments.length == 1 && STOP.equals(arguments[0])) {
                 hook.stop();

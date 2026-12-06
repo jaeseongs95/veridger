@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -113,6 +114,47 @@ class HookClientCallBudgetTest {
             HookClientStartDeadlineTest.endStubs(parts.state());
             ResidentLauncherLifecycleTest.awaitRuntimeCleanup(parts.home());
         }
+    }
+
+    @Test
+    @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at once with the message of a call out of time")
+    void theStartOfTheProcessIsPartOfTheBudget(@TempDir Path dir) throws Exception {
+        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
+        Process sleeper = sleeper();
+        try {
+            aProgramThatTakesNoCall(parts, sleeper);
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            long began = System.nanoTime();
+            int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS), ClientCommand.MAX_STDIN_BYTES,
+                    () -> System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(8_700)).run(new String[] {"codex"},
+                    new ByteArrayInputStream(new byte[0]), new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new PrintStream(err, true, StandardCharsets.UTF_8));
+            long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
+
+            assertThat(exit).isEqualTo(2);
+            assertThat(err.toString(StandardCharsets.UTF_8)).contains("the hook call ran out of its time (9 s");
+            assertThat(millis).as("only what was left of the budget after the start of the process").isLessThan(2_000);
+        } finally {
+            sleeper.destroyForcibly();
+            HookClientStartDeadlineTest.endStubs(parts.state());
+        }
+    }
+
+    @Test
+    @DisplayName("RHS-22 the start of the process is read off the wall clock and counted from 0 (a start after now is a step of the clock) to 5 s (so that a step of the clock cannot spend the budget alone); a platform that does not tell it counts from now; this JVM counts the time since its start")
+    void theStartOfTheProcessIsBoundedAndKnown() {
+        long now = Instant.parse("2026-12-06T10:00:00Z").toEpochMilli();
+        long nowNanos = 1_000_000_000_000L;
+        assertThat(ClientCommand.startedNanos(now - 700, now, nowNanos)).isEqualTo(nowNanos - 700_000_000L);
+        assertThat(ClientCommand.startedNanos(now + 3_000, now, nowNanos)).isEqualTo(nowNanos);
+        assertThat(ClientCommand.startedNanos(now - 60_000, now, nowNanos)).isEqualTo(nowNanos - 5_000_000_000L);
+        assertThat(ClientCommand.startedNanos(now, now, nowNanos)).as("an unknown start is now").isEqualTo(nowNanos);
+
+        long upMillis = ProcessHandle.current().info().startInstant().map(start -> Duration.between(start, Instant.now()).toMillis())
+                .orElseThrow();
+        long countedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - ClientCommand.processStarted());
+        assertThat(countedMillis).isBetween(Math.min(upMillis, ClientCommand.BEFORE_MAIN_CAP_MILLIS) - 100,
+                ClientCommand.BEFORE_MAIN_CAP_MILLIS + 100);
     }
 
     @Test

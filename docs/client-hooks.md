@@ -64,7 +64,9 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   the registration of the installer starts it again at the next login (see above). A call to the running program takes about a
   tenth of a second. A host call has 9 seconds in all, below the 10 seconds that the hosts allow a hook: the wait for a start (at
   most 8 of them), the wait for the answer and the waits of a retry share that time, so the client says what failed before the
-  host ends it without a word.
+  host ends it without a word. The 9 seconds count from the start of the process of the client, so the start of its JVM is part
+  of them (up to 5 seconds of it, read off the wall clock); the shell in which the host runs the command and the end of the JVM
+  after the answer are not, and they have the last second.
 - On Linux and macOS the program is started in a session of its own (`setsid`; where the host has no such command, the `setsid`
   of Perl; where it has neither, with SIGHUP ignored), so that closing the terminal in which an installer or a hook ran does not
   take it along. Windows starts it without a window and its own console.
