@@ -196,6 +196,16 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         return sessions.size();
     }
 
+    /**
+     * Whether the session has a listening stream ({@code GET /mcp}). A client opens it after its {@code initialize},
+     * on its own; until it is open, {@link #notifyClients} skips the session, and a notification sent then does not
+     * reach it later.
+     */
+    public boolean hasListeningStream(String sessionId) {
+        SessionEntry entry = sessionId == null ? null : sessions.get(sessionId);
+        return entry != null && entry.session.hasListeningStream();
+    }
+
     @Override
     public Mono<Void> notifyClients(String method, Object params) {
         if (sessions.isEmpty()) {
