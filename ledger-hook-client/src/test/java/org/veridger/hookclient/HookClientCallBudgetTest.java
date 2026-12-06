@@ -108,7 +108,10 @@ class HookClientCallBudgetTest {
             assertThat(err.toString(StandardCharsets.UTF_8)).startsWith("ledger: the hook program is not available: ")
                     .contains("try the call again in a few seconds", parts.state().logFile().toString());
             assertThat(millis).as("the whole call ended inside the 10 s that the hosts allow a hook").isLessThan(10_000);
-            assertThat(sleeper.isAlive()).as("the program that took no call for the whole wait was ended").isFalse();
+            // a forced end is asynchronous on Windows, so its end is waited for: a program that was ended is gone within
+            // seconds, one that was not sleeps on for a minute
+            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program that took no call for the whole wait was ended")
+                    .isTrue();
         } finally {
             sleeper.destroyForcibly();
             HookClientStartDeadlineTest.endStubs(parts.state());
