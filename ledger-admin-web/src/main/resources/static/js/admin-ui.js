@@ -1066,6 +1066,14 @@ function initializeAdminPage() {
       const modeInput = oauthConsentForm.querySelector('input[name="handoffMode"]');
       if (modeInput) { modeInput.value = "page"; }
     }, { signal: pageListeners.signal });
+    // the closed group of a project counts its chosen permissions, so a choice is visible without opening the group
+    oauthConsentForm.addEventListener("change", (event) => {
+      const group = event.target.closest?.(".oauth-project-scopes");
+      if (!group) { return; }
+      const boxes = group.querySelectorAll('input[name="projectScopes"]');
+      const chosen = group.querySelectorAll('input[name="projectScopes"]:checked').length;
+      formatCount(group.querySelector("[data-oauth-chosen]"), chosen, boxes.length);
+    }, { signal: pageListeners.signal });
   }
   const oauthCompleteLink = document.getElementById("oauth-complete-link");
   if (oauthCompleteLink && oauthCompleteLink.href) {

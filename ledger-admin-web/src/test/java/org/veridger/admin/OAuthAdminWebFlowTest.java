@@ -431,11 +431,11 @@ class OAuthAdminWebFlowTest {
 
         String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("<th scope=\"col\">Family ID</th>").contains("<code>" + familyId + "</code>")
+        assertThat(html).contains("<th scope=\"col\" class=\"col-id\">Family ID</th>").contains("<code>" + familyId + "</code>")
                 .contains("data-copy=\"" + familyId + "\"");
         String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).contains("<th scope=\"col\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
+        assertThat(korean).contains("<th scope=\"col\" class=\"col-id\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
 
         String csrf = owner.csrfOf("/oauth");
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))

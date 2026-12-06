@@ -3,7 +3,7 @@
 <head th:replace="~{fragments :: head(#{oauth.consent.title})}"></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
-<main id="main" class="narrow">
+<main id="main" class="narrow oauth-consent-page">
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{oauth.consent.title}">Authorize MCP Client</h1>
@@ -53,33 +53,6 @@
            th:text="${fieldErrors.get('author')}">Use an ID of the form oauth:name.</p>
       </div>
 
-      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve read-only MCP access now and grant project scopes later from Grants.</p>
-
-      <th:block th:if="${!#lists.isEmpty(projects)}">
-        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may change in each project.</p>
-        <fieldset th:each="p : ${projects}" class="scope-fieldset">
-          <legend>
-            <span th:text="${p.displayName()}">Project</span>
-            <code th:text="${p.id()}">proj</code>
-          </legend>
-          <div class="scope-chip-grid">
-            <div th:each="s : ${scopes}" class="scope-chip"
-                 th:classappend="${s.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
-              <label class="scope-chip-control">
-                <input type="checkbox" name="projectScopes"
-                       th:value="${p.id() + ':' + s.token()}"
-                       th:checked="${consentForm.hasProjectScope(p.id(), s.token())}">
-                <span class="scope-chip-head">
-                  <span class="scope-chip-title" th:text="#{${'grants.scope.' + s.token()}}">Create issues</span>
-                  <span class="scope-chip-code" th:text="${s.token()}">issue_create</span>
-                </span>
-                <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + s.token()}}">Register new issues</span>
-              </label>
-            </div>
-          </div>
-        </fieldset>
-      </th:block>
-
       <div class="form-field">
         <label for="oauth-note" th:text="#{oauth.consent.noteLabel}">Audit note (optional)</label>
         <input id="oauth-note" name="note" type="text" maxlength="500"
@@ -88,10 +61,54 @@
         <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
       </div>
 
-      <!-- approve is the first submit button: pressing Enter in a field submits it, never the denial -->
-      <div class="form-actions">
-        <button type="submit" name="decision" value="approve" id="oauth-approve" th:text="#{oauth.consent.approve}">Approve connection</button>
-        <button type="submit" name="decision" value="deny" id="oauth-deny" class="secondary" formnovalidate th:text="#{oauth.consent.deny}">Deny</button>
+      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve read-only MCP access now and grant project scopes later from Grants.</p>
+
+      <th:block th:if="${!#lists.isEmpty(projects)}">
+        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may change in each project.</p>
+        <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
+        <div class="oauth-project-list">
+          <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"
+                    th:with="chosen=${consentForm.chosenIn(p.id())}">
+            <legend>
+              <span th:text="${p.displayName()}">Project</span>
+              <code th:text="${p.id()}">proj</code>
+            </legend>
+            <details class="oauth-project-scopes" th:open="${chosen > 0}">
+              <summary>
+                <span th:text="#{oauth.consent.projectScopesToggle}">Permissions in this project</span>
+                <span class="badge oauth-project-chosen" data-oauth-chosen
+                      th:attr="data-count-pattern=#{oauth.consent.projectChosen}"
+                      th:text="#{oauth.consent.projectChosen(${chosen}, ${#lists.size(scopes)})}">0 of 13 chosen</span>
+              </summary>
+              <div class="scope-chip-grid oauth-scope-grid">
+                <div th:each="s : ${scopes}" class="scope-chip"
+                     th:classappend="${s.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
+                  <label class="scope-chip-control">
+                    <input type="checkbox" name="projectScopes"
+                           th:value="${p.id() + ':' + s.token()}"
+                           th:checked="${consentForm.hasProjectScope(p.id(), s.token())}">
+                    <span class="scope-chip-head">
+                      <span class="scope-chip-title" th:text="#{${'grants.scope.' + s.token()}}">Create issues</span>
+                      <span class="scope-chip-code" th:text="${s.token()}">issue_create</span>
+                    </span>
+                    <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + s.token()}}">Register new issues</span>
+                  </label>
+                </div>
+              </div>
+            </details>
+          </fieldset>
+        </div>
+      </th:block>
+
+      <!-- the decision stays in view at the bottom of the window while the form is on screen; approve is the first submit
+           button of the form, so pressing Enter in a field submits it, never the denial -->
+      <div class="form-actions oauth-consent-actions">
+        <p id="oauth-consent-summary" class="oauth-consent-summary"
+           th:text="#{oauth.consent.actionSummary(${client.clientName()}, ${redirectHost})}">Approving lets the client connect as the session author above, with the project permissions you chose; the browser then returns to its host.</p>
+        <div class="oauth-consent-buttons">
+          <button type="submit" name="decision" value="approve" id="oauth-approve" aria-describedby="oauth-consent-summary" th:text="#{oauth.consent.approve}">Approve connection</button>
+          <button type="submit" name="decision" value="deny" id="oauth-deny" class="secondary" formnovalidate th:text="#{oauth.consent.deny}">Deny</button>
+        </div>
       </div>
     </form>
   </section>

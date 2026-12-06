@@ -76,7 +76,7 @@ class OAuthConsentUxTest {
                 .contains("Stay connected without asking you again")
                 .contains("id=\"oauth-read-notice\"")
                 .contains("can read every project of the ledger")
-                .contains("<fieldset class=\"scope-fieldset\">")
+                .contains("<fieldset class=\"scope-fieldset oauth-project\">")
                 .contains("<code>" + project.project() + "</code>")
                 .contains("value=\"" + project.project() + ":issue_create\"")
                 .contains("class=\"scope-chip-desc\">Register new issues</span>")
