@@ -579,7 +579,7 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, enforces family/token constraints, and allows the 4 session audit actions")
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, enforces family/token constraints, and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
     void adminSessionSchemaConstraintsHold() {
         assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
                 .isEqualTo(1440);
@@ -605,7 +605,7 @@ class SchemaCatalogTest {
 
         long auditId = 920_000L;
         for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
-                "SESSION_COMPROMISE")) {
+                "SESSION_COMPROMISE", "SIGN_IN_CHANGED")) {
             jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
                     + "TIMESTAMP '2026-12-02 00:00:00', 'passkey:owner', :op, 'admin-session')")
                     .param("id", auditId++).param("op", op).update();

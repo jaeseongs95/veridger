@@ -41,7 +41,10 @@ import org.veridger.domain.value.Sha256;
  * {@code PasskeyService}). Two operations that lock several family rows therefore never run side by side, so the order of
  * those rows cannot cross. A sign-in, a restore, a touch and a sign-out lock one family row and no counter. The revocation of
  * a compromised family locks its one row and then the counter (its audit row is written only when it revoked the family); when
- * an owner's operation waits for that same row at that moment, the database ends one of the two, which rolls back whole.
+ * an owner's operation waits for that same row at that moment, the database ends one of the two, which rolls back whole. A
+ * restore that revokes its family because the sign-in changed does the same. The revocation of every family of another
+ * sign-in when the server starts ({@link #revokeFamiliesOfOtherSignIns}) locks several family rows, so it takes the counter
+ * first, as the owner's operations do.
  */
 @Service
 @Transactional
@@ -76,6 +79,10 @@ public class AdminSessionService {
     static final int CREDENTIAL_SALT_BYTES = 16;
     /** Who revokes a family whose sign-in or credential is no longer the configured one: the server itself. */
     private static final String SIGN_IN_REVOKER = "system";
+    /** The server itself as the actor of the audit row of such a revocation (the same name as the revoker of the family). */
+    static final OwnerIdentity SERVER = OwnerIdentity.of(SIGN_IN_REVOKER);
+    /** The revocation reason of a family whose sign-in or credential is no longer the configured one. */
+    private static final String SIGN_IN_CHANGED = "SIGN_IN_CHANGED";
 
     public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
     }
@@ -312,7 +319,10 @@ public class AdminSessionService {
             return rejected();
         }
         if (!configured.admits(family.signInMethod(), family.credentialBinding())) {
-            repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, "SIGN_IN_CHANGED");
+            if (repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED)) {
+                audit.record(SERVER, OwnerAction.SIGN_IN_CHANGED, shortId(family.familyId()),
+                        "familyId=" + family.familyId());
+            }
             return rejected();
         }
         if (!clientMatches(family, clientFamily)) {
@@ -370,6 +380,43 @@ public class AdminSessionService {
         // the audit number is the first write (the order of the locks above); the row counts what was revoked
         return audit.recordFirst(actor, OwnerAction.SESSION_REVOKED_ALL, "all",
                 () -> repository.revokeAllLive(clock.instant(), actor.value(), "REVOKED_ALL"), count -> "revoked=" + count);
+    }
+
+    /**
+     * Revokes, as {@code SIGN_IN_CHANGED}, every live session family that the configured sign-in ({@code configured}) does
+     * not admit: one of another sign-in method, or bound to a credential that is no longer the configured one. The admin web
+     * calls it when it starts, so a family that can never be restored again is not listed as active until somebody tries to
+     * restore it. All of it is one transaction with one row of the owner's audit trail ({@code SIGN_IN_CHANGED}, actor
+     * {@code system}, detail {@code revoked=<n>}), whose number is taken before any family row is locked (the order of the
+     * locks above). When no live family needs it, nothing is written: a second start with the same settings revokes nothing
+     * and writes no row. A family that has ended (by its expiry or by the policy) is left as it is.
+     *
+     * @return how many families it revoked
+     */
+    public int revokeFamiliesOfOtherSignIns(SignInBinding configured) {
+        Objects.requireNonNull(configured, "configured");
+        Instant now = clock.instant();
+        if (notAdmitted(configured, now).isEmpty()) {
+            return 0;
+        }
+        return audit.recordFirst(SERVER, OwnerAction.SIGN_IN_CHANGED, "admin-session", () -> {
+            int revoked = 0;
+            for (FamilyRow family : notAdmitted(configured, now)) {
+                if (repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED)) {
+                    revoked++;
+                }
+            }
+            return revoked;
+        }, count -> "revoked=" + count);
+    }
+
+    /** The live families (not revoked, before their effective expiry) that {@code configured} does not admit. */
+    private List<FamilyRow> notAdmitted(SignInBinding configured, Instant now) {
+        PolicyRow policy = repository.readPolicy();
+        return repository.findLiveFamilies(now).stream()
+                .filter(family -> now.isBefore(effectiveExpiresAt(family, policy)))
+                .filter(family -> !configured.admits(family.signInMethod(), family.credentialBinding()))
+                .toList();
     }
 
     @Transactional(readOnly = true)

@@ -43,5 +43,10 @@ public enum OwnerAction {
     OAUTH_CLIENT_ADDED,
     OAUTH_CLIENT_REVOKED,
     OAUTH_GRANT_ISSUED,
-    OAUTH_GRANT_REVOKED
+    OAUTH_GRANT_REVOKED,
+    /**
+     * The server revoked admin session families whose sign-in or credential is no longer the configured one (when it starts,
+     * or when such a family is restored); the actor is {@code system}.
+     */
+    SIGN_IN_CHANGED
 }
