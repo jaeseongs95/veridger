@@ -28,7 +28,7 @@ public record OAuthUiProperties(
     public static final String PREFIX = "ledger.admin.oauth";
 
     /** The name of the switch below {@link #PREFIX}, for the conditions of the beans that make up the OAuth surface. */
-    public static final String ENABLED = "enabled";
+    public static final String ENABLED_PROPERTY = "enabled";
 
     @AssertTrue(message = "ledger.admin.oauth.mcp-resource-url must be an https URL (plain http for a loopback host only)"
             + " without query, fragment, or user information")

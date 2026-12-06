@@ -22,7 +22,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * It exists only when {@code ledger.admin.oauth.enabled} is {@code true}.
  */
 @Controller
-@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED)
+@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED_PROPERTY)
 public class OAuthClientsController {
 
     private static final Map<String, String> CLIENT_INPUTS = Map.of(

@@ -40,7 +40,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@code 404} and the security chain opens none of them.
  */
 @Controller
-@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED)
+@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED_PROPERTY)
 public class OAuthAuthorizeController {
 
     /** Form payload bound on {@code POST /oauth/authorize/consent}. */
