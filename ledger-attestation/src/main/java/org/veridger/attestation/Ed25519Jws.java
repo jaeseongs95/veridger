@@ -40,11 +40,16 @@ public final class Ed25519Jws {
     private Ed25519Jws() {
     }
 
-    /** Resolves a verifying {@link PublicKey} from the unverified header bytes (for example by {@code kid}). */
+    /**
+     * Resolves a verifying {@link PublicKey} from the unverified header bytes (for example by {@code kid}). This class
+     * holds no JSON parser, so the lookup is where the caller applies its header policy: it returns {@code null} for a
+     * header it does not accept, such as one with a {@code crit} member it does not understand (RFC 7515 section
+     * 4.1.11) or one that names its own key ({@code jku}, {@code jwk}); a key is never taken from the token.
+     */
     @FunctionalInterface
     public interface KeyLookup {
 
-        /** Returns the public key to verify against, or {@code null} when unknown or retired. */
+        /** Returns the public key to verify against, or {@code null} when unknown, retired or the header is refused. */
         PublicKey resolve(byte[] headerBytes);
     }
 

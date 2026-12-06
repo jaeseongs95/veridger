@@ -5,8 +5,10 @@ package org.veridger.application.oauth;
 import java.security.PublicKey;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthKeyStore.SigningMaterial;
@@ -32,6 +34,7 @@ public class OAuthAccessTokenCodec {
     private static final String ALG_EDDSA = "EdDSA";
     private static final String TYP_ACCESS_JWT = "at+jwt";
     private static final long MAX_IAT_FUTURE_SKEW_SECONDS = 60L;
+    private static final Set<String> HEADER_MEMBERS = Set.of("alg", "typ", "kid");
 
     public record JwtHeader(String alg, String typ, String kid) {
     }
@@ -89,14 +92,8 @@ public class OAuthAccessTokenCodec {
         Ed25519Jws.Verified verified;
         try {
             verified = Ed25519Jws.verify(rawToken, headerBytes -> {
-                JwtHeader header;
-                try {
-                    header = json.readValue(headerBytes, JwtHeader.class);
-                } catch (JacksonException malformedHeader) {
-                    return null;
-                }
-                if (header == null || !ALG_EDDSA.equals(header.alg()) || !TYP_ACCESS_JWT.equals(header.typ())
-                        || header.kid() == null || header.kid().isBlank() || header.kid().length() > 32) {
+                JwtHeader header = acceptedHeader(headerBytes);
+                if (header == null) {
                     return null;
                 }
                 Optional<OAuthSigningKey> keyRow = signingKeys.findByKeyId(header.kid())
@@ -139,5 +136,30 @@ public class OAuthAccessTokenCodec {
             return Optional.empty();
         }
         return Optional.of(claims);
+    }
+
+    /**
+     * The JOSE header of an access token, or {@code null} when it is not exactly the header that {@link #mint} writes:
+     * a JSON object with the string members {@code alg} ({@code EdDSA}), {@code typ} ({@code at+jwt}) and {@code kid}
+     * (1..32 characters) and no other member. RFC 7515 section 4.1.11 requires a recipient to refuse a {@code crit}
+     * member it does not understand; the server understands no extension, and it never takes a key from the token
+     * ({@code jku}, {@code jwk}, {@code x5u}, {@code x5c}), so every member it did not write is refused.
+     */
+    private JwtHeader acceptedHeader(byte[] headerBytes) {
+        Map<?, ?> members;
+        try {
+            members = json.readValue(headerBytes, Map.class);
+        } catch (JacksonException malformedHeader) {
+            return null;
+        }
+        if (members == null || members.size() != HEADER_MEMBERS.size() || !HEADER_MEMBERS.containsAll(members.keySet())
+                || !(members.get("alg") instanceof String alg) || !(members.get("typ") instanceof String typ)
+                || !(members.get("kid") instanceof String kid)) {
+            return null;
+        }
+        if (!ALG_EDDSA.equals(alg) || !TYP_ACCESS_JWT.equals(typ) || kid.isBlank() || kid.length() > 32) {
+            return null;
+        }
+        return new JwtHeader(alg, typ, kid);
     }
 }
