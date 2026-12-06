@@ -73,6 +73,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          # Only trusted pushes save the Gradle dependency cache: runs on main, whose entries every run can restore, and
+          # pushes of release branches, whose entries the later runs of that branch restore. Pull requests only read it.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) }}
 
       - name: Provision test PostgreSQL roles and database
         env:
@@ -139,6 +143,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          # Only trusted pushes save the Gradle dependency cache: runs on main, whose entries every run can restore, and
+          # pushes of release branches, whose entries the later runs of that branch restore. Pull requests only read it.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) }}
 
       - name: Disable Windows Defender real-time scanning for CI runner
         shell: pwsh

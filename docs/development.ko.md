@@ -87,6 +87,11 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 `sonar.token-file`이 가리키는 파일을 `--token-file`로 주면 그 파일에서 읽으며, 출력하지 않습니다. Gradle 속성과
 마찬가지로 파일의 첫 줄에서 토큰을 읽습니다.
 
+워크플로의 Gradle 의존성 캐시는 신뢰하는 푸시만 저장합니다. 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 실행과,
+그 브랜치의 이후 실행이 복원하는 `release/**` 브랜치의 푸시입니다. 풀 리퀘스트 실행은 읽기만 합니다. 릴리스를 병합하면
+`.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 캐시가 최신 릴리스의 의존성을
+담습니다.
+
 1. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
    스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
