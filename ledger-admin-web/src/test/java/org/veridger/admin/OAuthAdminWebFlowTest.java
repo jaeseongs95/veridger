@@ -25,6 +25,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -45,6 +46,7 @@ import org.veridger.domain.value.Sha256;
  * redemption, and the {@code /oauth} management console.
  */
 @AdminTest
+@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -388,6 +390,25 @@ class OAuthAdminWebFlowTest {
         assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-2");
         assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
+    }
+
+    @Test
+    @DisplayName("OAW-04: with ledger.admin.oauth.enabled=true the menu of the console has the OAuth entry and the anonymous "
+            + "entry route is open (the routes themselves: OAUTH-WEB-01 .. 04)")
+    void oaw04_switchOnShowsMenuAndOpensEntry() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String html = owner.perform(owner.get("/projects")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/oauth\"");
+        owner.perform(owner.get("/oauth")).andExpect(status().isOk());
+
+        // the anonymous permission is the exact GET entry only: an unknown client is the 404 of the entry page, not /login
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/oauth/authorize").param("client_id", "oc_missing"))
+                .andExpect(status().isNotFound());
+        anonymous.perform(anonymous.get("/oauth"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
     private String registerPublicClient(String name, String redirectUri) {

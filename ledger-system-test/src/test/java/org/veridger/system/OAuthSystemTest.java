@@ -141,6 +141,7 @@ class OAuthSystemTest {
         adminArgs.add("--server.port=" + adminPort);
         adminArgs.add("--server.servlet.session.cookie.secure=false");
         adminArgs.add("--ledger.admin.sign-in=token");
+        adminArgs.add("--ledger.admin.oauth.enabled=true");
         adminArgs.add("--ledger.admin.oauth.mcp-resource-url=" + mcpPublicUrl);
         adminArgs.add("--ledger.jdbc.pool-size=2");
         adminArgs.addAll(instance.attachmentArguments());

@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,8 +19,10 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Administration console page ({@code /oauth}) for managing registered OAuth 2.1 clients and active token families.
+ * It exists only when {@code ledger.admin.oauth.enabled} is {@code true}.
  */
 @Controller
+@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED)
 public class OAuthClientsController {
 
     private static final Map<String, String> CLIENT_INPUTS = Map.of(

@@ -11,13 +11,24 @@ import org.veridger.application.oauth.OAuthUriPolicy;
 /**
  * Settings for the Admin Web OAuth 2.1 consent and management screens ({@code ledger.admin.oauth.*}).
  *
+ * @param enabled        whether the admin web serves the OAuth surface at all: the public authorization entry
+ *                       ({@code /oauth/authorize}), the consent and completion flow, the {@code /oauth} console and its menu
+ *                       entry. Off by default: an installation that does not use OAuth has none of these routes (they answer
+ *                       {@code 404} to the owner, and nothing about them is open to an anonymous browser).
  * @param mcpResourceUrl canonical public URL of the MCP resource endpoint (RFC 8707 {@code resource} target, e.g.
  *                       {@code http://127.0.0.1:8765/mcp} or {@code https://mcp.example.com/mcp})
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.admin.oauth")
 public record OAuthUiProperties(
+        @DefaultValue("false") boolean enabled,
         @DefaultValue("http://127.0.0.1:8765/mcp") String mcpResourceUrl) {
+
+    /** The prefix of these settings (the annotation above names it as a literal, which the documentation check reads). */
+    public static final String PREFIX = "ledger.admin.oauth";
+
+    /** The name of the switch below {@link #PREFIX}, for the conditions of the beans that make up the OAuth surface. */
+    public static final String ENABLED = "enabled";
 
     @AssertTrue(message = "ledger.admin.oauth.mcp-resource-url must be an http or https URL without query, fragment, or user information")
     public boolean isMcpResourceUrlUsable() {
