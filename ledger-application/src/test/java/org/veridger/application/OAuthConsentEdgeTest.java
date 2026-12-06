@@ -81,8 +81,9 @@ class OAuthConsentEdgeTest {
                 "not a uri"))).isEqualTo(ValidationReason.REQUIRED);
 
         assertThat(s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER)).isZero();
-        assertThat(s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER))
-                .as("a second revocation changes nothing").isZero();
+        // a client revoked already is no live client: the second revocation is refused and changes nothing
+        Expect.failure(() -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
+                LookupCode.NOT_FOUND);
         Expect.failure(() -> consent.validateAuthorizeRequest(query(clientId, "code", null, challenge, null, null)),
                 LookupCode.NOT_FOUND);
     }

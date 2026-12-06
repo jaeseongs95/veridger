@@ -56,7 +56,7 @@ class OAuthKeyFilesTest {
     }
 
     @Test
-    @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as a missing key")
+    @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable signing key")
     void brokenKeyFilesAreRefused(@TempDir Path root) throws Exception {
         Path source = root.resolve("source");
         LoadedKey good = new OAuthKeyStore().prepareOnDisk(source).getFirst();
@@ -71,7 +71,7 @@ class OAuthKeyFilesTest {
 
         for (Path directory : List.of(onlyPublic, renamed, unreadable)) {
             assertThat(refusal(() -> new OAuthKeyStore().prepareOnDisk(directory)).code())
-                    .as(directory.getFileName().toString()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
+                    .as(directory.getFileName().toString()).isEqualTo(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE);
         }
     }
 
@@ -80,7 +80,7 @@ class OAuthKeyFilesTest {
     void keyPathThatIsAFile(@TempDir Path root) throws Exception {
         Path file = Files.writeString(root.resolve("keys"), "not a directory");
         assertThat(refusal(() -> new OAuthKeyStore().prepareOnDisk(file)).code()).isIn(
-                InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR);
     }
 
     @Test
@@ -88,9 +88,9 @@ class OAuthKeyFilesTest {
     void keyChoiceAndPublication() {
         OAuthKeyStore store = new OAuthKeyStore();
         assertThat(refusal(store::requireActiveSigningMaterial).code())
-                .isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
+                .isEqualTo(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE);
         assertThat(refusal(() -> store.selectActiveKey("unknown")).code())
-                .isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
+                .isEqualTo(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE);
         LoadedKey memory = store.installInMemory(Ed25519Jws.generateKeyPair());
         assertThat(store.requireActiveSigningMaterial().keyId()).isEqualTo(memory.keyId());
         store.selectActiveKey(memory.keyId());
