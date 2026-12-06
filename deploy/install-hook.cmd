@@ -436,13 +436,17 @@ try {
   }
 
   $gitBash = $null
+  # the configurations written so far: the message of a failed start names them
+  $configured = @()
   if ($hosts -contains 'claude') { $gitBash = Find-GitBash }
   if ($hosts -contains 'codex') {
     Update-PreToolUse (Join-Path $env:USERPROFILE '.codex\hooks.json') 'codex' (New-PowerShellHookCommand 'codex')
+    $configured += ('codex: ' + (Join-Path $env:USERPROFILE '.codex\hooks.json'))
   }
   if ($hosts -contains 'claude') {
     $claudeCommand = if ($gitBash) { (ConvertTo-BashWord $javaFwd) + ' ' + $jvm + ' -jar ' + (ConvertTo-BashWord $jarFwd) + ' claude' } else { New-PowerShellHookCommand 'claude' }
     Update-PreToolUse (Join-Path $env:USERPROFILE '.claude\settings.json') 'claude' $claudeCommand
+    $configured += ('claude: ' + (Join-Path $env:USERPROFILE '.claude\settings.json'))
   }
   if (($hosts -contains 'antigravity') -or ($hosts -contains 'gemini')) {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
@@ -462,13 +466,25 @@ try {
     })
     [System.IO.File]::WriteAllText($agyFile, (($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine), $utf8NoBom)
     Write-Host ('Updated antigravity hook config: ' + $agyFile)
+    $configured += ('antigravity: ' + $agyFile)
   }
 
   # The resident program is a server: start it here and wait until it is ready, so that the first call of a host finds it running.
   # It keeps running until 'java -jar ledger-client-hook.jar stop', a client of another build, or the end of its process (a
-  # restart of the PC: the first call after that starts it again). A start that fails stops the installation.
+  # restart of the PC: the first call after that starts it again). A start that fails stops the installation; the hook jars and
+  # the configurations of the hosts are in place by then, so the message says what was done, what was not, and what to run.
   & $java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar $jarPath start
-  if ($LASTEXITCODE -ne 0) { throw ('The resident hook program could not be started (exit code ' + $LASTEXITCODE + '; see the message above, and resident.log in the state folder under .veridger\resident of your user folder).') }
+  if ($LASTEXITCODE -ne 0) {
+    $lines = @(('The resident hook program could not be started (exit code ' + $LASTEXITCODE + '; the message of the hook is above).'),
+      ('Done before the failure: the hook jars were installed in ' + $dest + ', and the hook was written into the configuration of these hosts:'))
+    $lines += @($configured | ForEach-Object { '  ' + $_ })
+    $lines += @('Not done: the Scheduled Task that starts the program at logon, the ledger-cli command and the smoke test.',
+      'The program may still be starting; its log is resident.log in its state folder under .veridger\resident of your user folder.',
+      'Run this installer again with the same options: it does the remaining steps.')
+    # written as lines of their own: the console breaks the text of an error at its width, inside the paths
+    foreach ($line in $lines) { Write-Host ('install-hook.cmd: ' + $line) }
+    throw 'The resident hook program could not be started: the lines above say what was done and what to run.'
+  }
 
   # The resident program does not survive a restart of the PC. A Scheduled Task of the current user starts it at every logon:
   # the least privilege of the user, no window, no time limit, one instance. The task runs 'start', which returns when

@@ -233,6 +233,35 @@ class InstallHookShTest {
     }
 
     @Test
+    @DisplayName("RHS-04 a start that fails stops install-hook.sh with a message that names what was done (the folder of the jars, the configuration file of each host), what was not (the start at login, the ledger-cli command, the smoke test) and what to run (this installer again with the same options); no step after the start runs")
+    void rhs04_aFailedStartSaysWhatWasDoneAndWhatToRun(@TempDir Path tmp) throws Exception {
+        requirePosix(tmp);
+        Path base = Files.createDirectories(tmp.resolve("base"));
+        Map<String, String> env = environment(tmp, base, "Linux");
+        env.put("FAKE_HOOK_START_EXIT", "2");
+
+        Run run = install(tmp, env, javaBin(), "--hosts=codex,claude,antigravity");
+
+        assertThat(run.exit()).as(run.output()).isNotZero();
+        Path home = base.resolve("home");
+        assertThat(run.output()).contains(
+                "ledger: the hook program is not available: the resident hook program did not get ready in time",
+                "install-hook.sh: the resident hook program could not be started (exit code 2; the message of the hook is above).",
+                "install-hook.sh: done before the failure: the hook jars were installed in " + base.resolve("data/veridger-hook/4.1.0")
+                        + ", and the hook was written into the configuration of these hosts:",
+                "  codex: " + home.resolve(".codex/hooks.json"),
+                "  claude: " + home.resolve(".claude/settings.json"),
+                "  antigravity: " + home.resolve(".gemini/config/hooks.json"),
+                "install-hook.sh: not done: the start at login, the ledger-cli command and the smoke test.",
+                "its log is resident.log in its state folder under ~/.veridger/resident.",
+                "install-hook.sh: run this installer again with the same options: it does the remaining steps.");
+        assertThat(home.resolve(".codex/hooks.json")).as("the configuration was written before the start").exists();
+        assertThat(tmp.resolve("systemctl.log")).as("nothing was registered with systemd").doesNotExist();
+        assertThat(Files.readAllLines(tmp.resolve("hook-calls.log"))).as("the smoke test did not run").contains("start")
+                .doesNotContain("codex", "claude", "antigravity");
+    }
+
+    @Test
     @DisplayName("D0124-05 (I-0124) on macOS the installer writes a launchd agent (RunAtLoad, AbandonProcessGroup, the arguments of the start) and bootstraps it into the gui domain of the user after removing an older one")
     void d0124_05_macAgent(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);

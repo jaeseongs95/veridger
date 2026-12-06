@@ -60,7 +60,7 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   returns (exit code 0, no output) when the program is ready; it does nothing when a program of this build runs, replaces one of
   another build and starts one when none runs. It waits for the start up to 60 seconds: no host runs it, so the 10 seconds of a
   hook do not bind it, and a cold start on a loaded PC can take longer than a host call may wait. `install-hook.sh` and `install-hook.cmd` run it at the end of an installation and of
-  an update (a failed start stops the installer), so the program is up before the first call of a host. After a restart of the PC
+  an update (a failed start stops the installer, which then names what it did, what it did not and that it is to be run again with the same options), so the program is up before the first call of a host. After a restart of the PC
   the registration of the installer starts it again at the next login (see above). A call to the running program takes about a
   tenth of a second.
 - On Linux and macOS the program is started in a session of its own (`setsid`; where the host has no such command, the `setsid`
