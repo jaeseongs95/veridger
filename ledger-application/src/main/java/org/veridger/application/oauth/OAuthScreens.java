@@ -168,7 +168,7 @@ public class OAuthScreens {
 
         List<ProjectGrantSelection> selections = parseProjectScopeSelections(submission.projectScopes());
         ApprovalHandoff handoff = consentService.approve(
-                new ApproveCommand(submission.query(), submission.author(), selections, submission.note(), null),
+                new ApproveCommand(submission.query(), submission.author(), selections, submission.note()),
                 actor);
         String queryPart = "handoff=" + encode(handoff.rawHandoff());
         return (pageMode ? "/oauth/authorize/ready?" : "/oauth/complete?") + queryPart;

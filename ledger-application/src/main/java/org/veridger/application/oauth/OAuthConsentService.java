@@ -66,7 +66,11 @@ import org.veridger.domain.value.Tokens;
 public class OAuthConsentService {
 
     public static final Duration HANDOFF_TTL = Duration.ofSeconds(60);
-    public static final Duration DEFAULT_AUTH_CODE_TTL = Duration.ofSeconds(120);
+    /**
+     * The lifetime of an authorization code, fixed at 120 seconds and not configurable: long enough for a client to
+     * redeem the code right after the redirect, well under the 10 minutes RFC 6749 section 4.1.2 allows.
+     */
+    public static final Duration AUTH_CODE_TTL = Duration.ofSeconds(120);
 
     private static final int MAX_STATE_LENGTH = 1000;
     private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43,128}");
@@ -89,7 +93,7 @@ public class OAuthConsentService {
 
     /** Owner approval command submitted from {@code POST /oauth/authorize/consent}. */
     public record ApproveCommand(AuthorizeQuery query, String requestedAuthor, List<ProjectGrantSelection> grants,
-            String grantNote, Duration authCodeTtl) {
+            String grantNote) {
     }
 
     /** Result of consent approval containing the one-time raw handoff token for {@code GET /oauth/complete}. */
@@ -159,7 +163,6 @@ public class OAuthConsentService {
         ValidatedAuthorizeRequest checked = checkAuthorize(command.query());
         AuthorId author = resolveAuthor(command.requestedAuthor());
         Map<ProjectId, List<Scope>> plannedGrants = planGrants(command.grants());
-        Duration codeTtl = command.authCodeTtl() == null ? DEFAULT_AUTH_CODE_TTL : command.authCodeTtl();
         Instant now = clock.instant();
 
         // 1. Pin every target project in canonical LockOrder.PROJECT order
@@ -206,7 +209,7 @@ public class OAuthConsentService {
                 now,
                 now.plus(HANDOFF_TTL),
                 null,
-                now.plus(codeTtl),
+                now.plus(AUTH_CODE_TTL),
                 null,
                 null);
         authCodes.insertHandoff(handoffRow);

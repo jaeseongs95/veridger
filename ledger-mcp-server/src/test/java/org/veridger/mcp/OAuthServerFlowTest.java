@@ -190,8 +190,7 @@ class OAuthServerFlowTest {
                 oauthAuthor1,
                 List.of(new ProjectGrantSelection(scenario.projectId(),
                         List.of("issue", "spec", "task", "deliverable"))),
-                "Author 1 OAuth grant",
-                Duration.ofMinutes(2)), OWNER);
+                "Author 1 OAuth grant"), OWNER);
         String code1 = extractCode(consent.completeHandoff(handoff1.rawHandoff(), OWNER).locationUri());
 
         Map<String, String> tokenForm1 = new LinkedHashMap<>();
@@ -212,8 +211,7 @@ class OAuthServerFlowTest {
                         EXPECTED_RESOURCE, "mcp:tools offline_access", EXPECTED_RESOURCE),
                 oauthReviewer2,
                 List.of(new ProjectGrantSelection(scenario.projectId(), List.of("verify"))),
-                "Reviewer 2 OAuth grant",
-                Duration.ofMinutes(2)), OWNER);
+                "Reviewer 2 OAuth grant"), OWNER);
         String code2 = extractCode(consent.completeHandoff(handoff2.rawHandoff(), OWNER).locationUri());
         HttpResponse<String> tokenResp2 = postForm("/oauth/token", Map.of(
                 "grant_type", "authorization_code",
