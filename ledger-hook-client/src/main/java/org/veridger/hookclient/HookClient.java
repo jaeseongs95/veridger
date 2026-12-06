@@ -19,6 +19,15 @@ public final class HookClient {
     /** How long a call waits for its answer: below the 10 seconds the hosts allow a hook. */
     static final int ANSWER_TIMEOUT_MILLIS = 9_000;
 
+    /**
+     * How long the word {@code start} waits for a program to be started. No host runs it: the installers and the login services
+     * do (the Scheduled Task, the systemd user service, the launchd agent), so the 10 seconds of a hook do not bind it, and a
+     * cold start on a loaded PC can take longer than {@link #START_DEADLINE_MILLIS}. It stays well below the 120 seconds that
+     * the systemd user service of the installer allows its start ({@code TimeoutStartSec}), so that the service reports the
+     * failure of {@code start} itself and is never stopped by systemd for being slow.
+     */
+    static final long START_COMMAND_DEADLINE_MILLIS = 60_000;
+
     private final ResidentJar jar;
     private final ResidentFinder finder;
     private final ResidentClient client;
@@ -71,11 +80,15 @@ public final class HookClient {
     /**
      * Makes sure the resident program of this build runs for this key folder and waits until it is ready: nothing to do when it
      * runs already (the same build), the replacement flow of {@link ResidentLauncher} when one of another build runs, a start when
-     * there is none. The installation and the update call it, so that the program is up before the first hook call; a call that
-     * finds no program starts one itself, as the recovery after a restart of the PC.
+     * there is none. The installation, the update and the login services call it, so that the program is up before the first hook
+     * call; a call that finds no program starts one itself, as the recovery after a restart of the PC. It waits for the start up to
+     * {@link #START_COMMAND_DEADLINE_MILLIS}, not the deadline of a host call: a host call that comes meanwhile does not wait
+     * for it longer than its own deadline ({@link ResidentLauncher}: it does not take the startup lock that this start holds).
      */
     public void start() throws ResidentException, IOException {
-        running();
+        if (!(finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable)) {
+            launcher.ensureRunning(START_COMMAND_DEADLINE_MILLIS);
+        }
     }
 
     /** Ends the resident program of this key folder if there is one, whatever its build. */
