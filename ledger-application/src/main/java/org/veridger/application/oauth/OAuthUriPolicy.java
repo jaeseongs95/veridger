@@ -25,6 +25,7 @@ public final class OAuthUriPolicy {
     public static final List<String> SUPPORTED_SCOPES = List.of(SCOPE_MCP_TOOLS, SCOPE_OFFLINE_ACCESS);
     private static final Set<String> ALLOWED_SCOPE_SET = Set.copyOf(SUPPORTED_SCOPES);
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
+    private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
     private static final Pattern IPV4_OCTET = Pattern.compile("[0-9]{1,3}");
 
     private OAuthUriPolicy() {
@@ -118,6 +119,43 @@ public final class OAuthUriPolicy {
             return Optional.of(trimmed);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether a redirect URI of an authorization request matches a registered one: the same string, or, for a loopback
+     * IP literal ({@code http://127.0.0.1} or {@code http://[::1]}), the same URI with any port (RFC 8252 section 7.3).
+     * The scheme, the host, the path and the query still match exactly; {@code localhost} is not an IP literal and
+     * matches exactly only.
+     */
+    public static boolean redirectUriMatches(String registered, String requested) {
+        if (registered == null || requested == null) {
+            return false;
+        }
+        if (Objects.equals(registered, requested)) {
+            return true;
+        }
+        Optional<URI> registeredLoopback = loopbackIpRedirect(registered);
+        Optional<URI> requestedLoopback = loopbackIpRedirect(requested);
+        if (registeredLoopback.isEmpty() || requestedLoopback.isEmpty()) {
+            return false;
+        }
+        URI left = registeredLoopback.orElseThrow();
+        URI right = requestedLoopback.orElseThrow();
+        return left.getHost().equalsIgnoreCase(right.getHost())
+                && Objects.equals(left.getRawPath(), right.getRawPath())
+                && Objects.equals(left.getRawQuery(), right.getRawQuery());
+    }
+
+    private static Optional<URI> loopbackIpRedirect(String raw) {
+        if (validateRedirectUri(raw).isEmpty()) {
+            return Optional.empty();
+        }
+        URI parsed = URI.create(raw);
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if (!"http".equalsIgnoreCase(parsed.getScheme()) || !LOOPBACK_IP_LITERALS.contains(host)) {
+            return Optional.empty();
+        }
+        return Optional.of(parsed);
     }
 
     /** Validates and deduplicates a non-empty list of redirect URIs for owner/CLI administration. */

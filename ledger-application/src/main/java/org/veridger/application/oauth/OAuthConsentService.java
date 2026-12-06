@@ -254,11 +254,9 @@ public class OAuthConsentService {
         OAuthClient client = requireLiveRegisteredClient(query == null ? null : query.clientId(),
                 query == null ? null : query.redirectUri());
         String state = query.state() == null || query.state().isBlank() ? null : checkedState(query.state());
-        String target = client.redirectUris().stream()
-                .filter(u -> Objects.equals(u, query.redirectUri()))
-                .findFirst()
-                .orElseThrow();
-        return new CompletedRedirect(appendParams(target, "error", "access_denied", state));
+        // requireLiveRegisteredClient matched the requested URI against a registered one (a loopback IP literal may
+        // differ in its port only), so the answer goes to the URI of the request as RFC 6749 section 4.1.2.1 requires
+        return new CompletedRedirect(appendParams(query.redirectUri(), "error", "access_denied", state));
     }
 
     private ValidatedAuthorizeRequest checkAuthorize(AuthorizeQuery query) {
@@ -313,7 +311,7 @@ public class OAuthConsentService {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", client.clientId()));
         }
         if (redirectUri == null || redirectUri.isBlank()
-                || client.redirectUris().stream().noneMatch(u -> Objects.equals(u, redirectUri))) {
+                || client.redirectUris().stream().noneMatch(u -> OAuthUriPolicy.redirectUriMatches(u, redirectUri))) {
             throw ValidationException.invalid("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_INVALID);
         }
         return client;
