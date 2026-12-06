@@ -62,7 +62,9 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   hook do not bind it, and a cold start on a loaded PC can take longer than a host call may wait. `install-hook.sh` and `install-hook.cmd` run it at the end of an installation and of
   an update (a failed start stops the installer, which then names what it did, what it did not and that it is to be run again with the same options), so the program is up before the first call of a host. After a restart of the PC
   the registration of the installer starts it again at the next login (see above). A call to the running program takes about a
-  tenth of a second.
+  tenth of a second. A host call has 9 seconds in all, below the 10 seconds that the hosts allow a hook: the wait for a start (at
+  most 8 of them), the wait for the answer and the waits of a retry share that time, so the client says what failed before the
+  host ends it without a word.
 - On Linux and macOS the program is started in a session of its own (`setsid`; where the host has no such command, the `setsid`
   of Perl; where it has neither, with SIGHUP ignored), so that closing the terminal in which an installer or a hook ran does not
   take it along. Windows starts it without a window and its own console.

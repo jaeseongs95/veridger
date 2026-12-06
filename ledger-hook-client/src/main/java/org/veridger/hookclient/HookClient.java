@@ -10,13 +10,24 @@ import java.io.IOException;
  * is not blind: it happens only when the program did not take the call (it was ending, or another program replaced it between
  * the look at the address file and the request), and then the address file is looked at again, a program is started if needed,
  * and the call is made once more. A failure after the program took the call is never asked again.
+ *
+ * <p>A host call has one budget of time for all of that ({@link #CALL_BUDGET_MILLIS}): the wait for a start, the wait for the
+ * answer and the waits of the retry are each cut to what is left of it, so the whole call ends before the 10 seconds that the
+ * hosts allow a hook, with a message that says what failed, instead of being ended by the host without a word.
  */
 public final class HookClient {
 
-    /** How long a call waits for a program to be started: below the 10 seconds the hosts allow a hook. */
+    /**
+     * The time of the whole of one host call, from the start of the command to its end: the wait for a start, the wait for the
+     * answer and the waits of the retry together. It is below the 10 seconds that the hosts allow a hook by the time that the
+     * JVM of the client needs before its first line runs and after its last one.
+     */
+    static final long CALL_BUDGET_MILLIS = 9_000;
+
+    /** How long a host call waits for a program to be started, at most (and never longer than what is left of its budget). */
     static final long START_DEADLINE_MILLIS = 8_000;
 
-    /** How long a call waits for its answer: below the 10 seconds the hosts allow a hook. */
+    /** How long a call waits for its answer, at most (and never longer than what is left of its budget). */
     static final int ANSWER_TIMEOUT_MILLIS = 9_000;
 
     /**
@@ -33,14 +44,21 @@ public final class HookClient {
     private final ResidentClient client;
     private final ResidentLauncher launcher;
     private final ResidentProcess processes;
+    private final long callBudgetMillis;
 
     HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
             ResidentProcess processes) {
+        this(jar, finder, client, launcher, processes, CALL_BUDGET_MILLIS);
+    }
+
+    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
+            ResidentProcess processes, long callBudgetMillis) {
         this.jar = jar;
         this.finder = finder;
         this.client = client;
         this.launcher = launcher;
         this.processes = processes;
+        this.callBudgetMillis = callBudgetMillis;
     }
 
     /**
@@ -60,20 +78,34 @@ public final class HookClient {
         return new HookClient(jar, finder, client, launcher, processes);
     }
 
-    /** The answer of the resident program to this call. */
+    /** The answer of the resident program to this call, within a budget that begins now. */
     public HookAnswer call(HookCall call) throws ResidentException, IOException {
-        ResidentAddress address = running();
+        return call(call, Deadline.after(callBudgetMillis));
+    }
+
+    /** The answer of the resident program to this call, within a budget that began at {@code beganNanos} ({@link System#nanoTime}). */
+    HookAnswer call(HookCall call, long beganNanos) throws ResidentException, IOException {
+        return call(call, Deadline.from(beganNanos, callBudgetMillis));
+    }
+
+    /** The answer of the resident program to this call, within the budget given. */
+    HookAnswer call(HookCall call, Deadline budget) throws ResidentException, IOException {
+        ResidentAddress address = running(budget);
         try {
-            return client.call(address, call);
+            return client.call(address, call, budget);
         } catch (ResidentUnreachableException notTaken) {
-            launcher.awaitGone(address);
+            launcher.awaitGone(address, budget);
             if (processes.isLive(address)) {
+                if (budget.passed()) {
+                    // the program may still be ending: nothing is ended for want of time
+                    throw outOfTime();
+                }
                 // alive, yet it took no call for the whole wait: it is not ending, it is broken (a program that ends leaves
                 // within seconds), so it is replaced
                 processes.destroy(address);
-                launcher.awaitGone(address);
+                launcher.awaitGone(address, budget);
             }
-            return client.call(launcher.ensureRunning(START_DEADLINE_MILLIS), call);
+            return client.call(launcher.ensureRunning(startWait(budget)), call, budget);
         }
     }
 
@@ -103,10 +135,24 @@ public final class HookClient {
         }
     }
 
-    private ResidentAddress running() throws ResidentException, IOException {
+    private ResidentAddress running(Deadline budget) throws ResidentException, IOException {
         if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
             return usable.address();
         }
-        return launcher.ensureRunning(START_DEADLINE_MILLIS);
+        return launcher.ensureRunning(startWait(budget));
+    }
+
+    /** How long a start may be waited for now: the start deadline of a host call, cut to what is left of the budget. */
+    private long startWait(Deadline budget) throws ResidentException {
+        long wait = budget.remainingMillis(START_DEADLINE_MILLIS);
+        if (wait <= 0) {
+            throw outOfTime();
+        }
+        return wait;
+    }
+
+    private ResidentException outOfTime() {
+        return new ResidentException("the hook call ran out of its time (" + callBudgetMillis / 1_000 + " s, below the 10 s "
+                + "that the hosts allow a hook); " + ResidentLauncher.retryHint(launcher.logFile()));
     }
 }

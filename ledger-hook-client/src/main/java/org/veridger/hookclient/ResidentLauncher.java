@@ -74,7 +74,7 @@ public final class ResidentLauncher {
      * @param deadlineMillis how long to wait for the start, from now
      */
     public ResidentAddress ensureRunning(long deadlineMillis) throws ResidentException {
-        long end = System.nanoTime() + deadlineMillis * 1_000_000L;
+        Deadline end = Deadline.after(deadlineMillis);
         try {
             OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
             files.createDirectories(state.directory());
@@ -91,7 +91,7 @@ public final class ResidentLauncher {
                             lock.release();
                         }
                     }
-                    if (System.nanoTime() >= end) {
+                    if (end.passed()) {
                         throw new ResidentException("the resident hook program is being started by another call and was not "
                                 + "ready in time; it goes on starting: " + retryHint(state.logFile()));
                     }
@@ -105,34 +105,44 @@ public final class ResidentLauncher {
 
     /** Waits until the program of this address is gone (it was refused because it is ending); gives up after five seconds. */
     public void awaitGone(ResidentAddress address) throws ResidentException {
-        long end = System.nanoTime() + goneWaitMillis * 1_000_000L;
-        while (processes.isLive(address) && System.nanoTime() < end) {
+        awaitGone(address, Deadline.none());
+    }
+
+    /** {@link #awaitGone(ResidentAddress)}, giving up sooner when the limit (the budget of a host call) ends first. */
+    void awaitGone(ResidentAddress address, Deadline limit) throws ResidentException {
+        long end = System.nanoTime() + limit.remainingMillis(goneWaitMillis) * 1_000_000L;
+        while (processes.isLive(address) && System.nanoTime() - end < 0) {
             pause();
         }
     }
 
+    /** The log file of the program of this key folder, which the messages of a failed start name. */
+    Path logFile() {
+        return state.logFile();
+    }
+
     /**
-     * What the user can do when a start ran out of time: nothing kills the program for being slow, so the call can be tried
-     * again in a few seconds, and the log of the program says what it did.
+     * What the user can do when a start or a call ran out of time: nothing kills the program for being slow, so the call can be
+     * tried again in a few seconds, and the log of the program says what it did.
      */
     static String retryHint(Path logFile) {
         return "try the call again in a few seconds (the log of the resident hook program is " + logFile + ")";
     }
 
-    private ResidentAddress startUnderLock(OwnerOnlyFiles files, long end) throws IOException, ResidentException {
+    private ResidentAddress startUnderLock(OwnerOnlyFiles files, Deadline end) throws IOException, ResidentException {
         ResidentFinder.Lookup found = finder.find(jar.build());
         if (found instanceof ResidentFinder.Lookup.Usable usable) {
             return usable.address();
         }
         if (found instanceof ResidentFinder.Lookup.OtherBuild other) {
-            retire(other.address());
+            retire(other.address(), end);
         }
         ResidentRuntime runtime = new ResidentRuntime(Path.of(environment.userHome()), files);
         Path copy = runtime.install(jar);
         runtime.pruneOtherBuilds(jar.build());
         files.createIfMissing(state.logFile());
         try (StartedResident started = spawn(copy)) {
-            while (System.nanoTime() < end) {
+            while (!end.passed()) {
                 if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
                     return usable.address();
                 }
@@ -149,22 +159,38 @@ public final class ResidentLauncher {
 
     /** Replaces or stops a resident program: asks it to stop, forcibly terminates if still alive, and removes its address file. */
     void retire(ResidentAddress old) throws IOException, ResidentException {
+        retire(old, Deadline.none());
+    }
+
+    /** {@link #retire(ResidentAddress)} within a limit: the waits for the old program end when the limit does. */
+    private void retire(ResidentAddress old, Deadline limit) throws IOException, ResidentException {
+        if (limit.passed()) {
+            throw notEndedInTime(old);
+        }
         try {
-            client.stop(old);
+            client.stop(old, limit);
         } catch (ResidentException refused) {
             // it did not take the request (it is ending, hung, or returned an error): the process itself is ended below
             processes.destroy(old);
         }
-        awaitGone(old);
+        awaitGone(old, limit);
         if (processes.isLive(old)) {
             processes.destroy(old);
-            awaitGone(old);
+            awaitGone(old, limit);
+        }
+        if (processes.isLive(old) && limit.passed()) {
+            throw notEndedInTime(old);
         }
         if (processes.isLive(old)) {
             throw new ResidentException(
                     "the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
         }
         addressFile.remove();
+    }
+
+    private ResidentException notEndedInTime(ResidentAddress old) {
+        return new ResidentException("the resident hook program of another build (pid " + old.pid() + ") did not end in time; "
+                + retryHint(state.logFile()));
     }
 
     private StartedResident spawn(Path copy) throws IOException {

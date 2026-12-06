@@ -44,6 +44,8 @@ public final class ClientCommand {
 
     /** Runs the command and returns the exit code of the process. */
     public int run(String[] arguments, InputStream in, PrintStream out, PrintStream err) {
+        // the budget of a host call begins before its input is read: the host counts its 10 seconds from the start
+        long began = System.nanoTime();
         try {
             if (arguments.length == 1 && STOP.equals(arguments[0])) {
                 hook.stop();
@@ -53,7 +55,7 @@ public final class ClientCommand {
                 hook.start();
                 return 0;
             }
-            HookAnswer answer = hook.call(new HookCall(List.of(arguments), readBounded(in, maxStdinBytes)));
+            HookAnswer answer = hook.call(new HookCall(List.of(arguments), readBounded(in, maxStdinBytes)), began);
             out.write(answer.stdout(), 0, answer.stdout().length);
             out.flush();
             err.write(answer.stderr(), 0, answer.stderr().length);
