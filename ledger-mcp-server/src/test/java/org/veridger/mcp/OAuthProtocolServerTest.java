@@ -109,7 +109,7 @@ class OAuthProtocolServerTest {
                 MessageDigest.getInstance("SHA-256").digest(VERIFIER.getBytes(StandardCharsets.US_ASCII)));
         ApprovalHandoff handoff = consent.approve(new ApproveCommand(new AuthorizeQuery(clientId, REDIRECT, "code",
                 "st", challenge, "S256", RESOURCE, authorizeScope, RESOURCE),
-                "oauth:proto-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null, null), OWNER);
+                "oauth:proto-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null), OWNER);
         String location = consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri();
         String code = null;
         for (String pair : URI.create(location).getRawQuery().split("&")) {

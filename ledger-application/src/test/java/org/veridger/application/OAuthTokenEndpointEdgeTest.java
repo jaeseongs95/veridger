@@ -247,7 +247,7 @@ class OAuthTokenEndpointEdgeTest {
 
         TestClock clock = s.bean(TestClock.class);
         String late = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        clock.set(clock.instant().plus(OAuthConsentService.DEFAULT_AUTH_CODE_TTL).plusSeconds(1));
+        clock.set(clock.instant().plus(OAuthConsentService.AUTH_CODE_TTL).plusSeconds(1));
         assertThat(service.exchange(codeRequest(late, OAuthFlows.VERIFIER, REDIRECT, null, null, client, POLICY)))
                 .as("an expired code").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         clock.set(clock.instant().plus(POLICY.refreshTokenTtl()).plusSeconds(1));

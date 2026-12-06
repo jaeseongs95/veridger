@@ -80,7 +80,7 @@ class OAuthOperationsLogTest {
             OAuthTokenService tokens = s.bean(OAuthTokenService.class);
 
             String clientId = ((DcrOutcome.Registered) admin.registerDynamicClient(new DcrRequest("Log Client",
-                    List.of(CALLBACK), List.of("authorization_code", "refresh_token"), List.of("code"), "none")))
+                    List.of(CALLBACK), List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE))
                     .client().client().clientId();
             RegisteredClient confidential = admin.registerManualClient(new ManualClientCommand("Log Studio",
                     List.of("https://studio.example.test/cb"), OAuthClientAuthMethod.CLIENT_SECRET_POST), OWNER);
@@ -152,7 +152,7 @@ class OAuthOperationsLogTest {
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         AuthorizeQuery query = new AuthorizeQuery(clientId, CALLBACK, "code", "st", challenge(), "S256", null,
                 "mcp:tools offline_access", RESOURCE);
-        ApprovalHandoff handoff = consent.approve(new ApproveCommand(query, author, List.of(), null, Duration.ofMinutes(2)),
+        ApprovalHandoff handoff = consent.approve(new ApproveCommand(query, author, List.of(), null),
                 OWNER);
         secrets.add(handoff.rawHandoff());
         return queryParams(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri()).get("code");

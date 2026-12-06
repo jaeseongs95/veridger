@@ -97,35 +97,35 @@ class OAuthConsentEdgeTest {
 
         assertThat(Expect.firstIssue(Expect.failure(() -> consent.approve(null, OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.REQUIRED);
-        Expect.failure(() -> consent.approve(new ApproveCommand(query, "not-an-author", List.of(), null, null),
+        Expect.failure(() -> consent.approve(new ApproveCommand(query, "not-an-author", List.of(), null),
                 OAuthFlows.OWNER), TrustCode.AUTHOR_ID_FORMAT);
         Expect.failure(() -> consent.approve(new ApproveCommand(query, "oauth:edge-unknown", List.of(
-                new ProjectGrantSelection("NOPE", List.of("issue"))), null, null), OAuthFlows.OWNER),
+                new ProjectGrantSelection("NOPE", List.of("issue"))), null), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
 
         ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, "oauth:edge-skip", Arrays.asList(null,
                 new ProjectGrantSelection(null, List.of("issue")), new ProjectGrantSelection(" ", List.of("issue")),
                 new ProjectGrantSelection(s.projectId(), null), new ProjectGrantSelection(s.projectId(), List.of()),
-                new ProjectGrantSelection(s.projectId(), Arrays.asList(null, " "))), " ", null), OAuthFlows.OWNER);
+                new ProjectGrantSelection(s.projectId(), Arrays.asList(null, " "))), " "), OAuthFlows.OWNER);
         assertThat(skipped.issuedGrants()).isZero();
 
         ApprovalHandoff granted = consent.approve(new ApproveCommand(query, "oauth:edge-skip", List.of(
-                new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue"))), "edge note", null),
+                new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue"))), "edge note"),
                 OAuthFlows.OWNER);
         assertThat(granted.issuedGrants()).isEqualTo(1);
         assertThat(granted.authorId()).isEqualTo(skipped.authorId());
 
         s.ctx().jdbc().sql("UPDATE ledger_session SET use_yn = 'N' WHERE author_id = :author")
                 .param("author", skipped.authorId().value()).update();
-        consent.approve(new ApproveCommand(query, skipped.authorId().value(), List.of(), null, null), OAuthFlows.OWNER);
+        consent.approve(new ApproveCommand(query, skipped.authorId().value(), List.of(), null), OAuthFlows.OWNER);
         assertThat(s.ctx().jdbc().sql("SELECT session_no FROM ledger_session WHERE author_id = :author AND use_yn = 'Y'")
                 .param("author", skipped.authorId().value()).query(Long.class).list())
                 .as("a disabled session is followed by a new generation").containsExactly(2L);
 
-        ApprovalHandoff suggested = consent.approve(new ApproveCommand(query, null, null, null, null),
+        ApprovalHandoff suggested = consent.approve(new ApproveCommand(query, null, null, null),
                 OAuthFlows.OWNER);
         assertThat(suggested.authorId().value()).startsWith("oauth:");
-        assertThat(consent.approve(new ApproveCommand(query, " ", List.of(), null, null), OAuthFlows.OWNER)
+        assertThat(consent.approve(new ApproveCommand(query, " ", List.of(), null), OAuthFlows.OWNER)
                 .authorId()).isNotEqualTo(suggested.authorId());
 
         assertThat(OAuthFlows.queryParams(consent.deny(OAuthFlows.query(clientId, REDIRECT, null)).locationUri()))

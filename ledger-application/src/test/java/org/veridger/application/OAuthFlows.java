@@ -57,7 +57,7 @@ final class OAuthFlows {
     static String publicClient(Scenario s, String... redirectUris) {
         DcrOutcome outcome = s.bean(OAuthAdminService.class).registerDynamicClient(new DcrRequest(
                 "Flow Client " + UUID.randomUUID(), List.of(redirectUris),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"));
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }
 
@@ -71,7 +71,7 @@ final class OAuthFlows {
     static String approvedCode(Scenario s, AuthorizeQuery query) {
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         ApprovalHandoff handoff = consent.approve(new ApproveCommand(query,
-                "oauth:flow-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null, null), OWNER);
+                "oauth:flow-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null), OWNER);
         return queryParams(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri()).get("code");
     }
 

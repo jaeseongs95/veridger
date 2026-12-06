@@ -198,7 +198,7 @@ class OAuthConsentUxTest {
 
     private String registerDynamic(String name, String redirectUri) {
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(name, List.of(redirectUri),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"));
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }
