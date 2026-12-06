@@ -29,6 +29,17 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
                 .ifPresent(ProcessHandle::destroyForcibly);
     }
 
+    /**
+     * Whether the process of this address, seen ended, has let go of all it held, waiting up to {@code waitMillis} for it. On
+     * Windows a process holds its files a moment after its exit code is set, so the copy of the jar of an old program cannot be
+     * removed until then ({@link ResidentLauncher#processReleased}); elsewhere a file that is open can be removed, and nothing
+     * is waited for.
+     */
+    @Override
+    public boolean released(ResidentAddress address, long waitMillis) {
+        return ResidentLauncher.processReleased(address.pid(), waitMillis);
+    }
+
     private static boolean sameProcess(ProcessHandle handle, long processStart) {
         if (!handle.isAlive()) {
             return false;

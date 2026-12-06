@@ -350,6 +350,11 @@ class HookClientRecoveryTest {
             public void destroy(ResidentAddress address) {
                 destroyCalls.incrementAndGet();
             }
+
+            @Override
+            public boolean released(ResidentAddress address, long waitMillis) {
+                throw new AssertionError("a live program is never asked whether it let go of its files");
+            }
         };
         ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
         ResidentClient client = new ResidentClient(new Wire(), 1000);

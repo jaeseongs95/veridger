@@ -82,7 +82,8 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   the owner, chosen by what the file system can do).
 - The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, so a running program never locks the jars of the
   plugin folder: the plugin can be updated or removed at any time. A client whose program file is another build (an updated plugin)
-  asks the running program to end, ends it if it does not, and starts the new one.
+  asks the running program to end, ends it if it does not, removes the copy of the old build once the old process has let go of
+  it (Windows keeps the files of a process held a moment after it has ended), and starts the new one.
 - If the program cannot be reached or started, the call fails the way an unanswerable call always failed: exit code 2 and, on the
   standard error, `ledger: the hook program is not available` with the reason; the server then refuses the write with
   `HOST_ATTESTATION_REQUIRED`. When the program was still starting at the end of the wait, the message says that it goes on

@@ -195,6 +195,11 @@ class HookClientCallBudgetTest {
             public void destroy(ResidentAddress address) {
                 // it cannot be ended
             }
+
+            @Override
+            public boolean released(ResidentAddress address, long waitMillis) {
+                throw new AssertionError("a live program is never asked whether it let go of its files");
+            }
         };
         ResidentLauncher launcher = new ResidentLauncher(parts.state(), parts.environment(), parts.jar(), parts.finder(), parts.client(),
                 immortal, parts.addressFile(), 5_000);

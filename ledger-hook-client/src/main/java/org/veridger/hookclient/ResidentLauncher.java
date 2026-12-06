@@ -40,6 +40,9 @@ public final class ResidentLauncher {
         boolean isLive(ResidentAddress address);
 
         void destroy(ResidentAddress address);
+
+        /** Whether the process of this address, seen ended, has let go of its files; waits up to {@code waitMillis} for it. */
+        boolean released(ResidentAddress address, long waitMillis);
     }
 
     private final StateFolder state;
@@ -116,6 +119,15 @@ public final class ResidentLauncher {
         }
     }
 
+    /**
+     * Whether the process with this pid, seen ended, has let go of all it held, waiting up to {@code waitMillis} for it: on Windows
+     * the process object tells ({@link WindowsIsolatedProcess#awaitReleased}); elsewhere a file that is open can be removed, and
+     * nothing is waited for.
+     */
+    static boolean processReleased(long pid, long waitMillis) {
+        return !WindowsIsolatedProcess.isSupported() || WindowsIsolatedProcess.awaitReleased(pid, waitMillis);
+    }
+
     /** The log file of the program of this key folder, which the messages of a failed start name. */
     Path logFile() {
         return state.logFile();
@@ -184,6 +196,11 @@ public final class ResidentLauncher {
         if (processes.isLive(old)) {
             throw new ResidentException(
                     "the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
+        }
+        // the copy of its jar is removed next (pruneOtherBuilds): on Windows the ended process holds it until it is gone in full
+        if (!processes.released(old, limit.remainingMillis(goneWaitMillis))) {
+            throw limit.passed() ? notEndedInTime(old) : new ResidentException("the resident hook program (pid " + old.pid()
+                    + ") ended but did not let go of its files");
         }
         addressFile.remove();
     }
