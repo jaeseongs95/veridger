@@ -112,7 +112,9 @@ public enum ValidationReason {
     /** An OAuth redirect URI must be an absolute https URI or a loopback http URI without a fragment. */
     OAUTH_REDIRECT_URI_INVALID,
     /** An OAuth authorization handoff is missing, expired, already used, or belongs to another owner. */
-    OAUTH_HANDOFF_INVALID;
+    OAUTH_HANDOFF_INVALID,
+    /** The OAuth signing key is the active one, which signs the new access tokens; another key must take its place first. */
+    OAUTH_KEY_ACTIVE;
 
     private static final String PREFIX = "reason.";
 

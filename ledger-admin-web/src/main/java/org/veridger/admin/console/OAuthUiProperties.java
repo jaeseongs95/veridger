@@ -30,7 +30,8 @@ public record OAuthUiProperties(
     /** The name of the switch below {@link #PREFIX}, for the conditions of the beans that make up the OAuth surface. */
     public static final String ENABLED = "enabled";
 
-    @AssertTrue(message = "ledger.admin.oauth.mcp-resource-url must be an http or https URL without query, fragment, or user information")
+    @AssertTrue(message = "ledger.admin.oauth.mcp-resource-url must be an https URL (plain http for a loopback host only)"
+            + " without query, fragment, or user information")
     public boolean isMcpResourceUrlUsable() {
         return OAuthUriPolicy.canonicalHttpUri(mcpResourceUrl).isPresent();
     }

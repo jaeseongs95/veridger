@@ -124,6 +124,17 @@ public class OAuthClientRepository {
                 .update() == 1;
     }
 
+    /**
+     * Locks the row of a live client until the transaction ends and answers whether the client is live (a write of
+     * nothing, as the counters are locked). A revocation of the client waits for the lock, and a lock taken after a
+     * revocation committed finds the client revoked.
+     */
+    public boolean lockLive(String clientId) {
+        return jdbc.sql("UPDATE oauth_client SET revoked_at = NULL WHERE client_id = :id AND revoked_at IS NULL")
+                .param("id", clientId)
+                .update() == 1;
+    }
+
     private static ClientRow readRow(ResultSet rs) throws SQLException {
         return new ClientRow(
                 rs.getString("client_id"),

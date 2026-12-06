@@ -28,6 +28,7 @@ public enum CliCommand implements CommandName {
     OAUTH_GRANT_LIST("oauth-grant-list"),
     OAUTH_CLIENT_REVOKE("oauth-client-revoke"),
     OAUTH_GRANT_REVOKE("oauth-grant-revoke"),
+    OAUTH_KEY_RETIRE("oauth-key-retire"),
     ATTACHMENTS_CHECK("attachments-check"),
     ATTACHMENTS_REKEY("attachments-rekey"),
     ATTACHMENTS_KEY_CREATE("attachments-key-create"),

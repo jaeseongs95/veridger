@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -24,13 +25,17 @@ public final class OAuthUriPolicy {
     public static final List<String> SUPPORTED_SCOPES = List.of(SCOPE_MCP_TOOLS, SCOPE_OFFLINE_ACCESS);
     private static final Set<String> ALLOWED_SCOPE_SET = Set.copyOf(SUPPORTED_SCOPES);
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
+    private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
+    private static final Pattern IPV4_OCTET = Pattern.compile("[0-9]{1,3}");
 
     private OAuthUriPolicy() {
     }
 
     /**
-     * Normalizes an absolute {@code http} or {@code https} resource or endpoint URI (lowercased scheme and host,
-     * default port omitted, trailing slash stripped, no userinfo/query/fragment). Returns empty when malformed.
+     * Normalizes an absolute resource or endpoint URI (lowercased scheme and host, default port omitted, trailing slash
+     * stripped, no userinfo/query/fragment). The scheme is {@code https}; plain {@code http} is accepted only for a
+     * loopback host ({@code localhost}, {@code 127.0.0.0/8}, {@code [::1]}), as RFC 8414 section 2 requires TLS for an
+     * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
      */
     public static Optional<String> canonicalHttpUri(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -51,6 +56,9 @@ public final class OAuthUriPolicy {
             return Optional.empty();
         }
         String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if ("http".equals(scheme) && !isLoopbackServerHost(host)) {
+            return Optional.empty();
+        }
         int port = parsed.getPort();
         boolean defaultPort = port < 0 || ("http".equals(scheme) && port == 80)
                 || ("https".equals(scheme) && port == 443);
@@ -111,6 +119,43 @@ public final class OAuthUriPolicy {
             return Optional.of(trimmed);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether a redirect URI of an authorization request matches a registered one: the same string, or, for a loopback
+     * IP literal ({@code http://127.0.0.1} or {@code http://[::1]}), the same URI with any port (RFC 8252 section 7.3).
+     * The scheme, the host, the path and the query still match exactly; {@code localhost} is not an IP literal and
+     * matches exactly only.
+     */
+    public static boolean redirectUriMatches(String registered, String requested) {
+        if (registered == null || requested == null) {
+            return false;
+        }
+        if (Objects.equals(registered, requested)) {
+            return true;
+        }
+        Optional<URI> registeredLoopback = loopbackIpRedirect(registered);
+        Optional<URI> requestedLoopback = loopbackIpRedirect(requested);
+        if (registeredLoopback.isEmpty() || requestedLoopback.isEmpty()) {
+            return false;
+        }
+        URI left = registeredLoopback.orElseThrow();
+        URI right = requestedLoopback.orElseThrow();
+        return left.getHost().equalsIgnoreCase(right.getHost())
+                && Objects.equals(left.getRawPath(), right.getRawPath())
+                && Objects.equals(left.getRawQuery(), right.getRawQuery());
+    }
+
+    private static Optional<URI> loopbackIpRedirect(String raw) {
+        if (validateRedirectUri(raw).isEmpty()) {
+            return Optional.empty();
+        }
+        URI parsed = URI.create(raw);
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if (!"http".equalsIgnoreCase(parsed.getScheme()) || !LOOPBACK_IP_LITERALS.contains(host)) {
+            return Optional.empty();
+        }
+        return Optional.of(parsed);
     }
 
     /** Validates and deduplicates a non-empty list of redirect URIs for owner/CLI administration. */
@@ -182,6 +227,34 @@ public final class OAuthUriPolicy {
             }
         }
         return Optional.of(String.join(" ", ordered));
+    }
+
+    /**
+     * Whether a lowercased URI host names this machine: {@code localhost}, an IPv4 literal of {@code 127.0.0.0/8} or
+     * the IPv6 literal {@code [::1]}.
+     */
+    static boolean isLoopbackServerHost(String host) {
+        if ("localhost".equals(host) || "[::1]".equals(host)) {
+            return true;
+        }
+        String[] octets = host.split("\\.", -1);
+        if (octets.length != 4 || !"127".equals(octets[0])) {
+            return false;
+        }
+        for (String octet : octets) {
+            if (!IPV4_OCTET.matcher(octet).matches() || Integer.parseInt(octet) > 255) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether a space-delimited scope string holds {@code scope} as one of its tokens. */
+    public static boolean containsScope(String scopes, String scope) {
+        if (scopes == null || scopes.isBlank()) {
+            return false;
+        }
+        return List.of(scopes.strip().split("\\s+")).contains(scope);
     }
 
     private static String normalizePath(String rawPath) {

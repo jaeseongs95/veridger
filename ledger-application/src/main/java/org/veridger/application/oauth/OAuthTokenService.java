@@ -168,7 +168,7 @@ public class OAuthTokenService {
         Optional<String> expectedAudience = OAuthUriPolicy.canonicalHttpUri(request.policy().expectedResourceUri());
         if (expectedAudience.isPresent()) {
             Optional<AccessTokenClaims> claims = codec.verifyJwt(rawToken, request.policy().issuer(),
-                    expectedAudience.orElseThrow(), now);
+                    expectedAudience.orElseThrow(), now, request.policy().accessTokenTtl());
             if (claims.isPresent() && Objects.equals(client.clientId(), claims.orElseThrow().cid())) {
                 tokens.revokeFamily(claims.orElseThrow().fam(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
                 OAuthOperationsLog.familyRevoked(claims.orElseThrow().fam(), client.clientId(),
@@ -187,6 +187,21 @@ public class OAuthTokenService {
     @Transactional(readOnly = true)
     public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
             String expectedResourceUri) {
+        return authenticateAccessToken(rawJwt, expectedIssuer, expectedResourceUri, Duration.ZERO);
+    }
+
+    /**
+     * As {@link #authenticateAccessToken(String, String, String)} for the server's policy: a token signed by a key
+     * that was retired less than the access-token lifetime ago, and issued before it was retired, is still accepted.
+     */
+    @Transactional(readOnly = true)
+    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, TokenPolicy policy) {
+        return authenticateAccessToken(rawJwt, policy.issuer(), policy.expectedResourceUri(),
+                policy.accessTokenTtl());
+    }
+
+    private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
+            String expectedResourceUri, Duration retiredKeyLifetime) {
         if (rawJwt == null || rawJwt.isBlank()) {
             return Optional.empty();
         }
@@ -196,7 +211,7 @@ public class OAuthTokenService {
         }
         Instant now = clock.instant();
         Optional<AccessTokenClaims> verified = codec.verifyJwt(rawJwt, expectedIssuer, canonicalAudience.orElseThrow(),
-                now);
+                now, retiredKeyLifetime);
         if (verified.isEmpty()) {
             return Optional.empty();
         }
@@ -218,6 +233,24 @@ public class OAuthTokenService {
         return Optional.of(new AuthenticatedOAuthCaller(family.authorId(), claims.cid(), claims.fam(), claims.scope()));
     }
 
+    /**
+     * Whether a token family can still authorize a caller now: it exists, is neither revoked nor expired, and its
+     * client is not revoked. A read without row locks, for a stream that was authenticated when it opened.
+     */
+    @Transactional(readOnly = true)
+    public boolean isFamilyLive(String familyId) {
+        if (familyId == null || familyId.isBlank()) {
+            return false;
+        }
+        Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
+        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant())) {
+            return false;
+        }
+        return clients.findByClientId(family.orElseThrow().clientId())
+                .filter(client -> client.revokedAt() == null)
+                .isPresent();
+    }
+
     private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request) {
         if (request.code() == null || request.code().isBlank()
                 || request.codeVerifier() == null || !PKCE_VERIFIER.matcher(request.codeVerifier()).matches()
@@ -231,20 +264,20 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
         OAuthAuthCode authCode = found.orElseThrow();
+        boolean ownCode = Objects.equals(client.clientId(), authCode.clientId());
+        boolean verifierMatches = pkceMatches(authCode, request.codeVerifier());
         if (authCode.consumedAt() != null) {
-            if (authCode.familyId() != null) {
+            // RFC 6749 section 4.1.2: the tokens of a code used twice are revoked, but only on a replay by the client
+            // the code was issued to (authenticated above) that also proves the PKCE verifier bound to the code; a
+            // replay by any other caller is refused and changes nothing
+            if (authCode.familyId() != null && ownCode && verifierMatches) {
                 tokens.revokeFamily(authCode.familyId(), now, "oauth:code-replay", OAuthRevocationReason.CODE_REPLAY);
                 OAuthOperationsLog.codeReplayed(client.clientId(), authCode.familyId());
             }
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
-        if (!Objects.equals(client.clientId(), authCode.clientId())
-                || !Objects.equals(request.redirectUri(), authCode.redirectUri())
-                || !authCode.expiresAt().isAfter(now)) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
-        }
-        String computedChallenge = pkceS256(request.codeVerifier());
-        if (!MessageDigest.isEqual(utf8(authCode.codeChallenge()), utf8(computedChallenge))) {
+        if (!ownCode || !Objects.equals(request.redirectUri(), authCode.redirectUri())
+                || !authCode.expiresAt().isAfter(now) || !verifierMatches) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
@@ -258,6 +291,12 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
         }
 
+        // the client row first, then the code: a revocation of the client (which locks the client row and then its
+        // families) either waits for this exchange and revokes the family it makes, or commits first and this
+        // exchange finds the client revoked and leaves the code unused
+        if (!clients.lockLive(client.clientId())) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT);
+        }
         String familyId = UUID.randomUUID().toString();
         if (!authCodes.consumeCode(authCode.id(), codeHash, familyId, now)) {
             OAuthAuthCode latest = authCodes.findByCodeHash(codeHash).orElse(authCode);
@@ -284,8 +323,7 @@ public class OAuthTokenService {
                 null);
         tokens.insertFamily(family);
 
-        String rawRefresh = randomUrlToken(32);
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
+        String rawRefresh = issueRefreshToken(familyId, narrowedScopes.orElseThrow(), now);
 
         Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
         String accessJwt = codec.mint(
@@ -355,9 +393,7 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
-        String nextRawRefresh = randomUrlToken(32);
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(nextRawRefresh).hex(), family.familyId(), now,
-                null));
+        String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
 
         Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
         String accessJwt = codec.mint(
@@ -377,6 +413,20 @@ public class OAuthTokenService {
                 request.policy().accessTokenTtl().toSeconds(),
                 nextRawRefresh,
                 effectiveScopes.orElseThrow());
+    }
+
+    /**
+     * Stores and answers a new refresh token of the family when the granted scopes hold {@code offline_access}, and
+     * answers {@code null} (no refresh token in the response) when they do not: a refresh token is the offline access
+     * that the scope names, so a client that did not ask for it, or narrowed it away, gets none.
+     */
+    private String issueRefreshToken(String familyId, String grantedScopes, Instant now) {
+        if (!OAuthUriPolicy.containsScope(grantedScopes, OAuthUriPolicy.SCOPE_OFFLINE_ACCESS)) {
+            return null;
+        }
+        String rawRefresh = randomUrlToken(32);
+        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
+        return rawRefresh;
     }
 
     private ClientAuthResult authenticateClient(ClientCredentials credentials) {
@@ -498,6 +548,11 @@ public class OAuthTokenService {
             return Optional.empty();
         }
         return Optional.of(boundResource);
+    }
+
+    /** Whether the PKCE {@code S256} challenge of the code is that of the verifier, compared in constant time. */
+    private static boolean pkceMatches(OAuthAuthCode authCode, String codeVerifier) {
+        return MessageDigest.isEqual(utf8(authCode.codeChallenge()), utf8(pkceS256(codeVerifier)));
     }
 
     private static String pkceS256(String codeVerifier) {

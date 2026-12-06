@@ -33,7 +33,8 @@ public class OAuthKeyStartConfiguration implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        List<LoadedKey> diskKeys = keyStore.prepareOnDisk(properties.oauth().keyDirectory());
+        List<LoadedKey> diskKeys = keyStore.prepareOnDisk(properties.oauth().keyDirectory(),
+                bootstrap.retiredKeyIds());
         OAuthSigningKey active = bootstrap.reconcileDatabase(diskKeys);
         keyStore.selectActiveKey(active.keyId());
     }

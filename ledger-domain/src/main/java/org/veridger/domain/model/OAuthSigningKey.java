@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.veridger.domain.rule.OAuthKeyState;
@@ -23,5 +24,18 @@ public record OAuthSigningKey(String keyId, String publicKey, OAuthKeyState stat
     /** True when the key may verify existing tokens ({@code ACTIVE} or {@code VERIFY_ONLY}). */
     public boolean canVerify() {
         return state == OAuthKeyState.ACTIVE || state == OAuthKeyState.VERIFY_ONLY;
+    }
+
+    /**
+     * True when the key may verify a token at {@code now}: an {@code ACTIVE} or {@code VERIFY_ONLY} key always, a
+     * {@code RETIRED} key until {@code tokenLifetime} after it was retired, as long as an access token it issued before
+     * then can still be valid.
+     */
+    public boolean canVerifyAt(Instant now, Duration tokenLifetime) {
+        if (canVerify()) {
+            return true;
+        }
+        // the state is RETIRED here
+        return retiredAt != null && now.isBefore(retiredAt.plus(tokenLifetime));
     }
 }

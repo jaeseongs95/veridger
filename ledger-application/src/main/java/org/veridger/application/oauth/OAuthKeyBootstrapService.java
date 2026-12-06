@@ -3,16 +3,20 @@
 package org.veridger.application.oauth;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
@@ -38,7 +42,8 @@ public class OAuthKeyBootstrapService {
 
     /**
      * Serializes startup key reconciliation on {@link Counter#OAUTH_SIGNING_KEY}, registers any newly generated disk
-     * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key.
+     * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key. A
+     * {@code RETIRED} row keeps its state: when no key on disk is live the reconciliation fails.
      */
     public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys) {
         if (diskKeys == null || diskKeys.isEmpty()) {
@@ -84,18 +89,32 @@ public class OAuthKeyBootstrapService {
         }
 
         if (chosenActive == null) {
-            LoadedKey fallback = diskKeys.getFirst();
-            OAuthSigningKey row = byId.get(fallback.keyId());
-            signingKeys.transitionState(row.keyId(), row.state(), OAuthKeyState.ACTIVE, null);
-            chosenActive = new OAuthSigningKey(row.keyId(), row.publicKey(), OAuthKeyState.ACTIVE, row.createdAt(),
-                    null);
+            // every key on disk is RETIRED: a retired key never signs or verifies again, so the startup refuses it
+            // rather than bring it back (the startup leaves retired keys out of the keys it loads and makes a new one)
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING,
+                    List.of("oauth signing keys on disk are all retired"));
         }
         return chosenActive;
     }
 
-    /** Lists all verifying public key rows for JWKS publication. */
+    /** Lists the {@code ACTIVE} and {@code VERIFY_ONLY} public key rows. */
     @Transactional(readOnly = true)
     public List<OAuthSigningKey> listVerifyingKeys() {
         return signingKeys.findVerifyingOrdered();
+    }
+
+    /**
+     * Lists the public key rows that the JWKS publishes now: the verifying keys, and the {@code RETIRED} keys that may
+     * still verify an access token of {@code tokenLifetime} (see {@link OAuthSigningKey#canVerifyAt}).
+     */
+    @Transactional(readOnly = true)
+    public List<OAuthSigningKey> listVerifyingKeys(Duration tokenLifetime) {
+        return signingKeys.findPublishedOrdered(clock.instant().minus(tokenLifetime));
+    }
+
+    /** The ids of the retired keys, which the startup leaves out of the keys it loads from disk. */
+    @Transactional(readOnly = true)
+    public Set<String> retiredKeyIds() {
+        return Set.copyOf(signingKeys.findRetiredKeyIds());
     }
 }

@@ -50,6 +50,7 @@ class NoDriverTest {
                 Arguments.of((Object) new String[] { "oauth-grant-list", "--client=oc_123" }),
                 Arguments.of((Object) new String[] { "oauth-client-revoke", "oc_123" }),
                 Arguments.of((Object) new String[] { "oauth-grant-revoke", "fam-123" }),
+                Arguments.of((Object) new String[] { "oauth-key-retire", "0123456789abcdef0123456789abcdef" }),
                 // ATA-008, ATA-022, ATA-031: the commands of the attachments need the ledger database as well
                 Arguments.of((Object) new String[] { "attachments-check" }),
                 Arguments.of((Object) new String[] { "attachments-check", "--purge-orphans" }),

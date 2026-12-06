@@ -95,6 +95,6 @@ public class OAuthDiscoveryController {
 
     @GetMapping(path = "/.well-known/jwks.json", produces = MediaType.APPLICATION_JSON_VALUE)
     public JwksDocument jwks() {
-        return new JwksDocument(keyStore.toJwks(bootstrap.listVerifyingKeys()));
+        return new JwksDocument(keyStore.toJwks(bootstrap.listVerifyingKeys(policy.tokenPolicy().accessTokenTtl())));
     }
 }

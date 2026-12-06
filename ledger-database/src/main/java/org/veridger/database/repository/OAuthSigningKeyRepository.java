@@ -58,6 +58,25 @@ public class OAuthSigningKeyRepository {
                 .list();
     }
 
+    /**
+     * The keys that the JWKS publishes at a moment: {@code ACTIVE} and {@code VERIFY_ONLY} keys, and the
+     * {@code RETIRED} keys retired after {@code retiredAfter}.
+     */
+    public List<OAuthSigningKey> findPublishedOrdered(Instant retiredAfter) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key WHERE key_state IN ('ACTIVE', 'VERIFY_ONLY') "
+                + "OR (key_state = 'RETIRED' AND retired_at > :after) ORDER BY created_at DESC, key_id ASC")
+                .param("after", UtcTime.toDb(retiredAfter))
+                .query((rs, n) -> readRow(rs))
+                .list();
+    }
+
+    /** The ids of the {@code RETIRED} keys, which never sign again. */
+    public List<String> findRetiredKeyIds() {
+        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = 'RETIRED'")
+                .query(String.class)
+                .list();
+    }
+
     public boolean transitionState(String keyId, OAuthKeyState fromState, OAuthKeyState toState, Instant retiredAt) {
         return jdbc.sql("UPDATE oauth_signing_key SET key_state = :toState, retired_at = :retiredAt "
                 + "WHERE key_id = :keyId AND key_state = :fromState")

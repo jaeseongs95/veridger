@@ -9,6 +9,7 @@ import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.LedgerException;
@@ -29,19 +30,21 @@ public final class CliLedger {
     private final PasskeyService passkeys;
     private final HostKeyService hostKeys;
     private final OAuthAdminService oauth;
+    private final OAuthKeyAdminService oauthKeys;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
 
     public CliLedger(ProjectService projects, CommonCodeService codes, GrantService grants, PasskeyService passkeys,
-            HostKeyService hostKeys, OAuthAdminService oauth, CliActor actor, SchemaReadiness readiness,
-            LedgerRefusals refusals) {
+            HostKeyService hostKeys, OAuthAdminService oauth, OAuthKeyAdminService oauthKeys, CliActor actor,
+            SchemaReadiness readiness, LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
         this.grants = grants;
         this.passkeys = passkeys;
         this.hostKeys = hostKeys;
         this.oauth = oauth;
+        this.oauthKeys = oauthKeys;
         this.actor = actor;
         this.readiness = readiness;
         this.refusals = refusals;
@@ -72,6 +75,11 @@ public final class CliLedger {
     /** OAuth 2.1 clients and token families ({@code oauth-client-add}, {@code oauth-client-list}, {@code oauth-client-revoke}, {@code oauth-grant-revoke}). */
     public OAuthAdminService oauth() {
         return oauth;
+    }
+
+    /** The OAuth 2.1 signing keys ({@code oauth-key-retire}). */
+    public OAuthKeyAdminService oauthKeys() {
+        return oauthKeys;
     }
 
     /** The audit actor {@code cli:<process user>}. */
