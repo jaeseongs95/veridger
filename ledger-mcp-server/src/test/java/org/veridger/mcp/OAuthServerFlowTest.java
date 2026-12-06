@@ -60,6 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
     "ledger.test.context=mcp-oauth-flow",
     "ledger.mcp.max-request-size=4KB",
     "ledger.mcp.oauth.enabled=true",
+    "ledger.mcp.oauth.dcr-enabled=true",
     "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
     "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
 })

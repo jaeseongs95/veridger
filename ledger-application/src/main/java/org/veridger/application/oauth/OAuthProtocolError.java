@@ -12,7 +12,9 @@ public enum OAuthProtocolError {
     INVALID_SCOPE("invalid_scope", 400),
     INVALID_TARGET("invalid_target", 400),
     INVALID_REDIRECT_URI("invalid_redirect_uri", 400),
-    INVALID_CLIENT_METADATA("invalid_client_metadata", 400);
+    INVALID_CLIENT_METADATA("invalid_client_metadata", 400),
+    /** Dynamic registration refused while the limit of live dynamically registered clients is reached. */
+    TEMPORARILY_UNAVAILABLE("temporarily_unavailable", 503);
 
     private final String wireCode;
     private final int httpStatus;

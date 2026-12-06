@@ -46,22 +46,39 @@ public record LedgerMcpProperties(String token,
     public static final long DEFAULT_MAX_SESSIONS = 1000L;
     public static final Duration DEFAULT_KEEP_ALIVE_INTERVAL = Duration.ofSeconds(30);
 
-    /** Standard OAuth 2.1 settings ({@code ledger.mcp.oauth.*}). */
+    /**
+     * Standard OAuth 2.1 settings ({@code ledger.mcp.oauth.*}).
+     *
+     * @param dcrEnabled    whether anyone who reaches the server may register a client (RFC 7591 dynamic client
+     *                      registration, {@code POST /oauth/register}); off unless the operator turns it on, as the owner
+     *                      can always register clients in the admin web or with {@code ledger-cli}
+     * @param dcrMaxClients the most dynamically registered clients that may be live (not revoked) at once, 1 to
+     *                      {@value #MAX_DCR_CLIENTS}; a registration over it is refused until the retention cleanup
+     *                      removes unused ones (registered before the retention cutoff and with no code or token family
+     *                      left) or the owner revokes some. The default, {@value #DEFAULT_DCR_MAX_CLIENTS}, leaves room
+     *                      for the MCP clients of one owner, each of which registers once per installation
+     */
     public record OAuth(
             @DefaultValue("false") boolean enabled,
             String publicUrl,
             String authorizationUrl,
             Path keyDirectory,
-            @DefaultValue("true") boolean dcrEnabled,
+            @DefaultValue("false") boolean dcrEnabled,
+            @DefaultValue("" + DEFAULT_DCR_MAX_CLIENTS) int dcrMaxClients,
             @DefaultValue("15m") @NotNull Duration accessTokenTtl,
             @DefaultValue("30d") @NotNull Duration refreshTokenTtl,
             @DefaultValue("2m") @NotNull Duration authCodeTtl,
             @DefaultValue("15m") @NotNull Duration pruneInterval,
             @DefaultValue("7d") @NotNull Duration pruneRetention) {
 
+        /** The default of {@code ledger.mcp.oauth.dcr-max-clients}. */
+        public static final int DEFAULT_DCR_MAX_CLIENTS = 100;
+        /** The highest {@code ledger.mcp.oauth.dcr-max-clients}: the clients are listed in full on the owner's screens. */
+        public static final int MAX_DCR_CLIENTS = 10_000;
+
         public static OAuth disabled() {
-            return new OAuth(false, null, null, null, true, Duration.ofMinutes(15), Duration.ofDays(30),
-                    Duration.ofMinutes(2), Duration.ofMinutes(15), Duration.ofDays(7));
+            return new OAuth(false, null, null, null, false, DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(15),
+                    Duration.ofDays(30), Duration.ofMinutes(2), Duration.ofMinutes(15), Duration.ofDays(7));
         }
     }
 
@@ -135,6 +152,15 @@ public record LedgerMcpProperties(String token,
         return oauth.keyDirectory() != null
                 && OAuthUriPolicy.canonicalHttpUri(oauth.publicUrl()).isPresent()
                 && OAuthUriPolicy.canonicalHttpUri(oauth.authorizationUrl()).isPresent();
+    }
+
+    /** When OAuth 2.1 is enabled, the limit of dynamically registered clients is between 1 and its maximum. */
+    @AssertTrue(message = "ledger.mcp.oauth.dcr-max-clients must be between 1 and 10000")
+    public boolean isOAuthDcrMaxClientsUsable() {
+        if (!oauth.enabled()) {
+            return true;
+        }
+        return oauth.dcrMaxClients() >= 1 && oauth.dcrMaxClients() <= OAuth.MAX_DCR_CLIENTS;
     }
 
     /** When OAuth 2.1 is enabled, token, code, and pruning durations must be positive and coherent. */

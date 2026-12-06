@@ -130,6 +130,7 @@ class OAuthSystemTest {
         mcpArgs.addAll(instance.attachmentArguments());
         mcpArgs.addAll(instance.mcpChunkArguments());
         mcpArgs.add("--ledger.mcp.oauth.enabled=true");
+        mcpArgs.add("--ledger.mcp.oauth.dcr-enabled=true");
         mcpArgs.add("--ledger.mcp.oauth.public-url=" + mcpPublicUrl);
         mcpArgs.add("--ledger.mcp.oauth.authorization-url=" + adminAuthUrl);
         mcpArgs.add("--ledger.mcp.oauth.key-directory=" + InstalledInstance.slash(oauthKeyDir));

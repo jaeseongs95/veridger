@@ -18,6 +18,8 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -46,6 +48,8 @@ public class OAuthAdminService {
     private static final int MAX_REDIRECT_URIS = 10;
     private static final Set<String> SUPPORTED_GRANT_TYPES = Set.of("authorization_code", "refresh_token");
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
+    /** The actor of the owner audit row of a dynamic registration, which nobody signs in for (RFC 7591 is anonymous). */
+    static final OwnerIdentity DCR_ACTOR = OwnerIdentity.of("dcr:anonymous");
 
     /** Input of RFC 7591 Dynamic Client Registration ({@code POST /oauth/register}). */
     public record DcrRequest(String clientName, List<String> redirectUris, List<String> grantTypes,
@@ -85,53 +89,88 @@ public class OAuthAdminService {
         this.clock = clock;
     }
 
-    /** Registers a client through RFC 7591 Dynamic Client Registration. */
-    public DcrOutcome registerDynamicClient(DcrRequest request) {
+    /**
+     * Registers a client through RFC 7591 Dynamic Client Registration, if fewer than {@code registrationLimit}
+     * dynamically registered clients are live (not revoked); otherwise the request is rejected with
+     * {@link OAuthProtocolError#TEMPORARILY_UNAVAILABLE} until the retention cleanup removes unused ones or the owner
+     * revokes some.
+     *
+     * <p>The registration is recorded in the owner audit trail ({@code OAUTH_CLIENT_ADDED} by {@code dcr:anonymous}). The
+     * audit number is taken first, as for every owner operation without a grant: its lock serializes the registrations,
+     * so the count and the insert cannot interleave and the limit holds under concurrent requests. A request over the
+     * limit is refused by a count without the lock first, so a flood of registrations at the limit does not queue on that
+     * lock.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when another registration took the last free place between that
+     *                           count and the one under the lock; the transaction, with its audit number, is rolled back
+     */
+    public DcrOutcome registerDynamicClient(DcrRequest request, int registrationLimit) {
+        Optional<OAuthProtocolError> invalid = checkDynamicRequest(request);
+        if (invalid.isPresent()) {
+            return new DcrOutcome.Rejected(invalid.orElseThrow());
+        }
+        if (clients.countLiveDynamic() >= registrationLimit) {
+            return new DcrOutcome.Rejected(OAuthProtocolError.TEMPORARILY_UNAVAILABLE);
+        }
+        List<String> redirects = List.copyOf(validatedRedirects(request.redirectUris()));
+        OAuthClientAuthMethod authMethod = dynamicAuthMethod(request.tokenEndpointAuthMethod());
+        String name = dynamicClientName(request.clientName());
+        RegisteredClient created = audit.recordFirst(DCR_ACTOR, OwnerAction.OAUTH_CLIENT_ADDED, name, () -> {
+            if (clients.countLiveDynamic() >= registrationLimit) {
+                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("oauth_client", "DCR"));
+            }
+            return persistNewClient(name, redirects, OAuthRegistrationKind.DCR, authMethod, DCR_ACTOR.value());
+        }, registered -> "client_id=" + registered.client().clientId() + " registration=DCR auth_method="
+                        + authMethod.wireValue() + " redirects=" + redirects.size());
+        return new DcrOutcome.Registered(created);
+    }
+
+    private static Optional<OAuthProtocolError> checkDynamicRequest(DcrRequest request) {
         if (request == null || request.redirectUris() == null || request.redirectUris().isEmpty()
                 || request.redirectUris().size() > MAX_REDIRECT_URIS) {
-            return new DcrOutcome.Rejected(OAuthProtocolError.INVALID_REDIRECT_URI);
+            return Optional.of(OAuthProtocolError.INVALID_REDIRECT_URI);
         }
-        Set<String> validatedRedirects = new LinkedHashSet<>();
         for (String uri : request.redirectUris()) {
-            Optional<String> checked = OAuthUriPolicy.validateRedirectUri(uri);
-            if (checked.isEmpty()) {
-                return new DcrOutcome.Rejected(OAuthProtocolError.INVALID_REDIRECT_URI);
-            }
-            validatedRedirects.add(checked.orElseThrow());
-        }
-
-        if (request.grantTypes() != null && !request.grantTypes().isEmpty()) {
-            if (!request.grantTypes().contains("authorization_code")
-                    || !SUPPORTED_GRANT_TYPES.containsAll(request.grantTypes())) {
-                return new DcrOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT_METADATA);
+            if (OAuthUriPolicy.validateRedirectUri(uri).isEmpty()) {
+                return Optional.of(OAuthProtocolError.INVALID_REDIRECT_URI);
             }
         }
-        if (request.responseTypes() != null && !request.responseTypes().isEmpty()) {
-            if (request.responseTypes().size() != 1 || !"code".equals(request.responseTypes().getFirst())) {
-                return new DcrOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT_METADATA);
-            }
+        if (request.grantTypes() != null && !request.grantTypes().isEmpty()
+                && (!request.grantTypes().contains("authorization_code")
+                        || !SUPPORTED_GRANT_TYPES.containsAll(request.grantTypes()))) {
+            return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
-
-        OAuthClientAuthMethod authMethod = OAuthClientAuthMethod.NONE;
-        if (request.tokenEndpointAuthMethod() != null && !request.tokenEndpointAuthMethod().isBlank()) {
-            Optional<OAuthClientAuthMethod> parsed = OAuthClientAuthMethod
-                    .fromWireValue(request.tokenEndpointAuthMethod().strip());
-            if (parsed.isEmpty()) {
-                return new DcrOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT_METADATA);
-            }
-            authMethod = parsed.orElseThrow();
+        if (request.responseTypes() != null && !request.responseTypes().isEmpty()
+                && (request.responseTypes().size() != 1 || !"code".equals(request.responseTypes().getFirst()))) {
+            return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
-
-        String rawName = request.clientName() == null || request.clientName().isBlank()
-                ? "Dynamic MCP Client"
-                : request.clientName().strip();
-        if (rawName.length() > CLIENT_NAME_MAX) {
-            return new DcrOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT_METADATA);
+        if (request.tokenEndpointAuthMethod() != null && !request.tokenEndpointAuthMethod().isBlank()
+                && OAuthClientAuthMethod.fromWireValue(request.tokenEndpointAuthMethod().strip()).isEmpty()) {
+            return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
+        if (dynamicClientName(request.clientName()).length() > CLIENT_NAME_MAX) {
+            return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
+        }
+        return Optional.empty();
+    }
 
-        RegisteredClient created = persistNewClient(rawName, List.copyOf(validatedRedirects),
-                OAuthRegistrationKind.DCR, authMethod, "dcr:anonymous");
-        return new DcrOutcome.Registered(created);
+    private static Set<String> validatedRedirects(List<String> redirectUris) {
+        Set<String> validated = new LinkedHashSet<>();
+        for (String uri : redirectUris) {
+            validated.add(OAuthUriPolicy.validateRedirectUri(uri).orElseThrow());
+        }
+        return validated;
+    }
+
+    private static OAuthClientAuthMethod dynamicAuthMethod(String wireValue) {
+        if (wireValue == null || wireValue.isBlank()) {
+            return OAuthClientAuthMethod.NONE;
+        }
+        return OAuthClientAuthMethod.fromWireValue(wireValue.strip()).orElseThrow();
+    }
+
+    private static String dynamicClientName(String clientName) {
+        return clientName == null || clientName.isBlank() ? "Dynamic MCP Client" : clientName.strip();
     }
 
     /** Registers a client manually on behalf of the authenticated owner and records {@code OAUTH_CLIENT_ADDED}. */

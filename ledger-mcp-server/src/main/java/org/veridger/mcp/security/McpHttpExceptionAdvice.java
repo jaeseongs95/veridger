@@ -45,9 +45,11 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     /** RFC 6749 section 5.2 / RFC 7591 JSON protocol errors on {@code /oauth/*}. */
     @ExceptionHandler(OAuthProtocolException.class)
     ResponseEntity<Object> oauthProtocolError(OAuthProtocolException failure) {
-        HttpStatus status = failure.code() == OAuthErrorCode.INVALID_CLIENT
-                ? HttpStatus.UNAUTHORIZED
-                : HttpStatus.BAD_REQUEST;
+        HttpStatus status = switch (failure.code()) {
+            case INVALID_CLIENT -> HttpStatus.UNAUTHORIZED;
+            case TEMPORARILY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            default -> HttpStatus.BAD_REQUEST;
+        };
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
                 .cacheControl(CacheControl.noStore())

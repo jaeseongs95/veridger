@@ -19,6 +19,7 @@ public class OAuthEndpointPolicy {
 
     private final boolean enabled;
     private final boolean dcrEnabled;
+    private final int dcrMaxClients;
     private final String issuer;
     private final String resourceUri;
     private final String authorizationEndpoint;
@@ -32,9 +33,10 @@ public class OAuthEndpointPolicy {
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties) {
         LedgerMcpProperties.OAuth oauth = properties.oauth();
-        this.enabled = oauth != null && oauth.enabled();
+        this.enabled = oauth.enabled();
         if (!this.enabled) {
             this.dcrEnabled = false;
+            this.dcrMaxClients = 0;
             this.issuer = "";
             this.resourceUri = "";
             this.authorizationEndpoint = "";
@@ -65,6 +67,7 @@ public class OAuthEndpointPolicy {
                 : canonicalAuth;
 
         this.dcrEnabled = oauth.dcrEnabled();
+        this.dcrMaxClients = oauth.dcrMaxClients();
         this.tokenEndpoint = this.issuer + "/oauth/token";
         this.revocationEndpoint = this.issuer + "/oauth/revoke";
         this.registrationEndpoint = this.dcrEnabled ? this.issuer + "/oauth/register" : null;
@@ -88,6 +91,11 @@ public class OAuthEndpointPolicy {
 
     public boolean dcrEnabled() {
         return dcrEnabled;
+    }
+
+    /** The most live dynamically registered clients ({@code ledger.mcp.oauth.dcr-max-clients}); 0 when OAuth is off. */
+    public int dcrMaxClients() {
+        return dcrMaxClients;
     }
 
     public String issuer() {
