@@ -4,7 +4,7 @@
 
 ## Connect the MCP client
 
-In the host's MCP settings, register a Streamable HTTP server with the instance's `/mcp` URL. On the same host, the default is `http://127.0.0.1:8765/mcp`. Use the instance's `ledger.mcp.token` as the Bearer credential. For a remote instance, use the HTTPS URL configured by the operator.
+In the host's MCP settings, register a Streamable HTTP server with the instance's `/mcp` URL. On the same host, the default is `http://127.0.0.1:8765/mcp`. Use the instance's `ledger.mcp.token` as the Bearer credential. For a remote instance, use the HTTPS URL configured by the operator. A client that cannot run the hook connects through OAuth instead; see [remote MCP clients](remote-mcp-clients.md).
 
 ## Install or update the hook
 

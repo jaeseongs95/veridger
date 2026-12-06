@@ -66,6 +66,15 @@ public class OAuthScreens {
         public boolean hasProjectScope(String projectId, String scopeToken) {
             return selectedProjectScopes.contains(projectId + ":" + scopeToken);
         }
+
+        /**
+         * How many permissions of one project the form holds: the consent page shows the number on the closed group of
+         * the project and opens the groups that hold any, so a choice that a refused submission kept is never hidden.
+         */
+        public long chosenIn(String projectId) {
+            String prefix = projectId + ":";
+            return selectedProjectScopes.stream().filter(scope -> scope.startsWith(prefix)).count();
+        }
     }
 
     /** Request parameters received on {@code GET /oauth/authorize/ready} and {@code GET /oauth/complete}. */

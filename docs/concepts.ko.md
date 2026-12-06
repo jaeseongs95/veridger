@@ -9,6 +9,9 @@
   토큰은 작성자 `<vendor>:<session-id>`를 담고 호출의 도구, `operationKey`, 인자에 묶여 있습니다.
   작성자는 예를 들어 `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`이고 장부 소유자는 `user:owner`입니다. 도구에는 `author_id` 인자가 없습니다. 서버는 소유자가
   `host-key-register`로 등록한 호스트 키의 서명만 받아들이며, 평문 `<vendor>:<session-id>`는 거절합니다(`ATTESTATION_UNSIGNED`).
+  훅을 실행할 수 없는 원격 클라이언트는 운영자가 OAuth를 켰을 때 OAuth로 연결합니다. 소유자가 관리 웹에서 연결을 승인하며 작성자를
+  `oauth:<name>`으로 정하고, 액세스 토큰이 요청마다 그 작성자를 증명하므로 클라이언트는 `_hostAttestation`을 보내지 않습니다. 그 쓰기는 다른 세션과
+  똑같이 그 작성자와 권한에 묶이며, 호스트 증명은 `oauth:` 작성자를 가리킬 수 없습니다. [원격 MCP 클라이언트](remote-mcp-clients.ko.md)를 참고하세요.
 - **쓰기에는 유효한 부여가 필요합니다.** 소유자는 `ledger-cli grant`(또는 관리 웹의 부여 화면)로 작성자에게 프로젝트의 범위를 부여합니다.
   `issue_create`와 `issue_update`처럼 생성과 수정에 각각 권한을 부여합니다. 명세, 작업, 출시 기준, 산출물, 마일스톤도 같은 방식입니다.
   작성자 상태 전이와 항목 연결에는 해당 항목의 수정 권한이 필요하며 독립 검수에는 `verify`가 필요합니다. 프로젝트 간 이동·연결·병합은 두 프로젝트의 권한을 확인합니다.
@@ -54,4 +57,4 @@
   MySQL이 그렇습니다)에서는 셋 모두 utf8mb4여야 합니다. 검사 대상 스키마인 JDBC URL의 데이터베이스의 기본 문자 집합, 변수
   character_set_server, 연결의 문자 집합입니다. 앞의 둘이 아니면 `migrate`는 아무것도 바꾸기 전에 진행을 거부합니다.
 
-MCP를 직접 호출하는 쪽은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`과 호스트가 서명한 `_hostAttestation`의 조합으로 인증됩니다.
+MCP를 직접 호출하는 쪽은 HTTP에서 설정된 `Bearer` 토큰 `ledger.mcp.token`과 호스트가 서명한 `_hostAttestation`의 조합으로 인증되거나, OAuth를 켠 경우 `oauth:` 작성자를 담은 OAuth 액세스 토큰으로 인증되며 이때는 `_hostAttestation`이 필요 없습니다.
