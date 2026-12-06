@@ -11,20 +11,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
 import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.AccessDeniedHandlerImpl;
-import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.HttpStatusRequestRejectedHandler;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
@@ -71,25 +65,13 @@ public class McpSecurityConfiguration {
     SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
             OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin) throws Exception {
         AuthenticationManager agents = new ProviderManager(bearerTokens);
-        AccessDeniedHandlerImpl forbidden = new AccessDeniedHandlerImpl();
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // the CSRF filter keeps answering a request without a bearer token that it checks (the handler below turns
                 // its refusal into the bearer challenge), but its token is kept nowhere: the default repository would keep
                 // it in a new HTTP session, made for every such request
                 .csrf(csrf -> csrf.csrfTokenRepository(new NoStoredCsrfTokens()))
-                .exceptionHandling(ex -> ex.accessDeniedHandler((request, response, denied) -> {
-                    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-                    boolean unauthenticated = auth == null || !auth.isAuthenticated()
-                            || auth instanceof AnonymousAuthenticationToken;
-                    boolean hasCookies = request.getCookies() != null && request.getCookies().length > 0;
-                    if (denied instanceof CsrfException && unauthenticated && !hasCookies) {
-                        bearerEntryPoint.commence(request, response,
-                                new InsufficientAuthenticationException("Bearer token required", denied));
-                        return;
-                    }
-                    forbidden.handle(request, response, denied);
-                }))
+                .exceptionHandling(ex -> ex.accessDeniedHandler(new McpAccessDeniedHandler(bearerEntryPoint)))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).access(origin)
