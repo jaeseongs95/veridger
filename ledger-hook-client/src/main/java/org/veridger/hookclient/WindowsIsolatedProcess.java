@@ -45,6 +45,8 @@ final class WindowsIsolatedProcess {
     private static final int ERROR_INSUFFICIENT_BUFFER = 122;
     private static final int WAIT_OBJECT_0 = 0x00000000;
     private static final int WAIT_TIMEOUT = 0x00000102;
+    private static final int PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000;
+    private static final int STILL_ACTIVE = 259;
 
     private WindowsIsolatedProcess() {}
 
@@ -133,6 +135,35 @@ final class WindowsIsolatedProcess {
         Objects.requireNonNull(logFile, "logFile");
         String commandLine = formatCommandLine(command);
         return spawnFormatted(Functions.KERNEL32, commandLine, workingDirectory, logFile);
+    }
+
+    /**
+     * Waits up to {@code waitMillis} until the process with this pid, which is seen ended, has let go of all it held, and says
+     * whether it has. Windows sets the exit code of a process, which {@link ProcessHandle#isAlive} reads, before the process
+     * closes its handles: a file that it held open (the copy of the jar of a resident program) stays held a moment longer, until
+     * the process object is signalled, and {@link ProcessHandle#of} no longer finds the process meanwhile. Only the process
+     * object tells, so it is opened by its pid. A pid that names no process object counts as let go, and so does one that names a
+     * live process: that is a later process with the same number, the one asked about has gone in full.
+     */
+    static boolean awaitReleased(long pid, long waitMillis) {
+        return awaitReleased(Functions.KERNEL32, pid, waitMillis);
+    }
+
+    /** {@link #awaitReleased(long, long)} with the {@link Kernel32} given (a fake in the unit tests). */
+    static boolean awaitReleased(Kernel32 kernel, long pid, long waitMillis) {
+        Pointer process = kernel.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, (int) pid);
+        if (process == null || Pointer.nativeValue(process) == 0L) {
+            return true;
+        }
+        try {
+            IntByReference code = new IntByReference();
+            if (kernel.GetExitCodeProcess(process, code) != 0 && code.getValue() == STILL_ACTIVE) {
+                return true;
+            }
+            return kernel.WaitForSingleObject(process, Math.clamp(waitMillis, 0, Integer.MAX_VALUE)) == WAIT_OBJECT_0;
+        } finally {
+            kernel.CloseHandle(process);
+        }
     }
 
     /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
@@ -530,6 +561,8 @@ final class WindowsIsolatedProcess {
                 ProcessInformation lpProcessInformation);
 
         int WaitForSingleObject(Pointer hHandle, int dwMilliseconds);
+
+        Pointer OpenProcess(int dwDesiredAccess, int bInheritHandle, int dwProcessId);
 
         int GetExitCodeProcess(Pointer hProcess, IntByReference lpExitCode);
 

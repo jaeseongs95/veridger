@@ -20,7 +20,7 @@
 
 설치기는 호스트 설정을 쓴 뒤에 네 가지를 더 합니다.
 
-- **로그인 때 시작.** 상주 프로그램은 PC를 다시 시작하면 사라집니다. 설치기는 이를 다시 띄우도록 등록합니다. Windows에서는 현재 사용자의 작업 스케줄러 작업 `Veridger Hook Resident`(로그온 트리거, 최소 권한, 숨김, 시간 제한 없음, 인스턴스 하나이며 `javaw.exe -jar ledger-client-hook.jar start`를 실행), Linux에서는 systemd 사용자 서비스 `veridger-hook-resident`(`~/.config/systemd/user/`, `systemctl --user enable`로 활성화. 사용자 서비스는 사용자의 첫 로그인 때 시작하며 `loginctl enable-linger <user>`를 실행하면 부팅 때 시작), macOS에서는 launchd 에이전트 `org.veridger.hook-resident`(`~/Library/LaunchAgents/`, `RunAtLoad`)입니다. 등록에는 이번 설치의 jar가 적히므로 설치나 갱신마다 다시 씁니다. 등록에 실패하면 경고만 하고 설치는 계속하며, PC를 다시 시작한 뒤 호스트의 첫 호출이 이전처럼 프로그램을 띄웁니다. `--no-autostart`는 아무것도 등록하지 않고 이전 설치의 등록을 지웁니다.
+- **로그인 때 시작.** 상주 프로그램은 PC를 다시 시작하면 사라집니다. 설치기는 이를 다시 띄우도록 등록합니다. Windows에서는 현재 사용자의 작업 스케줄러 작업 `Veridger Hook Resident`(로그온 트리거, 최소 권한, 숨김, 시간 제한 없음, 인스턴스 하나이며 `javaw.exe -jar ledger-client-hook.jar start`를 실행), Linux에서는 systemd 사용자 서비스 `veridger-hook-resident`(`~/.config/systemd/user/`, `systemctl --user enable`로 활성화. `KillMode=process`이므로 `start`가 실패해도 아직 시작 중인 프로그램은 함께 끝나지 않음. 사용자 서비스는 사용자의 첫 로그인 때 시작하며 `loginctl enable-linger <user>`를 실행하면 부팅 때 시작), macOS에서는 launchd 에이전트 `org.veridger.hook-resident`(`~/Library/LaunchAgents/`, `RunAtLoad`)입니다. 등록에는 이번 설치의 jar가 적히므로 설치나 갱신마다 다시 씁니다. 등록에 실패하면 경고만 하고 설치는 계속하며, PC를 다시 시작한 뒤 호스트의 첫 호출이 이전처럼 프로그램을 띄웁니다. `--no-autostart`는 아무것도 등록하지 않고 이전 설치의 등록을 지웁니다.
 - **`ledger-cli` 명령 설치.** 첨부 파일은 `ledger-cli attachments-upload`와 `attachments-download`로 전송하므로, 설치기는 릴리스의 `ledger-cli.jar`도 훅 jar처럼 검증해 `~/.local/share/veridger-cli/<version>`(Windows: `%LOCALAPPDATA%\Programs\veridger-cli\<version>`)에 두고, 설치에 쓴 Java로 그 jar를 실행하는 `ledger-cli` 명령을 씁니다. `~/.local/bin`의 스크립트이거나, 모든 사용자의 `PATH`에 있는 `%LOCALAPPDATA%\Microsoft\WindowsApps`의 `ledger-cli.cmd`입니다(`PATH`는 고치지 않습니다). `--cli-bin=<dir>`은 명령을 다른 폴더에 쓰며, 그 폴더가 `PATH`에 없으면 설치기가 경고합니다. 설치기가 쓰지 않은 같은 이름의 파일은 `ledger-cli.backup`(`ledger-cli.cmd.backup`)으로 보관합니다. 직접 만든 jar 폴더(`--jars`)에 `ledger-cli.jar`가 없으면 명령을 설치하지 않습니다. 전송할 서버 주소는 `artifact_begin`과 `artifact_read` 데이터의 `transferUrl`로 오므로, 소유자가 설정한 서버에서는 명령에 `--url`이 필요 없습니다.
 - **저장한 명령을 실행.** 스모크 테스트는 Java를 직접 호출하지 않습니다. 각 호스트의 설정에 저장한 명령을 그 호스트가 쓰는 셸에서 실행하므로, 호스트가 실행하지 못하는 명령은 사용자의 첫 쓰기가 아니라 설치에서 실패합니다. Codex는 세션의 셸로 명령을 실행합니다. Windows에서는 PowerShell(`pwsh`, 없으면 `powershell`을 `-NoProfile -Command`로 시작하며, Codex가 PowerShell을 찾지 못할 때만 `cmd.exe`)이고 그 밖에서는 사용자의 셸입니다. 그래서 설치기는 Windows에서 Codex가 시작하는 방식의 PowerShell과 `cmd.exe`에서 실행합니다. Claude Code는 Windows에서 Git Bash(Git Bash가 없으면 PowerShell, 쓰는 Git Bash는 `CLAUDE_CODE_GIT_BASH_PATH`가 가리키며, 그 값이 `bash.exe`, `sh.exe`, `bash`, `sh` 이름의 기존 파일일 때만 쓰고 다른 값은 무시해 변수가 없는 것처럼 Git Bash를 찾습니다. 설치기도 같게 하며 경고를 냅니다. Claude Code v2.1.219 전에는 그런 변수가 Claude Code를 시작할 때 멈추게 합니다)로, 그 밖에서는 `sh`로 실행합니다. 설치기는 Git Bash가 있으면 따옴표를 쓴 명령을, 없으면 명시적인 `powershell.exe -EncodedCommand` 명령을 저장하고 그 셸에서 실행합니다. Antigravity 문서는 훅 명령을 어느 셸이 실행하는지 밝히지 않으므로, 설치기는 저장한 명령을 Windows에서는 `cmd.exe`로, 그 밖에서는 `sh -c`로 실행합니다. 호스트의 셸이 문법으로 읽는 경로(예: `cmd.exe`에게 `%PATH%`라는 이름의 폴더)는 셸의 이름과 함께 설치를 실패시킵니다.
 - **안내.** 소유자에게 줄 키 명령을 이전처럼 출력합니다.
@@ -56,9 +56,13 @@
 - 상주 프로그램은 서버입니다. 설치기가 띄우며, 호출이 없다는 이유로는 끝나지 않고 계속 실행됩니다. `java -jar ledger-client-hook.jar stop`을
   실행할 때, 판이 다른 클라이언트(갱신된 플러그인)가 교체할 때, 프로세스가 끝날 때(강제 종료, PC 종료)에만 끝납니다. `start`는 `stop`의
   짝입니다. `java -jar ledger-client-hook.jar start`는 프로그램이 준비되면 종료 코드 0과 출력 없이 돌아옵니다. 같은 판의 프로그램이 떠 있으면
-  아무것도 하지 않고, 판이 다른 프로그램은 교체하며, 없으면 띄웁니다. `install-hook.sh`와 `install-hook.cmd`가 설치와 갱신의 끝에 이를
-  실행하므로(시작에 실패하면 설치기가 멈춥니다) 호스트의 첫 호출 전에 프로그램이 떠 있습니다. PC를 다시 시작한 뒤에는 설치기의 등록이
-  다음 로그인 때 다시 띄웁니다(위 참조). 떠 있는 프로그램에 대한 호출은 약 0.1초 걸립니다.
+  아무것도 하지 않고, 판이 다른 프로그램은 교체하며, 없으면 띄웁니다. 시작은 최대 60초까지 기다립니다. 호스트가 실행하는 명령이 아니므로 훅의
+  10초에 묶이지 않으며, 부하가 걸린 PC의 냉간 시작은 호스트 호출이 기다릴 수 있는 시간보다 오래 걸릴 수 있기 때문입니다. `install-hook.sh`와 `install-hook.cmd`가 설치와 갱신의 끝에 이를
+  실행하므로(시작에 실패하면 설치기가 멈추고, 이미 한 일과 하지 못한 일, 같은 옵션으로 설치기를 다시 실행하라는 안내를 출력합니다) 호스트의 첫 호출 전에 프로그램이 떠 있습니다. PC를 다시 시작한 뒤에는 설치기의 등록이
+  다음 로그인 때 다시 띄웁니다(위 참조). 떠 있는 프로그램에 대한 호출은 약 0.1초 걸립니다. 호스트 호출 하나에는 모두 합쳐 9초가 있으며,
+  이는 호스트가 훅에 허용하는 10초보다 짧습니다. 시작을 기다리는 시간(최대 8초), 답을 기다리는 시간, 재시도의 기다림이 이 시간을 나눠 쓰므로,
+  호스트가 아무 말 없이 끝내기 전에 클라이언트가 무엇이 실패했는지 알립니다. 9초는 클라이언트 프로세스가 시작된 때부터 세므로 JVM이 뜨는 시간도
+  그 안에 듭니다(벽시계로 읽어 최대 5초까지). 호스트가 명령을 실행하는 셸과 답을 낸 뒤 JVM이 끝나는 시간은 들지 않으며, 마지막 1초가 그 몫입니다.
 - Linux와 macOS에서는 프로그램을 자신의 세션에서 시작합니다(`setsid`, 그 명령이 없는 호스트에서는 Perl의 `setsid`, 둘 다 없으면 SIGHUP을 무시하도록).
   설치기나 훅이 실행된 터미널을 닫아도 프로그램이 함께 끝나지 않게 하기 위해서입니다. Windows는 창과 콘솔 없이 시작합니다.
 - 실행 중인 프로그램이 없는 상태에서 온 호출(`stop` 뒤, 또는 등록이 없는 PC를 다시 시작한 뒤)은 스스로 프로그램을 띄우고 답합니다. 이것은 정상 경로가
@@ -73,9 +77,11 @@
   시스템이 지원하는 경우 소유자만 허용하는 ACL).
 - 프로그램은 `~/.veridger/resident-runtime/<build>/`의 복사본에서 실행되므로 실행 중인 프로그램이 플러그인 폴더의 jar를 잠그지 않습니다.
   플러그인은 언제든 갱신하거나 삭제할 수 있습니다. 프로그램 파일의 판이 다른 클라이언트(갱신된 플러그인)는 실행 중인 프로그램에 끝내 달라고
-  요청하고, 끝나지 않으면 끝낸 뒤 새 프로그램을 띄웁니다.
+  요청하고, 끝나지 않으면 끝내며, 옛 프로세스가 옛 판의 복사본을 놓은 뒤에 그 복사본을 지우고(Windows는 끝난 프로세스의 파일을 잠시 더
+  붙잡습니다) 새 프로그램을 띄웁니다.
 - 프로그램에 닿지 못하거나 띄우지 못하면 호출은 답할 수 없는 호출이 늘 그랬듯 실패합니다. 종료 코드 2와 표준 오류의
-  `ledger: the hook program is not available`(뒤에 이유)이며, 서버는 그 쓰기를 `HOST_ATTESTATION_REQUIRED`로 거절합니다. 상태 폴더의
+  `ledger: the hook program is not available`(뒤에 이유)이며, 서버는 그 쓰기를 `HOST_ATTESTATION_REQUIRED`로 거절합니다. 기다림이 끝날 때
+  프로그램이 아직 시작 중이었다면, 메시지는 프로그램이 계속 시작 중이니 몇 초 뒤 호출을 다시 시도하라고 하고 그 `resident.log`의 경로를 알려 줍니다. 상태 폴더의
   `resident.log`를 읽고, `ledger-client-hook.jar`와 `ledger-hook-resident.jar`가 같은 폴더에 있는지, `java`가 JDK 25 이상인지 확인합니다.
   `java -jar ledger-client-hook.jar stop`은 이상하게 동작하는 프로그램을 끝내며, 다음 호출이 새 프로그램을 띄웁니다. 프로그램이 실행 중이
   아닐 때는 `resident`와 `resident-runtime` 폴더를 지워도 됩니다.

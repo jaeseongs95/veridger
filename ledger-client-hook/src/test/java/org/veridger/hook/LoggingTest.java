@@ -31,6 +31,7 @@ class LoggingTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-052 (changed by the user decision of 2026-11-22) resident program at the DEBUG level of the hook's loggers (LOGGING_LEVEL_ORG_VERIDGER_HOOK): the log line of malformed input is in the log file of the state folder, and the answer, the stdout, the stderr and the exit code of the call are exactly those of HK-008: a log line reaches neither stdout nor stderr of a call")
     void debugLineGoesToTheLogFile(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident(Map.of("LOGGING_LEVEL_ORG_VERIDGER_HOOK", "DEBUG"));
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of("LOGGING_LEVEL_ORG_VERIDGER_HOOK", "DEBUG"), MALFORMED,
                 host.client().argument()).run();
         HostScenario.Malformed expected = host.malformedInput();
@@ -45,6 +46,7 @@ class LoggingTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-052 real jar at the default level: the same malformed input leaves nothing but the answer of HK-008 on stderr (no log line)")
     void defaultLevelLogsNothing(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(MALFORMED, host.client().argument());
         assertThat(run.err()).isEqualTo(host.malformedInput().stderr());
     }

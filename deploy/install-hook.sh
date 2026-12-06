@@ -276,9 +276,25 @@ PY
 
 # The resident program is a server: start it here and wait until it is ready, so that the first call of a host finds it running.
 # It keeps running until "java -jar ledger-client-hook.jar stop", a client of another build, or the end of its process (a
-# restart of the PC: the first call after that starts it again). A start that fails stops the installation.
+# restart of the PC: the first call after that starts it again). A start that fails stops the installation; the hook jars and
+# the configurations of the hosts are in place by then, so the message says what was done, what was not, and what to run.
+start_failed() {
+  echo "install-hook.sh: the resident hook program could not be started (exit code $1; the message of the hook is above)." >&2
+  echo "install-hook.sh: done before the failure: the hook jars were installed in $DEST, and the hook was written into the configuration of these hosts:" >&2
+  for requested in $(printf '%s' "$HOSTS" | tr 'A-Z,' 'a-z '); do
+    case $requested in
+      codex) echo "  codex: $HOME/.codex/hooks.json" >&2 ;;
+      claude) echo "  claude: $HOME/.claude/settings.json" >&2 ;;
+      *) echo "  $requested: $HOME/.gemini/config/hooks.json" >&2 ;;
+    esac
+  done
+  echo "install-hook.sh: not done: the start at login, the ledger-cli command and the smoke test." >&2
+  echo "install-hook.sh: the program may still be starting; its log is resident.log in its state folder under ~/.veridger/resident." >&2
+  echo "install-hook.sh: run this installer again with the same options: it does the remaining steps." >&2
+  exit 1
+}
 "$JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "$DEST/ledger-client-hook.jar" start \
-  || die "the resident hook program could not be started (see the message above, and resident.log in the state folder under ~/.veridger/resident)"
+  || start_failed $?
 
 # The resident program does not survive a restart of the PC. It is registered to start at login: a systemd user
 # service on Linux, a launchd agent on macOS. The service runs "start", which returns when the program is ready and does nothing
@@ -358,6 +374,11 @@ register_autostart() {
         echo 'Type=oneshot'
         echo 'RemainAfterExit=yes'
         echo 'TimeoutStartSec=120'
+        # "start" starts the resident program in the control group of this service and returns when it is ready. When "start"
+        # fails (out of time while the program is still starting), the service fails, and the default KillMode=control-group
+        # would kill the program that was about to be ready; KillMode=process ends only the process of the command, which has
+        # ended already. A stop of the service runs ExecStop ("stop"), which ends the program itself.
+        echo 'KillMode=process'
         echo "ExecStart=$start_words start"
         echo "ExecStop=$start_words stop"
         echo '[Install]'

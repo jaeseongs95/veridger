@@ -99,6 +99,7 @@ class HostKeyCommandTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-028 real jar: the first run creates the key file in the folder named by LEDGER_HOOK_KEY_DIR, and nowhere else")
     void processUsesTheFolderOfTheVariable(HostScenario host, HookJar jar, TestWorkspace workspace) throws IOException {
+        jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), Json.of("{}"));
         Run run = jar.run(stdin, host.client().argument());
         assertThat(run.exit()).isZero();
@@ -106,6 +107,7 @@ class HostKeyCommandTest {
         assertThat(file).isRegularFile();
 
         Path elsewhere = workspace.root().resolve("elsewhere");
+        jar.prepareResident(Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()));
         Run other = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, elsewhere.toString()), stdin,
                 host.client().argument()).run();
         assertThat(other.exit()).isZero();
@@ -142,6 +144,7 @@ class HostKeyCommandTest {
     @Test
     @DisplayName("HK-029 host-key <server> prints server, public-key and fingerprint (SHA-256 of the key's DER) as three lines, exit 0, empty stderr; creates the key once, a second run prints the same")
     void printsThePublicKey(HookJar jar) throws IOException {
+        jar.prepareResident();
         Run first = jar.run(new byte[0], "host-key", SERVER);
         assertThat(first.err()).as("stderr").isEmpty();
         assertThat(first.exit()).isZero();
@@ -170,6 +173,7 @@ class HostKeyCommandTest {
     @Test
     @DisplayName("HK-039 (audit2 S1) the three lines that host-key prints are one block that the registration side reads back: server, public key and fingerprint as printed")
     void thePrintedBlockIsReadBackByTheRegistrationSide(HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(new byte[0], "host-key", SERVER);
         assertThat(run.exit()).isZero();
         List<String> lines = threeLines(run);
@@ -231,6 +235,7 @@ class HostKeyCommandTest {
     @MethodSource("invalidServers")
     @DisplayName("HK-029 an invalid server (empty, space, slash, newline, 101 characters ...) exits 2: nothing on stdout, one line on stderr, no key created")
     void refusesAnInvalidServer(String server, HookJar jar, HookFixture fixture) throws IOException {
+        jar.prepareResident();
         String[] args = {"host-key", server};
         Run process = jar.run(new byte[0], args);
         Run inProcess = fixture.run(args, new byte[0]);
@@ -264,6 +269,7 @@ class HostKeyCommandTest {
     @ValueSource(strings = {"keys", "./keys", "../keys", "~/keys", "keys/.."})
     @DisplayName("HK-036 host-key with a relative key folder exits 2 with FOLDER_UNAVAILABLE and creates nothing")
     void refusesARelativeKeyFolder(String relative, HookJar jar) throws IOException {
+        jar.prepareResident(Map.of(HookJar.KEY_DIR_VARIABLE, relative));
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of(HookJar.KEY_DIR_VARIABLE, relative), new byte[0],
                 "host-key", SERVER).run();
         assertThat(run.exit()).isEqualTo(2);

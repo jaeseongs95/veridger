@@ -29,6 +29,7 @@ class StartupOutputTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main: empty input gives not one byte on stdout and none on stderr, exit 0, for each host")
     void noOutputForEmptyInput(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(NOTHING, host.client().argument());
         assertThat(run.stdout()).as("stdout bytes").isEmpty();
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
@@ -38,6 +39,7 @@ class StartupOutputTest {
     @Test
     @DisplayName("HK-050 real main: host-key prints exactly its three lines and nothing before or after them")
     void hostKeyIsThreeLinesAlone(HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(NOTHING, "host-key", "ledger");
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
@@ -48,6 +50,7 @@ class StartupOutputTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main: a stamped answer on stdout is one JSON document and its line feed, from the first byte to the last")
     void stdoutIsTheAnswerAlone(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident();
         JsonNode input = Json.of("{\"note\":\"startup\"}");
         Run run = jar.run(host.event(host.toolName("issue_save"), input), host.client().argument());
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
@@ -66,6 +69,7 @@ class StartupOutputTest {
             "--logging.level.root=DEBUG", "--spring.profiles.active=other"})
     @DisplayName("HK-050 real main: a word that Spring Boot would take as a setting is an unknown word of the hook: usage on stderr, exit 2, nothing on stdout")
     void commandLineWordsAreNeverSettings(String word, HookJar jar) throws IOException {
+        jar.prepareResident();
         Run run = jar.run(NOTHING, word);
         assertThat(run.stdout()).as("stdout bytes").isEmpty();
         assertThat(run.err()).isEqualTo(JarProcessTest.USAGE + "\n");
@@ -76,6 +80,7 @@ class StartupOutputTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main (changed by the user decision of 2026-11-22): with the DEBUG level of Boot's own logging asked for (DEBUG=true, LOGGING_LEVEL_ROOT=DEBUG in the environment of the resident program), stdout and stderr of the call still hold only the answer (the log goes to the log file of the state folder)")
     void loggingNeverReachesStdout(HostScenario host, HookJar jar) throws IOException {
+        jar.prepareResident(Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"));
         Run run = jar.start(HookJar.JAVA, List.of(), Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"), NOTHING,
                 host.client().argument()).run();
         assertThat(run.stdout()).as("stdout bytes").isEmpty();
