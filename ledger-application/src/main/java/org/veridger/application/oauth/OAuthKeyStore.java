@@ -91,7 +91,7 @@ public class OAuthKeyStore {
     public void selectActiveKey(String activeKeyId) {
         Snapshot current = snapshot.get();
         if (!current.byId().containsKey(activeKeyId)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(activeKeyId));
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(activeKeyId));
         }
         snapshot.set(new Snapshot(activeKeyId, current.byId()));
     }
@@ -111,11 +111,11 @@ public class OAuthKeyStore {
     public SigningMaterial requireActiveSigningMaterial() {
         Snapshot current = snapshot.get();
         if (current.activeKeyId() == null) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of("oauth-active-key"));
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of("oauth-active-key"));
         }
         SigningMaterial material = current.byId().get(current.activeKeyId());
         if (material == null) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(current.activeKeyId()));
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(current.activeKeyId()));
         }
         return material;
     }
@@ -156,7 +156,7 @@ public class OAuthKeyStore {
                 throw unsafe("oauth key path is not a directory");
             }
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
     }
@@ -169,7 +169,7 @@ public class OAuthKeyStore {
                     .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .toList();
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
         Map<String, SigningMaterial> loaded = new LinkedHashMap<>();
@@ -190,7 +190,7 @@ public class OAuthKeyStore {
         try {
             lines = Files.readAllLines(file, StandardCharsets.UTF_8);
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
         String privB64 = null;
@@ -204,20 +204,20 @@ public class OAuthKeyStore {
             }
         }
         if (privB64 == null || pubB64 == null) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(expectedKid));
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(expectedKid));
         }
         try {
             PrivateKey privateKey = Ed25519Jws.decodePrivateKey(privB64);
             PublicKey publicKey = PublicKeys.decode(pubB64);
             String derivedKid = Ed25519Jws.keyIdOf(publicKey);
             if (!Objects.equals(expectedKid, derivedKid)) {
-                throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(expectedKid));
+                throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(expectedKid));
             }
             String probe = Ed25519Jws.sign(PROBE_JSON, PROBE_JSON, privateKey);
             Ed25519Jws.verify(probe, ignored -> publicKey);
             return new SigningMaterial(derivedKid, privateKey, publicKey, pubB64);
         } catch (IllegalArgumentException | AttestationException invalid) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(expectedKid), invalid);
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(expectedKid), invalid);
         }
     }
 
@@ -239,7 +239,7 @@ public class OAuthKeyStore {
             }
             return readKeyFile(target);
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
     }
@@ -260,7 +260,7 @@ public class OAuthKeyStore {
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system");
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
     }
@@ -271,12 +271,12 @@ public class OAuthKeyStore {
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the account of this process is not known to the file system");
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
         }
     }
 
     private static InfrastructureException unsafe(String detail) {
-        return new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, List.of(detail));
+        return new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, List.of(detail));
     }
 }
