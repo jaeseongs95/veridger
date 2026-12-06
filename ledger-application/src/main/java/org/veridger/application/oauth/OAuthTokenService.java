@@ -229,6 +229,24 @@ public class OAuthTokenService {
         return Optional.of(new AuthenticatedOAuthCaller(family.authorId(), claims.cid(), claims.fam(), claims.scope()));
     }
 
+    /**
+     * Whether a token family can still authorize a caller now: it exists, is neither revoked nor expired, and its
+     * client is not revoked. A read without row locks, for a stream that was authenticated when it opened.
+     */
+    @Transactional(readOnly = true)
+    public boolean isFamilyLive(String familyId) {
+        if (familyId == null || familyId.isBlank()) {
+            return false;
+        }
+        Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
+        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant())) {
+            return false;
+        }
+        return clients.findByClientId(family.orElseThrow().clientId())
+                .filter(client -> client.revokedAt() == null)
+                .isPresent();
+    }
+
     private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request) {
         if (request.code() == null || request.code().isBlank()
                 || request.codeVerifier() == null || !PKCE_VERIFIER.matcher(request.codeVerifier()).matches()
