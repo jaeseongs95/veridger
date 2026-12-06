@@ -174,7 +174,9 @@ that author and its grants. A `_hostAttestation` value sent by an OAuth client i
 - Revoke a client and every connection it has: press **Revoke** in its row under **Registered clients**, or run
   `ledger-cli oauth-client-revoke <client-id>`.
 
-Both take effect at once: the next read or write call of the connection is answered `401`, and an open event stream ends. Revoking
+Both take effect at once for calls: the next read or write call of the connection is answered `401`. An event stream the
+connection keeps open ends when the server next sends on it, at the next notification or keep-alive ping
+(`ledger.mcp.keep-alive-interval`, every 30 seconds by default). Revoking
 something that is revoked already is refused (`NO_LIVE_OAUTH_GRANT`, `NO_LIVE_OAUTH_CLIENT`) and changes nothing.
 
 A client renews its access token with its refresh token, and each refresh token works once. If an earlier refresh token is used

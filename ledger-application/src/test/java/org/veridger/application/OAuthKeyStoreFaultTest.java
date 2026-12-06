@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
+import org.veridger.application.support.OwnerOnly;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import org.veridger.domain.error.InfrastructureCode;
@@ -82,7 +83,7 @@ class OAuthKeyStoreFaultTest {
     @DisplayName("OCV-12: a key directory that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE before anything is made in it or behind it")
     void aLinkedKeyDirectoryIsUnsafe() throws IOException {
         // the folder the link points at: seen through the link, the store must not use it
-        Path keys = Files.createDirectory(temp.resolve("keys"));
+        Path keys = OwnerOnly.directory(temp.resolve("keys"));
         fs.links(path -> path.equals(keys));
         OAuthKeyStore store = new OAuthKeyStore();
 
@@ -149,7 +150,8 @@ class OAuthKeyStoreFaultTest {
     @Test
     @DisplayName("OCV-17: a new key whose file cannot be written, or cannot be moved into place, is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
     void aNewKeyThatCannotBeStoredLeavesNothing() throws IOException {
-        Path writeFails = Files.createDirectory(temp.resolve("write"));
+        // owner-only like the folders the store makes, so that the fault and not the folder is what is refused
+        Path writeFails = OwnerOnly.directory(temp.resolve("write"));
         // the first write makes the temporary file, the second writes the key into it
         fs.failing(Operation.WRITE, second(named(".tmp")));
         OAuthKeyStore store = new OAuthKeyStore();
@@ -158,7 +160,7 @@ class OAuthKeyStoreFaultTest {
         assertThat(filesIn(writeFails)).isEmpty();
         nothingSigns(store);
 
-        Path moveFails = Files.createDirectory(temp.resolve("move"));
+        Path moveFails = OwnerOnly.directory(temp.resolve("move"));
         FaultFileSystem moving = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, named(".tmp"));
         refused(() -> store.prepareOnDisk(moving.wrap(moveFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                 "IOException");
@@ -170,7 +172,8 @@ class OAuthKeyStoreFaultTest {
     @Test
     @DisplayName("OCV-18: a new key file that stays readable by another account after its access was set is OAUTH_KEY_STORAGE_UNSAFE, and the file is removed before the key is used")
     void aNewKeyFileThatStaysExposedIsRemoved() throws IOException {
-        Path keys = Files.createDirectory(temp.resolve("exposed-file"));
+        // the folder is private, so the only exposure is the one of the new file
+        Path keys = OwnerOnly.directory(temp.resolve("exposed-file"));
         fs.exposed(named(".tmp"));
         OAuthKeyStore store = new OAuthKeyStore();
 
@@ -183,7 +186,8 @@ class OAuthKeyStoreFaultTest {
     @Test
     @DisplayName("OCV-19: an existing key directory that another account can read: on POSIX (group or other may read) it is OAUTH_KEY_STORAGE_UNSAFE and no key is made; with ACLs the ACL of the folder is replaced by the private one and a key is made")
     void anExposedKeyDirectory() throws IOException {
-        Path keys = Files.createDirectory(temp.resolve("exposed-directory"));
+        // private on disk, so on POSIX the refusal comes from the grant the fault shows and not from the umask
+        Path keys = OwnerOnly.directory(temp.resolve("exposed-directory"));
         fs.exposed(path -> path.equals(keys));
         OAuthKeyStore store = new OAuthKeyStore();
 

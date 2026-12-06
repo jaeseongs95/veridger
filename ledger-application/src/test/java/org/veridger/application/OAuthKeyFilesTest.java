@@ -19,6 +19,7 @@ import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.OwnerOnly;
 import org.veridger.application.support.Scenario;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
@@ -62,12 +63,13 @@ class OAuthKeyFilesTest {
         LoadedKey good = new OAuthKeyStore().prepareOnDisk(source).getFirst();
         List<String> lines = Files.readAllLines(source.resolve(good.keyId() + ".ed25519"), StandardCharsets.UTF_8);
 
-        Path onlyPublic = Files.createDirectories(root.resolve("only-public"));
-        Files.writeString(onlyPublic.resolve(good.keyId() + ".ed25519"), lines.get(1) + "\n");
-        Path renamed = Files.createDirectories(root.resolve("renamed"));
-        Files.writeString(renamed.resolve("0123456789abcdef0123456789abcdef.ed25519"), String.join("\n", lines));
-        Path unreadable = Files.createDirectories(root.resolve("unreadable"));
-        Files.writeString(unreadable.resolve(good.keyId() + ".ed25519"), "private-pkcs8: !!!\n" + lines.get(1));
+        // owner-only like the folders the store makes, so that the key file and not the folder is what is refused
+        Path onlyPublic = OwnerOnly.directory(root.resolve("only-public"));
+        OwnerOnly.file(onlyPublic.resolve(good.keyId() + ".ed25519"), lines.get(1) + "\n");
+        Path renamed = OwnerOnly.directory(root.resolve("renamed"));
+        OwnerOnly.file(renamed.resolve("0123456789abcdef0123456789abcdef.ed25519"), String.join("\n", lines));
+        Path unreadable = OwnerOnly.directory(root.resolve("unreadable"));
+        OwnerOnly.file(unreadable.resolve(good.keyId() + ".ed25519"), "private-pkcs8: !!!\n" + lines.get(1));
 
         for (Path directory : List.of(onlyPublic, renamed, unreadable)) {
             assertThat(refusal(() -> new OAuthKeyStore().prepareOnDisk(directory)).code())
