@@ -91,7 +91,11 @@ class WorkflowActionPinsTest {
                 "release-candidate-verification.yml", "release-publish.yml");
         for (Path file : files) {
             String text = Repository.read(file);
-            assertThat(externalUses(text)).as("%s uses actions", file.getFileName()).isNotEmpty();
+            // a workflow that only calls a local reusable workflow (main-checks.yml) has no external action of its own
+            assertThat(USES.matcher(text).find()).as("%s uses actions or a local workflow", file.getFileName()).isTrue();
+            if (!"main-checks.yml".equals(file.getFileName().toString())) {
+                assertThat(externalUses(text)).as("%s uses actions", file.getFileName()).isNotEmpty();
+            }
             assertThat(unpinned(text)).as("%s: actions that are not pinned to a commit", file.getFileName()).isEmpty();
         }
     }

@@ -3,6 +3,7 @@
 package org.veridger.admin.support;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -15,6 +16,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,7 +24,9 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Finds and runs the headless Chrome, Chromium or Edge of the script tests of the admin web.
@@ -31,6 +35,12 @@ import java.util.function.Predicate;
  * letter and backslashes on Windows, a slash first elsewhere), so that no entry is resolved against the current drive or
  * folder. A run always ends with the whole process tree of the browser stopped and its profile removed, also when it
  * fails, times out or is interrupted; the first failure is the one reported.
+ *
+ * <p>On Windows a child keeps the id of its parent after the parent has ended, so the processes of the tree are found by
+ * reading the children of the stopped ones again. Elsewhere a child whose parent ends is handed to another process and is
+ * no longer a child of anything the run knows; there the browser is started in a process group of its own (a new session,
+ * through {@code setsid}, or through {@code perl} where there is no {@code setsid}), every process it starts is in that
+ * group unless it leaves it, and every process of the group is stopped until none is left in it.
  */
 public final class HeadlessBrowser {
 
@@ -48,6 +58,13 @@ public final class HeadlessBrowser {
     private static final String WINDOWS_NAME_REFUSED = "<>:\"/\\|?*";
     private static final Duration GRACE = Duration.ofSeconds(30);
     private static final int STOP_ROUNDS = 100;
+    /** The programs that start a command as the first process of a new process group, in the order they are tried. */
+    private static final List<List<String>> GROUP_STARTERS = List.of(
+            List.of("/usr/bin/setsid", "--"),
+            List.of("/bin/setsid", "--"),
+            List.of("/usr/bin/perl", "-e", "setpgrp(0, 0) or die \"setpgrp: $!\\n\"; exec { $ARGV[0] } @ARGV; "
+                    + "die \"exec $ARGV[0]: $!\\n\";", "--"));
+    private static final Duration GROUP_POLL = Duration.ofMillis(50);
 
     private HeadlessBrowser() {}
 
@@ -136,15 +153,53 @@ public final class HeadlessBrowser {
     /**
      * Runs the browser (no shell: the command is a list) with its output in {@code out} and {@code err}, and waits at most
      * {@code timeout}. Whatever the outcome, every process of its tree is stopped and waited for, then {@code profile} is
-     * removed; a failure of that clean-up is added to the failure of the run, or thrown when the run passed.
+     * removed; a failure of that clean-up is added to the failure of the run, or thrown when the run passed. Outside Windows
+     * the browser is the first process of a process group of its own, and the whole group is stopped as well.
      */
     public static void run(List<String> command, Path out, Path err, Path profile, Duration timeout)
             throws IOException, InterruptedException {
+        boolean windows = windowsPaths();
+        List<String> started = windows ? command
+                : inGroupOfItsOwn(command, candidate -> Files.isExecutable(Path.of(candidate)));
+        run(started, !windows, out, err, profile, timeout);
+    }
+
+    /**
+     * The command that starts {@code command} as the first process of a new process group, whose id is then the id of that
+     * process: the first starter that can be run, followed by the command. Neither starter makes a new process to run the
+     * command in when the process it is started as does not lead a group already, which no child of the JVM does.
+     */
+    static List<String> inGroupOfItsOwn(List<String> command, Predicate<String> executable) {
+        for (List<String> starter : GROUP_STARTERS) {
+            if (executable.test(starter.getFirst())) {
+                List<String> started = new ArrayList<>(starter);
+                started.addAll(command);
+                return List.copyOf(started);
+            }
+        }
+        throw new AssertionError("neither setsid nor perl at " + GROUP_STARTERS.stream().map(List::getFirst).toList()
+                + ": the browser of the script tests is started in a process group of its own, so that the processes it "
+                + "leaves behind can be stopped");
+    }
+
+    static List<List<String>> groupStarters() {
+        return GROUP_STARTERS;
+    }
+
+    /**
+     * Runs {@code started}; when {@code ownGroup} is true it starts its command as the first process of a process group of
+     * its own (see {@link #inGroupOfItsOwn}), and the group whose id is the id of the started process is stopped after the
+     * tree.
+     */
+    static void run(List<String> started, boolean ownGroup, Path out, Path err, Path profile, Duration timeout)
+            throws IOException, InterruptedException {
         Set<ProcessHandle> tree = new LinkedHashSet<>();
+        long group = 0;
         Throwable failure = null;
         try {
-            Process process = new ProcessBuilder(command).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
+            Process process = new ProcessBuilder(started).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
             tree.add(process.toHandle());
+            group = ownGroup ? process.pid() : 0;
             long deadline = System.nanoTime() + timeout.toNanos();
             while (!process.waitFor(50, TimeUnit.MILLISECONDS)) {
                 process.descendants().forEach(tree::add);
@@ -161,6 +216,9 @@ public final class HeadlessBrowser {
             throw thrown;
         } finally {
             try {
+                if (group > 0) {
+                    stopGroup(group);
+                }
                 stop(tree);
                 if (Files.exists(profile, LinkOption.NOFOLLOW_LINKS)) {
                     deleteTree(profile);
@@ -170,6 +228,37 @@ public final class HeadlessBrowser {
                     throw cleanUp;
                 }
                 failure.addSuppressed(cleanUp);
+            }
+        }
+    }
+
+    /**
+     * Stops every process of the process group {@code group}: sends the kill signal to every process the group holds, and
+     * again after a moment while the group still holds one, until it holds none or {@link #GRACE} has passed. The group
+     * holds every process of the run that did not leave it, also one whose parent has ended and that no longer is a child
+     * of the run. A process may start a child after it was listed and before the signal reached it; the child is in the
+     * group and the next signal reaches it, and a process that was stopped starts no other, so the group empties. A
+     * process that has ended is left in the group until its new parent collects it, which the system does at once. Waiting
+     * is not interrupted: the group is stopped also when the run was interrupted.
+     */
+    static void stopGroup(long group) throws IOException {
+        boolean interrupted = false;
+        long deadline = System.nanoTime() + GRACE.toNanos();
+        try {
+            while (Signals.groupHasProcesses(group)) {
+                if (System.nanoTime() > deadline) {
+                    throw new IOException("the process group " + group + " of the browser still held processes "
+                            + GRACE.toSeconds() + " seconds after it was first stopped");
+                }
+                Signals.killGroup(group);
+                // A pause is skipped while the thread is interrupted, so the interruption is taken off first.
+                interrupted |= Thread.interrupted();
+                LockSupport.parkNanos(GROUP_POLL.toNanos());
+                interrupted |= Thread.interrupted();
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -234,5 +323,70 @@ public final class HeadlessBrowser {
             }
         }
         Files.delete(path);
+    }
+
+    /** Whether a process (one that has ended but was not collected yet included) is in the process group. */
+    static boolean groupHasProcesses(long group) throws IOException {
+        return Signals.groupHasProcesses(group);
+    }
+
+    /**
+     * The process group, read and signalled through {@code pgrep -g} and {@code pkill -g} of the system (the arguments are a
+     * list, no shell reads them). Not used on Windows.
+     */
+    private static final class Signals {
+
+        private static final String PGREP = "/usr/bin/pgrep";
+        private static final String PKILL = "/usr/bin/pkill";
+        private static final int MATCHED = 0;
+        private static final int NONE_MATCHED = 1;
+
+        private Signals() {}
+
+        /** Sends the kill signal to every process of the group; a group that holds no process is left as it is. */
+        static void killGroup(long group) throws IOException {
+            call(List.of(PKILL, "-KILL", "-g", idOf(group)));
+        }
+
+        /** Whether a process (one that has ended but was not collected yet included) is in the group. */
+        static boolean groupHasProcesses(long group) throws IOException {
+            return call(List.of(PGREP, "-g", idOf(group)));
+        }
+
+        private static String idOf(long group) {
+            if (group <= 1) {
+                throw new IllegalArgumentException("not the id of a process group of the run: " + group);
+            }
+            return Long.toString(group);
+        }
+
+        /** Runs the tool and waits for it, also when interrupted: true when it matched a process, false when none. */
+        private static boolean call(List<String> command) throws IOException {
+            if (!Files.isExecutable(Path.of(command.getFirst()))) {
+                throw new IOException("no " + command.getFirst() + ": the process group of the browser cannot be stopped");
+            }
+            Process tool = new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectErrorStream(false).start();
+            boolean interrupted = false;
+            try {
+                tool.getOutputStream().close();
+                String errors = tool.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+                while (true) {
+                    try {
+                        int exit = tool.waitFor();
+                        if (exit == MATCHED || exit == NONE_MATCHED) {
+                            return exit == MATCHED;
+                        }
+                        throw new IOException(command + " failed with " + exit + ": " + errors.strip());
+                    } catch (InterruptedException again) {
+                        interrupted = true;
+                    }
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
     }
 }
