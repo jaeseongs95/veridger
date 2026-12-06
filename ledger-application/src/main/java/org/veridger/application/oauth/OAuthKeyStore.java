@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.UserPrincipal;
@@ -155,6 +156,11 @@ public class OAuthKeyStore {
             if (Files.isSymbolicLink(directory)) {
                 throw unsafe("oauth key directory must not be a symbolic link");
             }
+            // what is there and is no folder is named as such on every kind of file system, before its access is looked at
+            if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+                throw unsafe("oauth key path is not a directory");
+            }
             Path parent = directory.getParent();
             if (parent != null && !Files.exists(parent)) {
                 Files.createDirectories(parent);
@@ -163,9 +169,6 @@ public class OAuthKeyStore {
                     fs -> new FileProtection.Acl(processUser(fs), serviceAccount(fs), true).entries(true));
             if (exposure.isPresent()) {
                 throw unsafe("oauth key directory permissions are exposed");
-            }
-            if (!Files.isDirectory(directory)) {
-                throw unsafe("oauth key path is not a directory");
             }
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,

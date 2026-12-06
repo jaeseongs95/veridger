@@ -18,6 +18,7 @@ import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.files.FileModes;
 
 /**
  * OAW-18: the failures of the OAuth signing key store carry codes of their own, never the codes of the attachment storage, so an
@@ -60,10 +61,13 @@ class OAuthKeyStoreCodesTest {
     }
 
     @Test
-    @DisplayName("OAW-18 (b): a key directory that is a regular file is OAUTH_KEY_STORAGE_UNSAFE; one that cannot be created "
-            + "(its parent is a file) is OAUTH_KEY_STORAGE_IO_ERROR")
+    @DisplayName("OAW-18 (b): a key directory that is a regular file is OAUTH_KEY_STORAGE_UNSAFE naming that it is not a "
+            + "directory, also when other accounts may read the file; one that cannot be created (its parent is a file) is "
+            + "OAUTH_KEY_STORAGE_IO_ERROR")
     void oaw18_unusableDirectory(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("not-a-directory"), "x", StandardCharsets.UTF_8);
+        // where there are POSIX modes group and other may read the file: what the path is is named before its access
+        FileModes.apply(file, FileModes.WORLD_READABLE);
 
         expect(() -> new OAuthKeyStore().prepareOnDisk(file), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key path is not a directory");
