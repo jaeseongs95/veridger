@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -37,15 +38,30 @@ class OAuthEndpointPolicyTest {
                 d.accessTokenTtl(), d.refreshTokenTtl(), d.pruneInterval(), d.pruneRetention());
     }
 
-    @SuppressWarnings("unchecked")
-    private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(String mcpEndpoint) {
-        ObjectProvider<McpServerStreamableHttpProperties> provider = mock(ObjectProvider.class);
-        if (mcpEndpoint != null) {
-            McpServerStreamableHttpProperties streamable = mock(McpServerStreamableHttpProperties.class);
-            when(streamable.getMcpEndpoint()).thenReturn(mcpEndpoint);
-            when(provider.getIfAvailable()).thenReturn(streamable);
+    /**
+     * A provider holding the given streamable settings, or an empty provider for {@code null}. A real bean factory backs
+     * it, so no unchecked generic mock is needed.
+     */
+    private static ObjectProvider<McpServerStreamableHttpProperties> provider(
+            McpServerStreamableHttpProperties streamable) {
+        StaticListableBeanFactory factory = new StaticListableBeanFactory();
+        if (streamable != null) {
+            factory.addBean("streamable", streamable);
         }
-        return provider;
+        return factory.getBeanProvider(McpServerStreamableHttpProperties.class);
+    }
+
+    /**
+     * Streamable settings whose endpoint reads as the given value. The settings class refuses a blank endpoint in its
+     * setter, so a stub stands in for the blank and missing values the policy still has to handle.
+     */
+    private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(String mcpEndpoint) {
+        if (mcpEndpoint == null) {
+            return provider(null);
+        }
+        McpServerStreamableHttpProperties streamable = mock(McpServerStreamableHttpProperties.class);
+        when(streamable.getMcpEndpoint()).thenReturn(mcpEndpoint);
+        return provider(streamable);
     }
 
     @Test
@@ -93,8 +109,8 @@ class OAuthEndpointPolicyTest {
             assertThat(policy.resourceUri()).as("endpoint [%s]", mcpEndpoint).isEqualTo("https://ledger.example/mcp");
             assertThat(policy.authorizationEndpoint()).isEqualTo("https://auth.example/oauth/authorize");
         }
-        ObjectProvider<McpServerStreamableHttpProperties> unset = endpoint(null);
-        when(unset.getIfAvailable()).thenReturn(mock(McpServerStreamableHttpProperties.class));
+        ObjectProvider<McpServerStreamableHttpProperties> unset = provider(
+                mock(McpServerStreamableHttpProperties.class));
         assertThat(new OAuthEndpointPolicy(properties(on("https://ledger.example", "https://auth.example", false, 7)),
                 unset).resourceUri()).isEqualTo("https://ledger.example/mcp");
         assertThat(new OAuthEndpointPolicy(properties(on("https://ledger.example/", "https://auth.example/", false, 7)),
