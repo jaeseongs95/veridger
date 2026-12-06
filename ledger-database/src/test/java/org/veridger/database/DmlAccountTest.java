@@ -182,14 +182,15 @@ class DmlAccountTest {
                 "INSERT INTO oauth_refresh_token (token_hash, family_id, issued_at) VALUES ('" + "e".repeat(64)
                         + "', '44444444-4444-4444-4444-444444444444', TIMESTAMP '2026-12-05 10:00:00')",
                 "DELETE FROM oauth_refresh_token WHERE family_id = '44444444-4444-4444-4444-444444444444'",
-                "DELETE FROM oauth_token_family WHERE family_id = '44444444-4444-4444-4444-444444444444'");
+                "DELETE FROM oauth_token_family WHERE family_id = '44444444-4444-4444-4444-444444444444'",
+                // the retention cleanup deletes dynamically registered clients that nothing refers to any more
+                "DELETE FROM oauth_client WHERE client_id = 'cid-1' AND reg_kind = 'DCR'");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
         return Stream.of(
                 "DELETE FROM admin_session_policy",
                 "DELETE FROM oauth_signing_key",
-                "DELETE FROM oauth_client",
                 "UPDATE history SET reason = 'changed by the application'",
                 "UPDATE history SET before_data = NULL",
                 "UPDATE owner_audit SET actor = 'someone else'",

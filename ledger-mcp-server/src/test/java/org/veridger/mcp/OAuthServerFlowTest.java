@@ -60,6 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
     "ledger.test.context=mcp-oauth-flow",
     "ledger.mcp.max-request-size=4KB",
     "ledger.mcp.oauth.enabled=true",
+    "ledger.mcp.oauth.dcr-enabled=true",
     "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
     "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
 })
@@ -189,8 +190,7 @@ class OAuthServerFlowTest {
                 oauthAuthor1,
                 List.of(new ProjectGrantSelection(scenario.projectId(),
                         List.of("issue", "spec", "task", "deliverable"))),
-                "Author 1 OAuth grant",
-                Duration.ofMinutes(2)), OWNER);
+                "Author 1 OAuth grant"), OWNER);
         String code1 = extractCode(consent.completeHandoff(handoff1.rawHandoff(), OWNER).locationUri());
 
         Map<String, String> tokenForm1 = new LinkedHashMap<>();
@@ -211,8 +211,7 @@ class OAuthServerFlowTest {
                         EXPECTED_RESOURCE, "mcp:tools offline_access", EXPECTED_RESOURCE),
                 oauthReviewer2,
                 List.of(new ProjectGrantSelection(scenario.projectId(), List.of("verify"))),
-                "Reviewer 2 OAuth grant",
-                Duration.ofMinutes(2)), OWNER);
+                "Reviewer 2 OAuth grant"), OWNER);
         String code2 = extractCode(consent.completeHandoff(handoff2.rawHandoff(), OWNER).locationUri());
         HttpResponse<String> tokenResp2 = postForm("/oauth/token", Map.of(
                 "grant_type", "authorization_code",

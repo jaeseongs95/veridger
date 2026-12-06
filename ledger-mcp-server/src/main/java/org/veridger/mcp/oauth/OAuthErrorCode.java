@@ -15,7 +15,8 @@ public enum OAuthErrorCode {
     INVALID_SCOPE("invalid_scope"),
     INVALID_TARGET("invalid_target"),
     INVALID_REDIRECT_URI("invalid_redirect_uri"),
-    INVALID_CLIENT_METADATA("invalid_client_metadata");
+    INVALID_CLIENT_METADATA("invalid_client_metadata"),
+    TEMPORARILY_UNAVAILABLE("temporarily_unavailable");
 
     private final String wireValue;
 
@@ -38,6 +39,7 @@ public enum OAuthErrorCode {
             case INVALID_TARGET -> INVALID_TARGET;
             case INVALID_REDIRECT_URI -> INVALID_REDIRECT_URI;
             case INVALID_CLIENT_METADATA -> INVALID_CLIENT_METADATA;
+            case TEMPORARILY_UNAVAILABLE -> TEMPORARILY_UNAVAILABLE;
         };
     }
 }

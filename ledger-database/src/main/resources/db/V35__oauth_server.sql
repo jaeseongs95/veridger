@@ -58,6 +58,8 @@ CREATE TABLE oauth_auth_code (
 
 CREATE INDEX ix_oauth_acode_code ON oauth_auth_code (code_hash);
 CREATE INDEX ix_oauth_acode_exp ON oauth_auth_code (expires_at);
+-- the references to a client: the cleanup of unused dynamically registered clients and the foreign key check of a delete
+CREATE INDEX ix_oauth_acode_client ON oauth_auth_code (client_id);
 
 CREATE TABLE oauth_token_family (
   family_id VARCHAR(36) NOT NULL,
@@ -80,6 +82,8 @@ CREATE TABLE oauth_token_family (
 );
 
 CREATE INDEX ix_oauth_tfam_author ON oauth_token_family (author_id);
+-- the families of a client: client revocation, the cleanup of unused dynamically registered clients, foreign key checks
+CREATE INDEX ix_oauth_tfam_client ON oauth_token_family (client_id);
 CREATE INDEX ix_oauth_tfam_rev_exp ON oauth_token_family (revoked_at, expires_at);
 
 CREATE TABLE oauth_refresh_token (

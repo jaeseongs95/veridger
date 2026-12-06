@@ -17,6 +17,9 @@ import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
+import org.veridger.application.oauth.OAuthProtocolError;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.OAuthClient;
 
 /** RFC 7591 Dynamic Client Registration endpoint ({@code POST /oauth/register}). */
@@ -66,7 +69,7 @@ public class OAuthRegistrationController {
         if (body == null) {
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_CLIENT_METADATA);
         }
-        DcrOutcome outcome = admin.registerDynamicClient(new DcrRequest(
+        DcrOutcome outcome = register(new DcrRequest(
                 body.clientName(),
                 body.redirectUris(),
                 body.grantTypes(),
@@ -95,5 +98,20 @@ public class OAuthRegistrationController {
                         .body(response);
             }
         };
+    }
+
+    /**
+     * Registers within the limit of live dynamic clients; a registration that lost the last free place to a concurrent
+     * one (refused under the lock, with its transaction rolled back) is answered like one refused by the first count.
+     */
+    private DcrOutcome register(DcrRequest request) {
+        try {
+            return admin.registerDynamicClient(request, policy.dcrMaxClients());
+        } catch (ConflictException lostRace) {
+            if (lostRace.code() != ConflictCode.CONCURRENT_MODIFICATION) {
+                throw lostRace;
+            }
+            return new DcrOutcome.Rejected(OAuthProtocolError.TEMPORARILY_UNAVAILABLE);
+        }
     }
 }

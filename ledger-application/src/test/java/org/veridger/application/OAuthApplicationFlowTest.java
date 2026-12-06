@@ -115,7 +115,7 @@ class OAuthApplicationFlowTest {
         // Dynamic Client Registration (public PKCE client)
         String redirectUri = "http://127.0.0.1:43210/oauth/callback";
         DcrOutcome dcr = admin.registerDynamicClient(new DcrRequest("Remote Test Client", List.of(redirectUri),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"));
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
         assertThat(dcr).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) dcr).client().client().clientId();
 
@@ -130,8 +130,7 @@ class OAuthApplicationFlowTest {
                 query,
                 oauthAuthor,
                 List.of(new ProjectGrantSelection(s.projectId(), List.of("issue", "task"))),
-                "Approved in test",
-                Duration.ofMinutes(2)), OWNER);
+                "Approved in test"), OWNER);
         assertThat(handoff.authorId().value()).isEqualTo(oauthAuthor);
         assertThat(handoff.issuedGrants()).isEqualTo(2);
 
@@ -229,7 +228,7 @@ class OAuthApplicationFlowTest {
         AuthorizeQuery query = new AuthorizeQuery(confidential.client().clientId(), "https://client.example.test/cb",
                 "code", "st-2", pkceChallenge(verifier), "S256", null, null, RESOURCE_URI);
         ApprovalHandoff handoff = consent.approve(
-                new ApproveCommand(query, null, List.of(), null, Duration.ofMinutes(2)), OWNER);
+                new ApproveCommand(query, null, List.of(), null), OWNER);
         String code = queryParams(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri()).get("code");
 
         String basicHeader = "Basic " + Base64.getEncoder().encodeToString(

@@ -10,9 +10,10 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
 /**
- * Renders 401 Bearer challenges on {@code /mcp}, advertising the configured public RFC 9728
- * {@code resource_metadata} URL when OAuth 2.1 is enabled (even behind a loopback-bound reverse proxy) and omitting it
- * when OAuth 2.1 is disabled.
+ * Renders 401 Bearer challenges on {@code /mcp}. When OAuth 2.1 is enabled the challenge advertises the configured public
+ * RFC 9728 {@code resource_metadata} URL (even behind a loopback-bound reverse proxy). When it is disabled the entry point
+ * is Spring Security's own, untouched: its default {@code resource_metadata} (the origin of the request) is the challenge
+ * that a server without OAuth has always sent, so a default installation answers exactly as before.
  */
 @Component
 public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
@@ -23,8 +24,6 @@ public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
         if (policy.enabled()) {
             String metadataUrl = policy.protectedResourceMetadataUrl();
             delegate.setResourceMetadataParameterResolver(ignored -> metadataUrl);
-        } else {
-            delegate.setResourceMetadataParameterResolver(ignored -> null);
         }
     }
 

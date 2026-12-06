@@ -8,11 +8,15 @@ import java.time.Instant;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
 
-/** Bounded multi-batch retention runner for expired OAuth codes and revoked/expired token families. */
+/**
+ * Bounded multi-batch retention runner for expired OAuth codes, revoked/expired token families and unused dynamically
+ * registered clients.
+ */
 @Component
 public class OAuthPruner {
 
-    public record Run(int deletedCodes, int deletedFamilies, int deletedRefreshTokens, int batches, boolean capped) {
+    public record Run(int deletedCodes, int deletedFamilies, int deletedRefreshTokens, int deletedClients, int batches,
+            boolean capped) {
     }
 
     private final OAuthPruneService pruneService;
@@ -38,15 +42,17 @@ public class OAuthPruner {
         int codes = 0;
         int families = 0;
         int refreshTokens = 0;
+        int clients = 0;
         for (int batch = 1; batch <= maxBatches; batch++) {
             BatchPruneResult step = pruneService.pruneBatch(cutoff, batchSize);
             codes += step.deletedCodes();
             families += step.deletedFamilies();
             refreshTokens += step.deletedRefreshTokens();
-            if (step.deletedCodes() < batchSize && step.deletedFamilies() < batchSize) {
-                return new Run(codes, families, refreshTokens, batch, false);
+            clients += step.deletedClients();
+            if (!step.full(batchSize)) {
+                return new Run(codes, families, refreshTokens, clients, batch, false);
             }
         }
-        return new Run(codes, families, refreshTokens, maxBatches, true);
+        return new Run(codes, families, refreshTokens, clients, maxBatches, true);
     }
 }
