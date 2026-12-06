@@ -57,6 +57,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRevocationReason;
@@ -211,17 +212,10 @@ class OAuthApplicationFlowTest {
         OAuthSigningKey activeKey = bootstrap.reconcileDatabase(diskKeys);
         keyStore.selectActiveKey(activeKey.keyId());
 
-        // Verify OAuthAdminService takes Counter.OWNER_AUDIT FIRST (holds no oauth_client row while waiting for OWNER_AUDIT)
-        HeldTransaction<Integer> counterHold = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
-        int holder = counterHold.awaitHeld();
-        var registrationFuture = Parallel.start(() -> admin.registerManualClient(
+        RegisteredClient confidential = admin.registerManualClient(
                 new ManualClientCommand("Confidential Remote App", List.of("https://client.example.test/cb"),
                         OAuthClientAuthMethod.CLIENT_SECRET_BASIC),
-                OWNER));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        counterHold.release();
-        RegisteredClient confidential = registrationFuture.get();
+                OWNER);
         assertThat(confidential.clientSecret()).startsWith("ocs_");
 
         String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-confidential";
@@ -250,5 +244,60 @@ class OAuthApplicationFlowTest {
         OAuthPruner.Run pruneRun = pruner.prune(Duration.ofHours(1));
         assertThat(pruneRun.deletedCodes()).isGreaterThanOrEqualTo(1);
         assertThat(pruneRun.deletedFamilies()).isGreaterThanOrEqualTo(1);
+
+        // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it they hold neither the row of the
+        // client nor that of a family, so a third connection can lock both without waiting
+        String client = OAuthFlows.publicClient(s, "https://client.example.test/lock-order");
+        String firstFamily = liveFamilyAfterExchange(s, client, "https://client.example.test/lock-order");
+        HeldTransaction<Integer> counterHold = holdOwnerAuditCounter(s);
+        int holder = counterHold.awaitHeld();
+        var familyRevocation = Parallel.start(() -> admin.revokeTokenFamily(firstFamily, OWNER));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        assertThat(lockWithoutWaiting(s, "oauth_token_family", "family_id", firstFamily))
+                .as("the family row while the family revocation waits for the audit counter").isEqualTo(1);
+        counterHold.release();
+        assertThat(familyRevocation.get().familyId()).isEqualTo(firstFamily);
+        assertThat(tokenRepo(s).findFamily(firstFamily).orElseThrow().revocationReason())
+                .isEqualTo(OAuthRevocationReason.OWNER_REVOKED);
+
+        String secondFamily = liveFamilyAfterExchange(s, client, "https://client.example.test/lock-order");
+        counterHold = holdOwnerAuditCounter(s);
+        holder = counterHold.awaitHeld();
+        var clientRevocation = Parallel.start(() -> admin.revokeClient(client, OWNER));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        assertThat(lockWithoutWaiting(s, "oauth_client", "client_id", client))
+                .as("the client row while the client revocation waits for the audit counter").isEqualTo(1);
+        assertThat(lockWithoutWaiting(s, "oauth_token_family", "family_id", secondFamily))
+                .as("the family row while the client revocation waits for the audit counter").isEqualTo(1);
+        counterHold.release();
+        assertThat(clientRevocation.get()).as("families the client revocation revoked").isEqualTo(1);
+        assertThat(tokenRepo(s).findFamily(secondFamily).orElseThrow().revocationReason())
+                .isEqualTo(OAuthRevocationReason.CLIENT_REVOKED);
+    }
+
+    private static OAuthTokenRepository tokenRepo(Scenario s) {
+        return s.bean(OAuthTokenRepository.class);
+    }
+
+    private static HeldTransaction<Integer> holdOwnerAuditCounter(Scenario s) {
+        return HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
+    }
+
+    /** Locks the row from a connection of its own with {@code NOWAIT}: fails at once if another transaction holds it. */
+    private static int lockWithoutWaiting(Scenario s, String table, String key, String id) {
+        return s.ctx().tx(() -> s.ctx().jdbc().sql("SELECT " + key + " FROM " + table + " WHERE " + key
+                + " = :id FOR UPDATE NOWAIT").param("id", id).query(String.class).list().size());
+    }
+
+    private static String liveFamilyAfterExchange(Scenario s, String clientId, String redirect) {
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, redirect, null));
+        assertThat(OAuthFlows.exchange(s, clientId, code, redirect, OAuthFlows.VERIFIER, null))
+                .isInstanceOf(TokenOutcome.Issued.class);
+        return tokenRepo(s).findLiveFamilies(s.bean(TestClock.class).instant()).stream()
+                .filter(family -> family.clientId().equals(clientId))
+                .map(OAuthTokenFamily::familyId)
+                .reduce((a, b) -> { throw new AssertionError("more than one live family of " + clientId); })
+                .orElseThrow();
     }
 }

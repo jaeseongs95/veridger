@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.oauth.OAuthKeyStore;
+import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.files.FileKind;
+import org.veridger.files.ProcessAccount;
+
+/**
+ * OCV-12 .. OCV-20: what the signing key store does when the file system fails it or is not private, with the faults put
+ * into the host's own file system ({@link FaultFileSystem}): each failure is an {@code OAUTH_KEY_STORAGE_*} refusal that
+ * names the kind of failure or what is unsafe, never a stack trace or a half-written key, and nothing signs after it.
+ * Where the host's kind of file system decides (POSIX modes or ACLs), the test states what each kind does.
+ */
+class OAuthKeyStoreFaultTest {
+
+    private static final boolean ACL_HOST = FileKind.of(FileSystems.getDefault()) == FileKind.ACL;
+
+    @TempDir
+    Path temp;
+
+    private final FaultFileSystem fs = new FaultFileSystem(FileSystems.getDefault());
+
+    private static Predicate<Path> named(String suffix) {
+        return path -> path.getFileName().toString().endsWith(suffix);
+    }
+
+    /** The second time the predicate holds (the first is let through). */
+    private static Predicate<Path> second(Predicate<Path> on) {
+        AtomicInteger seen = new AtomicInteger();
+        return path -> on.test(path) && seen.incrementAndGet() == 2;
+    }
+
+    private static List<String> filesIn(Path directory) throws IOException {
+        try (Stream<Path> files = Files.list(directory)) {
+            return files.map(file -> file.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    private static void refused(ThrowingCallable call, InfrastructureCode code, String argument) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(code);
+            assertThat(failure.args()).containsExactly(argument);
+        });
+    }
+
+    private static void nothingSigns(OAuthKeyStore store) {
+        refused(store::requireActiveSigningMaterial, InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "oauth-active-key");
+    }
+
+    /** A key directory with one valid key, prepared on the host without faults. */
+    private Path directoryWithAKey() {
+        Path keys = temp.resolve("keys");
+        assertThat(new OAuthKeyStore().prepareOnDisk(keys)).hasSize(1);
+        return keys;
+    }
+
+    @Test
+    @DisplayName("OCV-12: a key directory that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE before anything is made in it or behind it")
+    void aLinkedKeyDirectoryIsUnsafe() throws IOException {
+        // the folder the link points at: seen through the link, the store must not use it
+        Path keys = Files.createDirectory(temp.resolve("keys"));
+        fs.links(path -> path.equals(keys));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "oauth key directory must not be a symbolic link");
+        assertThat(filesIn(keys)).isEmpty();
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-13: a key directory that cannot be created is OAUTH_KEY_STORAGE_IO_ERROR naming IOException, and no directory is left")
+    void aKeyDirectoryThatCannotBeMadeIsAnIoError() {
+        Path keys = temp.resolve("keys");
+        fs.failing(Operation.CREATE_DIRECTORY, path -> path.equals(keys));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException");
+        assertThat(fs.calls()).containsExactly("CREATE_DIRECTORY keys");
+        assertThat(keys).doesNotExist();
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-14: a key directory that cannot be listed is OAUTH_KEY_STORAGE_IO_ERROR; the key in it stays as it was and no new key is made")
+    void aKeyDirectoryThatCannotBeListedIsAnIoError() throws IOException {
+        Path keys = directoryWithAKey();
+        List<String> before = filesIn(keys);
+        String keyText = Files.readString(keys.resolve(before.getFirst()), StandardCharsets.UTF_8);
+        fs.failing(Operation.LIST, path -> path.equals(keys));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException");
+        assertThat(filesIn(keys)).isEqualTo(before);
+        assertThat(Files.readString(keys.resolve(before.getFirst()), StandardCharsets.UTF_8)).isEqualTo(keyText);
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-15: a key file that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE and is not read")
+    void aLinkedKeyFileIsUnsafe() {
+        Path keys = directoryWithAKey();
+        fs.links(named(".ed25519")).failing(Operation.READ, named(".ed25519"));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "oauth key file must not be a symbolic link");
+        assertThat(fs.calls()).as("the link was refused before it was read").isEmpty();
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-16: a key file that cannot be read is OAUTH_KEY_STORAGE_IO_ERROR naming IOException, and no other key is made in its place")
+    void anUnreadableKeyFileIsAnIoError() throws IOException {
+        Path keys = directoryWithAKey();
+        List<String> before = filesIn(keys);
+        fs.failing(Operation.READ, named(".ed25519"));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException");
+        assertThat(filesIn(keys)).isEqualTo(before);
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-17: a new key whose file cannot be written, or cannot be moved into place, is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
+    void aNewKeyThatCannotBeStoredLeavesNothing() throws IOException {
+        Path writeFails = Files.createDirectory(temp.resolve("write"));
+        // the first write makes the temporary file, the second writes the key into it
+        fs.failing(Operation.WRITE, second(named(".tmp")));
+        OAuthKeyStore store = new OAuthKeyStore();
+        refused(() -> store.prepareOnDisk(fs.wrap(writeFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                "IOException");
+        assertThat(filesIn(writeFails)).isEmpty();
+        nothingSigns(store);
+
+        Path moveFails = Files.createDirectory(temp.resolve("move"));
+        FaultFileSystem moving = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, named(".tmp"));
+        refused(() -> store.prepareOnDisk(moving.wrap(moveFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                "IOException");
+        assertThat(moving.calls()).hasSize(1).allMatch(call -> call.startsWith("MOVE oauth-key-"));
+        assertThat(filesIn(moveFails)).isEmpty();
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-18: a new key file that stays readable by another account after its access was set is OAUTH_KEY_STORAGE_UNSAFE, and the file is removed before the key is used")
+    void aNewKeyFileThatStaysExposedIsRemoved() throws IOException {
+        Path keys = Files.createDirectory(temp.resolve("exposed-file"));
+        fs.exposed(named(".tmp"));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "newly created oauth key file is exposed");
+        assertThat(filesIn(keys)).isEmpty();
+        nothingSigns(store);
+    }
+
+    @Test
+    @DisplayName("OCV-19: an existing key directory that another account can read: on POSIX (group or other may read) it is OAUTH_KEY_STORAGE_UNSAFE and no key is made; with ACLs the ACL of the folder is replaced by the private one and a key is made")
+    void anExposedKeyDirectory() throws IOException {
+        Path keys = Files.createDirectory(temp.resolve("exposed-directory"));
+        fs.exposed(path -> path.equals(keys));
+        OAuthKeyStore store = new OAuthKeyStore();
+
+        if (ACL_HOST) {
+            List<LoadedKey> loaded = store.prepareOnDisk(fs.wrap(keys));
+            assertThat(loaded).hasSize(1);
+            assertThat(filesIn(keys)).containsExactly(loaded.getFirst().keyId() + ".ed25519");
+            assertThat(store.requireActiveSigningMaterial().keyId()).isEqualTo(loaded.getFirst().keyId());
+        } else {
+            refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                    "oauth key directory permissions are exposed");
+            assertThat(filesIn(keys)).isEmpty();
+            nothingSigns(store);
+        }
+    }
+
+    @Test
+    @DisplayName("OCV-20: with ACLs, an account of the key ACL that the file system does not know is OAUTH_KEY_STORAGE_UNSAFE naming it (this process, the service) and a lookup that fails is OAUTH_KEY_STORAGE_IO_ERROR; on POSIX no account is looked up and a key is made")
+    void accountsOfTheKeyAcl() throws IOException {
+        String process = ProcessAccount.name().orElseThrow();
+        record Case(String directory, Function<String, IOException> lookup, InfrastructureCode code, String argument) {
+        }
+        List<Case> cases = List.of(
+                new Case("process-unknown", name -> name.equals(process) ? new UserPrincipalNotFoundException(name)
+                        : null, InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                        "the account of this process is not known to the file system"),
+                new Case("process-failing", name -> name.equals(process) ? new IOException("lookup failed") : null,
+                        InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException"),
+                new Case("service-unknown", name -> name.equals(process) ? null : new UserPrincipalNotFoundException(name),
+                        InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "the service account is not known to the file system"),
+                new Case("service-failing", name -> name.equals(process) ? null : new IOException("lookup failed"),
+                        InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException"));
+        for (Case each : cases) {
+            Path keys = temp.resolve(each.directory());
+            FaultFileSystem lookups = new FaultFileSystem(FileSystems.getDefault()).lookups(each.lookup());
+            OAuthKeyStore store = new OAuthKeyStore();
+            if (ACL_HOST) {
+                refused(() -> store.prepareOnDisk(lookups.wrap(keys)), each.code(), each.argument());
+                assertThat(lookups.calls()).as(each.directory()).hasSize(1).allMatch(call -> call.startsWith("LOOKUP "));
+                nothingSigns(store);
+            } else {
+                assertThat(store.prepareOnDisk(lookups.wrap(keys))).as(each.directory()).hasSize(1);
+                assertThat(lookups.calls()).as(each.directory()).isEmpty();
+            }
+        }
+    }
+}

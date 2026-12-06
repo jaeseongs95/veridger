@@ -22,17 +22,13 @@ public final class OAuthCallerAuthentication extends AbstractAuthenticationToken
     public static final String TRANSPORT_AUTHOR_KEY = "veridger.oauth.author";
 
     private final String authorValue;
-    private final String clientId;
     private final String familyId;
-    private final String grantedScopes;
 
     public OAuthCallerAuthentication(AuthenticatedOAuthCaller caller) {
         super(List.of(new SimpleGrantedAuthority("ROLE_OAUTH_AGENT")));
         Objects.requireNonNull(caller, "caller");
         this.authorValue = caller.authorId().value();
-        this.clientId = caller.clientId();
         this.familyId = caller.familyId();
-        this.grantedScopes = caller.grantedScopes();
         setAuthenticated(true);
     }
 
@@ -40,16 +36,8 @@ public final class OAuthCallerAuthentication extends AbstractAuthenticationToken
         return AuthorId.of(authorValue);
     }
 
-    public String clientId() {
-        return clientId;
-    }
-
     public String familyId() {
         return familyId;
-    }
-
-    public String grantedScopes() {
-        return grantedScopes;
     }
 
     @Override
