@@ -29,7 +29,7 @@ GRANT SELECT, UPDATE ON admin_session_policy TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON admin_session_family TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON admin_session_token TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON oauth_signing_key TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE ON oauth_client TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_client TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_auth_code TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_token_family TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_refresh_token TO ${dml_account};

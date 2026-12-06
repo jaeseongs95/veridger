@@ -15,7 +15,10 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.JsonDocument;
 
-/** Plain ANSI SQL persistence for {@code oauth_client}. */
+/**
+ * Plain ANSI SQL persistence for {@code oauth_client}. Rows are deleted only by the retention cleanup, and only rows of
+ * dynamically registered clients that no authorization code and no token family refers to.
+ */
 @Repository
 public class OAuthClientRepository {
 
@@ -28,10 +31,17 @@ public class OAuthClientRepository {
     private static final String COLUMNS = "client_id, secret_hash, client_name, redirect_uris_json, reg_kind, "
             + "auth_method, created_at, created_by, revoked_at, revoked_by";
 
-    private final JdbcClient jdbc;
+    /** No authorization code and no token family refers to the client of the row (no alias: plain ANSI DELETE). */
+    private static final String UNREFERENCED = "NOT EXISTS (SELECT 1 FROM oauth_auth_code "
+            + "WHERE oauth_auth_code.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_token_family "
+            + "WHERE oauth_token_family.client_id = oauth_client.client_id)";
 
-    public OAuthClientRepository(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    private final SqlBuilder sql;
+
+    public OAuthClientRepository(JdbcClient jdbc, SqlBuilder sql) {
         this.jdbc = jdbc;
+        this.sql = sql;
     }
 
     public void insert(ClientRow client) {
@@ -63,6 +73,46 @@ public class OAuthClientRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client ORDER BY created_at DESC, client_id ASC")
                 .query((rs, n) -> readRow(rs))
                 .list();
+    }
+
+    /** The number of dynamically registered clients that are not revoked. */
+    public long countLiveDynamic() {
+        return jdbc.sql("SELECT COUNT(*) FROM oauth_client WHERE reg_kind = :regKind AND revoked_at IS NULL")
+                .param("regKind", OAuthRegistrationKind.DCR.name())
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * Deletes up to {@code batchSize} dynamically registered clients, oldest first, that were registered before
+     * {@code cutoff} and that no authorization code and no token family refers to (any more: the cleanup of codes and
+     * families runs first). Manually registered clients are never deleted.
+     *
+     * @return the number of deleted clients
+     */
+    public int deleteUnusedDynamic(Instant cutoff, int batchSize) {
+        if (batchSize <= 0) {
+            return 0;
+        }
+        String selectSql = sql.applyLimit("SELECT client_id FROM oauth_client "
+                + "WHERE reg_kind = :regKind AND created_at < :cutoff AND " + UNREFERENCED
+                + " ORDER BY created_at ASC, client_id ASC", ":row_count");
+        List<String> clientIds = jdbc.sql(selectSql)
+                .param("regKind", OAuthRegistrationKind.DCR.name())
+                .param("cutoff", UtcTime.toDb(cutoff))
+                .param("row_count", batchSize)
+                .query(String.class)
+                .list();
+        int deleted = 0;
+        for (List<String> chunk : InLists.chunks(clientIds)) {
+            // the reference check again: a code or family committed since the select keeps its client
+            deleted += jdbc.sql("DELETE FROM oauth_client WHERE reg_kind = :regKind AND client_id IN (:ids) AND "
+                    + UNREFERENCED)
+                    .param("regKind", OAuthRegistrationKind.DCR.name())
+                    .param("ids", chunk)
+                    .update();
+        }
+        return deleted;
     }
 
     public boolean revoke(String clientId, Instant revokedAt, String revokedBy) {
