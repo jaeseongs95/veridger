@@ -411,6 +411,42 @@ class OAuthAdminWebFlowTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @Test
+    @DisplayName("OAW-16: the token family table of /oauth shows each family ID (the ID oauth-grant-revoke takes) with a copy "
+            + "button, in English and Korean; revoking a family that is revoked already is refused (404 on the console "
+            + "page) and writes no second audit row")
+    void oaw16_consoleShowsFamilyIdsAndRefusesSecondRevoke() throws Exception {
+        String clientId = registerPublicClient("Family Id Client", CALLBACK_URI);
+        String familyId = UUID.randomUUID().toString();
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    :fid, :cid, 'oauth:id-web', :res, 'mcp:tools', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("fid", familyId).param("cid", clientId).param("res", RESOURCE_URI).update();
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("<th scope=\"col\">Family ID</th>").contains("<code>" + familyId + "</code>")
+                .contains("data-copy=\"" + familyId + "\"");
+        String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("<th scope=\"col\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
+
+        String csrf = owner.csrfOf("/oauth");
+        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(redirectedUrl("/oauth"));
+        String refused = owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("id=\"oauth-families-heading\"").contains("alert alert-danger");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_REVOKED' AND subject = :s")
+                .param("s", "oauth:id-web|" + clientId).query(Integer.class).single()).isEqualTo(1);
+    }
+
     private String registerPublicClient(String name, String redirectUri) {
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(
                 name,

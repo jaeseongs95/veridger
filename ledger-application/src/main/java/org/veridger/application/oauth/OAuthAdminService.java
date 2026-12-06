@@ -157,7 +157,11 @@ public class OAuthAdminService {
 
     /**
      * Revokes an OAuth client and cascades revocation to every live {@code oauth_token_family} issued to it so active
-     * access and refresh tokens stop working immediately.
+     * access and refresh tokens stop working immediately. As {@code host-key-revoke} does, a client that is revoked already
+     * (also one revoked by another owner action between the read and the update) is no live client: the answer is
+     * NOT_FOUND, nothing changes and no audit row is written.
+     *
+     * @throws LookupException NOT_FOUND when no live client has that ID
      */
     public int revokeClient(String clientId, OwnerIdentity actor) {
         if (clientId == null || clientId.isBlank()) {
@@ -165,28 +169,49 @@ public class OAuthAdminService {
         }
         String trimmedId = clientId.strip();
         ClientRow existing = clients.findByClientId(trimmedId)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", trimmedId)));
+                .filter(row -> row.revokedAt() == null)
+                .orElseThrow(() -> noLive("oauth_client", trimmedId));
         return audit.recordFirst(actor, OwnerAction.OAUTH_CLIENT_REVOKED, existing.clientId(), () -> {
             Instant now = clock.instant();
-            clients.revoke(existing.clientId(), now, actor.value());
+            if (!clients.revoke(existing.clientId(), now, actor.value())) {
+                // the transaction rolls back, so the audit row whose number was taken is not written either
+                throw noLive("oauth_client", trimmedId);
+            }
             return tokens.revokeLiveFamiliesForClient(existing.clientId(), now, actor.value(),
                     OAuthRevocationReason.CLIENT_REVOKED);
         }, cascaded -> "client_name=" + existing.clientName() + " cascaded_families=" + cascaded);
     }
 
-    /** Revokes one OAuth token family immediately on behalf of the owner. */
-    public boolean revokeTokenFamily(String familyId, OwnerIdentity actor) {
+    /**
+     * Revokes one OAuth token family immediately on behalf of the owner. A family that is revoked already is no live
+     * family: the answer is NOT_FOUND, nothing changes and no audit row is written (the convention of
+     * {@code host-key-revoke}).
+     *
+     * @return the family as it was read before the revocation
+     * @throws LookupException NOT_FOUND when no family with that ID is unrevoked
+     */
+    public OAuthTokenFamily revokeTokenFamily(String familyId, OwnerIdentity actor) {
         if (familyId == null || familyId.isBlank()) {
             throw ValidationException.invalid("family_id", ValidationReason.REQUIRED);
         }
         String trimmedId = familyId.strip();
         OAuthTokenFamily existing = tokens.findFamily(trimmedId)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oauth_token_family", trimmedId)));
-        return audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REVOKED,
-                existing.authorId().value() + "|" + existing.clientId(),
-                () -> tokens.revokeFamily(trimmedId, clock.instant(), actor.value(),
-                        OAuthRevocationReason.OWNER_REVOKED),
-                changed -> "family_id=" + trimmedId + " changed=" + changed);
+                .filter(family -> family.revokedAt() == null)
+                .orElseThrow(() -> noLive("oauth_token_family", trimmedId));
+        audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REVOKED, existing.authorId().value() + "|" + existing.clientId(),
+                () -> {
+                    if (!tokens.revokeFamily(trimmedId, clock.instant(), actor.value(),
+                            OAuthRevocationReason.OWNER_REVOKED)) {
+                        throw noLive("oauth_token_family", trimmedId);
+                    }
+                    return trimmedId;
+                },
+                revoked -> "family_id=" + revoked);
+        return existing;
+    }
+
+    private static LookupException noLive(String kind, String id) {
+        return new LookupException(LookupCode.NOT_FOUND, List.of(kind, id));
     }
 
     @Transactional(readOnly = true)

@@ -14,6 +14,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
+import org.veridger.cli.database.LedgerRefusals;
 
 /** {@code oauth-grant-revoke <family-id>}: revokes an active OAuth 2.1 token family immediately. */
 @Component
@@ -44,7 +45,8 @@ public class OAuthGrantRevokeCommand implements Command {
         }
         String familyId = operands.getFirst();
         CliLedger target = DatabaseBeans.require(ledger);
-        target.call(() -> target.oauth().revokeTokenFamily(familyId, target.actor()));
+        target.call(LedgerRefusals.Context.OAUTH_GRANT_REVOKE,
+                () -> target.oauth().revokeTokenFamily(familyId, target.actor()));
         output.info(messages.get("oauth-grant-revoke.revoked", familyId.strip()));
     }
 }

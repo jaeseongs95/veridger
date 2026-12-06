@@ -47,6 +47,7 @@ class NoDriverTest {
                 Arguments.of((Object) new String[] { "host-key-list" }),
                 Arguments.of((Object) new String[] { "oauth-client-add", "Client", "https://cb.example/oauth" }),
                 Arguments.of((Object) new String[] { "oauth-client-list" }),
+                Arguments.of((Object) new String[] { "oauth-grant-list", "--client=oc_123" }),
                 Arguments.of((Object) new String[] { "oauth-client-revoke", "oc_123" }),
                 Arguments.of((Object) new String[] { "oauth-grant-revoke", "fam-123" }),
                 // ATA-008, ATA-022, ATA-031: the commands of the attachments need the ledger database as well

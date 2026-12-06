@@ -5,6 +5,7 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -84,5 +85,150 @@ class OAuthCommandsTest {
             assertThat(afterRevoke.exitCode()).isZero();
             assertThat(emptyOut.info()).doesNotContain(clientId);
         }
+    }
+
+    @Test
+    @DisplayName("OAW-13: oauth-grant-list prints one line per live token family with its family ID, author, client and "
+            + "scopes, filtered by --client; revoked families are not listed and an empty list is said once")
+    void oaw13_grantListShowsFamilyIds(Cli cli) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
+
+            RecordingOutput empty = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("g0"), null, empty, "oauth-grant-list").exitCode()).isZero();
+            assertThat(empty.info()).isNotBlank().doesNotContain("fam-");
+
+            String first = addClient(runner, jdbc, "g1", "List One");
+            String second = addClient(runner, jdbc, "g2", "List Two");
+            family(jdbc, "fam-list-1", first, "oauth:list-a", "mcp:tools offline_access");
+            family(jdbc, "fam-list-2", second, "oauth:list-b", "mcp:tools");
+            family(jdbc, "fam-list-3", second, "oauth:list-c", "mcp:tools");
+            assertThat(runner.run(tmp.resolve("g3"), null, new RecordingOutput(), "oauth-grant-revoke", "fam-list-3")
+                    .exitCode()).isZero();
+
+            RecordingOutput all = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("g4"), null, all, "oauth-grant-list").exitCode()).isZero();
+            assertThat(lineOf(all, "fam-list-1")).startsWith("fam-list-1 ").contains(" oauth:list-a ", " " + first + " ",
+                    " mcp:tools offline_access ");
+            assertThat(lineOf(all, "fam-list-2")).startsWith("fam-list-2 ").contains(" oauth:list-b ", " " + second + " ");
+            assertThat(all.info()).doesNotContain("fam-list-3");
+
+            RecordingOutput one = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("g5"), null, one, "oauth-grant-list", "--client=" + second).exitCode())
+                    .isZero();
+            assertThat(one.info()).contains("fam-list-2").doesNotContain("fam-list-1");
+
+            RecordingOutput none = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("g6"), null, none, "oauth-grant-list", "--client=oc_nobody").exitCode())
+                    .isZero();
+            assertThat(none.info()).isNotBlank().doesNotContain("fam-");
+        }
+    }
+
+    @Test
+    @DisplayName("OAW-14: a second oauth-grant-revoke and a second oauth-client-revoke fail (exit 1, NO_LIVE_OAUTH_GRANT, "
+            + "NO_LIVE_OAUTH_CLIENT) without a second audit row; an unknown ID fails the same way and audits nothing")
+    void oaw14_secondRevokeIsRefused(Cli cli) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
+            String clientId = addClient(runner, jdbc, "r1", "Twice");
+            family(jdbc, "fam-twice", clientId, "oauth:twice", "mcp:tools");
+
+            assertThat(runner.run(tmp.resolve("r2"), null, new RecordingOutput(), "oauth-grant-revoke", "fam-twice")
+                    .exitCode()).isZero();
+            Outcome again = runner.run(tmp.resolve("r3"), null, new RecordingOutput(), "oauth-grant-revoke", "fam-twice");
+            assertThat(again.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(again.code()).contains(ErrorCode.NO_LIVE_OAUTH_GRANT);
+            assertThat(audits(jdbc, "OAUTH_GRANT_REVOKED")).isEqualTo(1);
+
+            assertThat(runner.run(tmp.resolve("r4"), null, new RecordingOutput(), "oauth-client-revoke", clientId)
+                    .exitCode()).isZero();
+            Outcome clientAgain = runner.run(tmp.resolve("r5"), null, new RecordingOutput(), "oauth-client-revoke",
+                    clientId);
+            assertThat(clientAgain.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(clientAgain.code()).contains(ErrorCode.NO_LIVE_OAUTH_CLIENT);
+            assertThat(audits(jdbc, "OAUTH_CLIENT_REVOKED")).isEqualTo(1);
+
+            Outcome unknownClient = runner.run(tmp.resolve("r6"), null, new RecordingOutput(), "oauth-client-revoke",
+                    "oc_missing");
+            Outcome unknownFamily = runner.run(tmp.resolve("r7"), null, new RecordingOutput(), "oauth-grant-revoke",
+                    "fam-missing");
+            assertThat(unknownClient.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(unknownClient.code()).contains(ErrorCode.NO_LIVE_OAUTH_CLIENT);
+            assertThat(unknownFamily.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(unknownFamily.code()).contains(ErrorCode.NO_LIVE_OAUTH_GRANT);
+            assertThat(audits(jdbc, "OAUTH_GRANT_REVOKED")).isEqualTo(1);
+            assertThat(audits(jdbc, "OAUTH_CLIENT_REVOKED")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("OAW-15: oauth-client-add without --auth-method registers a public client (auth none, no secret printed, "
+            + "no secret hash stored); a redirect URI the policy refuses fails with exit 1 (LEDGER_REFUSED) and registers "
+            + "nothing; a missing redirect URI or client ID is a usage error (exit 2)")
+    void oaw15_publicClientAndRefusedInput(Cli cli) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
+
+            RecordingOutput publicOut = new RecordingOutput();
+            Outcome added = runner.run(tmp.resolve("p1"), null, publicOut, "oauth-client-add", "Public Tool",
+                    "http://127.0.0.1:41000/cb");
+            assertThat(added.exitCode()).isZero();
+            assertThat(publicOut.info()).contains("Public Tool", "none").doesNotContain("ocs_");
+            assertThat(publicOut.info().lines()).hasSize(1);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_client WHERE client_name = 'Public Tool' "
+                    + "AND auth_method = 'NONE' AND secret_hash IS NULL").query(Integer.class).single()).isEqualTo(1);
+
+            for (String refused : new String[] {"http://remote.example.test/cb", "https://cb.example.test/cb#frag",
+                    "not a uri"}) {
+                Outcome bad = runner.run(tmp.resolve("p2"), null, new RecordingOutput(), "oauth-client-add", "Bad Uri",
+                        refused);
+                assertThat(bad.exitCode()).as(refused).isEqualTo(ExitStatus.FAILURE.code());
+                assertThat(bad.code()).as(refused).contains(ErrorCode.LEDGER_REFUSED);
+            }
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_client WHERE client_name = 'Bad Uri'").query(Integer.class)
+                    .single()).isZero();
+
+            Outcome noUri = runner.run(tmp.resolve("p3"), null, new RecordingOutput(), "oauth-client-add", "No Uri");
+            Outcome noClient = runner.run(tmp.resolve("p4"), null, new RecordingOutput(), "oauth-client-revoke");
+            Outcome noFamily = runner.run(tmp.resolve("p5"), null, new RecordingOutput(), "oauth-grant-revoke");
+            for (Outcome usage : List.of(noUri, noClient, noFamily)) {
+                assertThat(usage.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+                assertThat(usage.code()).contains(ErrorCode.MISSING_ARGUMENT);
+            }
+        }
+    }
+
+    private static String lineOf(RecordingOutput output, String familyId) {
+        return output.info().lines().filter(line -> line.contains(familyId)).findFirst()
+                .orElseThrow(() -> new AssertionError("no line for " + familyId + " in " + output.info()));
+    }
+
+    private String addClient(Cli runner, JdbcClient jdbc, String step, String name) {
+        assertThat(runner.run(tmp.resolve(step), null, new RecordingOutput(), "oauth-client-add", name,
+                "https://studio.example.test/cb").exitCode()).isZero();
+        return jdbc.sql("SELECT client_id FROM oauth_client WHERE client_name = :n").param("n", name)
+                .query(String.class).single();
+    }
+
+    private static void family(JdbcClient jdbc, String familyId, String clientId, String author, String scopes) {
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    :fid, :cid, :author, 'http://127.0.0.1:8765/mcp', :scopes, 'cli:ops',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("fid", familyId).param("cid", clientId).param("author", author).param("scopes", scopes)
+                .update();
+    }
+
+    private static int audits(JdbcClient jdbc, String operation) {
+        return jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = :op").param("op", operation)
+                .query(Integer.class).single();
     }
 }

@@ -148,6 +148,7 @@
         <caption class="sr-only" th:text="#{oauth.families.title}">Token families</caption>
         <thead>
           <tr>
+            <th scope="col" th:text="#{oauth.families.id}">Family ID</th>
             <th scope="col" th:text="#{oauth.families.author}">Author session</th>
             <th scope="col" th:text="#{oauth.families.client}">Client</th>
             <th scope="col" th:text="#{oauth.families.scopes}">Scopes</th>
@@ -159,6 +160,12 @@
         </thead>
         <tbody>
           <tr th:each="f : ${families}" th:with="live=${familyLive.get(f.familyId())}">
+            <td class="cell-nowrap">
+              <span class="deliverable-ref-row">
+                <code th:text="${f.familyId()}">fam-1</code>
+                <button type="button" class="secondary btn-sm" th:attr="data-copy=${f.familyId()},aria-label=#{oauth.families.copyId(${f.familyId()})}" th:text="#{common.copy}">Copy</button>
+              </span>
+            </td>
             <td class="cell-nowrap">
               <a th:href="@{/grants(q=${f.authorId().value()})}"><code th:text="${@sessionNames.label(f.authorId().value(), f.createdAt())}">oauth:123</code></a>
             </td>
