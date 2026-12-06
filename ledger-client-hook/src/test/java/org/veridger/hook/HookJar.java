@@ -187,14 +187,17 @@ final class HookJar {
     }
 
     /**
-     * Starts the resident program of this home and key folder in the working directory given and returns when it is ready, for a
-     * test whose subject is not the start. The program is the file next to the client jar, started with the command of the light
-     * client ({@code start <state-folder> <build>}, the build of that file) and the environment of the calls of this workspace,
-     * so a later call finds it as the program of its build and is answered by it. The wait is the bound of every process of a
-     * test (60 s), not the start deadline of the light client: a cold start of the program costs processor time, and on a
-     * machine that runs other test JVMs at the same time it can take longer than that deadline, which the client then reports
-     * as a failure of the call ({@code ResidentLauncher}). Whether a call that starts the program is answered in time is
-     * measured by HK-017 and REM-008; the other tests must not depend on it.
+     * For HK-055 only: starts the resident program of this home and key folder directly in the working directory given (a
+     * directory of a project with settings files of its own) and returns when it is ready. It is not the start of the product
+     * and it is not a way to prepare a program for other tests ({@link #prepareResident()} is): the light client starts the
+     * program with the JVM options of {@code ResidentLauncher.JVM_OPTIONS}, from its copy in {@code resident-runtime}, isolated
+     * from the client (Windows: a process of its own without a console; POSIX: a session of its own) and in the temporary folder
+     * of the system as working directory. This one runs the original program file next to the client jar with
+     * {@code start <state-folder> <build>} (the build of that file, so a later call finds it as the program of its build),
+     * without those options, without the copy, without that isolation, and in the project directory. That last one is the
+     * point: the product never starts the program in a project directory, and HK-055 shows that even there the program reads
+     * its settings from its jar only (a harsher condition than the product makes). The environment is the one of the calls of
+     * this workspace. The wait is the bound of every process of a test (60 s).
      */
     void startResidentIn(Path cwd) throws IOException {
         ResidentJar program = ResidentJar.besideClient(clientJar);
@@ -203,8 +206,9 @@ final class HookJar {
         command.add(JAVA.toString());
         command.add("-Duser.home=" + home);
         command.addAll(List.of("-jar", program.file().toString(), "start", state.directory().toString(), program.build()));
+        Path log = Files.createTempFile(work, "resident", ".log");
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
-                .redirectOutput(Files.createTempFile(work, "resident", ".log").toFile());
+                .redirectOutput(log.toFile());
         List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
         builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
         Process process = builder.start();
@@ -224,8 +228,12 @@ final class HookJar {
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted", e);
         }
+        if (!process.isAlive()) {
+            throw new AssertionError("the resident program ended before it was ready (exit code " + process.exitValue()
+                    + "; its output is in " + log + ")");
+        }
         process.destroyForcibly();
-        throw new AssertionError("the resident program did not get ready in 60 s (alive: " + process.isAlive() + ")");
+        throw new AssertionError("the resident program did not get ready in 60 s (its output is in " + log + ")");
     }
 
     /** The working directories of the processes started so far (each one was empty when its process started). */
