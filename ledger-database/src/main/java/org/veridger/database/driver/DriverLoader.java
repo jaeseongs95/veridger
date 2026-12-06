@@ -29,6 +29,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -85,7 +86,11 @@ public final class DriverLoader {
     /** The folder of the private copies; {@code null} is the default temporary-file directory of the JVM. */
     private final Path copyDirectory;
 
-    /** The loader of the product: the private copies go to the default temporary-file directory of the JVM. */
+    /**
+     * The loader of the product, and the constructor Spring uses: the private copies go to the default temporary-file
+     * directory of the JVM.
+     */
+    @Autowired
     public DriverLoader() {
         this(null);
     }
