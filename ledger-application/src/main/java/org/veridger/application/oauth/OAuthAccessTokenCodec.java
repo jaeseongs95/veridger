@@ -3,6 +3,7 @@
 package org.veridger.application.oauth;
 
 import java.security.PublicKey;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -85,10 +86,20 @@ public class OAuthAccessTokenCodec {
      */
     public Optional<AccessTokenClaims> verifyJwt(String rawToken, String expectedIssuer, String expectedAudience,
             Instant now) {
+        return verifyJwt(rawToken, expectedIssuer, expectedAudience, now, Duration.ZERO);
+    }
+
+    /**
+     * As {@link #verifyJwt(String, String, String, Instant)}, with the {@code RETIRED} keys that still verify for
+     * {@code tokenLifetime} after they were retired (the longest an access token they issued can be valid): such a key
+     * verifies only a token issued before it was retired, so it leaves verification when its last token expired.
+     */
+    public Optional<AccessTokenClaims> verifyJwt(String rawToken, String expectedIssuer, String expectedAudience,
+            Instant now, Duration tokenLifetime) {
         if (!Ed25519Jws.looksLikeCompactJws(rawToken)) {
             return Optional.empty();
         }
-        boolean[] knownVerifyingKey = {false};
+        OAuthSigningKey[] verifyingKey = {null};
         Ed25519Jws.Verified verified;
         try {
             verified = Ed25519Jws.verify(rawToken, headerBytes -> {
@@ -97,11 +108,11 @@ public class OAuthAccessTokenCodec {
                     return null;
                 }
                 Optional<OAuthSigningKey> keyRow = signingKeys.findByKeyId(header.kid())
-                        .filter(OAuthSigningKey::canVerify);
+                        .filter(row -> row.canVerifyAt(now, tokenLifetime));
                 if (keyRow.isEmpty()) {
                     return dummyPublicKey;
                 }
-                knownVerifyingKey[0] = true;
+                verifyingKey[0] = keyRow.orElseThrow();
                 try {
                     return PublicKeys.decode(keyRow.orElseThrow().publicKey());
                 } catch (AttestationException invalidKey) {
@@ -111,7 +122,7 @@ public class OAuthAccessTokenCodec {
         } catch (AttestationException rejected) {
             return Optional.empty();
         }
-        if (!knownVerifyingKey[0]) {
+        if (verifyingKey[0] == null) {
             return Optional.empty();
         }
 
@@ -132,10 +143,15 @@ public class OAuthAccessTokenCodec {
                 || claims.fam() == null || claims.fam().isBlank()
                 || claims.scope() == null || claims.scope().isBlank()
                 || claims.exp() <= nowEpoch
-                || claims.iat() > nowEpoch + MAX_IAT_FUTURE_SKEW_SECONDS) {
+                || claims.iat() > nowEpoch + MAX_IAT_FUTURE_SKEW_SECONDS
+                || issuedAfterRetirement(verifyingKey[0], claims)) {
             return Optional.empty();
         }
         return Optional.of(claims);
+    }
+
+    private static boolean issuedAfterRetirement(OAuthSigningKey key, AccessTokenClaims claims) {
+        return key.retiredAt() != null && claims.iat() > key.retiredAt().getEpochSecond();
     }
 
     /**

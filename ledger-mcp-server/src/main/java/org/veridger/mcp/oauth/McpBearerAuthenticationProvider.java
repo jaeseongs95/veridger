@@ -37,8 +37,8 @@ public final class McpBearerAuthenticationProvider implements AuthenticationProv
         BearerTokenAuthenticationToken presented = (BearerTokenAuthenticationToken) authentication;
         String rawToken = presented.getToken();
         if (policy.enabled() && Ed25519Jws.looksLikeCompactJws(rawToken)) {
-            Optional<AuthenticatedOAuthCaller> caller = oauthTokens.authenticateAccessToken(rawToken, policy.issuer(),
-                    policy.resourceUri());
+            Optional<AuthenticatedOAuthCaller> caller = oauthTokens.authenticateAccessToken(rawToken,
+                    policy.tokenPolicy());
             if (caller.isEmpty()) {
                 throw new BadCredentialsException("The OAuth access token is not valid.");
             }

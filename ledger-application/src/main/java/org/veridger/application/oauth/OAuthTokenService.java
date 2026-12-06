@@ -166,7 +166,7 @@ public class OAuthTokenService {
         Optional<String> expectedAudience = OAuthUriPolicy.canonicalHttpUri(request.policy().expectedResourceUri());
         if (expectedAudience.isPresent()) {
             Optional<AccessTokenClaims> claims = codec.verifyJwt(rawToken, request.policy().issuer(),
-                    expectedAudience.orElseThrow(), now);
+                    expectedAudience.orElseThrow(), now, request.policy().accessTokenTtl());
             if (claims.isPresent() && Objects.equals(client.clientId(), claims.orElseThrow().cid())) {
                 tokens.revokeFamily(claims.orElseThrow().fam(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
             }
@@ -183,6 +183,21 @@ public class OAuthTokenService {
     @Transactional(readOnly = true)
     public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
             String expectedResourceUri) {
+        return authenticateAccessToken(rawJwt, expectedIssuer, expectedResourceUri, Duration.ZERO);
+    }
+
+    /**
+     * As {@link #authenticateAccessToken(String, String, String)} for the server's policy: a token signed by a key
+     * that was retired less than the access-token lifetime ago, and issued before it was retired, is still accepted.
+     */
+    @Transactional(readOnly = true)
+    public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, TokenPolicy policy) {
+        return authenticateAccessToken(rawJwt, policy.issuer(), policy.expectedResourceUri(),
+                policy.accessTokenTtl());
+    }
+
+    private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,
+            String expectedResourceUri, Duration retiredKeyLifetime) {
         if (rawJwt == null || rawJwt.isBlank()) {
             return Optional.empty();
         }
@@ -192,7 +207,7 @@ public class OAuthTokenService {
         }
         Instant now = clock.instant();
         Optional<AccessTokenClaims> verified = codec.verifyJwt(rawJwt, expectedIssuer, canonicalAudience.orElseThrow(),
-                now);
+                now, retiredKeyLifetime);
         if (verified.isEmpty()) {
             return Optional.empty();
         }

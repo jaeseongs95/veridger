@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
@@ -71,9 +72,19 @@ public class OAuthKeyStore {
      * generates one if none exist, caches them in memory, and returns their public metadata for database reconciliation.
      */
     public List<LoadedKey> prepareOnDisk(Path keyDirectory) {
+        return prepareOnDisk(keyDirectory, Set.of());
+    }
+
+    /**
+     * As {@link #prepareOnDisk(Path)}, leaving out the key files of {@code retiredKeyIds}: a retired key never signs
+     * again, and when every key file is retired a new key is generated. The retired files stay on disk.
+     */
+    public List<LoadedKey> prepareOnDisk(Path keyDirectory, Set<String> retiredKeyIds) {
         Objects.requireNonNull(keyDirectory, "keyDirectory");
+        Objects.requireNonNull(retiredKeyIds, "retiredKeyIds");
         ensurePrivateDirectory(keyDirectory);
         Map<String, SigningMaterial> loaded = loadExistingKeys(keyDirectory);
+        loaded.keySet().removeAll(retiredKeyIds);
         if (loaded.isEmpty()) {
             SigningMaterial generated = generateAndWriteKey(keyDirectory);
             loaded.put(generated.keyId(), generated);
@@ -120,19 +131,20 @@ public class OAuthKeyStore {
         return material;
     }
 
-    /** Converts verifying {@link OAuthSigningKey} database rows into RFC 8037 OKP JWK entries. */
+    /**
+     * Converts the given {@link OAuthSigningKey} database rows into RFC 8037 OKP JWK entries; the caller chooses the
+     * rows to publish ({@code OAuthKeyBootstrapService#listVerifyingKeys}).
+     */
     public List<JwkKey> toJwks(List<OAuthSigningKey> verifyingRows) {
         List<JwkKey> keys = new ArrayList<>(verifyingRows.size());
         for (OAuthSigningKey row : verifyingRows) {
-            if (row.canVerify()) {
-                try {
-                    PublicKey publicKey = PublicKeys.decode(row.publicKey());
-                    String x = Ed25519Jws.jwkThumbprintX(publicKey);
-                    keys.add(new JwkKey("OKP", "Ed25519", "sig", "EdDSA", row.keyId(), x));
-                } catch (AttestationException corrupted) {
-                    throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
-                            List.of("invalid oauth_signing_key public key: " + row.keyId()), corrupted);
-                }
+            try {
+                PublicKey publicKey = PublicKeys.decode(row.publicKey());
+                String x = Ed25519Jws.jwkThumbprintX(publicKey);
+                keys.add(new JwkKey("OKP", "Ed25519", "sig", "EdDSA", row.keyId(), x));
+            } catch (AttestationException corrupted) {
+                throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
+                        List.of("invalid oauth_signing_key public key: " + row.keyId()), corrupted);
             }
         }
         return List.copyOf(keys);
