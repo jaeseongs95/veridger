@@ -176,6 +176,28 @@ class HookClientCallBudgetTest {
     }
 
     @Test
+    @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait")
+    void aWaitCutByTheBudgetEndsNothing(@TempDir Path dir) throws Exception {
+        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
+        Process sleeper = sleeper();
+        try {
+            aProgramThatTakesNoCall(parts, sleeper);
+            HookClient hook = parts.hook(1_500);
+
+            assertThatThrownBy(() -> hook.call(CALL, DeadlineTest.stopsHalfAMilliShort(300)))
+                    .isInstanceOf(ResidentException.class)
+                    .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
+                            + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
+            // a forced end is asynchronous on Windows (the process can still look alive just after it), so the program is
+            // given a second to end: one that was ended is gone by then, one that was not sleeps on
+            assertThat(sleeper.waitFor(1, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
+            assertThat(parts.state().logFile()).as("no program was started in its place").doesNotExist();
+        } finally {
+            sleeper.destroyForcibly();
+        }
+    }
+
+    @Test
     @DisplayName("RHS-11 a call whose budget is spent before it finds a program starts none and asks nothing: the message of a call out of time")
     void aSpentBudgetStartsNothing(@TempDir Path dir) throws Exception {
         Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);

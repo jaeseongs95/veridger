@@ -94,9 +94,9 @@ public final class HookClient {
         try {
             return client.call(address, call, budget);
         } catch (ResidentUnreachableException notTaken) {
-            launcher.awaitGone(address, budget);
-            if (processes.isLive(address)) {
-                if (budget.passed()) {
+            ResidentLauncher.GoneWait gone = launcher.awaitGone(address, budget);
+            if (gone != ResidentLauncher.GoneWait.GONE) {
+                if (gone == ResidentLauncher.GoneWait.OUT_OF_TIME) {
                     // the program may still be ending: nothing is ended for want of time
                     throw outOfTime();
                 }

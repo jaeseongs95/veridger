@@ -106,17 +106,36 @@ public final class ResidentLauncher {
         }
     }
 
+    /** How a wait for the end of a program ended ({@link #awaitGone(ResidentAddress, Deadline)}). */
+    enum GoneWait {
+        /** The program is gone. */
+        GONE,
+        /** The program is still alive after the whole wait of its own length: it does not end by itself. */
+        WAITED_IN_FULL,
+        /** The program is still alive when the limit cut the wait short: it may still be ending, and the time is out. */
+        OUT_OF_TIME
+    }
+
     /** Waits until the program of this address is gone (it was refused because it is ending); gives up after five seconds. */
     public void awaitGone(ResidentAddress address) throws ResidentException {
         awaitGone(address, Deadline.none());
     }
 
-    /** {@link #awaitGone(ResidentAddress)}, giving up sooner when the limit (the budget of a host call) ends first. */
-    void awaitGone(ResidentAddress address, Deadline limit) throws ResidentException {
-        long end = System.nanoTime() + limit.remainingMillis(goneWaitMillis) * 1_000_000L;
-        while (processes.isLive(address) && System.nanoTime() - end < 0) {
+    /**
+     * {@link #awaitGone(ResidentAddress)}, giving up sooner when the limit (the budget of a host call) ends first. The answer
+     * says which of the two ended a wait for a program that is still alive, as the wait itself saw it, so that the caller does
+     * not read the clock again to guess it.
+     */
+    GoneWait awaitGone(ResidentAddress address, Deadline limit) throws ResidentException {
+        Deadline.Wait wait = limit.waitUpTo(goneWaitMillis);
+        long end = System.nanoTime() + wait.millis() * 1_000_000L;
+        while (processes.isLive(address)) {
+            if (System.nanoTime() - end >= 0) {
+                return wait.cutByBudget() ? GoneWait.OUT_OF_TIME : GoneWait.WAITED_IN_FULL;
+            }
             pause();
         }
+        return GoneWait.GONE;
     }
 
     /**
@@ -175,7 +194,7 @@ public final class ResidentLauncher {
     }
 
     /** {@link #retire(ResidentAddress)} within a limit: the waits for the old program end when the limit does. */
-    private void retire(ResidentAddress old, Deadline limit) throws IOException, ResidentException {
+    void retire(ResidentAddress old, Deadline limit) throws IOException, ResidentException {
         if (limit.passed()) {
             throw notEndedInTime(old);
         }
@@ -185,22 +204,23 @@ public final class ResidentLauncher {
             // it did not take the request (it is ending, hung, or returned an error): the process itself is ended below
             processes.destroy(old);
         }
-        awaitGone(old, limit);
-        if (processes.isLive(old)) {
+        GoneWait gone = awaitGone(old, limit);
+        if (gone != GoneWait.GONE) {
             processes.destroy(old);
-            awaitGone(old, limit);
+            gone = awaitGone(old, limit);
         }
-        if (processes.isLive(old) && limit.passed()) {
+        if (gone == GoneWait.OUT_OF_TIME) {
             throw notEndedInTime(old);
         }
-        if (processes.isLive(old)) {
+        if (gone == GoneWait.WAITED_IN_FULL) {
             throw new ResidentException(
                     "the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
         }
         // the copy of its jar is removed next (pruneOtherBuilds): on Windows the ended process holds it until it is gone in full
-        if (!processes.released(old, limit.remainingMillis(goneWaitMillis))) {
-            throw limit.passed() ? notEndedInTime(old) : new ResidentException("the resident hook program (pid " + old.pid()
-                    + ") ended but did not let go of its files");
+        Deadline.Wait release = limit.waitUpTo(goneWaitMillis);
+        if (!processes.released(old, release.millis())) {
+            throw release.cutByBudget() ? notEndedInTime(old) : new ResidentException("the resident hook program (pid "
+                    + old.pid() + ") ended but did not let go of its files");
         }
         addressFile.remove();
     }
