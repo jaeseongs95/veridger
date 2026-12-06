@@ -3,20 +3,26 @@
 package org.veridger.mcp.oauth;
 
 import java.util.Optional;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.resource.BearerTokenError;
+import org.springframework.security.oauth2.server.resource.BearerTokenErrorCodes;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
+import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.mcp.security.AgentTokenProvider;
 
 /**
  * Dual-path Bearer token authenticator for {@code /mcp}: verifies compact EdDSA access JWTs via
  * {@link OAuthTokenService#authenticateAccessToken} when OAuth 2.1 is enabled, and delegates non-JWS tokens to
- * {@link AgentTokenProvider} so local host-hook callers continue working identically.
+ * {@link AgentTokenProvider} so local host-hook callers continue working identically. A valid access token whose
+ * scopes do not hold {@code mcp:tools} is refused as {@code insufficient_scope} (RFC 6750 section 3.1).
  */
 @Component
 public final class McpBearerAuthenticationProvider implements AuthenticationProvider {
@@ -41,6 +47,13 @@ public final class McpBearerAuthenticationProvider implements AuthenticationProv
                     policy.tokenPolicy());
             if (caller.isEmpty()) {
                 throw new BadCredentialsException("The OAuth access token is not valid.");
+            }
+            if (!OAuthUriPolicy.containsScope(caller.orElseThrow().grantedScopes(), OAuthUriPolicy.SCOPE_MCP_TOOLS)) {
+                // RFC 6750 section 3.1: a valid token without the scope the resource needs is answered 403
+                // insufficient_scope, with the scope it needs, by the bearer entry point
+                throw new OAuth2AuthenticationException(new BearerTokenError(BearerTokenErrorCodes.INSUFFICIENT_SCOPE,
+                        HttpStatus.FORBIDDEN, "The access token does not grant the mcp:tools scope.", null,
+                        OAuthUriPolicy.SCOPE_MCP_TOOLS));
             }
             return new OAuthCallerAuthentication(caller.orElseThrow());
         }
