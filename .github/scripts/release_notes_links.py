@@ -7,10 +7,15 @@ relative path is resolved against ``/releases/`` and does not name a version of 
 the note with every such link replaced by ``https://github.com/<owner>/<repository>/blob/<tag>/<path>``.
 
     python3 release_notes_links.py docs/release-notes/12.0.0.md v12.0.0 [--repo owner/name] [-o output.md]
+        [--published-at 2026-12-04T19:26:07Z]
 
 The script reads the note and writes the text for the release page (to standard output, or to the file of ``-o``). It uses the
 standard library only, so it runs on a developer PC as well as on the runner of the release workflow. A link that leaves the
 repository (more ``..`` than there are folders) is an error, so a broken link is never published.
+
+The date of the title of a note is the UTC date on which the release is published. ``--published-at`` takes the time of
+publication that GitHub reports (``gh release view <tag> --json publishedAt -q .publishedAt``) and makes a title with another
+date an error, so the date of the note is checked against the published release before its text is written.
 """
 
 import argparse
@@ -18,6 +23,7 @@ import posixpath
 import re
 import sys
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -31,6 +37,8 @@ CODE_SPAN = re.compile(r"(`+)(?:(?!\1)[\s\S])*?\1(?!`)")
 REFERENCE_HEAD = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*")
 # <a href="target"> and <img src="target"> inside a note
 HTML_ATTRIBUTE = re.compile(r"(?P<head>\b(?:href|src)\s*=\s*[\"'])(?P<target>[^\"']*)(?P<tail>[\"'])", re.IGNORECASE)
+# the first line of a note: # <product> <version> (<YYYY-MM-DD>)
+TITLE = re.compile(r"# \S+ \d+\.\d+\.\d+ \((?P<date>\d{4}-\d{2}-\d{2})\)")
 
 
 class LinkError(ValueError):
@@ -177,6 +185,31 @@ def rewrite(text: str, folder: str, tag: str, repository: str = DEFAULT_REPOSITO
     return "".join(out)
 
 
+def check_published_date(text: str, published_at: str) -> None:
+    """Require the date of the title of the note to be the UTC date of ``published_at``.
+
+    ``published_at`` is an ISO 8601 time with a zone (``2026-12-04T19:26:07Z`` as GitHub reports it, or an offset such as
+    ``+09:00``). A time without a zone, a note whose first line is not a title with a date, and a title with another date are
+    errors.
+    """
+    title = TITLE.fullmatch(text.split("\n", 1)[0].rstrip("\r"))
+    if title is None:
+        raise ValueError("the first line of the note is not a title # <product> <version> (<YYYY-MM-DD>)")
+    stamp = published_at.strip()
+    if stamp.endswith(("Z", "z")):
+        stamp = stamp[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except ValueError:
+        raise ValueError(f"the time of publication must be an ISO 8601 time, not {published_at!r}") from None
+    if moment.tzinfo is None:
+        raise ValueError(f"the time of publication must name its zone, as 2026-12-04T19:26:07Z does, not {published_at!r}")
+    published = moment.astimezone(timezone.utc).date().isoformat()
+    if title.group("date") != published:
+        raise ValueError(f"the title of the note has the date {title.group('date')}, but the release was published on "
+                         f"{published} (UTC)")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fix the relative links of a release note to the tag of the release.")
     parser.add_argument("note", type=Path, help="the release note, for example docs/release-notes/12.0.0.md")
@@ -185,10 +218,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd(),
                         help="the root of the repository, to find the folder of the note (default: the working directory)")
     parser.add_argument("-o", "--output", type=Path, help="write the text here instead of to standard output")
+    parser.add_argument("--published-at", metavar="TIME",
+                        help="the time of publication of the release (publishedAt of gh release view): the date of the "
+                             "title of the note must be its UTC date")
     args = parser.parse_args(argv)
     try:
         folder = args.note.resolve().parent.relative_to(args.root.resolve()).as_posix()
-        text = rewrite(args.note.read_text(encoding="utf-8"), folder, args.tag, args.repo)
+        note = args.note.read_text(encoding="utf-8")
+        if args.published_at is not None:
+            check_published_date(note, args.published_at)
+        text = rewrite(note, folder, args.tag, args.repo)
     except (OSError, ValueError) as failure:
         print(f"release_notes_links: {failure}", file=sys.stderr)
         return 1

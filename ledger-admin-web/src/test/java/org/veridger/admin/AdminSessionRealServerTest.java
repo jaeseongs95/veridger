@@ -74,6 +74,32 @@ class AdminSessionRealServerTest {
         assertThat(skippedLogin.header("Location")).hasValueSatisfying(loc -> assertThat(loc).endsWith("/"));
     }
 
+    @Test
+    @DisplayName("I0227-01: on real Tomcat a sign-in restored from LEDGER_ADMIN_AUTH lives only in a server session with a new id: the request carries an anonymous session made before, the restoring response sets a different LEDGER_ADMIN_SESSION, the new id opens /issues and the earlier id alone opens nothing")
+    void restoredSignInGetsANewServerSessionId() {
+        RealHttp http = new RealHttp(port);
+        Reply loginPage = http.get("/login", "User-Agent", UA);
+        Reply login = http.postForm("/login",
+                "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + loginPage.csrf(),
+                "Cookie", RealHttp.cookie(loginPage.sessionId().orElseThrow()), "User-Agent", UA);
+        assertThat(login.status()).isEqualTo(302);
+        String authToken = cookieValue(cookieLine(login, AdminSessionCookies.COOKIE_NAME).orElseThrow());
+
+        String anonymous = http.get("/login", "User-Agent", UA).sessionId().orElseThrow();
+        assertThat(http.get("/issues", "Cookie", RealHttp.cookie(anonymous), "User-Agent", UA).status())
+                .as("the anonymous session alone opens nothing").isIn(302, 401);
+
+        Reply restored = http.get("/issues", "Cookie", RealHttp.cookie(anonymous) + "; "
+                + AdminSessionCookies.COOKIE_NAME + "=" + authToken, "User-Agent", UA);
+        assertThat(restored.status()).isEqualTo(200);
+        String issued = restored.sessionId().orElseThrow(() -> new AssertionError("the restore set no new session id"));
+        assertThat(issued).isNotEqualTo(anonymous);
+
+        assertThat(http.get("/issues", "Cookie", RealHttp.cookie(issued), "User-Agent", UA).status()).isEqualTo(200);
+        Reply earlier = http.get("/issues", "Cookie", RealHttp.cookie(anonymous), "User-Agent", UA);
+        assertThat(earlier.status()).as("the session id from before the restore is not signed in").isIn(302, 401);
+    }
+
     private static Optional<String> cookieLine(Reply reply, String name) {
         String prefix = name + "=";
         return reply.headers().allValues("Set-Cookie").stream().filter(line -> line.startsWith(prefix)).findFirst();

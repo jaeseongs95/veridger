@@ -29,12 +29,14 @@ public class AdminSessionContextRepository extends HttpSessionSecurityContextRep
     private final ObjectProvider<AdminSessionService> sessions;
     private final OwnerActorResolver owners;
     private final AdminSessionCookies cookies;
+    private final SessionSignIn signIn;
 
     public AdminSessionContextRepository(ObjectProvider<AdminSessionService> sessions, OwnerActorResolver owners,
-            AdminSessionCookies cookies) {
+            AdminSessionCookies cookies, SessionSignIn signIn) {
         this.sessions = sessions;
         this.owners = owners;
         this.cookies = cookies;
+        this.signIn = signIn;
     }
 
     @Override
@@ -56,8 +58,8 @@ public class AdminSessionContextRepository extends HttpSessionSecurityContextRep
         if (staleToken != null && !staleToken.isBlank()) {
             service.revokeOnLogout(null, staleToken);
         }
-        IssuedSession issued = service.createSession(owners.of(auth), auth.getName(), signInMethod(auth),
-                ClientFingerprint.classify(request));
+        IssuedSession issued = service.createSession(owners.of(auth), auth.getName(),
+                signIn.forSignIn(signInMethod(auth)), ClientFingerprint.classify(request));
         session.setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, issued.familyId());
         cookies.writeAuthCookie(response, issued.rawToken(), issued.maxAgeSeconds());
     }

@@ -48,6 +48,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.opentest4j.TestAbortedException;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
+import org.veridger.database.driver.DriverLoaders;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.LedgerDataSourceConfiguration;
 import org.veridger.database.driver.LedgerJdbcProperties;
@@ -78,7 +79,7 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
-/** DRV-002 .. DRV-009, DRV-011, DRV-012, DRV-017 .. DRV-019, DRV-021, DRV-025 .. DRV-027, DRV-029: the driver boundary and its
+/** DRV-002 .. DRV-009, DRV-011, DRV-012, DRV-017 .. DRV-019, DRV-021, DRV-025 .. DRV-027, DRV-029, DCP-01: the driver boundary and its
  * registration (DRV-028, the owner refusal, is NOT_RUN: it needs a file of another owner). */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(LedgerDatabaseExtension.class)
@@ -474,11 +475,52 @@ class DriverBoundaryTest {
 
     private static final Path TEMPORARY_DIRECTORY = Path.of(System.getProperty("java.io.tmpdir"));
 
-    /** The files of the temporary-file directory that look like a jar: the private copy of the loader is one of them. */
-    private static Set<Path> temporaryJars() throws IOException {
-        try (Stream<Path> files = Files.list(TEMPORARY_DIRECTORY)) {
+    /** The files of {@code directory} that look like a jar: the private copy of a loader is one of them. */
+    private static Set<Path> jarsIn(Path directory) throws IOException {
+        try (Stream<Path> files = Files.list(directory)) {
             return files.filter(file -> file.getFileName().toString().endsWith(".jar")).collect(Collectors.toSet());
         }
+    }
+
+    /**
+     * A new folder of this test for the private copies of the loader under test. The temporary-file directory cannot be
+     * counted: the other test JVMs of the build (and any other process of the account) make and delete their own driver
+     * copies there at any time.
+     */
+    private Path privateCopies() throws IOException {
+        return Files.createDirectory(temp.resolve("copies"));
+    }
+
+    /** The file that the classes of an open driver are loaded from: its private copy. */
+    private static Path copyOf(RegisteredDriver driver) {
+        return locationOf(driver.driver().getClass());
+    }
+
+    /**
+     * The life of the private copy, counted in {@code copies}, the folder of {@code loader}: {@code describe} leaves no
+     * copy, {@code load} leaves exactly one while the driver is open (the file the classes come from) and none after
+     * {@code close}. {@code elsewhere} runs while the driver is open, after the copy was counted.
+     */
+    private void assertTheCopyLifecycle(DriverLoader loader, Path copies, Runnable elsewhere) throws Exception {
+        Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("lifecycle.jar"));
+        Set<Path> before = jarsIn(copies);
+
+        DriverRegistration registration = loader.describe(registered, FakeDriverA.class.getName(), "jdbc:fake:x", NOW);
+        assertThat(jarsIn(copies)).as("describe closes its driver and leaves no copy").isEqualTo(before);
+
+        try (RegisteredDriver driver = loader.load(registration)) {
+            Set<Path> added = jarsIn(copies).stream().filter(file -> !before.contains(file))
+                    .collect(Collectors.toSet());
+            assertThat(added).as("one private copy while the driver is open").hasSize(1);
+            Path copy = added.iterator().next();
+            assertThat(Files.isSameFile(copy, copyOf(driver))).as("the classes come from that copy").isTrue();
+            if (temp.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                assertThat(Files.getPosixFilePermissions(copy))
+                        .isEqualTo(PosixFilePermissions.fromString("rw-------"));
+            }
+            elsewhere.run();
+        }
+        assertThat(jarsIn(copies)).as("closing the driver removes the copy").isEqualTo(before);
     }
 
     @DisplayName("ADM-062 / DRV-025: the classes come from a private copy of the bytes that were hashed")
@@ -517,24 +559,34 @@ class DriverBoundaryTest {
     @DisplayName("ADM-062 / DRV-027: the private copy exists while the driver is open and is gone afterwards")
     @Test
     void drv027_thePrivateCopyExistsWhileTheDriverIsOpenAndIsGoneAfterwards() throws Exception {
-        Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("lifecycle.jar"));
-        Set<Path> before = temporaryJars();
+        Path copies = privateCopies();
+        assertTheCopyLifecycle(DriverLoaders.copyingInto(copies), copies, () -> { });
+    }
 
-        DriverRegistration registration = LOADER.describe(registered, FakeDriverA.class.getName(), "jdbc:fake:x",
-                NOW);
-        assertThat(temporaryJars()).as("describe closes its driver and leaves no copy").isEqualTo(before);
-
-        try (RegisteredDriver driver = LOADER.load(registration)) {
-            Set<Path> added = temporaryJars().stream().filter(file -> !before.contains(file))
-                    .collect(Collectors.toSet());
-            assertThat(added).as("one private copy while the driver is open").hasSize(1);
-            if (temp.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-                assertThat(Files.getPosixFilePermissions(added.iterator().next()))
-                        .isEqualTo(PosixFilePermissions.fromString("rw-------"));
-            }
-            assertThat(driver.driver()).isNotNull();
+    @DisplayName("DCP-01: the count of the private copy ignores the copies that other loaders make and delete in the "
+            + "shared temporary-file directory")
+    @Test
+    void drv027_theCountIgnoresTheCopiesOfOtherLoaders() throws Exception {
+        // Another test JVM of the build, modelled by a loader of the product: its copies go to the shared temporary-file
+        // directory. One is open before the count starts; while the driver under test is open it is closed and another
+        // one is opened.
+        Path elsewhere = OwnerOnlyFiles.copy(fakeJar, temp.resolve("other-jvm.jar"));
+        DriverRegistration other = new DriverRegistration(elsewhere, FakeDriverA.class.getName(), sha(elsewhere), NOW);
+        List<RegisteredDriver> open = new ArrayList<>(List.of(LOADER.load(other)));
+        Path firstForeignCopy = copyOf(open.getFirst());
+        assertThat(Files.isSameFile(firstForeignCopy.getParent(), TEMPORARY_DIRECTORY))
+                .as("the product copies into the temporary-file directory").isTrue();
+        try {
+            Path copies = privateCopies();
+            assertTheCopyLifecycle(DriverLoaders.copyingInto(copies), copies, () -> {
+                open.removeFirst().close();
+                open.add(LOADER.load(other));
+            });
+            assertThat(firstForeignCopy).as("the other loader deleted its copy while the count ran").doesNotExist();
+            assertThat(copyOf(open.getFirst())).as("and made a new one").exists();
+        } finally {
+            open.forEach(RegisteredDriver::close);
         }
-        assertThat(temporaryJars()).as("closing the driver removes the copy").isEqualTo(before);
     }
 
     @DisplayName("DRV-027: a refused load leaves no copy")
@@ -543,19 +595,21 @@ class DriverBoundaryTest {
         Path registered = OwnerOnlyFiles.copy(fakeJar, temp.resolve("refused.jar"));
         Path notAnArchive = OwnerOnlyFiles.write(temp.resolve("refused-text.jar"),
                 "this is not an archive".getBytes(StandardCharsets.UTF_8));
-        Set<Path> before = temporaryJars();
+        Path copies = privateCopies();
+        DriverLoader loader = DriverLoaders.copyingInto(copies);
+        Set<Path> before = jarsIn(copies);
 
-        assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> LOADER.load(
+        assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> loader.load(
                 new DriverRegistration(registered, FakeDriverA.class.getName(), "0".repeat(64), NOW)))))
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> LOADER.load(
+        assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> loader.load(
                 new DriverRegistration(notAnArchive, FakeDriverA.class.getName(), sha(notAnArchive), NOW)))))
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> LOADER.load(
+        assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> loader.load(
                 new DriverRegistration(registered, "org.veridger.database.fake.Missing", sha(registered), NOW)))))
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
 
-        assertThat(temporaryJars()).isEqualTo(before);
+        assertThat(jarsIn(copies)).isEqualTo(before);
     }
 
     @DisplayName("DRV-029: a jar path with a placeholder is refused by the loader")

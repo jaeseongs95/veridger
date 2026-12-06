@@ -27,6 +27,7 @@ import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.veridger.cli.deploy.DeployOptions;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -358,8 +359,8 @@ class InstallScriptsTest {
                 + "\" --version=v4.1.0 --hosts=codex,claude,antigravity --jars=\"" + jarsDir
                 + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
         ProcessBuilder pb = new ProcessBuilder("cmd.exe", "/d", "/c", runner1.toString()).redirectErrorStream(true);
-        pb.environment().put("USERPROFILE", homeDir.toString());
-        pb.environment().put("LOCALAPPDATA", localDir.toString());
+        ChildEnvironment.put(pb.environment(), "USERPROFILE", homeDir.toString());
+        ChildEnvironment.put(pb.environment(), "LOCALAPPDATA", localDir.toString());
         isolateHookInstaller(pb, sandbox, tmp);
         Process proc = pb.start();
         String out = proc.inputReader(StandardCharsets.UTF_8).lines()
@@ -418,8 +419,8 @@ class InstallScriptsTest {
                 + "\" \"--version=v4.1.0\" \"--hosts=codex\" \"--jars=" + jarsDir
                 + "\" \"--java=" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
         ProcessBuilder pb2 = new ProcessBuilder("cmd.exe", "/d", "/c", runner2.toString()).redirectErrorStream(true);
-        pb2.environment().put("USERPROFILE", homeDir.toString());
-        pb2.environment().put("LOCALAPPDATA", localDir.toString());
+        ChildEnvironment.put(pb2.environment(), "USERPROFILE", homeDir.toString());
+        ChildEnvironment.put(pb2.environment(), "LOCALAPPDATA", localDir.toString());
         isolateHookInstaller(pb2, sandbox, tmp);
         Process proc2 = pb2.start();
         String out2 = proc2.inputReader(StandardCharsets.UTF_8).lines()
@@ -443,8 +444,8 @@ class InstallScriptsTest {
                 + "\" --version=v4.1.0 --hosts=codex --jars=\"" + jarsDir + "\" --java=\"" + oddJava + "\"\r\n",
                 StandardCharsets.UTF_8);
         ProcessBuilder pb3 = new ProcessBuilder("cmd.exe", "/d", "/c", runner3.toString()).redirectErrorStream(true);
-        pb3.environment().put("USERPROFILE", oddHome.toString());
-        pb3.environment().put("LOCALAPPDATA", oddRoot.resolve("l'ocal $dir").toString());
+        ChildEnvironment.put(pb3.environment(), "USERPROFILE", oddHome.toString());
+        ChildEnvironment.put(pb3.environment(), "LOCALAPPDATA", oddRoot.resolve("l'ocal $dir").toString());
         isolateHookInstaller(pb3, sandbox, tmp);
         Process proc3 = pb3.start();
         String out3 = proc3.inputReader(StandardCharsets.UTF_8).lines()
@@ -475,8 +476,8 @@ class InstallScriptsTest {
                 + "\" --version=v4.1.0 --hosts=claude,opencode --jars=\"" + jarsDir
                 + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
         ProcessBuilder pb4 = new ProcessBuilder("cmd.exe", "/d", "/c", runner4.toString()).redirectErrorStream(true);
-        pb4.environment().put("USERPROFILE", tmp.resolve("home4").toString());
-        pb4.environment().put("LOCALAPPDATA", tmp.resolve("local4").toString());
+        ChildEnvironment.put(pb4.environment(), "USERPROFILE", tmp.resolve("home4").toString());
+        ChildEnvironment.put(pb4.environment(), "LOCALAPPDATA", tmp.resolve("local4").toString());
         isolateHookInstaller(pb4, sandbox, tmp);
         Process proc4 = pb4.start();
         String out4 = proc4.inputReader(StandardCharsets.UTF_8).lines()

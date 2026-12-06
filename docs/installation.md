@@ -96,7 +96,7 @@ There are two cases.
 
 **A separate volume or another directory outside it (host work).** Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
 
-Add the path to the `ledger.attachments.allowed-directories` list in `local.yaml` and restart both services. Select and save the path in the administrator's **Attachments** page. Uploads that begin after the change use the selected path. Earlier uploads and files remain in their original directories. Keep those directories mounted and backed up.
+Add the path to the `ledger.attachments.allowed-directories` list in `local.yaml` and restart both services. In the administrator's **Attachments** page choose the path under **Switch to a prepared location** and press **Use this location**. Uploads that begin after the change use the selected path. Earlier uploads and files remain in their original directories. Keep those directories mounted and backed up.
 
 ## Installation
 

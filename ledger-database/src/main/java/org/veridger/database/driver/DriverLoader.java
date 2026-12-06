@@ -29,6 +29,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -80,6 +81,27 @@ public final class DriverLoader {
 
     /** The loaded driver and the digest of the bytes it was loaded from. */
     private record Opened(RegisteredDriver driver, Sha256 digest) {
+    }
+
+    /** The folder of the private copies; {@code null} is the default temporary-file directory of the JVM. */
+    private final Path copyDirectory;
+
+    /**
+     * The loader of the product, and the constructor Spring uses: the private copies go to the default temporary-file
+     * directory of the JVM.
+     */
+    @Autowired
+    public DriverLoader() {
+        this(null);
+    }
+
+    /**
+     * A loader that makes its private copies in {@code copyDirectory}. Only the tests of this module use it: a test that
+     * counts the copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a
+     * build and every other process of the account share.
+     */
+    DriverLoader(Path copyDirectory) {
+        this.copyDirectory = copyDirectory;
     }
 
     /**
@@ -202,10 +224,13 @@ public final class DriverLoader {
      * permissions are given at creation, so the file never exists with wider ones). The bytes are written later,
      * after the checks.
      */
-    private static Path createPrivateCopy() {
+    private Path createPrivateCopy() {
         try {
-            Path copy = Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
-                    FileModes.creation(FileSystems.getDefault(), FileModes.PRIVATE));
+            Path copy = copyDirectory == null
+                    ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
+                            FileModes.creation(FileSystems.getDefault(), FileModes.PRIVATE))
+                    : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
+                            FileModes.creation(copyDirectory.getFileSystem(), FileModes.PRIVATE));
             copy.toFile().deleteOnExit();
             return copy;
         } catch (IOException e) {

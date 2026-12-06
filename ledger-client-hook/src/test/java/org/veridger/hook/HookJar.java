@@ -9,7 +9,12 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import org.veridger.hookclient.AddressFile;
+import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.ResidentJar;
+import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -79,12 +84,7 @@ final class HookJar {
         Path out = Files.createTempFile(work, "stdout", ".out");
         Path err = Files.createTempFile(work, "stderr", ".out");
         Files.write(in, stdin);
-        Path cwd = Files.createTempDirectory(work, "cwd");
-        for (Map.Entry<String, String> file : workingFiles.entrySet()) {
-            Path target = cwd.resolve(file.getKey());
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, file.getValue());
-        }
+        Path cwd = projectDirectory(workingFiles);
         ProcessBuilder builder = builder(javaExecutable, jvmArgs, env, cwd, args).redirectInput(in.toFile())
                 .redirectOutput(out.toFile()).redirectError(err.toFile());
         long start = System.nanoTime();
@@ -142,6 +142,62 @@ final class HookJar {
      */
     Run startResident() throws IOException {
         return run(new byte[0], "start");
+    }
+
+    /**
+     * A working directory of the workspace with the files given (relative path to text), the way the directory of a project
+     * holds files of its own; it is one of the {@link #workingDirectories()}.
+     */
+    Path projectDirectory(Map<String, String> files) throws IOException {
+        Path cwd = Files.createTempDirectory(work, "cwd");
+        for (Map.Entry<String, String> file : files.entrySet()) {
+            Path target = cwd.resolve(file.getKey());
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, file.getValue());
+        }
+        return cwd;
+    }
+
+    /**
+     * Starts the resident program of this home and key folder in the working directory given and returns when it is ready, for a
+     * test whose subject is not the start. The program is the file next to the client jar, started with the command of the light
+     * client ({@code start <state-folder> <build>}, the build of that file) and the environment of the calls of this workspace,
+     * so a later call finds it as the program of its build and is answered by it. The wait is the bound of every process of a
+     * test (60 s), not the start deadline of the light client: a cold start of the program costs processor time, and on a
+     * machine that runs other test JVMs at the same time it can take longer than that deadline, which the client then reports
+     * as a failure of the call ({@code ResidentLauncher}). Whether a call that starts the program is answered in time is
+     * measured by HK-017 and REM-008; the other tests must not depend on it.
+     */
+    void startResidentIn(Path cwd) throws IOException {
+        ResidentJar program = ResidentJar.besideClient(clientJar);
+        StateFolder state = StateFolder.locate(home.toString(), keyDirectory.toString());
+        List<String> command = new ArrayList<>();
+        command.add(JAVA.toString());
+        command.add("-Duser.home=" + home);
+        command.addAll(List.of("-jar", program.file().toString(), "start", state.directory().toString(), program.build()));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
+                .redirectOutput(Files.createTempFile(work, "resident", ".log").toFile());
+        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
+        Process process = builder.start();
+        process.getOutputStream().close();
+        AddressFile addressFile = new AddressFile(state.addressFile());
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        try {
+            while (process.isAlive() && System.nanoTime() < end) {
+                Optional<ResidentAddress> address = addressFile.read();
+                if (address.isPresent() && address.get().build().equals(program.build())) {
+                    return;
+                }
+                Thread.sleep(20);
+            }
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted", e);
+        }
+        process.destroyForcibly();
+        throw new AssertionError("the resident program did not get ready in 60 s (alive: " + process.isAlive() + ")");
     }
 
     /** The working directories of the processes started so far (each one was empty when its process started). */

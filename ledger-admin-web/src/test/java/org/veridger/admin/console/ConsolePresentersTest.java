@@ -39,6 +39,20 @@ import org.veridger.domain.rule.MilestoneStatus;
 class ConsolePresentersTest {
 
     @Test
+    @DisplayName("ATD-09: the page shows a refused name of a new place and a refused limit again, and neither once it was saved "
+            + "(also when the place was already in use); the two forms of the storage card have names of their own")
+    void atd09_refusedInputsAreKept() {
+        assertThat(FlashKeys.rejectedName(Change.INVALID_NAME, "Bad Name")).isEqualTo("Bad Name");
+        assertThat(FlashKeys.rejectedName(Change.NOT_EMPTY, "taken")).isEqualTo("taken");
+        assertThat(FlashKeys.rejectedName(Change.SAVED, "fresh")).isNull();
+        assertThat(FlashKeys.rejectedName(Change.UNCHANGED, "same")).isNull();
+        assertThat(FlashKeys.rejectedLimit(false, 10_241)).isEqualTo(10_241);
+        assertThat(FlashKeys.rejectedLimit(false, null)).isNull();
+        assertThat(FlashKeys.rejectedLimit(true, 64)).isNull();
+        assertThat(FlashKeys.STORAGE_SELECT_FORM).isNotEqualTo(FlashKeys.STORAGE_CREATE_FORM);
+    }
+
+    @Test
     @DisplayName("I0133-08: the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
     void i0133_08_flashKeys() {
         assertThat(FlashKeys.grantSync(new SyncResult(0, 0))).isEqualTo("flash.grantUnchanged");
@@ -47,6 +61,8 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.storageChoice(Change.NOT_ALLOWED)).isEqualTo("attachments.storage.not_allowed");
         assertThat(FlashKeys.storageCreation(Change.SAVED)).isEqualTo("attachments.storage.created");
         assertThat(FlashKeys.storageCreation(Change.INVALID_NAME)).isEqualTo("attachments.storage.invalid_name");
+        assertThat(FlashKeys.storageCreation(Change.UNAVAILABLE)).isEqualTo("attachments.storage.new.unavailable");
+        assertThat(FlashKeys.storageChoice(Change.UNAVAILABLE)).isEqualTo("attachments.storage.unavailable");
         assertThat(FlashKeys.storageSaved(Change.SAVED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNCHANGED)).isTrue();
         assertThat(FlashKeys.storageSaved(Change.UNAVAILABLE)).isFalse();

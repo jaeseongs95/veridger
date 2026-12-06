@@ -98,6 +98,17 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
-4. 초안 릴리스를 확인한 다음 공개합니다.
+4. 초안 릴리스를 확인한 다음 공개합니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
+   ([릴리스 노트 형식](RELEASE_NOTES_FORMAT.md)).
+5. 공개한 직후 노트의 날짜를 GitHub가 릴리스를 공개한 시각과 대조합니다.
+
+   ```sh
+   published="$(gh release view vX.Y.Z --json publishedAt -q .publishedAt)"
+   python3 .github/scripts/release_notes_links.py docs/release-notes/X.Y.Z.md vX.Y.Z --published-at "$published" -o RELEASE_NOTES.md
+   ```
+
+   노트 제목의 날짜가 `publishedAt`의 UTC 날짜와 다르면 명령이 오류로 멈춥니다. 그러면 저장소에서 노트의 날짜를 고치고 명령을 다시
+   실행한 뒤 `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`로 릴리스 본문을 바꿉니다. `gh release view vX.Y.Z --json body -q .body`에
+   고친 날짜가 보입니다.
 
 공개키는 스크립트 여섯 개와 `ReleaseSignatureVerifier`에 상수로 있으며, 서명 키를 바꾸면 모두 바꾸고 새 릴리스를 내야 합니다.

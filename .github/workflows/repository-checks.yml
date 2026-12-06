@@ -170,7 +170,7 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
           $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
           curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
-          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL archive download failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
           try {
             $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actualSha256 -ne $expectedSha256) {
@@ -233,13 +233,18 @@ jobs:
             throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
           }
           & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
-          if ($LASTEXITCODE -ne 0) { throw "PostgreSQL did not respond on 127.0.0.1:55432" }
+          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:55432 (exit code $LASTEXITCODE)" }
           $env:PGPASSWORD = $rootPw
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN PASSWORD '$ownerPw';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
       - name: Check Third-Party Dependency Licenses
         shell: pwsh

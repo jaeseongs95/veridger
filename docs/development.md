@@ -112,7 +112,19 @@ Gradle property, it takes the token from the first line of the file.
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.
-4. Check the draft release, then publish it.
+4. Check the draft release, then publish it. The date in the title of the release note is the UTC date of the day on which
+   the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
+5. Right after publishing, check the date of the note against the time at which GitHub published the release:
+
+   ```sh
+   published="$(gh release view vX.Y.Z --json publishedAt -q .publishedAt)"
+   python3 .github/scripts/release_notes_links.py docs/release-notes/X.Y.Z.md vX.Y.Z --published-at "$published" -o RELEASE_NOTES.md
+   ```
+
+   The command stops with an error when the title of the note has another date than the UTC date of `publishedAt`. Then
+   correct the date of the note in the repository, run the command again, and replace the text of the release with
+   `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`. `gh release view vX.Y.Z --json body -q .body` shows the corrected
+   date.
 
 The public key is a literal in the six scripts and in `ReleaseSignatureVerifier`; a new signing key is a change of all of them
 and a new release.

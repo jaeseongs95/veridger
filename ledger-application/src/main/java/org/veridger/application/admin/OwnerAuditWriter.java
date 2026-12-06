@@ -5,6 +5,8 @@ package org.veridger.application.admin;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OwnerAuditRepository;
@@ -36,6 +38,22 @@ public class OwnerAuditWriter {
     public void record(OwnerIdentity actor, OwnerAction operation, String subject, String detail) {
         audit.insert(new OwnerAuditEntry(ids.next(Counter.OWNER_AUDIT), clock.instant(), actor.value(), operation,
                 subject, truncate(detail)));
+    }
+
+    /**
+     * Takes the number of the operation's audit row as the first write of its transaction (the lock of the counter
+     * {@code OWNER_AUDIT}, which the owner's operations on the admin sessions and the passkeys take first), runs
+     * {@code work}, and appends the row with the detail that its answer gives. For an operation whose detail is known only
+     * once it has run (how many rows it changed); the row is written in every case, as {@link #record} would have written it
+     * after the work.
+     */
+    public <T> T recordFirst(OwnerIdentity actor, OwnerAction operation, String subject, Supplier<T> work,
+            Function<? super T, String> detail) {
+        long number = ids.next(Counter.OWNER_AUDIT);
+        T answer = work.get();
+        audit.insert(new OwnerAuditEntry(number, clock.instant(), actor.value(), operation, subject,
+                truncate(detail.apply(answer))));
+        return answer;
     }
 
     /**

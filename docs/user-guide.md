@@ -27,5 +27,6 @@ Open a record to inspect its milestones, linked items, evidence, and history. In
 - Select a project and, where available, a milestone. Add the status, owner, or date filters that fit the question. The lists show both the number of matches and the number of rows on the current page.
 - Click a date heading to change its sort order. Date ranges use the browser's time zone and the lists show local times.
 - Use **History** to find changes by entity, author, operation, and date. Its milestone column follows the target's current milestone associations. Read the individual history entries to see when an association was added or removed.
+- Use **Deliverables** to review what was delivered across projects: filter by target, kind, check result, attached evidence and date, open the evidence of a row, or open one deliverable to see its card, its files and a link to its issue, specification or task.
 
 For a complete example from planning to independent review, see the [practical workflows](workflows.md). For sign-in or permission management, see the [administrator guide](administration.md).

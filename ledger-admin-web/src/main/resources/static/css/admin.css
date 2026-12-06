@@ -787,11 +787,6 @@ form.form-inline {
   margin: 0;
 }
 
-form.attachment-limit-form {
-  align-items: flex-end;
-  flex-wrap: wrap;
-}
-
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1885,25 +1880,6 @@ blockquote.origin-quote {
   margin-top: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--border-subtle);
-}
-
-.ids {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.ids li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-surface-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 4px 8px;
 }
 
 /* History diff & attachments */
@@ -3902,4 +3878,215 @@ main h1[tabindex="-1"]:focus {
 
 input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] {
   border-color: var(--danger-solid);
+}
+
+/* ==========================================================================
+   Attachment settings: one card per decision, a form row of input and button
+   ========================================================================== */
+
+.attachment-settings .card > .alert {
+  margin: 0 0 var(--space-4);
+}
+
+/* the copy button of the path in use, of a deliverable reference and of a file digest stands on the first line of the value */
+:is(#attachment-summary .cell-code, .deliverable-ref-row, [data-attachment-file] .cell-code) {
+  align-items: baseline;
+}
+
+.settings-block {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.settings-block + .settings-block {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-block h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+/* grid items: a long path in a select or a folder may not widen the card beyond the screen */
+:is(.settings-block, form.settings-form) > * {
+  min-width: 0;
+}
+
+.settings-block > .alert {
+  margin: 0;
+}
+
+form.settings-form {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 44rem;
+}
+
+.settings-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.settings-form-row > :is(select, .input-group) {
+  flex: 1 1 16rem;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-form-row > .input-group-suffixed {
+  flex: 0 1 14rem;
+}
+
+/* a button keeps its own height beside a folder that takes several lines */
+.settings-form-row > button {
+  flex: none;
+  align-self: center;
+}
+
+:is(.settings-form, .settings-block) > .hint {
+  margin: 0;
+}
+
+.input-group {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.input-group > input {
+  flex: 1 1 6rem;
+  width: auto;
+  min-width: 0;
+}
+
+.input-group-text {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+
+.input-group-prefixed > .input-group-text {
+  max-width: 60%;
+  border-right: 0;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.input-group-prefixed > input {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.input-group-suffixed > .input-group-text {
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.input-group-suffixed > input {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.settings-card-note {
+  margin: var(--space-4) 0 0;
+}
+
+.settings-note {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.settings-note p {
+  margin: 0 0 var(--space-2);
+}
+
+.settings-commands {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+@media (max-width: 640px) {
+  .input-group-prefixed {
+    flex-wrap: wrap;
+  }
+
+  .input-group-prefixed > .input-group-text {
+    flex-basis: 100%;
+    max-width: none;
+    padding-block: 6px;
+    border-right: 1px solid var(--border-default);
+    border-bottom: 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+
+  .input-group-prefixed > input {
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  }
+}
+
+/* Deliverables: the list of every project and the page of one deliverable */
+.deliverables-table td {
+  vertical-align: middle;
+}
+
+.deliverables-table .cell-project {
+  overflow-wrap: anywhere;
+}
+
+.cell-deliverable-target {
+  min-width: 160px;
+  max-width: 220px;
+}
+
+/* the time is the link to the page of the deliverable: two lines at most, broken between its date and its time */
+.deliverables-table .cell-time {
+  min-width: 7.5rem;
+  overflow-wrap: normal;
+}
+
+/* narrower than in the other lists so that the eight columns fit beside the menu at 1280 pixels */
+.deliverables-table .cell-reason {
+  min-width: 150px;
+}
+
+.deliverables-table .cell-owner {
+  min-width: 100px;
+}
+
+.deliverable-target-title {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deliverable-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.deliverable-header-facts {
+  margin-top: var(--space-2);
+}
+
+#deliverable-attachment .attachment-file + .attachment-file {
+  margin-top: var(--space-3);
 }

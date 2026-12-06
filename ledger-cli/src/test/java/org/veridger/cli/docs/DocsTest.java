@@ -1078,11 +1078,11 @@ class DocsTest {
         String ko = Repository.read("SECURITY.ko.md");
 
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`14.0.x`")
+                .contains("`14.1.x`")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`14.0.x`")
+                .contains("`14.1.x`")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 

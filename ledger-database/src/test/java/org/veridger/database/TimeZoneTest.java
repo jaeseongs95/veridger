@@ -349,7 +349,7 @@ class TimeZoneTest {
         ctx.tx(() -> {
             adminSessions.updatePolicy(1440, "passkey:owner", I.plusSeconds(14));
             adminSessions.insertFamily(new AdminSessionRepository.FamilyRow(familyId, "passkey:owner", "owner",
-                    "PASSKEY", "Chrome / Windows", "f".repeat(64), I, I, I.plusSeconds(86400), null, null, null));
+                    "PASSKEY", null, "Chrome / Windows", "f".repeat(64), I, I, I.plusSeconds(86400), null, null, null));
             adminSessions.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId, I, null));
             adminSessions.touchFamily(familyId, I.plusSeconds(15));
             adminSessions.markTokenRotated(tokenHash, I.plusSeconds(17));
