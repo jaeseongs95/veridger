@@ -19,8 +19,10 @@ import javax.tools.ToolProvider;
  * A jar that plays {@code ledger-client-hook.jar} for the hook installers: real Java runs it, so the command that an installer
  * stores for a host runs for real in a real shell. Called with one of the three client names it reads its input and prints
  * the answer of a hook that signed ({@code _hostAttestation} with the author {@code <vendor>:install-smoke}); called with
- * {@code start}, {@code stop} or anything else it does nothing. Every call appends its arguments to the file that the
- * environment variable {@code FAKE_HOOK_LOG} names, when there is one.
+ * {@code start}, {@code stop} or anything else it does nothing, except that {@code start} fails the way a start that is out
+ * of time fails (a line on the standard error, the exit code given) when the environment variable {@code FAKE_HOOK_START_EXIT}
+ * names an exit code. Every call appends its arguments to the file that the environment variable {@code FAKE_HOOK_LOG} names,
+ * when there is one.
  */
 final class FakeHookJar {
 
@@ -37,6 +39,11 @@ final class FakeHookJar {
                     if (log != null) {
                         Files.writeString(Path.of(log), String.join(" ", args) + "\\n", StandardCharsets.UTF_8,
                                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    }
+                    String startExit = System.getenv("FAKE_HOOK_START_EXIT");
+                    if (args.length == 1 && args[0].equals("start") && startExit != null) {
+                        System.err.println("ledger: the hook program is not available: the resident hook program did not get ready in time");
+                        System.exit(Integer.parseInt(startExit));
                     }
                     if (args.length == 1 && java.util.List.of("claude", "codex", "antigravity").contains(args[0])) {
                         System.in.readAllBytes();

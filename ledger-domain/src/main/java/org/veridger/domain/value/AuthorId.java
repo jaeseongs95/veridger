@@ -17,6 +17,9 @@ public record AuthorId(String value) implements ActorId {
 
     private static final char SEPARATOR = ':';
 
+    /** The client part of the authors that OAuth connections act as, with its colon. */
+    public static final String OAUTH_PREFIX = "oauth:";
+
     public static final AuthorId OWNER = new AuthorId(OWNER_VALUE);
 
     private static final Pattern SESSION_FORMAT = Pattern.compile("[a-z][a-z0-9-]{0,31}:[A-Za-z0-9._-]{1,128}");
@@ -42,6 +45,14 @@ public record AuthorId(String value) implements ActorId {
     /** True only for {@code <vendor>:<session-id>} session authors; rejects {@code user:owner} and any {@code user:*}. */
     public static boolean isSessionId(String value) {
         return value != null && SESSION_FORMAT.matcher(value).matches() && !value.startsWith("user:");
+    }
+
+    /**
+     * True for the session authors of the client {@code oauth}: the owner gives them to OAuth connections at consent,
+     * and only a verified OAuth access token acts as one. A host attestation cannot name them.
+     */
+    public static boolean isOAuthSessionId(String value) {
+        return isSessionId(value) && value.startsWith(OAUTH_PREFIX);
     }
 
     /** The client namespace part before the colon, or {@code user} for the owner. */

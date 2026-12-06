@@ -63,7 +63,7 @@ class ResidentLauncherLifecycleTest {
         return clientJar;
     }
 
-    private static Path createStubJar(Path dir, Class<?> mainClass) throws IOException {
+    static Path createStubJar(Path dir, Class<?> mainClass) throws IOException {
         Path clientJar = dir.resolve("ledger-hook-client.jar");
         Path residentJar = dir.resolve(ResidentJar.FILE_NAME);
         Files.writeString(clientJar, "client-jar-placeholder", StandardCharsets.UTF_8);
@@ -108,7 +108,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
-    private static void terminatePid(long pid) {
+    static void terminatePid(long pid) {
         ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::terminateHandle);
     }
 
@@ -117,7 +117,7 @@ class ResidentLauncherLifecycleTest {
      * {@code ledger-hook-resident.jar}; wait briefly until the staged runtime tree is removable before JUnit tears down
      * {@code @TempDir}.
      */
-    private static void awaitRuntimeCleanup(Path home) throws InterruptedException {
+    static void awaitRuntimeCleanup(Path home) throws InterruptedException {
         Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (Files.exists(runtimeDir) && System.nanoTime() < deadline) {
@@ -250,7 +250,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
-    private static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
+    static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
         var info = handle.info();
         if (info.arguments().isPresent()) {
             for (String arg : info.arguments().get()) {
@@ -262,7 +262,7 @@ class ResidentLauncherLifecycleTest {
         return info.commandLine().map(line -> line.contains(stateDir)).orElse(false);
     }
 
-    private static void terminateHandle(ProcessHandle handle) {
+    static void terminateHandle(ProcessHandle handle) {
         handle.destroyForcibly();
         handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
     }

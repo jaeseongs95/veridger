@@ -362,6 +362,48 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(logged).contains("prior-entry").contains("appended-entry");
     }
 
+    @Test
+    @DisplayName("RHS-17 whether an ended process has let go of what it held is told by its process object: no object or a live process (a later one with the number) is let go at once, an ended one is waited for up to the time given (0 at least), and the object is always closed")
+    void anEndedProcessIsWaitedForUntilItsObjectIsSignalled() {
+        FakeKernel32 none = new FakeKernel32();
+        assertThat(WindowsIsolatedProcess.awaitReleased(none, 42L, 1_000)).as("no process object").isTrue();
+        assertThat(none.waitCalls).isZero();
+        assertThat(none.openProcessAccess).as("SYNCHRONIZE and PROCESS_QUERY_LIMITED_INFORMATION").isEqualTo(0x00101000);
+
+        FakeKernel32 live = withProcess();
+        live.exitCodeValue = 259;
+        assertThat(WindowsIsolatedProcess.awaitReleased(live, 42L, 1_000)).as("a live process with the number").isTrue();
+        assertThat(live.waitCalls).isZero();
+        assertThat(live.closedHandles).containsExactly(PROCESS_HANDLE_ID);
+
+        FakeKernel32 signalled = withProcess();
+        signalled.exitCodeValue = 1;
+        signalled.waitResult = WAIT_OBJECT_0;
+        assertThat(WindowsIsolatedProcess.awaitReleased(signalled, 42L, -5)).as("an ended process, gone in full").isTrue();
+        assertThat(signalled.waitMillis).as("a spent wait is a look, not a negative time").isZero();
+        assertThat(signalled.closedHandles).containsExactly(PROCESS_HANDLE_ID);
+
+        FakeKernel32 holding = withProcess();
+        holding.exitCodeValue = 1;
+        assertThat(WindowsIsolatedProcess.awaitReleased(holding, 42L, Long.MAX_VALUE)).as("an ended process that still holds")
+                .isFalse();
+        assertThat(holding.waitMillis).isEqualTo(Integer.MAX_VALUE);
+        assertThat(holding.closedHandles).containsExactly(PROCESS_HANDLE_ID);
+
+        FakeKernel32 unknown = withProcess();
+        unknown.exitCodeResult = 0;
+        unknown.waitResult = WAIT_OBJECT_0;
+        assertThat(WindowsIsolatedProcess.awaitReleased(unknown, 42L, 300)).as("an exit code that cannot be read: the object is "
+                + "waited for").isTrue();
+        assertThat(unknown.waitMillis).isEqualTo(300);
+    }
+
+    private static FakeKernel32 withProcess() {
+        FakeKernel32 kernel = new FakeKernel32();
+        kernel.openProcessResult = Pointer.createConstant(PROCESS_HANDLE_ID);
+        return kernel;
+    }
+
     private static final class FakeKernel32 implements WindowsIsolatedProcess.Kernel32 {
 
         Pointer nulHandle = Pointer.createConstant(NUL_HANDLE_ID);
@@ -392,6 +434,9 @@ class WindowsIsolatedProcessEdgeTest {
         final List<Long> closedHandles = new ArrayList<>();
         int deleteAttrCalls;
         int waitCalls;
+        int waitMillis;
+        int openProcessAccess;
+        Pointer openProcessResult;
         String capturedCommandLine;
         String capturedWorkDir;
         WindowsIsolatedProcess.StartupInfoExW capturedStartupInfo;
@@ -481,7 +526,14 @@ class WindowsIsolatedProcessEdgeTest {
         }
 
         @Override
+        public Pointer OpenProcess(int dwDesiredAccess, int bInheritHandle, int dwProcessId) {
+            openProcessAccess = dwDesiredAccess;
+            return openProcessResult;
+        }
+
+        @Override
         public int WaitForSingleObject(Pointer hHandle, int dwMilliseconds) {
+            waitMillis = dwMilliseconds;
             waitCalls++;
             Native.setLastError(waitError);
             return waitResult;

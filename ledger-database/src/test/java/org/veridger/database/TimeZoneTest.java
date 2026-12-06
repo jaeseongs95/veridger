@@ -47,6 +47,10 @@ import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.OAuthAuthCodeRepository;
+import org.veridger.database.repository.OAuthClientRepository;
+import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.support.Databases;
@@ -77,6 +81,10 @@ import org.veridger.domain.model.SpecFields;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.model.TaskFields;
 import org.veridger.domain.model.UploadStaging;
+import org.veridger.domain.model.OAuthAuthCode;
+import org.veridger.domain.model.OAuthRefreshToken;
+import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckResult;
@@ -86,6 +94,10 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.UploadState;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
@@ -247,6 +259,21 @@ class TimeZoneTest {
             expected.put("admin_session_family.revoked_at", I.plusSeconds(16));
             expected.put("admin_session_token.issued_at", I);
             expected.put("admin_session_token.rotated_at", I.plusSeconds(17));
+            expected.put("oauth_signing_key.created_at", I);
+            expected.put("oauth_signing_key.retired_at", I.plusSeconds(18));
+            expected.put("oauth_client.created_at", I);
+            expected.put("oauth_client.revoked_at", I.plusSeconds(19));
+            expected.put("oauth_auth_code.issued_at", I);
+            expected.put("oauth_auth_code.handoff_expires_at", I.plusSeconds(60));
+            expected.put("oauth_auth_code.handed_off_at", I.plusSeconds(20));
+            expected.put("oauth_auth_code.expires_at", I.plusSeconds(120));
+            expected.put("oauth_auth_code.consumed_at", I.plusSeconds(21));
+            expected.put("oauth_token_family.created_at", I);
+            expected.put("oauth_token_family.refreshed_at", I.plusSeconds(22));
+            expected.put("oauth_token_family.expires_at", I.plusSeconds(7200));
+            expected.put("oauth_token_family.revoked_at", I.plusSeconds(23));
+            expected.put("oauth_refresh_token.issued_at", I);
+            expected.put("oauth_refresh_token.rotated_at", I.plusSeconds(24));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -356,7 +383,47 @@ class TimeZoneTest {
             adminSessions.revokeFamily(familyId, I.plusSeconds(16), "passkey:owner", "REVOKED");
             return null;
         });
+        writeOAuthTimestampColumns(ctx, ids);
         assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
                 .isEqualTo(1);
+    }
+
+    /** Writes every timestamp column of the OAuth tables through their repositories: each insert, then each update. */
+    private void writeOAuthTimestampColumns(LedgerTestContext ctx, IdAllocator ids) {
+        OAuthSigningKeyRepository signingKeys = ctx.bean(OAuthSigningKeyRepository.class);
+        OAuthClientRepository clients = ctx.bean(OAuthClientRepository.class);
+        OAuthAuthCodeRepository codes = ctx.bean(OAuthAuthCodeRepository.class);
+        OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
+        String keyId = "f".repeat(32);
+        String clientId = "oc_tz";
+        String handoffHash = "1".repeat(64);
+        String codeHash = "2".repeat(64);
+        String refreshHash = "3".repeat(64);
+        String family = UUID.randomUUID().toString();
+        AuthorId author = AuthorId.of("oauth:tz");
+        ctx.tx(() -> {
+            signingKeys.insert(new OAuthSigningKey(keyId, "MCowBQYDK2VwAyEA" + "C".repeat(43), OAuthKeyState.ACTIVE, I,
+                    null));
+            assertThat(signingKeys.transitionState(keyId, OAuthKeyState.ACTIVE, OAuthKeyState.RETIRED,
+                    I.plusSeconds(18))).isTrue();
+            clients.insert(new OAuthClientRepository.ClientRow(clientId, null, "tz client",
+                    JsonDocument.of("[\"http://127.0.0.1/cb\"]"), OAuthRegistrationKind.MANUAL,
+                    OAuthClientAuthMethod.NONE, I, "passkey:owner", null, null));
+            long codeId = ids.next(Counter.OAUTH_AUTH_CODE);
+            codes.insertHandoff(new OAuthAuthCode(codeId, handoffHash, null, clientId, author, "passkey:owner",
+                    "http://127.0.0.1/cb", "st", "challenge", "https://mcp.example.test/mcp", "mcp:tools", I,
+                    I.plusSeconds(60), null, I.plusSeconds(120), null, null));
+            assertThat(codes.issueCodeForHandoff(handoffHash, "passkey:owner", codeHash, I.plusSeconds(20))).isTrue();
+            assertThat(codes.consumeCode(codeId, codeHash, family, I.plusSeconds(21))).isTrue();
+            tokens.insertFamily(new OAuthTokenFamily(family, clientId, author, "https://mcp.example.test/mcp",
+                    "mcp:tools", "passkey:owner", I, I, I.plusSeconds(7200), null, null, null));
+            tokens.insertRefreshToken(new OAuthRefreshToken(refreshHash, family, I, null));
+            assertThat(tokens.touchRefreshedFamily(family, I.plusSeconds(22))).isTrue();
+            assertThat(tokens.markRefreshTokenRotated(refreshHash, I.plusSeconds(24))).isTrue();
+            assertThat(tokens.revokeFamily(family, I.plusSeconds(23), "passkey:owner",
+                    OAuthRevocationReason.OWNER_REVOKED)).isTrue();
+            assertThat(clients.revoke(clientId, I.plusSeconds(19), "passkey:owner")).isTrue();
+            return null;
+        });
     }
 }

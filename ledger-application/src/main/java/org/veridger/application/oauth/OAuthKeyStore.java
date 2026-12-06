@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
+import java.security.KeyPair;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import org.springframework.stereotype.Component;
+import org.veridger.attestation.AttestationException;
+import org.veridger.attestation.Ed25519Jws;
+import org.veridger.attestation.PublicKeys;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.files.FileProtection;
+import org.veridger.files.PrivateFolder;
+import org.veridger.files.PrivateTemp;
+import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServicePrincipalAcl;
+
+/**
+ * Non-transactional owner-only disk store and in-memory holder for Ed25519 OAuth 2.1 signing keys.
+ *
+ * <p>Disk preparation runs strictly at startup outside any {@code @Transactional} method (satisfying {@code ARC-PRN-05}).
+ * Runtime token signing and verification read only the immutable in-memory snapshot or public keys from the database.
+ */
+@Component
+public class OAuthKeyStore {
+
+    private static final String KEY_SUFFIX = ".ed25519";
+    private static final String PRIVATE_LINE_PREFIX = "private-pkcs8:";
+    private static final String PUBLIC_LINE_PREFIX = "public-x509:";
+    private static final byte[] PROBE_JSON = "{}".getBytes(StandardCharsets.UTF_8);
+
+    /** Key metadata discovered or created on disk during non-transactional startup preparation. */
+    public record LoadedKey(String keyId, String publicKey) {
+    }
+
+    /** Active signing key material held in memory for EdDSA JWT issuance. */
+    public record SigningMaterial(String keyId, PrivateKey privateKey, PublicKey publicKey, String publicKeyX509) {
+    }
+
+    /** RFC 7517 / RFC 8037 OKP Ed25519 JWK entry for {@code /.well-known/jwks.json}. */
+    public record JwkKey(String kty, String crv, String use, String alg, String kid, String x) {
+    }
+
+    private record Snapshot(String activeKeyId, Map<String, SigningMaterial> byId) {
+    }
+
+    private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(new Snapshot(null, Map.of()));
+
+    /**
+     * Ensures {@code keyDirectory} exists with owner-only permissions, loads any existing {@code *.ed25519} key files,
+     * generates one if none exist, caches them in memory, and returns their public metadata for database reconciliation.
+     */
+    public List<LoadedKey> prepareOnDisk(Path keyDirectory) {
+        return prepareOnDisk(keyDirectory, Set.of());
+    }
+
+    /**
+     * As {@link #prepareOnDisk(Path)}, leaving out the key files of {@code retiredKeyIds}: a retired key never signs
+     * again, and when every key file is retired a new key is generated. The retired files stay on disk.
+     */
+    public List<LoadedKey> prepareOnDisk(Path keyDirectory, Set<String> retiredKeyIds) {
+        Objects.requireNonNull(keyDirectory, "keyDirectory");
+        Objects.requireNonNull(retiredKeyIds, "retiredKeyIds");
+        ensurePrivateDirectory(keyDirectory);
+        Map<String, SigningMaterial> loaded = loadExistingKeys(keyDirectory);
+        loaded.keySet().removeAll(retiredKeyIds);
+        if (loaded.isEmpty()) {
+            SigningMaterial generated = generateAndWriteKey(keyDirectory);
+            loaded.put(generated.keyId(), generated);
+        }
+        String firstKeyId = loaded.keySet().iterator().next();
+        snapshot.set(new Snapshot(firstKeyId, Map.copyOf(loaded)));
+        List<LoadedKey> result = new ArrayList<>(loaded.size());
+        for (SigningMaterial material : loaded.values()) {
+            result.add(new LoadedKey(material.keyId(), material.publicKeyX509()));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Selects which loaded key id is used for signing newly minted access tokens. */
+    public void selectActiveKey(String activeKeyId) {
+        Snapshot current = snapshot.get();
+        if (!current.byId().containsKey(activeKeyId)) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(activeKeyId));
+        }
+        snapshot.set(new Snapshot(activeKeyId, current.byId()));
+    }
+
+    /** Loads an in-memory key pair directly (used by unit tests without touching disk). */
+    public LoadedKey installInMemory(KeyPair pair) {
+        String pubX509 = PublicKeys.encode(pair.getPublic());
+        String kid = Ed25519Jws.keyIdOf(pair.getPublic());
+        SigningMaterial material = new SigningMaterial(kid, pair.getPrivate(), pair.getPublic(), pubX509);
+        Map<String, SigningMaterial> updated = new LinkedHashMap<>(snapshot.get().byId());
+        updated.put(kid, material);
+        snapshot.set(new Snapshot(kid, Map.copyOf(updated)));
+        return new LoadedKey(kid, pubX509);
+    }
+
+    /** Returns the active signing material for minting EdDSA access tokens. */
+    public SigningMaterial requireActiveSigningMaterial() {
+        Snapshot current = snapshot.get();
+        if (current.activeKeyId() == null) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of("oauth-active-key"));
+        }
+        SigningMaterial material = current.byId().get(current.activeKeyId());
+        if (material == null) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(current.activeKeyId()));
+        }
+        return material;
+    }
+
+    /**
+     * Converts the given {@link OAuthSigningKey} database rows into RFC 8037 OKP JWK entries; the caller chooses the
+     * rows to publish ({@code OAuthKeyBootstrapService#listVerifyingKeys}).
+     */
+    public List<JwkKey> toJwks(List<OAuthSigningKey> verifyingRows) {
+        List<JwkKey> keys = new ArrayList<>(verifyingRows.size());
+        for (OAuthSigningKey row : verifyingRows) {
+            try {
+                PublicKey publicKey = PublicKeys.decode(row.publicKey());
+                String x = Ed25519Jws.jwkThumbprintX(publicKey);
+                keys.add(new JwkKey("OKP", "Ed25519", "sig", "EdDSA", row.keyId(), x));
+            } catch (AttestationException corrupted) {
+                throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
+                        List.of("invalid oauth_signing_key public key: " + row.keyId()), corrupted);
+            }
+        }
+        return List.copyOf(keys);
+    }
+
+    private static void ensurePrivateDirectory(Path directory) {
+        try {
+            if (Files.isSymbolicLink(directory)) {
+                throw unsafe("oauth key directory must not be a symbolic link");
+            }
+            Path parent = directory.getParent();
+            if (parent != null && !Files.exists(parent)) {
+                Files.createDirectories(parent);
+            }
+            Optional<FileProtection.Exposure> exposure = PrivateFolder.ensure(directory,
+                    fs -> new FileProtection.Acl(processUser(fs), serviceAccount(fs), true).entries(true));
+            if (exposure.isPresent()) {
+                throw unsafe("oauth key directory permissions are exposed");
+            }
+            if (!Files.isDirectory(directory)) {
+                throw unsafe("oauth key path is not a directory");
+            }
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+    }
+
+    private static Map<String, SigningMaterial> loadExistingKeys(Path directory) {
+        List<Path> keyFiles;
+        try (Stream<Path> walk = Files.list(directory)) {
+            keyFiles = walk.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(KEY_SUFFIX))
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                    .toList();
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+        Map<String, SigningMaterial> loaded = new LinkedHashMap<>();
+        for (Path file : keyFiles) {
+            SigningMaterial material = readKeyFile(file);
+            loaded.put(material.keyId(), material);
+        }
+        return loaded;
+    }
+
+    private static SigningMaterial readKeyFile(Path file) {
+        if (Files.isSymbolicLink(file)) {
+            throw unsafe("oauth key file must not be a symbolic link");
+        }
+        String fileName = file.getFileName().toString();
+        String expectedKid = fileName.substring(0, fileName.length() - KEY_SUFFIX.length());
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+        String privB64 = null;
+        String pubB64 = null;
+        for (String rawLine : lines) {
+            String line = rawLine.strip();
+            if (line.startsWith(PRIVATE_LINE_PREFIX)) {
+                privB64 = line.substring(PRIVATE_LINE_PREFIX.length()).strip();
+            } else if (line.startsWith(PUBLIC_LINE_PREFIX)) {
+                pubB64 = line.substring(PUBLIC_LINE_PREFIX.length()).strip();
+            }
+        }
+        if (privB64 == null || pubB64 == null) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(expectedKid));
+        }
+        try {
+            PrivateKey privateKey = Ed25519Jws.decodePrivateKey(privB64);
+            PublicKey publicKey = PublicKeys.decode(pubB64);
+            String derivedKid = Ed25519Jws.keyIdOf(publicKey);
+            if (!Objects.equals(expectedKid, derivedKid)) {
+                throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(expectedKid));
+            }
+            String probe = Ed25519Jws.sign(PROBE_JSON, PROBE_JSON, privateKey);
+            Ed25519Jws.verify(probe, ignored -> publicKey);
+            return new SigningMaterial(derivedKid, privateKey, publicKey, pubB64);
+        } catch (IllegalArgumentException | AttestationException invalid) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(expectedKid), invalid);
+        }
+    }
+
+    private static SigningMaterial generateAndWriteKey(Path directory) {
+        KeyPair pair = Ed25519Jws.generateKeyPair();
+        String privB64 = Ed25519Jws.encodePrivateKey(pair.getPrivate());
+        String pubB64 = PublicKeys.encode(pair.getPublic());
+        String kid = Ed25519Jws.keyIdOf(pair.getPublic());
+        String content = PRIVATE_LINE_PREFIX + privB64 + "\n" + PUBLIC_LINE_PREFIX + pubB64 + "\n";
+        Path target = directory.resolve(kid + KEY_SUFFIX);
+        try {
+            Path temp = PrivateTemp.file(directory, "oauth-key-", ".tmp");
+            try {
+                settleFile(temp);
+                Files.writeString(temp, content, StandardCharsets.UTF_8);
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+            return readKeyFile(target);
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+    }
+
+    private static void settleFile(Path file) throws IOException {
+        FileSystem fs = file.getFileSystem();
+        FileProtection protection = FileProtection
+                .select(fs, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
+                .orElseThrow(() -> unsafe("the file system has neither POSIX permissions nor ACLs"));
+        protection.settle(file, false).ifPresent(exposure -> {
+            throw unsafe("newly created oauth key file is exposed");
+        });
+    }
+
+    private static UserPrincipal serviceAccount(FileSystem fileSystem) {
+        try {
+            return ServicePrincipalAcl.principal(fileSystem);
+        } catch (UserPrincipalNotFoundException unknown) {
+            throw unsafe("the service account is not known to the file system");
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+    }
+
+    private static UserPrincipal processUser(FileSystem fileSystem) {
+        try {
+            return ProcessAccount.principal(fileSystem);
+        } catch (UserPrincipalNotFoundException unknown) {
+            throw unsafe("the account of this process is not known to the file system");
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+    }
+
+    private static InfrastructureException unsafe(String detail) {
+        return new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, List.of(detail));
+    }
+}

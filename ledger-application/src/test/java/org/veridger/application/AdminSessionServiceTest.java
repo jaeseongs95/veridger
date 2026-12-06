@@ -33,6 +33,7 @@ import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.LegacyPasskeys;
@@ -40,7 +41,10 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
@@ -591,5 +595,20 @@ class AdminSessionServiceTest {
                 .param("ids", List.of(extraStale1.familyId(), extraStale2.familyId()))
                 .query(Long.class).single()).isZero();
         service.updatePolicy(1440, "minutes", OWNER);
+    }
+
+    @Test
+    @DisplayName("FUP-14: a lifetime without a unit is refused as an unknown unit naming the three units, and a sign-out that carries a blank session id signs out the family of its persistent token")
+    void fup14_aMissingUnitIsRefusedAndABlankSessionIdFallsBackToTheToken(Scenario scenario) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        LedgerException refused = Expect.failure(() -> service.updatePolicy(1, null, OWNER),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(refused.args()).containsExactly("ttlUnit");
+        assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
+
+        IssuedSession session = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
+        service.revokeOnLogout("   ", session.rawToken());
+        assertThat(scenario.bean(AdminSessionRepository.class).findFamily(session.familyId()).orElseThrow()
+                .revocationReason()).isEqualTo("LOGOUT");
     }
 }

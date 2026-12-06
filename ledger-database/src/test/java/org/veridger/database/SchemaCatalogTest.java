@@ -50,7 +50,8 @@ class SchemaCatalogTest {
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
             "milestone", "milestone_item",
-            "admin_session_policy", "admin_session_family", "admin_session_token");
+            "admin_session_policy", "admin_session_family", "admin_session_token",
+            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -68,7 +69,13 @@ class SchemaCatalogTest {
             "admin_session_policy.updated_at", "admin_session_family.created_at",
             "admin_session_family.last_seen_at", "admin_session_family.expires_at",
             "admin_session_family.revoked_at", "admin_session_token.issued_at",
-            "admin_session_token.rotated_at");
+            "admin_session_token.rotated_at",
+            "oauth_signing_key.created_at", "oauth_signing_key.retired_at",
+            "oauth_client.created_at", "oauth_client.revoked_at",
+            "oauth_auth_code.issued_at", "oauth_auth_code.handoff_expires_at", "oauth_auth_code.handed_off_at",
+            "oauth_auth_code.expires_at", "oauth_auth_code.consumed_at",
+            "oauth_token_family.created_at", "oauth_token_family.refreshed_at", "oauth_token_family.expires_at",
+            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -532,8 +539,8 @@ class SchemaCatalogTest {
     @Test
     void sch017_countersAndRevisionRow() {
         assertThat(jdbc.sql("SELECT name FROM id_counter ORDER BY name").query(String.class).list())
-                .containsExactly("DELIVERABLE", "HISTORY", "HOST_KEY", "ISSUE_CASE", "OWNER_AUDIT", "SESSION_GRANT",
-                        "SESSION_KEY", "SESSION_TOKEN");
+                .containsExactly("DELIVERABLE", "HISTORY", "HOST_KEY", "ISSUE_CASE", "OAUTH_AUTH_CODE",
+                        "OAUTH_SIGNING_KEY", "OWNER_AUDIT", "SESSION_GRANT", "SESSION_KEY", "SESSION_TOKEN");
         assertThat(jdbc.sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM upload_quota_gate").query(Integer.class).single()).isEqualTo(1);
         Project fresh = new Seed(ctx).project();
@@ -572,7 +579,7 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, enforces family/token constraints, and allows the 4 session audit actions")
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, enforces family/token constraints, and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
     void adminSessionSchemaConstraintsHold() {
         assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
                 .isEqualTo(1440);
@@ -598,9 +605,37 @@ class SchemaCatalogTest {
 
         long auditId = 920_000L;
         for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
-                "SESSION_COMPROMISE")) {
+                "SESSION_COMPROMISE", "SIGN_IN_CHANGED")) {
             jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
                     + "TIMESTAMP '2026-12-02 00:00:00', 'passkey:owner', :op, 'admin-session')")
+                    .param("id", auditId++).param("op", op).update();
+        }
+    }
+
+    @Test
+    @DisplayName("OAuth 2.1 tables enforce signing-key states, client secret invariants, token family reasons, and the 5 OAuth audit actions")
+    void oauthServerSchemaConstraintsHold() {
+        String keyInsert = "INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at, retired_at) "
+                + "VALUES (:kid, 'MCowBQYDK2VwAyEA', :state, TIMESTAMP '2026-12-05 10:00:00', :retired)";
+        assertThat(sqlState(catchThrowable(() -> jdbc.sql(keyInsert)
+                .param("kid", uniqueKey()).param("state", "BOGUS").param("retired", null).update()))).startsWith("23");
+
+        String clientInsert = "INSERT INTO oauth_client (client_id, secret_hash, client_name, redirect_uris_json, "
+                + "reg_kind, auth_method, created_at, created_by) VALUES (:cid, :secret, 'Test', '[]', :kind, :method, "
+                + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner')";
+        // Public client must not carry a secret hash; confidential client must carry one
+        assertThat(sqlState(catchThrowable(() -> jdbc.sql(clientInsert)
+                .param("cid", "cli-bad-none").param("secret", "a".repeat(64)).param("kind", "DCR")
+                .param("method", "NONE").update()))).startsWith("23");
+        assertThat(sqlState(catchThrowable(() -> jdbc.sql(clientInsert)
+                .param("cid", "cli-bad-post").param("secret", null).param("kind", "MANUAL")
+                .param("method", "CLIENT_SECRET_POST").update()))).startsWith("23");
+
+        long auditId = 930_000L;
+        for (String op : List.of("OAUTH_CLIENT_ADDED", "OAUTH_CLIENT_REVOKED", "OAUTH_GRANT_ISSUED",
+                "OAUTH_GRANT_REVOKED", "OAUTH_KEY_RETIRED")) {
+            jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
+                    + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner', :op, 'oauth')")
                     .param("id", auditId++).param("op", op).update();
         }
     }

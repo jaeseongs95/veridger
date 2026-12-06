@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{oauth.ready.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
+<main id="main" class="narrow auth-page">
+  <div class="auth-card">
+    <header class="auth-heading">
+      <h1 th:text="#{oauth.ready.title}">Completing authorization</h1>
+      <p class="hint" th:text="#{oauth.ready.intro}">Returning to the MCP client callback URI.</p>
+    </header>
+    <a id="oauth-complete-link" class="button btn-full" th:href="${completeHref}" th:text="#{oauth.ready.continue}">Return to client</a>
+  </div>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

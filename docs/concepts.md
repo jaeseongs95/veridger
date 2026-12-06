@@ -10,6 +10,10 @@
   `<vendor>:<session-id>` and is bound to the tool, the `operationKey` and the arguments of the call. For example, the author is `claude:1f2e3d4c`
   or `codex:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument. The server accepts a signature
   only from a host key that the owner registered with `host-key-register`; a plain `<vendor>:<session-id>` is refused (`ATTESTATION_UNSIGNED`).
+  A remote client that cannot run the hook connects through OAuth instead, when the operator turns it on: the owner approves the
+  connection in the admin web and names its author `oauth:<name>`, the access token proves that author on every request, and the
+  client sends no `_hostAttestation`. Its writes are bound to that author and its grants like any other session; a host attestation
+  cannot name an `oauth:` author. See [remote MCP clients](remote-mcp-clients.md).
 - **Writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
   the admin web). Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
@@ -87,4 +91,4 @@
   and MySQL do), all three must be utf8mb4: the default character set of the database of the JDBC URL (the schema that is checked), the variable
   character_set_server and the character set of the connection. `migrate` refuses to go on, before it changes anything, when the first two are not.
 
-A direct MCP caller is authenticated on HTTP by the configured `Bearer` token `ledger.mcp.token`, paired with the host-signed `_hostAttestation`.
+A direct MCP caller is authenticated on HTTP by the configured `Bearer` token `ledger.mcp.token`, paired with the host-signed `_hostAttestation`, or, with OAuth turned on, by an OAuth access token that names its `oauth:` author and needs no `_hostAttestation`.

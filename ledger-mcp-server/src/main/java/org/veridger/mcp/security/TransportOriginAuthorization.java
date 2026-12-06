@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.security;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -33,9 +34,13 @@ public final class TransportOriginAuthorization implements AuthorizationManager<
     @Override
     public AuthorizationDecision authorize(Supplier<? extends Authentication> authentication,
             RequestAuthorizationContext context) {
-        List<String> origins = Collections.list(context.getRequest().getHeaders(HttpHeaders.ORIGIN));
-        boolean permitted = origins.isEmpty()
+        return new AuthorizationDecision(allows(context.getRequest()));
+    }
+
+    /** Whether the request carries no Origin header, or exactly one that is on the configured list. */
+    public boolean allows(HttpServletRequest request) {
+        List<String> origins = Collections.list(request.getHeaders(HttpHeaders.ORIGIN));
+        return origins.isEmpty()
                 || (origins.size() == 1 && allowed.contains(origins.getFirst().toLowerCase(Locale.ROOT)));
-        return new AuthorizationDecision(permitted);
     }
 }

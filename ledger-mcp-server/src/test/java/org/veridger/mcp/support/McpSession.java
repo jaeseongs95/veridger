@@ -15,14 +15,20 @@ import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+import org.awaitility.Awaitility;
+import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.springframework.context.ApplicationContext;
 import tools.jackson.databind.JavaType;
+import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -38,8 +44,10 @@ public final class McpSession implements AutoCloseable {
     private final McpJsonMapper wire;
     private final BlockingQueue<List<Tool>> listChanges = new LinkedBlockingQueue<>();
     private final Attester attester;
+    private final AtomicReference<String> sessionId = new AtomicReference<>();
 
-    private McpSession(int port, String bearer, JsonMapper mapper, Attester attester) {
+    private McpSession(int port, String bearer, JsonMapper mapper, Attester attester, Duration listeningDelay,
+            Predicate<String> listening) {
         this.mapper = mapper;
         this.attester = attester;
         this.wire = new JacksonMcpJsonMapper(mapper);
@@ -47,21 +55,60 @@ public final class McpSession implements AutoCloseable {
                 .builder("http://localhost:" + port).endpoint("/mcp").jsonMapper(wire)
                 .addHttpRequestCustomizer((request, method, uri, body, context) ->
                         request.header("Authorization", "Bearer " + bearer))
+                .addAsyncHttpRequestCustomizer((request, method, uri, body, context) -> {
+                    if (!"GET".equals(method)) {
+                        return Mono.just(request);
+                    }
+                    // the client opens its listening stream (GET /mcp) on its own after initialize, with the session id
+                    request.copy().build().headers().firstValue("mcp-session-id").ifPresent(sessionId::set);
+                    return listeningDelay.isZero() ? Mono.just(request)
+                            : Mono.delay(listeningDelay).thenReturn(request);
+                })
                 .build();
         this.client = McpClient.sync(transport).requestTimeout(TIMEOUT).initializationTimeout(TIMEOUT)
                 .toolsChangeConsumer(listChanges::add).build();
         this.client.initialize();
+        if (listening != null) {
+            awaitListening(listening);
+        }
+    }
+
+    /**
+     * Waits until the server has the listening stream of this session. The client opens it after {@code initialize}
+     * returns, on its own; the server sends notifications only on that stream and drops one sent before it is open, so a
+     * change that a test makes before then would never be announced to this session.
+     */
+    private void awaitListening(Predicate<String> listening) {
+        Awaitility.await("the listening stream of the session").atMost(TIMEOUT).pollInterval(Duration.ofMillis(10))
+                .until(() -> sessionId.get() != null && listening.test(sessionId.get()));
     }
 
     /** Opens a session on the server at the port, presenting the bearer token without any client hook. */
     public static McpSession open(int port, String bearer, JsonMapper mapper) {
-        return new McpSession(port, bearer, mapper, Attester.none());
+        return new McpSession(port, bearer, mapper, Attester.none(), Duration.ZERO, null);
     }
 
-    /** Opens a session on the server of the context with the test token and test attester. */
+    /**
+     * Opens a session on the server of the context with the test token and test attester, and returns it once the server
+     * has its listening stream, so every notification sent afterwards reaches it.
+     */
     public static McpSession open(ApplicationContext context) {
+        return open(context, Duration.ZERO);
+    }
+
+    /**
+     * As {@link #open(ApplicationContext)}, with the request of the listening stream held back for {@code listeningDelay}
+     * (the window in which a slow client has no listening stream yet).
+     */
+    public static McpSession open(ApplicationContext context, Duration listeningDelay) {
         int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
-        return new McpSession(port, McpTestSettings.TOKEN, context.getBean(JsonMapper.class), Attester.of(context));
+        return new McpSession(port, McpTestSettings.TOKEN, context.getBean(JsonMapper.class), Attester.of(context),
+                listeningDelay, context.getBean(BoundedStreamableServerTransportProvider.class)::hasListeningStream);
+    }
+
+    /** The id of the session, known once the client asked for its listening stream; empty before. */
+    public Optional<String> sessionId() {
+        return Optional.ofNullable(sessionId.get());
     }
 
     public McpSyncClient client() {

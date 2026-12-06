@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.AttestationToken;
@@ -88,7 +89,8 @@ public class SignedAttestationVerifier implements AttestationVerifier {
         }
         AttestationToken token = parse(presented);
         AttestationClaims claims = token.claims();
-        if (!AuthorId.isSessionId(claims.author())) {
+        // the client oauth is reserved for the authors of OAuth connections, which only a verified access token acts as
+        if (!AuthorId.isSessionId(claims.author()) || AuthorId.isOAuthSessionId(claims.author())) {
             return new Proof.MalformedAuthor(claims.author());
         }
         AuthorId author = AuthorId.of(claims.author());

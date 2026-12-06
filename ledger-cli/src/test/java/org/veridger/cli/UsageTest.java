@@ -194,7 +194,7 @@ class UsageTest {
     void theCommandSetIsTheOneOfThePlan() {
         assertThat(Stream.of(CliCommand.values()).map(CliCommand::cliName)).containsExactly("secret-set",
                 "token-generate", "driver-register", "migrate", "setup", "passkey-code", "project-add", "code-set",
-                "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "attachments-check", "attachments-rekey", "attachments-key-create",
+                "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "attachments-check", "attachments-rekey", "attachments-key-create",
                 "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "mcp-check", "render-deploy", "prepare-host", "install-default");
     }
 
@@ -262,6 +262,20 @@ class UsageTest {
                 Arguments.of(new String[] { "mcp-check", "--url=http://user:password@host/mcp" },
                         ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "mcp-check", "--url=http://host/mcp?token=abc" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "oauth-client-add", "only-name" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "oauth-client-add", "name", "https://cb.example/oauth", "--auth-method=bogus" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "oauth-client-add", "name", "https://cb.example/oauth", "--unknown=1" }, ErrorCode.UNKNOWN_OPTION),
+                Arguments.of(new String[] { "oauth-client-list", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-client-revoke" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "oauth-client-revoke", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-grant-list", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-grant-list", "--client=" }, ErrorCode.MISSING_OPTION_VALUE),
+                Arguments.of(new String[] { "oauth-grant-list", "--client=  " }, ErrorCode.MISSING_OPTION_VALUE),
+                Arguments.of(new String[] { "oauth-grant-list", "--author=x" }, ErrorCode.UNKNOWN_OPTION),
+                Arguments.of(new String[] { "oauth-grant-revoke" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "oauth-grant-revoke", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-key-retire" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "oauth-key-retire", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "mcp-check", "--force" }, ErrorCode.UNKNOWN_OPTION));
     }
 

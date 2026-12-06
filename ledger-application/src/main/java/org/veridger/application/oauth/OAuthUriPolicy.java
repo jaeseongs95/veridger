@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+
+/**
+ * Canonical URI normalization and scope validation rules for OAuth 2.1 (RFC 8414, RFC 8707, RFC 9728, RFC 7591).
+ */
+public final class OAuthUriPolicy {
+
+    public static final String SCOPE_MCP_TOOLS = "mcp:tools";
+    public static final String SCOPE_OFFLINE_ACCESS = "offline_access";
+    public static final List<String> SUPPORTED_SCOPES = List.of(SCOPE_MCP_TOOLS, SCOPE_OFFLINE_ACCESS);
+    private static final Set<String> ALLOWED_SCOPE_SET = Set.copyOf(SUPPORTED_SCOPES);
+    private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
+    private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
+    private static final Pattern IPV4_OCTET = Pattern.compile("[0-9]{1,3}");
+
+    private OAuthUriPolicy() {
+    }
+
+    /**
+     * Normalizes an absolute resource or endpoint URI (lowercased scheme and host, default port omitted, trailing slash
+     * stripped, no userinfo/query/fragment). The scheme is {@code https}; plain {@code http} is accepted only for a
+     * loopback host ({@code localhost}, {@code 127.0.0.0/8}, {@code [::1]}), as RFC 8414 section 2 requires TLS for an
+     * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
+     */
+    public static Optional<String> canonicalHttpUri(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        URI parsed;
+        try {
+            parsed = new URI(raw.strip());
+        } catch (URISyntaxException invalid) {
+            return Optional.empty();
+        }
+        if (parsed.getScheme() == null || parsed.getHost() == null || parsed.getRawUserInfo() != null
+                || parsed.getRawQuery() != null || parsed.getRawFragment() != null) {
+            return Optional.empty();
+        }
+        String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            return Optional.empty();
+        }
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if ("http".equals(scheme) && !isLoopbackServerHost(host)) {
+            return Optional.empty();
+        }
+        int port = parsed.getPort();
+        boolean defaultPort = port < 0 || ("http".equals(scheme) && port == 80)
+                || ("https".equals(scheme) && port == 443);
+        String rawPath = parsed.getRawPath();
+        String path = normalizePath(rawPath);
+        StringBuilder out = new StringBuilder();
+        out.append(scheme).append("://").append(host);
+        if (!defaultPort) {
+            out.append(':').append(port);
+        }
+        out.append(path);
+        return Optional.of(out.toString());
+    }
+
+    /** Extracts the normalized origin ({@code scheme://host[:nonDefaultPort]}) of a canonical HTTP(S) URI. */
+    public static Optional<String> originOf(String raw) {
+        Optional<String> canonical = canonicalHttpUri(raw);
+        if (canonical.isEmpty()) {
+            return Optional.empty();
+        }
+        URI uri = URI.create(canonical.orElseThrow());
+        StringBuilder out = new StringBuilder();
+        out.append(uri.getScheme()).append("://").append(uri.getHost());
+        if (uri.getPort() > 0) {
+            out.append(':').append(uri.getPort());
+        }
+        return Optional.of(out.toString());
+    }
+
+    /**
+     * Validates an OAuth 2.1 redirect URI: must be an absolute {@code https} URI or a loopback {@code http} URI
+     * ({@code 127.0.0.1}, {@code [::1]}, {@code localhost}) without userinfo or {@code #fragment}.
+     */
+    public static Optional<String> validateRedirectUri(String raw) {
+        if (raw == null || raw.isBlank() || raw.length() > 2000) {
+            return Optional.empty();
+        }
+        String trimmed = raw.strip();
+        if (!Objects.equals(raw, trimmed)) {
+            return Optional.empty();
+        }
+        URI parsed;
+        try {
+            parsed = new URI(trimmed);
+        } catch (URISyntaxException invalid) {
+            return Optional.empty();
+        }
+        if (parsed.getScheme() == null || parsed.getHost() == null || parsed.getRawUserInfo() != null
+                || parsed.getRawFragment() != null) {
+            return Optional.empty();
+        }
+        String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if ("https".equals(scheme)) {
+            return Optional.of(trimmed);
+        }
+        if ("http".equals(scheme) && LOOPBACK_HOSTS.contains(host)) {
+            return Optional.of(trimmed);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Whether a redirect URI of an authorization request matches a registered one: the same string, or, for a loopback
+     * IP literal ({@code http://127.0.0.1} or {@code http://[::1]}), the same URI with any port (RFC 8252 section 7.3).
+     * The scheme, the host, the path and the query still match exactly; {@code localhost} is not an IP literal and
+     * matches exactly only.
+     */
+    public static boolean redirectUriMatches(String registered, String requested) {
+        if (registered == null || requested == null) {
+            return false;
+        }
+        if (Objects.equals(registered, requested)) {
+            return true;
+        }
+        Optional<URI> registeredLoopback = loopbackIpRedirect(registered);
+        Optional<URI> requestedLoopback = loopbackIpRedirect(requested);
+        if (registeredLoopback.isEmpty() || requestedLoopback.isEmpty()) {
+            return false;
+        }
+        URI left = registeredLoopback.orElseThrow();
+        URI right = requestedLoopback.orElseThrow();
+        return left.getHost().equalsIgnoreCase(right.getHost())
+                && Objects.equals(left.getRawPath(), right.getRawPath())
+                && Objects.equals(left.getRawQuery(), right.getRawQuery());
+    }
+
+    private static Optional<URI> loopbackIpRedirect(String raw) {
+        if (validateRedirectUri(raw).isEmpty()) {
+            return Optional.empty();
+        }
+        URI parsed = URI.create(raw);
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if (!"http".equalsIgnoreCase(parsed.getScheme()) || !LOOPBACK_IP_LITERALS.contains(host)) {
+            return Optional.empty();
+        }
+        return Optional.of(parsed);
+    }
+
+    /** Validates and deduplicates a non-empty list of redirect URIs for owner/CLI administration. */
+    public static List<String> requireValidRedirectUris(List<String> uris) {
+        if (uris == null || uris.isEmpty() || uris.size() > 10) {
+            throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
+        }
+        Set<String> distinct = new LinkedHashSet<>();
+        for (String uri : uris) {
+            String checked = validateRedirectUri(uri)
+                    .orElseThrow(() -> ValidationException.invalid("redirect_uris",
+                            ValidationReason.OAUTH_REDIRECT_URI_INVALID));
+            distinct.add(checked);
+        }
+        return List.copyOf(distinct);
+    }
+
+    /**
+     * Validates and canonicalizes a space-delimited OAuth {@code scope} parameter. Blank or omitted scope defaults to
+     * {@code "mcp:tools offline_access"}. Any unsupported scope token returns empty.
+     */
+    public static Optional<String> normalizeScopes(String rawScope) {
+        if (rawScope == null || rawScope.isBlank()) {
+            return Optional.of(SCOPE_MCP_TOOLS + " " + SCOPE_OFFLINE_ACCESS);
+        }
+        Set<String> tokens = new LinkedHashSet<>();
+        tokens.add(SCOPE_MCP_TOOLS);
+        for (String part : rawScope.strip().split("\\s+")) {
+            if (!part.isEmpty()) {
+                if (!ALLOWED_SCOPE_SET.contains(part)) {
+                    return Optional.empty();
+                }
+                tokens.add(part);
+            }
+        }
+        List<String> ordered = new ArrayList<>();
+        for (String supported : SUPPORTED_SCOPES) {
+            if (tokens.contains(supported)) {
+                ordered.add(supported);
+            }
+        }
+        return Optional.of(String.join(" ", ordered));
+    }
+
+    /**
+     * Checks that {@code narrowedScope} is a valid subset of {@code grantedScopes} during refresh-token exchange.
+     */
+    public static Optional<String> narrowScopes(String narrowedScope, String grantedScopes) {
+        if (narrowedScope == null || narrowedScope.isBlank()) {
+            return Optional.of(grantedScopes);
+        }
+        Set<String> grantedSet = Set.of(grantedScopes.strip().split("\\s+"));
+        Set<String> requested = new LinkedHashSet<>();
+        for (String part : narrowedScope.strip().split("\\s+")) {
+            if (!part.isEmpty()) {
+                if (!grantedSet.contains(part)) {
+                    return Optional.empty();
+                }
+                requested.add(part);
+            }
+        }
+        if (requested.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> ordered = new ArrayList<>();
+        for (String supported : SUPPORTED_SCOPES) {
+            if (requested.contains(supported)) {
+                ordered.add(supported);
+            }
+        }
+        return Optional.of(String.join(" ", ordered));
+    }
+
+    /**
+     * Whether a lowercased URI host names this machine: {@code localhost}, an IPv4 literal of {@code 127.0.0.0/8} or
+     * the IPv6 literal {@code [::1]}.
+     */
+    static boolean isLoopbackServerHost(String host) {
+        if ("localhost".equals(host) || "[::1]".equals(host)) {
+            return true;
+        }
+        String[] octets = host.split("\\.", -1);
+        if (octets.length != 4 || !"127".equals(octets[0])) {
+            return false;
+        }
+        for (String octet : octets) {
+            if (!IPV4_OCTET.matcher(octet).matches() || Integer.parseInt(octet) > 255) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether a space-delimited scope string holds {@code scope} as one of its tokens. */
+    public static boolean containsScope(String scopes, String scope) {
+        if (scopes == null || scopes.isBlank()) {
+            return false;
+        }
+        return List.of(scopes.strip().split("\\s+")).contains(scope);
+    }
+
+    private static String normalizePath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty() || "/".equals(rawPath)) {
+            return "";
+        }
+        String trimmed = rawPath;
+        while (trimmed.endsWith("/") && trimmed.length() > 1) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return "/".equals(trimmed) ? "" : trimmed;
+    }
+}

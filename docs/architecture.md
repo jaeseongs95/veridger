@@ -14,7 +14,7 @@ The build is a Gradle multi-module project.
 | Module | What |
 |---|---|
 | `ledger-domain` | aggregates, value types, state rules, error codes and `ToolContract`, the list of tool names |
-| `ledger-attestation` | the signed `_hostAttestation` token (`ala4`), the host key block and the RFC 8785 canonical JSON digest of the arguments, shared by the hook and the server (JDK only) |
+| `ledger-attestation` | the signed `_hostAttestation` token (`ala4`), the host key block and the RFC 8785 canonical JSON digest of the arguments, shared by the hook and the server, and the `Ed25519` JWS signing and verification of the OAuth access tokens (JDK only) |
 | `ledger-files` | owner-only POSIX/ACL file and directory protection and `NOFOLLOW_LINKS` inspection, shared by the server, the CLI and the hook (JDK only) |
 | `ledger-database` | Spring Data JDBC repositories, the schema files `V{n}__*.sql` and their runner, the loader of the registered JDBC driver |
 | `ledger-application` | the application services: write gate, receipts, history, the write and read operations, and session grants |
@@ -38,4 +38,4 @@ The build is a Gradle multi-module project.
 
 State changes check the expected row version. The application commits a write, its history, and its operation receipt in one transaction. A batch commits its author operations together. A retry with the same operation key and payload returns the stored result if the session still holds the required grants.
 
-Agent writes require a host attestation signed with a host key that the owner registered, and a live project grant. The signature is checked first and proves the PC; the grant decides what the session may do. Independent review checks the reviewer's session against the parties who contributed to the record. The admin console uses owner authentication. PostgreSQL schema changes run as the schema owner, and application services connect through an application account. See the [administrator guide](administration.md) and [operating procedures](operations.md).
+Agent writes require a proof of the author and a live project grant. A hook session proves it with a host attestation signed with a host key that the owner registered, which proves the PC; a remote client connected through OAuth proves it with an access token that the server issued after the owner's approval, which names its `oauth:` author and carries no host attestation. The proof is checked first; the grant decides what the session may do. Independent review checks the reviewer's session against the parties who contributed to the record. The admin console uses owner authentication. PostgreSQL schema changes run as the schema owner, and application services connect through an application account. See the [administrator guide](administration.md) and [operating procedures](operations.md).

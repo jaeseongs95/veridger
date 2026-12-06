@@ -1,0 +1,18 @@
+name: Main Checks
+
+# After a release is merged to main, the repository checks run on main. Besides the record of the merged commit, the run
+# saves the Gradle dependency cache in the scope of the default branch, which the runs of every branch and pull request
+# restore, so the cache follows the dependencies of the latest release.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Check main
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/repository-checks.yml

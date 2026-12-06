@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.value.JsonDocument;
+
+/**
+ * Plain ANSI SQL persistence for {@code oauth_client}. Rows are deleted only by the retention cleanup, and only rows of
+ * dynamically registered clients that no authorization code and no token family refers to.
+ */
+@Repository
+public class OAuthClientRepository {
+
+    /** Database row of {@code oauth_client}; {@code redirectUrisJson} is parsed/written by the application's JSON mapper. */
+    public record ClientRow(String clientId, String secretHash, String clientName, JsonDocument redirectUrisJson,
+            OAuthRegistrationKind registrationKind, OAuthClientAuthMethod authMethod, Instant createdAt,
+            String createdBy, Instant revokedAt, String revokedBy) {
+    }
+
+    private static final String COLUMNS = "client_id, secret_hash, client_name, redirect_uris_json, reg_kind, "
+            + "auth_method, created_at, created_by, revoked_at, revoked_by";
+
+    /** No authorization code and no token family refers to the client of the row (no alias: plain ANSI DELETE). */
+    private static final String UNREFERENCED = "NOT EXISTS (SELECT 1 FROM oauth_auth_code "
+            + "WHERE oauth_auth_code.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_token_family "
+            + "WHERE oauth_token_family.client_id = oauth_client.client_id)";
+
+    private final JdbcClient jdbc;
+    private final SqlBuilder sql;
+
+    public OAuthClientRepository(JdbcClient jdbc, SqlBuilder sql) {
+        this.jdbc = jdbc;
+        this.sql = sql;
+    }
+
+    public void insert(ClientRow client) {
+        jdbc.sql("INSERT INTO oauth_client (" + COLUMNS + ") VALUES (:clientId, :secretHash, :clientName, "
+                + ":redirectUrisJson, :regKind, :authMethod, :createdAt, :createdBy, :revokedAt, :revokedBy)")
+                .param("clientId", client.clientId())
+                .param("secretHash", client.secretHash())
+                .param("clientName", client.clientName())
+                .param("redirectUrisJson", client.redirectUrisJson().text())
+                .param("regKind", client.registrationKind().name())
+                .param("authMethod", client.authMethod().name())
+                .param("createdAt", UtcTime.toDb(client.createdAt()))
+                .param("createdBy", client.createdBy())
+                .param("revokedAt", UtcTime.toDb(client.revokedAt()))
+                .param("revokedBy", client.revokedBy())
+                .update();
+    }
+
+    public Optional<ClientRow> findByClientId(String clientId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id = :clientId")
+                .param("clientId", clientId)
+                .query((rs, n) -> readRow(rs))
+                .list().stream()
+                .filter(found -> Objects.equals(clientId, found.clientId()))
+                .findFirst();
+    }
+
+    public List<ClientRow> findAllOrdered() {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client ORDER BY created_at DESC, client_id ASC")
+                .query((rs, n) -> readRow(rs))
+                .list();
+    }
+
+    /** The number of dynamically registered clients that are not revoked. */
+    public long countLiveDynamic() {
+        return jdbc.sql("SELECT COUNT(*) FROM oauth_client WHERE reg_kind = :regKind AND revoked_at IS NULL")
+                .param("regKind", OAuthRegistrationKind.DCR.name())
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * Deletes up to {@code batchSize} dynamically registered clients, oldest first, that were registered before
+     * {@code cutoff} and that no authorization code and no token family refers to (any more: the cleanup of codes and
+     * families runs first). Manually registered clients are never deleted.
+     *
+     * @return the number of deleted clients
+     */
+    public int deleteUnusedDynamic(Instant cutoff, int batchSize) {
+        if (batchSize <= 0) {
+            return 0;
+        }
+        String selectSql = sql.applyLimit("SELECT client_id FROM oauth_client "
+                + "WHERE reg_kind = :regKind AND created_at < :cutoff AND " + UNREFERENCED
+                + " ORDER BY created_at ASC, client_id ASC", ":row_count");
+        List<String> clientIds = jdbc.sql(selectSql)
+                .param("regKind", OAuthRegistrationKind.DCR.name())
+                .param("cutoff", UtcTime.toDb(cutoff))
+                .param("row_count", batchSize)
+                .query(String.class)
+                .list();
+        int deleted = 0;
+        for (List<String> chunk : InLists.chunks(clientIds)) {
+            // the reference check again: a code or family committed since the select keeps its client
+            deleted += jdbc.sql("DELETE FROM oauth_client WHERE reg_kind = :regKind AND client_id IN (:ids) AND "
+                    + UNREFERENCED)
+                    .param("regKind", OAuthRegistrationKind.DCR.name())
+                    .param("ids", chunk)
+                    .update();
+        }
+        return deleted;
+    }
+
+    public boolean revoke(String clientId, Instant revokedAt, String revokedBy) {
+        return jdbc.sql("UPDATE oauth_client SET revoked_at = :at, revoked_by = :by "
+                + "WHERE client_id = :id AND revoked_at IS NULL")
+                .param("at", UtcTime.toDb(revokedAt))
+                .param("by", revokedBy)
+                .param("id", clientId)
+                .update() == 1;
+    }
+
+    /**
+     * Locks the row of a live client until the transaction ends and answers whether the client is live (a write of
+     * nothing, as the counters are locked). A revocation of the client waits for the lock, and a lock taken after a
+     * revocation committed finds the client revoked.
+     */
+    public boolean lockLive(String clientId) {
+        return jdbc.sql("UPDATE oauth_client SET revoked_at = NULL WHERE client_id = :id AND revoked_at IS NULL")
+                .param("id", clientId)
+                .update() == 1;
+    }
+
+    private static ClientRow readRow(ResultSet rs) throws SQLException {
+        return new ClientRow(
+                rs.getString("client_id"),
+                rs.getString("secret_hash"),
+                rs.getString("client_name"),
+                JsonDocument.of(rs.getString("redirect_uris_json")),
+                OAuthRegistrationKind.valueOf(rs.getString("reg_kind")),
+                OAuthClientAuthMethod.valueOf(rs.getString("auth_method")),
+                UtcTime.read(rs, "created_at"),
+                rs.getString("created_by"),
+                UtcTime.read(rs, "revoked_at"),
+                rs.getString("revoked_by"));
+    }
+}

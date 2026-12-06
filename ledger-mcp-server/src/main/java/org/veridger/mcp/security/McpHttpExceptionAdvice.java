@@ -5,6 +5,7 @@ package org.veridger.mcp.security;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.support.MessageSourceAccessor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -17,13 +18,16 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.veridger.mcp.oauth.OAuthErrorBody;
+import org.veridger.mcp.oauth.OAuthErrorCode;
+import org.veridger.mcp.oauth.OAuthProtocolException;
 
 /**
  * The one handler of HTTP errors of the server, with the same structure as the one of the admin web: the handler of Spring
  * renders the standard exceptions as problem details, this class adds the failures of the server itself (a request body
- * that is too large) and a last catch-all that logs the failure with a trace id and answers with a plain sentence and
- * nothing of the original failure. Tool failures are not HTTP errors; they are tool results (see {@code ToolErrorMapper}).
- * The sentences are English: the client is a model (see {@code McpMessagesConfiguration}).
+ * that is too large, or an OAuth 2.1 protocol error) and a last catch-all that logs the failure with a trace id and answers
+ * with a plain sentence and nothing of the original failure. Tool failures are not HTTP errors; they are tool results
+ * (see {@code ToolErrorMapper}). The sentences are English: the client is a model (see {@code McpMessagesConfiguration}).
  */
 @RestControllerAdvice
 public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
@@ -36,6 +40,24 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     public McpHttpExceptionAdvice(MessageSourceAccessor modelMessages, IdGenerator ids) {
         this.messages = modelMessages;
         this.ids = ids;
+    }
+
+    /** RFC 6749 section 5.2 / RFC 7591 JSON protocol errors on {@code /oauth/*}. */
+    @ExceptionHandler(OAuthProtocolException.class)
+    ResponseEntity<Object> oauthProtocolError(OAuthProtocolException failure) {
+        HttpStatus status = switch (failure.code()) {
+            case INVALID_CLIENT -> HttpStatus.UNAUTHORIZED;
+            case TEMPORARILY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache");
+        if (failure.basicChallenge()) {
+            builder.header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"veridger-oauth\"");
+        }
+        return builder.body(new OAuthErrorBody(failure.code().wireValue()));
     }
 
     /** The body is larger than the limit: 413 with {@code application/problem+json} and code {@code PAYLOAD_TOO_LARGE}. */

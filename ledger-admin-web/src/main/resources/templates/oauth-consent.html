@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{oauth.consent.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
+<main id="main" class="narrow oauth-consent-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{oauth.consent.title}">Authorize MCP Client</h1>
+      <p class="hint" th:text="#{oauth.consent.intro}">Review the requesting client, assign an isolated OAuth session author, and select optional initial project permissions.</p>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="oauth-client-summary-heading">
+    <div class="card-header">
+      <h2 id="oauth-client-summary-heading" th:text="${client.clientName()}">MCP Client</h2>
+      <span class="badge" th:text="#{${'oauth.regKind.' + client.registrationKind().name()}}">DCR</span>
+    </div>
+    <th:block th:replace="~{oauth-entry :: requestFacts}"></th:block>
+  </section>
+
+  <section class="card" aria-labelledby="oauth-consent-form-heading">
+    <div class="card-header">
+      <h2 id="oauth-consent-form-heading" th:text="#{oauth.consent.projectsTitle}">Session identity and project permissions</h2>
+    </div>
+
+    <p id="oauth-read-notice" class="alert alert-info" th:text="#{oauth.consent.readNotice}">
+      Even without any project permission, this session can read every project in the ledger.
+    </p>
+    <p class="alert alert-warning" th:text="#{oauth.consent.verifyWarning}">
+      Independent verification rule: do not grant verify alongside write permissions to the same session if this client writes items that require independent review.
+    </p>
+
+    <form id="oauth-consent-form" method="post" th:action="@{/oauth/authorize/consent}" class="form-wide">
+      <input type="hidden" name="clientId" th:value="${consentForm.clientId()}">
+      <input type="hidden" name="redirectUri" th:value="${consentForm.redirectUri()}">
+      <input type="hidden" name="responseType" th:value="${consentForm.responseType()}">
+      <input type="hidden" name="state" th:value="${consentForm.state()}">
+      <input type="hidden" name="codeChallenge" th:value="${consentForm.codeChallenge()}">
+      <input type="hidden" name="codeChallengeMethod" th:value="${consentForm.codeChallengeMethod()}">
+      <input type="hidden" name="resource" th:value="${consentForm.resource()}">
+      <input type="hidden" name="scope" th:value="${consentForm.scope()}">
+      <input type="hidden" name="handoffMode" value="">
+
+      <div class="form-field" th:with="authorError=${fieldErrors != null and fieldErrors.containsKey('author')}">
+        <label for="oauth-author" th:text="#{oauth.consent.authorLabel}">Session author ID</label>
+        <input id="oauth-author" name="author" type="text" required
+               th:value="${consentForm.author()}"
+               th:aria-invalid="${authorError} ? 'true'"
+               th:aria-describedby="${authorError} ? 'oauth-author-hint oauth-author-error' : 'oauth-author-hint'">
+        <p id="oauth-author-hint" class="hint" th:text="#{oauth.consent.authorHint}">Must begin with oauth: (for example oauth:agent-dev). Read tools work immediately; write and review tools follow the project scopes selected below.</p>
+        <p th:if="${authorError}" id="oauth-author-error" class="field-error"
+           th:text="${fieldErrors.get('author')}">Use an ID of the form oauth:name.</p>
+      </div>
+
+      <div class="form-field">
+        <label for="oauth-note" th:text="#{oauth.consent.noteLabel}">Audit note (optional)</label>
+        <input id="oauth-note" name="note" type="text" maxlength="500"
+               th:value="${consentForm.note()}"
+               aria-describedby="oauth-note-hint">
+        <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
+      </div>
+
+      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve read-only MCP access now and grant project scopes later from Grants.</p>
+
+      <th:block th:if="${!#lists.isEmpty(projects)}">
+        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may change in each project.</p>
+        <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
+        <div class="oauth-project-list">
+          <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"
+                    th:with="chosen=${consentForm.chosenIn(p.id())}">
+            <legend>
+              <span th:text="${p.displayName()}">Project</span>
+              <code th:text="${p.id()}">proj</code>
+            </legend>
+            <details class="oauth-project-scopes" th:open="${chosen > 0}">
+              <summary>
+                <span th:text="#{oauth.consent.projectScopesToggle}">Permissions in this project</span>
+                <span class="badge oauth-project-chosen" data-oauth-chosen
+                      th:attr="data-count-pattern=#{oauth.consent.projectChosen}"
+                      th:text="#{oauth.consent.projectChosen(${chosen}, ${#lists.size(scopes)})}">0 of 13 chosen</span>
+              </summary>
+              <div class="scope-chip-grid oauth-scope-grid">
+                <div th:each="s : ${scopes}" class="scope-chip"
+                     th:classappend="${s.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
+                  <label class="scope-chip-control">
+                    <input type="checkbox" name="projectScopes"
+                           th:value="${p.id() + ':' + s.token()}"
+                           th:checked="${consentForm.hasProjectScope(p.id(), s.token())}">
+                    <span class="scope-chip-head">
+                      <span class="scope-chip-title" th:text="#{${'grants.scope.' + s.token()}}">Create issues</span>
+                      <span class="scope-chip-code" th:text="${s.token()}">issue_create</span>
+                    </span>
+                    <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + s.token()}}">Register new issues</span>
+                  </label>
+                </div>
+              </div>
+            </details>
+          </fieldset>
+        </div>
+      </th:block>
+
+      <!-- the decision stays in view at the bottom of the window while the form is on screen; approve is the first submit
+           button of the form, so pressing Enter in a field submits it, never the denial -->
+      <div class="form-actions oauth-consent-actions">
+        <p id="oauth-consent-summary" class="oauth-consent-summary"
+           th:text="#{oauth.consent.actionSummary(${client.clientName()}, ${redirectHost})}">Approving lets the client connect as the session author above, with the project permissions you chose; the browser then returns to its host.</p>
+        <div class="oauth-consent-buttons">
+          <button type="submit" name="decision" value="approve" id="oauth-approve" aria-describedby="oauth-consent-summary" th:text="#{oauth.consent.approve}">Approve connection</button>
+          <button type="submit" name="decision" value="deny" id="oauth-deny" class="secondary" formnovalidate th:text="#{oauth.consent.deny}">Deny</button>
+        </div>
+      </div>
+    </form>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

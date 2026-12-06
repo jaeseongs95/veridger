@@ -62,8 +62,7 @@ class CiWorkflowTest {
     @Test
     @DisplayName("I0139/I0141: non-push checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
     void checkoutsDisableCredentialsAndPostgresIsDigestPinned() {
-        for (String name : List.of("repository-checks.yml", "release-candidate-verification.yml",
-                "release-publish.yml")) {
+        for (String name : workflowNames()) {
             String workflow = Repository.read(".github/workflows/" + name);
             long checkouts = workflow.lines().filter(line -> line.contains("uses: actions/checkout@")).count();
             long disabled = workflow.lines().filter(line -> "persist-credentials: false".equals(line.strip())).count();
@@ -213,7 +212,7 @@ class CiWorkflowTest {
     @Test
     @DisplayName("I0204-01 no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
     void noWorkflowCachesThePostgresBinaries() {
-        for (String name : List.of("repository-checks.yml", "release-candidate-verification.yml", "release-publish.yml")) {
+        for (String name : workflowNames()) {
             String workflow = Repository.read(".github/workflows/" + name);
             assertThat(workflow.lines().filter(line -> line.contains("uses: actions/cache")).toList())
                     .as("cache steps of %s", name).isEmpty();
@@ -254,6 +253,97 @@ class CiWorkflowTest {
                 "  .\\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'\n"
                         + "  python -B .github/scripts/sonar_quality_criteria.py --project veridger"
                         + " --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)\n");
+    }
+
+    /** Whether a run saves the Gradle dependency cache: read-only except on main and on pushes of release branches. */
+    static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' "
+            + "&& startsWith(github.ref, 'refs/heads/release/')) }}";
+
+    @Test
+    @DisplayName("FUP-04 every Gradle set-up of every workflow saves the dependency cache only on main and on pushes of release branches; a pull request run only reads it, and no workflow runs on pull_request_target")
+    void fup04_onlyTrustedPushesSaveTheGradleCache() {
+        List<String> gradleSetUps = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            assertThat(triggers(path)).as("triggers of %s", name).doesNotContainKey("pull_request_target");
+            for (Map.Entry<String, List<Map<?, ?>>> job : stepsOfEveryJob(path).entrySet()) {
+                for (Map<?, ?> step : job.getValue()) {
+                    if (text(step, "uses").startsWith("gradle/actions/setup-gradle@")) {
+                        gradleSetUps.add(name + ":" + job.getKey());
+                        Map<?, ?> with = step.get("with") instanceof Map<?, ?> map ? map : Map.of();
+                        assertThat(with.get("cache-read-only")).as("cache-read-only of %s in %s", job.getKey(), name)
+                                .isEqualTo(CACHE_READ_ONLY);
+                        assertThat(with.keySet().stream().map(String::valueOf).toList())
+                                .as("cache inputs of %s in %s", job.getKey(), name)
+                                .doesNotContain("cache-write-only", "cache-disabled", "cache-overwrite-existing");
+                    }
+                }
+            }
+        }
+        assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
+                "repository-checks.yml:ubuntu", "repository-checks.yml:windows");
+        assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("push",
+                "workflow_dispatch");
+        assertThat(Repository.read(".github/workflows/release-candidate-verification.yml"))
+                .contains("    branches:\n      - \"release/**\"\n");
+    }
+
+    @Test
+    @DisplayName("FUP-05 a push to main, and nothing else, runs the repository checks on main with read access only, so the dependency cache of the default branch, which every branch and pull request restores, follows each merged release")
+    void fup05_aPushToMainRefreshesTheCacheOfTheDefaultBranch() {
+        String main = ".github/workflows/main-checks.yml";
+        Map<String, Object> triggers = triggers(main);
+        assertThat(triggers).containsOnlyKeys("push");
+        assertThat(triggers.get("push")).isEqualTo(Map.of("branches", List.of("main")));
+        Map<?, ?> root = workflow(main);
+        assertThat(root.get("permissions")).isEqualTo(Map.of("contents", "read"));
+        Map<?, ?> checks = job(main, "checks");
+        assertThat(checks.get("uses")).isEqualTo("./.github/workflows/repository-checks.yml");
+        assertThat(checks.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
+        assertThat(checks.keySet().stream().map(String::valueOf).toList()).containsExactlyInAnyOrder("name", "if", "uses");
+    }
+
+    /** The names of the workflow files of the repository. */
+    private static List<String> workflowNames() {
+        List<String> names = Repository.files(".github/workflows", ".yml").stream().map(p -> p.getFileName().toString())
+                .toList();
+        assertThat(names).contains("repository-checks.yml", "release-candidate-verification.yml", "release-publish.yml",
+                "main-checks.yml");
+        return names;
+    }
+
+    /** A workflow, read as YAML. */
+    private static Map<?, ?> workflow(String workflow) {
+        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(Repository.read(workflow));
+        if (root instanceof Map<?, ?> top) {
+            return top;
+        }
+        throw new AssertionError(workflow + " is not a mapping");
+    }
+
+    /** The events of a workflow (YAML 1.1 reads the key {@code on} as true). */
+    private static Map<String, Object> triggers(String workflow) {
+        Map<?, ?> root = workflow(workflow);
+        Object on = root.containsKey("on") ? root.get("on") : root.get(Boolean.TRUE);
+        if (on instanceof Map<?, ?> events) {
+            Map<String, Object> named = new TreeMap<>();
+            events.forEach((event, settings) -> named.put(String.valueOf(event), settings));
+            return named;
+        }
+        throw new AssertionError("no events in " + workflow);
+    }
+
+    /** The steps of every job of a workflow that has steps, by job. */
+    private static Map<String, List<Map<?, ?>>> stepsOfEveryJob(String workflow) {
+        Map<String, List<Map<?, ?>>> result = new TreeMap<>();
+        if (workflow(workflow).get("jobs") instanceof Map<?, ?> jobs) {
+            jobs.forEach((name, job) -> {
+                if (job instanceof Map<?, ?> map && map.get("steps") instanceof List<?>) {
+                    result.put(String.valueOf(name), steps(workflow, String.valueOf(name)));
+                }
+            });
+        }
+        return result;
     }
 
     private static final Pattern POSTGRES_EXECUTABLE = Pattern.compile("\\b(?:initdb|pg_ctl|pg_isready|psql)\\.exe\\b");

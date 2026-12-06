@@ -4,6 +4,7 @@ package org.veridger.admin.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.FileOutputStream;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +26,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** The helper that finds and runs the headless browser of the script tests, without a browser. */
 class HeadlessBrowserTest {
@@ -144,6 +148,130 @@ class HeadlessBrowserTest {
         assertThat(failure.get()).isInstanceOf(InterruptedException.class);
         assertThat(profile).doesNotExist();
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
+    }
+
+    @Test
+    @DisplayName("FUP-02: outside Windows the browser is started as the first process of a process group of its own: the first "
+            + "starter that can be run (setsid, or perl where there is no setsid) is put before the command, and a run fails "
+            + "when there is none")
+    void fup02_theBrowserIsStartedInAProcessGroupOfItsOwn() {
+        List<String> command = List.of("/usr/bin/chromium", "--headless=new", "-x");
+        List<List<String>> starters = HeadlessBrowser.groupStarters();
+        assertThat(starters).extracting(List::getFirst)
+                .containsExactly("/usr/bin/setsid", "/bin/setsid", "/usr/bin/perl")
+                .allSatisfy(starter -> assertThat(HeadlessBrowser.isAbsoluteFor(false, starter)).as(starter).isTrue());
+        assertThat(starters).allSatisfy(starter -> assertThat(starter.getLast()).as("the options of %s end", starter)
+                .isEqualTo("--"));
+        for (List<String> starter : starters) {
+            List<String> started = HeadlessBrowser.inGroupOfItsOwn(command,
+                    candidate -> candidate.equals(starter.getFirst()));
+            assertThat(started).as("with %s only", starter.getFirst()).startsWith(starter.toArray(String[]::new))
+                    .endsWith(command.toArray(String[]::new)).hasSize(starter.size() + command.size());
+        }
+        assertThat(HeadlessBrowser.inGroupOfItsOwn(command, candidate -> true)).startsWith("/usr/bin/setsid", "--",
+                "/usr/bin/chromium");
+        assertThatThrownBy(() -> HeadlessBrowser.inGroupOfItsOwn(command, candidate -> false))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("setsid").hasMessageContaining("perl");
+    }
+
+    /** The programs of the starters of a process group this machine has; on Windows every one, reported as not run. */
+    static List<String> startersHere() {
+        return HeadlessBrowser.groupStarters().stream().map(List::getFirst)
+                .filter(program -> HeadlessBrowser.windowsPaths() || Files.isExecutable(Path.of(program))).toList();
+    }
+
+    @ParameterizedTest(name = "FUP-03 started by {0}")
+    @MethodSource("startersHere")
+    @DisplayName("FUP-03: outside Windows, a browser whose helpers outlive the process that started them (their parent ends at "
+            + "once, so they are handed to another process and are no child of the run) and that keeps starting such helpers "
+            + "while it is stopped: after the run no helper is alive and its process group is empty")
+    void fup03_helpersWhoseParentEndedAreStoppedWithTheGroup(String starter) throws Exception {
+        // Where a child keeps the id of its ended parent (Windows) the rounds of AWM-18 find it, and there is no process
+        // group to start the stand-in in.
+        assumeFalse(HeadlessBrowser.windowsPaths(), "Windows has no process groups; AWM-18 covers it there");
+        Path profile = profile();
+        Path group = dir.resolve("group.txt");
+        Path orphans = dir.resolve("orphans.txt");
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Instant start = Instant.now();
+        // The shell writes its id, then, until it is stopped, starts a subshell that starts a sleep in the background, writes
+        // the id of the sleep and ends: the sleep has lost its parent at once.
+        List<String> command = HeadlessBrowser.inGroupOfItsOwn(List.of("/bin/sh", "-c", "cd \"$1\" || exit 1; "
+                + "echo $$ > group.txt; while :; do ( sleep 60 & echo $! >> orphans.txt ); sleep 0.05; done", "sh",
+                dir.toString()), candidate -> candidate.equals(starter));
+        Thread runner = new Thread(() -> {
+            try {
+                HeadlessBrowser.run(command, true, dir.resolve("out.txt"), dir.resolve("err.txt"), profile,
+                        Duration.ofSeconds(120));
+            } catch (IOException | InterruptedException | AssertionError thrown) {
+                failure.set(thrown);
+            }
+        }, "headless-browser-test");
+        runner.start();
+        Set<Long> seen = new HashSet<>();
+        try {
+            long shell = awaitOrphans(runner, group, orphans, 5, seen, failure);
+            runner.interrupt();
+            runner.join(TimeUnit.SECONDS.toMillis(90));
+
+            assertThat(runner.isAlive()).isFalse();
+            assertThat(failure.get()).isInstanceOf(InterruptedException.class);
+            assertThat(profile).doesNotExist();
+            seen.addAll(pids(orphans));
+            assertThat(seen.stream().filter(pid -> aliveSince(pid, start)).toList())
+                    .as("helpers of the run left alive").isEmpty();
+            assertThat(HeadlessBrowser.groupHasProcesses(shell)).as("the process group %d is empty", shell).isFalse();
+        } finally {
+            seen.addAll(pids(orphans));
+            seen.forEach(pid -> ProcessHandle.of(pid).filter(handle -> startedSince(handle, start))
+                    .ifPresent(ProcessHandle::destroyForcibly));
+        }
+    }
+
+    /**
+     * Waits until the stand-in of FUP-03 has written its id and the ids of at least {@code count} live helpers that are no
+     * longer its children; answers the id of the shell, the id of its process group.
+     */
+    private static long awaitOrphans(Thread runner, Path group, Path orphans, int count, Set<Long> seen,
+            AtomicReference<Throwable> failure) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline && runner.isAlive()) {
+            List<Long> shell = pids(group);
+            List<Long> helpers = pids(orphans);
+            seen.addAll(helpers);
+            if (!shell.isEmpty()) {
+                long id = shell.getFirst();
+                long lost = helpers.stream().map(ProcessHandle::of).flatMap(Optional::stream)
+                        .filter(ProcessHandle::isAlive)
+                        .filter(handle -> handle.parent().map(parent -> parent.pid() != id).orElse(true)).count();
+                if (lost >= count) {
+                    return id;
+                }
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("the stand-in did not start " + count + " helpers that lost their parent: " + seen,
+                failure.get());
+    }
+
+    /** The process ids written to the file, one per line, of the lines that are complete. */
+    private static List<Long> pids(Path file) throws IOException {
+        if (!Files.exists(file)) {
+            return List.of();
+        }
+        String text = Files.readString(file);
+        int end = text.lastIndexOf('\n');
+        return end < 0 ? List.of() : text.substring(0, end).lines().map(String::strip).filter(line -> !line.isEmpty())
+                .map(Long::valueOf).toList();
+    }
+
+    private static boolean aliveSince(long pid, Instant start) {
+        return ProcessHandle.of(pid).filter(ProcessHandle::isAlive).filter(handle -> startedSince(handle, start)).isPresent();
+    }
+
+    /** Whether the process started after the run began (and is not another process that was given the same id earlier). */
+    private static boolean startedSince(ProcessHandle handle, Instant start) {
+        return handle.info().startInstant().map(started -> !started.isBefore(start.minusSeconds(1))).orElse(true);
     }
 
     @Test

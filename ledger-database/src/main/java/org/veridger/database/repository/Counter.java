@@ -9,13 +9,24 @@ package org.veridger.database.repository;
  * which one transaction takes numbers is a lock order. Numbers are taken after the project, entity and grant rows of the use case
  * (the order of {@code LockOrder}), and every use case that takes more than one number takes them in this one order:
  * {@code DELIVERABLE}, {@code ISSUE_CASE}, {@code HISTORY} (the writes and the batch), and {@code SESSION_GRANT},
- * {@code SESSION_KEY}, {@code SESSION_TOKEN}, {@code HOST_KEY}, {@code OWNER_AUDIT} (the owner's operations; the registration of a
- * host key takes its key number, then writes its audit row). The audit row of the owner is always the last number of its transaction.
+ * {@code SESSION_KEY}, {@code SESSION_TOKEN}, {@code HOST_KEY}, {@code OAUTH_SIGNING_KEY}, {@code OAUTH_AUTH_CODE},
+ * {@code OWNER_AUDIT} (the owner's operations; OAuth consent takes {@code SESSION_GRANT} and {@code OAUTH_AUTH_CODE}, then writes
+ * its audit row). The audit row of the owner is always the last number of its transaction.
  *
- * <p>The exceptions are the owner's operations on the passkeys ({@code PasskeyService}) and on the admin sessions
- * ({@code AdminSessionService}): they take no other number, so their audit row, taken first, is also their last, and it is the
- * lock that serializes them, before the passkey, policy and session family rows they change.
+ * <p>The exceptions are the owner's operations on the passkeys ({@code PasskeyService}), on the admin sessions
+ * ({@code AdminSessionService}), and standalone OAuth client/family administration ({@code OAuthAdminService}): they take no other
+ * number, so their audit row, taken first, is also their last, and it is the lock that serializes them, before the passkey, policy,
+ * client, and family rows they change.
  */
 public enum Counter {
-    HISTORY, DELIVERABLE, ISSUE_CASE, SESSION_GRANT, SESSION_KEY, SESSION_TOKEN, HOST_KEY, OWNER_AUDIT
+    HISTORY,
+    DELIVERABLE,
+    ISSUE_CASE,
+    SESSION_GRANT,
+    SESSION_KEY,
+    SESSION_TOKEN,
+    HOST_KEY,
+    OAUTH_SIGNING_KEY,
+    OAUTH_AUTH_CODE,
+    OWNER_AUDIT
 }

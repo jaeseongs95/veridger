@@ -37,8 +37,8 @@ public final class ResidentClient {
     private final int readTimeoutMillis;
 
     /**
-     * @param readTimeoutMillis how long a call waits for its answer; shorter than the 10 seconds the hosts allow a hook, so
-     *                          that the client can say what failed before the host ends it without a word
+     * @param readTimeoutMillis how long a call waits for its answer, at most; a host call cuts it to what is left of its budget,
+     *                          so that the client can say what failed before the host ends it without a word
      */
     public ResidentClient(Wire wire, int readTimeoutMillis) {
         this.wire = wire;
@@ -47,13 +47,18 @@ public final class ResidentClient {
 
     /** The answer of the program to this call. */
     public HookAnswer call(ResidentAddress address, HookCall call) throws ResidentException {
+        return call(address, call, Deadline.none());
+    }
+
+    /** The answer of the program to this call; the waits for the connection and the answer end with the budget given. */
+    HookAnswer call(ResidentAddress address, HookCall call, Deadline budget) throws ResidentException {
         byte[] body;
         try {
             body = wire.encode(call);
         } catch (IOException tooLarge) {
             throw new ResidentException("the call cannot be encoded", tooLarge);
         }
-        byte[] answer = post(address, "/call", body);
+        byte[] answer = post(address, "/call", body, budget);
         try {
             return wire.decodeAnswer(new ByteArrayInputStream(answer));
         } catch (IOException malformed) {
@@ -63,17 +68,31 @@ public final class ResidentClient {
 
     /** Asks the program to end; it answers before it ends. */
     public void stop(ResidentAddress address) throws ResidentException {
-        post(address, "/stop", new byte[0]);
+        stop(address, Deadline.none());
     }
 
-    private byte[] post(ResidentAddress address, String path, byte[] body) throws ResidentException {
+    /** {@link #stop(ResidentAddress)} within a budget. */
+    void stop(ResidentAddress address, Deadline budget) throws ResidentException {
+        post(address, "/stop", new byte[0], budget);
+    }
+
+    /**
+     * One request. The timeouts are what is left of the budget, at most their own bounds: the read timeout is set before the
+     * connection is made (the JDK client applies it to the socket then), and a connection over the loopback is made, or
+     * refused, at once. The read timeout bounds each read; the program writes its answer in one piece.
+     */
+    private byte[] post(ResidentAddress address, String path, byte[] body, Deadline budget) throws ResidentException {
+        long left = budget.remainingMillis(readTimeoutMillis);
+        if (left <= 0) {
+            throw new ResidentException("the hook call ran out of its time before the resident hook program was asked");
+        }
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) URI.create("http://" + HOST + ":" + address.port() + path).toURL()
                     .openConnection(Proxy.NO_PROXY);
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MILLIS);
-            connection.setReadTimeout(readTimeoutMillis);
+            connection.setConnectTimeout((int) Math.min(CONNECT_TIMEOUT_MILLIS, left));
+            connection.setReadTimeout((int) left);
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Authorization", "Basic " + Base64.getEncoder()

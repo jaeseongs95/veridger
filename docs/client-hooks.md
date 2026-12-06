@@ -4,7 +4,7 @@
 
 ## Connect the MCP client
 
-In the host's MCP settings, register a Streamable HTTP server with the instance's `/mcp` URL. On the same host, the default is `http://127.0.0.1:8765/mcp`. Use the instance's `ledger.mcp.token` as the Bearer credential. For a remote instance, use the HTTPS URL configured by the operator.
+In the host's MCP settings, register a Streamable HTTP server with the instance's `/mcp` URL. On the same host, the default is `http://127.0.0.1:8765/mcp`. Use the instance's `ledger.mcp.token` as the Bearer credential. For a remote instance, use the HTTPS URL configured by the operator. A client that cannot run the hook connects through OAuth instead; see [remote MCP clients](remote-mcp-clients.md).
 
 ## Install or update the hook
 
@@ -20,7 +20,7 @@ The vendor pages describe plugin and manual installation. Keep `ledger-client-ho
 
 The installers do four more things after they have written the configuration of the hosts:
 
-- **Start at login.** The resident program is gone after a restart of the PC. The installer registers it so that it starts again: on Windows a Scheduled Task named `Veridger Hook Resident` of the current user (a logon trigger, least privilege, hidden, no time limit, one instance; it runs `javaw.exe -jar ledger-client-hook.jar start`), on Linux the systemd user service `veridger-hook-resident` (`~/.config/systemd/user/`, enabled with `systemctl --user enable`; a user service starts at the first login of the user, and `loginctl enable-linger <user>` makes it start at boot), on macOS the launchd agent `org.veridger.hook-resident` (`~/Library/LaunchAgents/`, `RunAtLoad`). The registration names the jar of this installation, so every installation or update writes it again. A registration that fails is a warning and the installation goes on; the first call of a host after a restart starts the program, as it did before. `--no-autostart` registers nothing and removes the registration of an earlier installation.
+- **Start at login.** The resident program is gone after a restart of the PC. The installer registers it so that it starts again: on Windows a Scheduled Task named `Veridger Hook Resident` of the current user (a logon trigger, least privilege, hidden, no time limit, one instance; it runs `javaw.exe -jar ledger-client-hook.jar start`), on Linux the systemd user service `veridger-hook-resident` (`~/.config/systemd/user/`, enabled with `systemctl --user enable`; `KillMode=process`, so that a `start` that fails does not take the program that is still starting with it; a user service starts at the first login of the user, and `loginctl enable-linger <user>` makes it start at boot), on macOS the launchd agent `org.veridger.hook-resident` (`~/Library/LaunchAgents/`, `RunAtLoad`). The registration names the jar of this installation, so every installation or update writes it again. A registration that fails is a warning and the installation goes on; the first call of a host after a restart starts the program, as it did before. `--no-autostart` registers nothing and removes the registration of an earlier installation.
 - **Install the `ledger-cli` command.** The files of an attachment travel with `ledger-cli attachments-upload` and `attachments-download`, so the installer also puts `ledger-cli.jar` of the release (verified like the hook jars) in `~/.local/share/veridger-cli/<version>` (Windows: `%LOCALAPPDATA%\Programs\veridger-cli\<version>`) and writes the command `ledger-cli` that runs it with the Java of the installation: a script in `~/.local/bin`, or `ledger-cli.cmd` in `%LOCALAPPDATA%\Microsoft\WindowsApps`, a folder that the `PATH` of every user has (no `PATH` is edited). `--cli-bin=<dir>` writes the command into another folder, and the installer warns when that folder is not on the `PATH`. A file of that name that the installer did not write is kept as `ledger-cli.backup` (`ledger-cli.cmd.backup`). A directory of your own jars (`--jars`) without `ledger-cli.jar` installs no command. The server address of a transfer comes with the data of `artifact_begin` and `artifact_read` (`transferUrl`), so the command needs no `--url` on a server whose owner has set it.
 - **Run what it stored.** The smoke test does not call Java directly. It runs the command that is stored in the configuration of each host, in the shell in which that host runs it, so a command that its host cannot run fails the installation and not the first write of the user. Codex runs the command in the shell of the session: PowerShell on Windows (`pwsh`, else `powershell`, started as `-NoProfile -Command`; `cmd.exe` only when Codex finds no PowerShell) and the shell of the user elsewhere, so the installer runs it on Windows in PowerShell the way Codex starts it and in `cmd.exe`. Claude Code runs it in Git Bash on Windows, or in PowerShell when Git Bash is not installed (`CLAUDE_CODE_GIT_BASH_PATH` names the Git Bash it uses, when it is an existing file named `bash.exe`, `sh.exe`, `bash` or `sh`; any other value is ignored and Git Bash is searched for as if the variable were not set, and so does the installer, with a warning; before Claude Code v2.1.219 such a variable stops Claude Code at its start), and in `sh` elsewhere; the installer stores a quoted command for Git Bash and an explicit `powershell.exe -EncodedCommand` command when there is no Git Bash, and runs it in that shell. The Antigravity documentation does not say which shell runs a hook command; the installer runs the stored command in `cmd.exe` on Windows and `sh -c` elsewhere. A path that a host's shell would read as syntax (for example a folder named `%PATH%` for `cmd.exe`) fails the installation with the name of the shell.
 - **Report.** It prints the key command for the owner, as before.
@@ -58,10 +58,15 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   only with `java -jar ledger-client-hook.jar stop`, when a client of another build replaces it (an updated plugin), or when its
   process ends (it is killed, the PC shuts down). The word `start` is the pair of `stop`: `java -jar ledger-client-hook.jar start`
   returns (exit code 0, no output) when the program is ready; it does nothing when a program of this build runs, replaces one of
-  another build and starts one when none runs. `install-hook.sh` and `install-hook.cmd` run it at the end of an installation and of
-  an update (a failed start stops the installer), so the program is up before the first call of a host. After a restart of the PC
+  another build and starts one when none runs. It waits for the start up to 60 seconds: no host runs it, so the 10 seconds of a
+  hook do not bind it, and a cold start on a loaded PC can take longer than a host call may wait. `install-hook.sh` and `install-hook.cmd` run it at the end of an installation and of
+  an update (a failed start stops the installer, which then names what it did, what it did not and that it is to be run again with the same options), so the program is up before the first call of a host. After a restart of the PC
   the registration of the installer starts it again at the next login (see above). A call to the running program takes about a
-  tenth of a second.
+  tenth of a second. A host call has 9 seconds in all, below the 10 seconds that the hosts allow a hook: the wait for a start (at
+  most 8 of them), the wait for the answer and the waits of a retry share that time, so the client says what failed before the
+  host ends it without a word. The 9 seconds count from the start of the process of the client, so the start of its JVM is part
+  of them (up to 5 seconds of it, read off the wall clock); the shell in which the host runs the command and the end of the JVM
+  after the answer are not, and they have the last second.
 - On Linux and macOS the program is started in a session of its own (`setsid`; where the host has no such command, the `setsid`
   of Perl; where it has neither, with SIGHUP ignored), so that closing the terminal in which an installer or a hook ran does not
   take it along. Windows starts it without a window and its own console.
@@ -79,10 +84,12 @@ The value of `_hostAttestation` is a signed token, `ala4.<author>.<tool>.<operat
   the owner, chosen by what the file system can do).
 - The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, so a running program never locks the jars of the
   plugin folder: the plugin can be updated or removed at any time. A client whose program file is another build (an updated plugin)
-  asks the running program to end, ends it if it does not, and starts the new one.
+  asks the running program to end, ends it if it does not, removes the copy of the old build once the old process has let go of
+  it (Windows keeps the files of a process held a moment after it has ended), and starts the new one.
 - If the program cannot be reached or started, the call fails the way an unanswerable call always failed: exit code 2 and, on the
   standard error, `ledger: the hook program is not available` with the reason; the server then refuses the write with
-  `HOST_ATTESTATION_REQUIRED`. Read `resident.log` in the state folder; check that `ledger-client-hook.jar` and
+  `HOST_ATTESTATION_REQUIRED`. When the program was still starting at the end of the wait, the message says that it goes on
+  starting, to try the call again in a few seconds, and the path of its `resident.log`. Read `resident.log` in the state folder; check that `ledger-client-hook.jar` and
   `ledger-hook-resident.jar` are in the same folder and that `java` is JDK 25 or later. `java -jar ledger-client-hook.jar stop` ends a
   program that behaves oddly; the next call starts a new one. The folders `resident` and `resident-runtime` can be deleted while no
   program runs.

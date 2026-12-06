@@ -44,6 +44,16 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.max-sessions` | MCP server | maximum concurrent Streamable HTTP MCP sessions held in memory, default 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP server | Streamable HTTP SSE keep-alive ping interval (`0s` disables pings for POST-only clients), default 30s |
 | `ledger.attestation.window` | MCP server | how far the issue time of a host attestation may be from the server time, in either direction (an ISO-8601 duration of at least one second), default PT5M |
+| `ledger.mcp.oauth.enabled` | MCP server | turns on the built-in OAuth 2.1 authorization server for remote MCP clients: the discovery documents under `/.well-known/`, the signing key set, `/oauth/token`, `/oauth/revoke` (and `/oauth/register` with `ledger.mcp.oauth.dcr-enabled`), and OAuth access tokens on `/mcp` next to `ledger.mcp.token`, default false. Off, none of these paths exists and the other `ledger.mcp.oauth.*` settings are not checked. See [Connect a remote MCP client](remote-mcp-clients.md) |
+| `ledger.mcp.oauth.public-url` | MCP server | required when OAuth is on: the address of `/mcp` as the clients reach it, for example `https://mcp.example.com/mcp`. It is the protected resource that tokens are issued for, and its `scheme://host[:port]` is the issuer, under which `/.well-known/*` and `/oauth/*` are served. `https`, or plain `http` for a loopback host only (`localhost`, `127.0.0.0/8`, `[::1]`); no user information, query or fragment; an address without a path means `/mcp` |
+| `ledger.mcp.oauth.authorization-url` | MCP server | required when OAuth is on: the address of `/oauth/authorize` of the admin web as the owner's browser reaches it, for example `https://admin.example.com/oauth/authorize`; same `https` rule; an address without a path gets `/oauth/authorize` appended |
+| `ledger.mcp.oauth.key-directory` | MCP server | required when OAuth is on: the folder of the `Ed25519` signing key files (`<key-id>.ed25519`). It is made readable by the service account only when the server starts (a link or a folder that others can read is refused with `OAUTH_KEY_STORAGE_UNSAFE`), and a key is made in it when it holds none. Keep it outside `ledger.attachments.directory` and outside the secret directory, and back it up with the database |
+| `ledger.mcp.oauth.dcr-enabled` | MCP server | whether anyone who reaches the MCP server may register a client through `POST /oauth/register` (dynamic client registration, RFC 7591), default false: off, the path answers `404` and the metadata names no `registration_endpoint`; the owner registers clients on the `/oauth` page or with `ledger-cli oauth-client-add` |
+| `ledger.mcp.oauth.dcr-max-clients` | MCP server | the most dynamically registered clients that may be live (not revoked) at once, from 1 to 10000, default 100; a registration over it is answered `503` with `temporarily_unavailable`. Clients the owner registered do not count |
+| `ledger.mcp.oauth.access-token-ttl` | MCP server | how long an access token is accepted, default 15m; positive. It is also how long a retired signing key still verifies the tokens it signed |
+| `ledger.mcp.oauth.refresh-token-ttl` | MCP server | how long an approved connection (a token family) lasts from the owner's approval, default 30d; longer than `ledger.mcp.oauth.access-token-ttl`. Refreshing does not extend it: after it the client asks for consent again |
+| `ledger.mcp.oauth.prune-interval` | MCP server | how often expired and revoked authorization codes and token families (and unused dynamically registered clients) are cleaned up, default 15m; positive |
+| `ledger.mcp.oauth.prune-retention` | MCP server | how long expired or revoked codes and token families are kept before the cleanup deletes them, and how old an unused dynamically registered client must be before it is deleted, default 7d; at least 15m |
 | `ledger.admin.token` | admin web | the admin token, at least 16 characters (secret): the bearer of the read-only JSON endpoints under `/api`; with `ledger.admin.sign-in=token` it is also the password of the login page |
 | `ledger.admin.agent-token` | admin web | required: the agents' bearer token, equal to `ledger.mcp.token`, and distinct from `ledger.admin.token`; the admin web refuses it with `AGENT_TOKEN_FORBIDDEN` (secret) |
 | `ledger.admin.allowed-hosts` | admin web | accepted `Host` values (DNS rebinding guard), default `127.0.0.1` and `localhost` |
@@ -63,6 +73,8 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.admin.update.repository` | admin web | GitHub repository (`owner/repo`) queried for releases, default `jaeseongs95/veridger` |
 | `ledger.admin.update.directory` | admin web | directory where verified update JARs and `request.properties` are staged for the host updater, default `/etc/veridger/update` |
 | `ledger.admin.update.schema-migration-marker` | admin web | read-only host marker for automatic PostgreSQL schema migrations, set by the installer |
+| `ledger.admin.oauth.enabled` | admin web | whether the admin web serves the OAuth pages: the authorization entry `/oauth/authorize`, the consent and completion pages, the `/oauth` page and its menu entry, default false. Off, those paths answer `404` to the owner and none of them is open to a browser that is not signed in. Turn it on together with `ledger.mcp.oauth.enabled` |
+| `ledger.admin.oauth.mcp-resource-url` | admin web | the address of `/mcp` that tokens are issued for, the same address as `ledger.mcp.oauth.public-url`, default `http://127.0.0.1:8765/mcp`. `https`, or plain `http` for a loopback host only; no user information, query or fragment. A request for another resource is refused |
 | `ledger.attachments.directory` | servers, CLI | where the files of the attachments are kept (the installer sets it to `<data folder>/attachments`); when it is not set the attachment tools are not registered |
 | `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory` (the start fails when it is inside); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
 | `ledger.attachments.active-key-id` | servers, CLI | the key that new uploads are written with; `setup` writes it into `local.yaml`; the server does not start without the key file |
@@ -285,8 +297,18 @@ The MCP server also serves the file transfers of the attachment commands, `GET /
 `POST /attachments/upload-chunk` (a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
 header `X-Veridger-Download` or `X-Veridger-Upload`, not the bearer token, so the proxy, tunnel or access gateway in front of the server
 has to pass exactly these two paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
-while every other path, `/mcp` included, stays behind whatever authentication the operator wants. The server refuses a request without a valid ticket with `403`.
+while the other paths may stay behind whatever authentication the operator wants; with OAuth turned on, the paths of the next paragraph are
+exceptions too. The server refuses a request without a valid ticket with `403`.
 See [attachments](mcp.md).
+
+With OAuth turned on (`ledger.mcp.oauth.enabled`), remote MCP clients sign in through OAuth on their own, so the proxy also passes these
+paths of the MCP server's host name to the MCP server **without asking the client for a user sign-in**, with the `Authorization` header
+unchanged: `/mcp`, `/.well-known/oauth-protected-resource` and the paths below it, `/.well-known/oauth-authorization-server`,
+`/.well-known/jwks.json`, `/oauth/token`, `/oauth/revoke`, and `/oauth/register` when `ledger.mcp.oauth.dcr-enabled` is on. The MCP
+server checks the bearer token or OAuth access token of every request to `/mcp` itself and answers a request without one with `401`.
+The scheme and host name of these paths are those of `ledger.mcp.oauth.public-url`. On the admin web, `/oauth/authorize` and the consent
+pages are opened only by the owner's browser, so they may stay behind the operator's sign-in like the rest of the admin web; the admin
+web asks the owner to sign in as well. The steps are in [Connect a remote MCP client](remote-mcp-clients.md).
 
 ### Windows: a personal PC or a server
 

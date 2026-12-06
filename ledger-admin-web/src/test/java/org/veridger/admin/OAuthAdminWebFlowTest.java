@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.EnrolmentCodes;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
+import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.domain.value.Sha256;
+
+/**
+ * OAUTH-WEB-01 .. 05: verifies the OAuth 2.1 browser authorization entry, {@code OWNER_AUTHORITY} isolation (blocking
+ * {@code code:enroll}), CSRF-protected consent with initial project grants, plaintext-free single-use handoff
+ * redemption, and the {@code /oauth} management console.
+ */
+@AdminTest
+@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+class OAuthAdminWebFlowTest {
+
+    private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
+    private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private OAuthAdminService oauthAdmin;
+
+    @Autowired
+    private Seeds seeds;
+
+    @Autowired
+    private EnrolmentCodes enrolmentCodes;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Test
+    @DisplayName("OAUTH-WEB-01: GET /oauth/authorize validates client, redirect_uri, PKCE S256, and resource before rendering the public entry page without redirecting to untrusted URIs")
+    void oauthWeb01_entryPageValidatesUpFrontWithoutOpenRedirect() throws Exception {
+        String clientId = registerPublicClient("Entry Test Client", CALLBACK_URI);
+        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        String challenge = pkceS256(verifier);
+        Browser anonymous = new Browser(mvc);
+
+        // Valid cross-site entry renders 200 OK with same-origin consent link and no authenticated sidebar or logout form
+        String entryHtml = anonymous.perform(anonymous.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("state", "st-101")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256")
+                        .param("resource", RESOURCE_URI)
+                        .param("scope", "mcp:tools offline_access"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(entryHtml)
+                .contains("Entry Test Client")
+                .contains("/oauth/authorize/consent?")
+                .doesNotContain("id=\"sidebar\"")
+                .doesNotContain("action=\"/logout\"");
+
+        // Unregistered client -> 404 error page, zero Location header
+        MvcResult unknownClient = anonymous.perform(anonymous.get("/oauth/authorize")
+                        .param("client_id", "oc_missing")
+                        .param("redirect_uri", "https://evil.example/cb")
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256"))
+                .andExpect(status().isNotFound())
+                .andReturn();
+        assertThat(unknownClient.getResponse().getHeader(HttpHeaders.LOCATION)).isNull();
+
+        // Mismatched redirect_uri -> 400 error page, zero Location header
+        MvcResult wrongRedirect = anonymous.perform(anonymous.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", "http://127.0.0.1:59999/other")
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256"))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        assertThat(wrongRedirect.getResponse().getHeader(HttpHeaders.LOCATION)).isNull();
+
+        // PKCE plain or missing -> 400 error page
+        anonymous.perform(anonymous.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "plain"))
+                .andExpect(status().isBadRequest());
+
+        // Mismatched RFC 8707 resource -> 400 error page
+        anonymous.perform(anonymous.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256")
+                        .param("resource", "https://other.example/mcp"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("OAUTH-WEB-02: anonymous users redirect to /login and code:enroll passkey-enrollment sessions are strictly forbidden on consent, complete, and /oauth")
+    void oauthWeb02_ownerAuthorityEnforcedAndEnrollmentBlocked() throws Exception {
+        String clientId = registerPublicClient("Guard Client", CALLBACK_URI);
+        String challenge = pkceS256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/oauth/authorize/consent")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+
+        Browser enrolling = new Browser(mvc);
+        enrolling.signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
+
+        enrolling.perform(enrolling.get("/oauth/authorize/consent")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", CALLBACK_URI)
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+
+        enrolling.perform(enrolling.get("/oauth/complete").param("handoff", "any").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+
+        enrolling.perform(enrolling.get("/oauth").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("OAUTH-WEB-03: consent requires CSRF, stores zero plaintext authorization codes before /oauth/complete, enforces owner binding and single-use handoff, and issues initial grants + audit")
+    void oauthWeb03_consentPlaintextFreeHandoffAndDeny() throws Exception {
+        Seeded project = seeds.project();
+        String clientId = registerPublicClient("Remote Web IDE", CALLBACK_URI);
+        String verifier = "verifier-" + UUID.randomUUID() + "-0123456789abcdef0123456789";
+        String challenge = pkceS256(verifier);
+        String author = "oauth:web-" + UUID.randomUUID().toString().substring(0, 8);
+
+        Browser owner = Browser.signedIn(mvc);
+        String consentUri = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", CALLBACK_URI)
+                .queryParam("response_type", "code")
+                .queryParam("state", "xyz-state")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
+                .queryParam("resource", RESOURCE_URI)
+                .queryParam("scope", "mcp:tools offline_access")
+                .build().toUriString();
+
+        String consentHtml = owner.perform(owner.get(consentUri))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(consentHtml).contains("Remote Web IDE").contains(project.project());
+        String csrf = owner.csrfOf(consentUri);
+
+        // Missing CSRF is rejected with 403
+        owner.perform(owner.form("/oauth/authorize/consent", Form.of(
+                        "clientId", clientId,
+                        "redirectUri", CALLBACK_URI,
+                        "responseType", "code",
+                        "state", "xyz-state",
+                        "codeChallenge", challenge,
+                        "codeChallengeMethod", "S256",
+                        "author", author,
+                        "decision", "approve"), null))
+                .andExpect(status().isForbidden());
+
+        // Invalid non-oauth author prefix triggers HTML form recovery with preserved inputs
+        String recoveredHtml = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
+                        "clientId", clientId,
+                        "redirectUri", CALLBACK_URI,
+                        "responseType", "code",
+                        "state", "xyz-state",
+                        "codeChallenge", challenge,
+                        "codeChallengeMethod", "S256",
+                        "author", "local:wrong-prefix",
+                        "projectScopes", project.project() + ":issue_create",
+                        "decision", "approve"), csrf))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(recoveredHtml).contains("local:wrong-prefix").contains("oauth:");
+
+        // Approve consent -> 303 See Other -> /oauth/complete?handoff=...
+        MvcResult approved = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
+                        "clientId", clientId,
+                        "redirectUri", CALLBACK_URI,
+                        "responseType", "code",
+                        "state", "xyz-state",
+                        "codeChallenge", challenge,
+                        "codeChallengeMethod", "S256",
+                        "resource", RESOURCE_URI,
+                        "scope", "mcp:tools offline_access",
+                        "author", author,
+                        "projectScopes", project.project() + ":issue_create",
+                        "projectScopes", project.project() + ":spec_create",
+                        "note", "Web consent grant",
+                        "decision", "approve"), csrf))
+                .andExpect(status().isSeeOther())
+                .andReturn();
+
+        String completeLocation = approved.getResponse().getHeader(HttpHeaders.LOCATION);
+        assertThat(completeLocation).startsWith("/oauth/complete?handoff=");
+        String rawHandoff = UriComponentsBuilder.fromUriString(completeLocation).build()
+                .getQueryParams().getFirst("handoff");
+        assertThat(rawHandoff).isNotBlank();
+
+        // Plaintext-free check: before /oauth/complete runs, code_hash is NULL and rawHandoff is NOT stored in DB
+        String handoffHash = Sha256.ofText(rawHandoff).hex();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_auth_code WHERE handoff_hash = :h AND code_hash IS NULL")
+                .param("h", handoffHash).query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_auth_code WHERE handoff_hash = :raw")
+                .param("raw", rawHandoff).query(Integer.class).single()).isZero();
+
+        // Initial grants and OAUTH_GRANT_ISSUED audit row were recorded atomically
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = :a AND revoked_at IS NULL")
+                .param("a", author).query(Integer.class).single()).isEqualTo(2);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_ISSUED' AND subject = :t")
+                .param("t", author + "|" + clientId).query(Integer.class).single()).isEqualTo(1);
+
+        // Different owner identity cannot redeem the handoff
+        Browser differentOwner = new Browser(mvc);
+        differentOwner.session().setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+                new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("other-owner", null,
+                        List.of(new SimpleGrantedAuthority("ROLE_OWNER")))));
+        differentOwner.perform(differentOwner.get(completeLocation))
+                .andExpect(status().isBadRequest());
+
+        // Matching owner redeems /oauth/complete -> 302 Found -> CALLBACK_URI?code=...&state=xyz-state
+        MvcResult completed = owner.perform(owner.get(completeLocation))
+                .andExpect(status().isFound())
+                .andReturn();
+        String callbackRedirect = completed.getResponse().getHeader(HttpHeaders.LOCATION);
+        assertThat(callbackRedirect).startsWith(CALLBACK_URI + "?");
+        var callbackParams = UriComponentsBuilder.fromUriString(callbackRedirect).build().getQueryParams();
+        String rawCode = callbackParams.getFirst("code");
+        assertThat(rawCode).isNotBlank();
+        assertThat(callbackParams.getFirst("state")).isEqualTo("xyz-state");
+
+        // DB stores only SHA-256(rawCode), never rawCode
+        String codeHashAfter = jdbc.sql("SELECT code_hash FROM oauth_auth_code WHERE handoff_hash = :h")
+                .param("h", handoffHash).query(String.class).single();
+        assertThat(codeHashAfter).isEqualTo(Sha256.ofText(rawCode).hex()).isNotEqualTo(rawCode);
+
+        // Single-use: replaying /oauth/complete fails with 400
+        owner.perform(owner.get(completeLocation)).andExpect(status().isBadRequest());
+
+        // Browser page mode (handoffMode=page) routes through /oauth/authorize/ready bridge cleanly
+        MvcResult pageApproved = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
+                        "clientId", clientId,
+                        "redirectUri", CALLBACK_URI,
+                        "responseType", "code",
+                        "state", "page-state",
+                        "codeChallenge", challenge,
+                        "codeChallengeMethod", "S256",
+                        "author", author,
+                        "handoffMode", "page",
+                        "decision", "approve"), csrf))
+                .andExpect(status().isSeeOther())
+                .andReturn();
+        String readyLocation = pageApproved.getResponse().getHeader(HttpHeaders.LOCATION);
+        assertThat(readyLocation).startsWith("/oauth/authorize/ready?handoff=");
+        String readyHtml = owner.perform(owner.get(readyLocation))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(readyHtml).contains("id=\"oauth-complete-link\"").contains("/oauth/complete?handoff=");
+
+        // Deny flow returns access_denied to the verified redirect_uri
+        MvcResult denied = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
+                        "clientId", clientId,
+                        "redirectUri", CALLBACK_URI,
+                        "responseType", "code",
+                        "state", "deny-state",
+                        "codeChallenge", challenge,
+                        "codeChallengeMethod", "S256",
+                        "decision", "deny"), csrf))
+                .andExpect(status().isSeeOther())
+                .andReturn();
+        String denyComplete = denied.getResponse().getHeader(HttpHeaders.LOCATION);
+        MvcResult denyRedirect = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(java.net.URI.create(denyComplete)).session(owner.session()).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isFound())
+                .andReturn();
+        assertThat(denyRedirect.getResponse().getHeader(HttpHeaders.LOCATION))
+                .isEqualTo(CALLBACK_URI + "?error=access_denied&state=deny-state");
+    }
+
+    @Test
+    @DisplayName("OAUTH-WEB-04: /oauth console registers manual clients (one-time secret display), revokes token families, and cascades client revocation in EN and KO")
+    void oauthWeb04_consoleClientAndFamilyManagement() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+
+        // Korean localization check on /oauth
+        owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(containsString("OAuth 클라이언트")));
+
+        String csrf = owner.csrfOf("/oauth");
+        MvcResult createdRedirect = owner.perform(owner.form("/oauth/clients", Form.of(
+                        "clientName", "Confidential Studio",
+                        "redirectUrisText", "https://studio.example.test/oauth/cb\nhttp://127.0.0.1:44123/cb",
+                        "authMethod", "client_secret_basic"), csrf))
+                .andExpect(redirectedUrl("/oauth"))
+                .andReturn();
+
+        var flash = createdRedirect.getFlashMap();
+        assertThat(flash.get("createdOAuthClient")).isNotNull();
+        String renderedWithFlash = mvc.perform(owner.get("/oauth").flashAttrs(flash))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(renderedWithFlash).contains("Confidential Studio").contains("ocs_");
+
+        String manualClientId = jdbc.sql(
+                        "SELECT client_id FROM oauth_client WHERE client_name = 'Confidential Studio'")
+                .query(String.class).single();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_ADDED'")
+                .query(Integer.class).single()).isGreaterThanOrEqualTo(1);
+
+        // Issue a live token family to test family revocation & client cascade revocation via /oauth
+        jdbc.sql("""
+                INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at)
+                VALUES ('ok_webtest1', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'RETIRED', CURRENT_TIMESTAMP)
+                ON CONFLICT (key_id) DO NOTHING
+                """).update();
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    'fam-web-1', :cid, 'oauth:studio-1', :res, 'mcp:tools', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                ), (
+                    'fam-web-2', :cid, 'oauth:studio-2', :res, 'mcp:tools', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("cid", manualClientId).param("res", RESOURCE_URI).update();
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).contains("fam-web-1", "fam-web-2");
+
+        // Revoke single family
+        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", "fam-web-1"), csrf))
+                .andExpect(redirectedUrl("/oauth"));
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-1");
+
+        // Revoke client -> cascades to fam-web-2 immediately
+        owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId), csrf))
+                .andExpect(redirectedUrl("/oauth"));
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-2");
+        assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
+                .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
+    }
+
+    @Test
+    @DisplayName("OAW-04: with ledger.admin.oauth.enabled=true the menu of the console has the OAuth entry and the anonymous "
+            + "entry route is open (the routes themselves: OAUTH-WEB-01 .. 04)")
+    void oaw04_switchOnShowsMenuAndOpensEntry() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String html = owner.perform(owner.get("/projects")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("href=\"/oauth\"");
+        owner.perform(owner.get("/oauth")).andExpect(status().isOk());
+
+        // the anonymous permission is the exact GET entry only: an unknown client is the 404 of the entry page, not /login
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/oauth/authorize").param("client_id", "oc_missing"))
+                .andExpect(status().isNotFound());
+        anonymous.perform(anonymous.get("/oauth"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    @Test
+    @DisplayName("OAW-16: the token family table of /oauth shows each family ID (the ID oauth-grant-revoke takes) with a copy "
+            + "button, in English and Korean; revoking a family that is revoked already is refused (404 on the console "
+            + "page) and writes no second audit row")
+    void oaw16_consoleShowsFamilyIdsAndRefusesSecondRevoke() throws Exception {
+        String clientId = registerPublicClient("Family Id Client", CALLBACK_URI);
+        String familyId = UUID.randomUUID().toString();
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    :fid, :cid, 'oauth:id-web', :res, 'mcp:tools', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("fid", familyId).param("cid", clientId).param("res", RESOURCE_URI).update();
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("<th scope=\"col\" class=\"col-id\">Family ID</th>").contains("<code>" + familyId + "</code>")
+                .contains("data-copy=\"" + familyId + "\"");
+        String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("<th scope=\"col\" class=\"col-id\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
+
+        String csrf = owner.csrfOf("/oauth");
+        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(redirectedUrl("/oauth"));
+        String refused = owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("id=\"oauth-families-heading\"").contains("alert alert-danger");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_REVOKED' AND subject = :s")
+                .param("s", "oauth:id-web|" + clientId).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    private String registerPublicClient(String name, String redirectUri) {
+        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(
+                name,
+                List.of(redirectUri),
+                List.of("authorization_code", "refresh_token"),
+                List.of("code"),
+                "none"), 100);
+        assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
+        return ((DcrOutcome.Registered) outcome).client().client().clientId();
+    }
+
+    private static String pkceS256(String verifier) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+}

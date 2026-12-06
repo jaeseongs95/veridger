@@ -2,8 +2,11 @@
 
 package org.veridger.mcp.catalog;
 
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
 import java.util.ArrayList;
@@ -15,16 +18,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.domain.model.CommonCode;
-import org.veridger.domain.rule.CodeDirection;
-import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.ToolContract;
-import org.veridger.mcp.error.ToolResults;
-import org.veridger.mcp.reflection.CodeSlot;
-import org.veridger.mcp.reflection.ToolBinding;
-import org.veridger.mcp.reflection.ToolBindings;
-import org.veridger.mcp.tool.ToolAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.spring.SyncMcpAnnotationProviders;
@@ -33,6 +26,19 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.domain.context.CallerScope;
+import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.ToolContract;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.mcp.error.ToolResults;
+import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.mcp.reflection.CodeSlot;
+import org.veridger.mcp.reflection.ToolBinding;
+import org.veridger.mcp.reflection.ToolBindings;
+import org.veridger.mcp.tool.ToolAdapter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -188,12 +194,24 @@ public class ToolCatalog implements SmartInitializingSingleton {
         Map<String, Object> originalOutput = base.get(definition.name()).outputSchema();
         SchemaDocument output = SchemaDocument.copyOf(originalOutput == null ? Map.of() : originalOutput);
         return SyncToolSpecification.builder().tool(registered.build())
-                .callHandler((exchange, request) -> results.run(() -> {
-                    ResultOptions options = ResultOptions.parse(request.arguments(), output);
-                    Object value = binding.call(request.arguments(), Set.of(ResultOptions.FIELD_SELECTION_ARGUMENT,
-                            ResultOptions.STRUCTURED_ONLY));
-                    return new ToolResults.Success(options.fields().project(value, mapper), options.structuredOnly());
-                })).build();
+                .callHandler((exchange, request) -> {
+                    McpTransportContext transportContext = exchange == null ? null : exchange.transportContext();
+                    Object boundAuthor = transportContext == null ? null
+                            : transportContext.get(OAuthCallerAuthentication.TRANSPORT_AUTHOR_KEY);
+                    if (boundAuthor instanceof AuthorId oauthAuthor) {
+                        return CallerScope.supplyAs(oauthAuthor, () -> invokeTool(request, output, binding));
+                    }
+                    return invokeTool(request, output, binding);
+                }).build();
+    }
+
+    private CallToolResult invokeTool(CallToolRequest request, SchemaDocument output, ToolBinding binding) {
+        return results.run(() -> {
+            ResultOptions options = ResultOptions.parse(request.arguments(), output);
+            Object value = binding.call(request.arguments(), Set.of(ResultOptions.FIELD_SELECTION_ARGUMENT,
+                    ResultOptions.STRUCTURED_ONLY));
+            return new ToolResults.Success(options.fields().project(value, mapper), options.structuredOnly());
+        });
     }
 
     private Tool definition(Tool original, ToolBinding binding) {
