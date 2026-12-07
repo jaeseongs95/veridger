@@ -13,7 +13,10 @@ import org.springframework.stereotype.Component;
  * stale definition and has to connect again; it does not say that anybody read the description again. The review of the
  * descriptions is held by the SHA-256 fingerprint of each tool ({@code <tool>.descriptionSha256} in the English message
  * bundle): it changes only when the class of that tool or the input and output contract it reaches changes, and a test fails
- * for that tool alone until its descriptions were read again against the new contract.
+ * for that tool alone until its descriptions were read again against the new contract. The schema that a client is served is
+ * also shaped centrally for every tool (closed objects, the enumerations of the choices and codes, the response options, the
+ * result envelope); that processing has one fingerprint of its own ({@value #SCHEMA_PROCESSING_SHA256_KEY}), which fails for
+ * all tools at once until their descriptions were read again against the schema they are served.
  */
 @Component
 public class DescriptionVersions {
@@ -23,6 +26,9 @@ public class DescriptionVersions {
 
     /** The end of the bundle key that pins the SHA-256 fingerprint of a tool's class and I/O contract. */
     public static final String SHA256_KEY_SUFFIX = ".descriptionSha256";
+
+    /** The bundle key that pins the SHA-256 fingerprint of the central processing of the served schema of every tool. */
+    public static final String SCHEMA_PROCESSING_SHA256_KEY = "catalog.schemaProcessing" + SHA256_KEY_SUFFIX;
 
     private final String serverVersion;
 

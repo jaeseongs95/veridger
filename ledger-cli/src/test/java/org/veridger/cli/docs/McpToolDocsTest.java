@@ -110,4 +110,24 @@ class McpToolDocsTest {
             assertThat(document).contains("| Does not ensure | that a description was read again | that a description still matches a change made only in the services");
         }
     }
+
+    @ParameterizedTest
+    @EnumSource(Language.class)
+    @DisplayName("I0220-05: the reference says that the central processing of the served schema has a fingerprint of its own that fails for every tool, and what it covers")
+    void theSchemaProcessingFingerprintIsDocumented(Language language) {
+        String document = Repository.read(file(language));
+        String text = String.join("\n", paragraphs(language));
+
+        assertThat(text).contains("`catalog.schemaProcessing.descriptionSha256`", "`SchemaDocument`", "`org.veridger.mcp.catalog`",
+                "`org.veridger.mcp.reflection`", "`gradle/libs.versions.toml`");
+        if (language == Language.KO) {
+            assertThat(text).contains("모든 도구의 설명을 제공되는 스키마와 대조해 읽을 때까지 그 시험이 실패합니다");
+            assertThat(document).contains("모든 도구에 대해 한꺼번에, 제공 스키마의 중앙 처리가 바뀔 때",
+                    "열거형을 채우는 활성 공통 코드가 바뀐 경우");
+        } else {
+            assertThat(text).contains("its test fails for all tools at once until their descriptions were read against the schema they are served");
+            assertThat(document).contains("for every tool at once, the central processing of the served schema changes",
+                    "or the active common codes that fill an enumeration");
+        }
+    }
 }

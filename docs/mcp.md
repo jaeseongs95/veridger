@@ -152,18 +152,26 @@ a client which version of the definitions it holds. It does not say that anybody
 
 ### Description review gate
 
-The SHA-256 fingerprint of each tool is the only gate for reviewing the descriptions. Each MCP tool lives in its own single-tool
+The SHA-256 fingerprints are the only gate for reviewing the descriptions: one for each tool and one for the central processing of
+the schema that every tool is served. Each MCP tool lives in its own single-tool
 `ToolAdapter` class and pins its fingerprint under `<tool>.descriptionSha256` directly below `tool.<tool>` in
 `ledger-mcp-server/src/main/resources/messages/mcp.properties` (English bundle only). The fingerprint hashes the tool class source
 (line-ending normalized) and the input and output contract that the tool reaches: its parameters, the records, enums and sealed types it
 exposes, and every runtime annotation on them, including the Jackson annotations that change how a value is serialized or deserialized.
 
+The schema that a client is served is also shaped for every tool alike: `ToolCatalog` and `SchemaDocument` close every object of
+the input schema, turn the choices and the common codes into enumerations, add the response options and wrap the output in the result
+envelope. That central processing has one fingerprint of its own, `catalog.schemaProcessing.descriptionSha256` in the same bundle. It
+hashes the sources of the packages `org.veridger.mcp.catalog` and `org.veridger.mcp.reflection` (except the poller that notices a change
+of the common codes) and the versions of Spring AI, the MCP SDK and Jackson in `gradle/libs.versions.toml`, which generate the base
+schema. When it changes, its test fails for all tools at once until their descriptions were read against the schema they are served.
+
 | | Version marker | Fingerprint |
 |---|---|---|
-| Source | the version of the build, added by `ToolCatalog` | `<tool>.descriptionSha256` in `messages/mcp.properties` |
-| Changes when | every release | the tool class or its input and output contract changes |
+| Source | the version of the build, added by `ToolCatalog` | `<tool>.descriptionSha256` and `catalog.schemaProcessing.descriptionSha256` in `messages/mcp.properties` |
+| Changes when | every release | the tool class or its input and output contract changes; for every tool at once, the central processing of the served schema changes |
 | Ensures | a client can tell a stale definition from the current one | a changed tool fails its test until its descriptions are read against the new contract |
-| Does not ensure | that a description was read again | that a description still matches a change made only in the services behind the tool |
+| Does not ensure | that a description was read again | that a description still matches a change made only in the services behind the tool, or the active common codes that fill an enumeration |
 
 When a tool class or a type it exposes changes, only that tool's fingerprint test fails, and the failure does not print the new hash.
 Run `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>` to read its English and Korean descriptions beside the live
