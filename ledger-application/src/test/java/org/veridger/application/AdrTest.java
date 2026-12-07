@@ -28,6 +28,10 @@ import org.veridger.application.support.TestClock;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrSaveCommand.LinkInput;
 import org.veridger.application.write.AdrService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
+import org.veridger.application.write.CorrectCommand;
+import org.veridger.application.write.CorrectService;
 import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -515,5 +519,47 @@ class AdrTest {
         assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null,
                 null, null, 50, null, "M-ADR")).items()).extracting(HistoryService.HistoryView::entityId)
                 .contains(adr.id()).doesNotContain(issue);
+    }
+    @Test
+    @DisplayName("ADR-49: ledger_correct, alone or in a batch, marks a history row of a decision record or of its link as erroneous only for a session that holds adr_update in the project of the record, as for the rows of the other records; the record itself is unchanged")
+    void correctingARowOfARecordNeedsTheUpdateGrant(Scenario s) {
+        String issue = s.newIssue("linked").id();
+        AdrResult created = adrs(s).save(Scenario.AUTHOR,
+                createAs(s, "Corrected", null, null, List.of(new LinkInput("issue", issue, null))));
+        HistoryEntry createRow = s.history(HistoryEntity.ADR, created.id()).getFirst();
+        HistoryEntry linkRow = s.history(HistoryEntity.ADR_LINK, created.id() + "|issue:" + issue).getFirst();
+        CorrectService corrections = s.bean(CorrectService.class);
+
+        for (HistoryEntry row : List.of(createRow, linkRow)) {
+            assertThat(refused(() -> corrections.correct(Scenario.ISSUE_ONLY,
+                    new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON))))
+                    .as("a session without adr_update corrects %s", row.entity())
+                    .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+            assertThat(refused(() -> corrections.correct(Scenario.NOGRANT,
+                    new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON))))
+                    .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+        }
+        assertThat(s.history(HistoryEntity.ADR, created.id())).extracting(HistoryEntry::op)
+                .doesNotContain(HistoryOp.CORRECT);
+
+        String updater = s.actorWith("adr_update");
+        for (HistoryEntry row : List.of(createRow, linkRow)) {
+            long correction = corrections.correct(updater,
+                    new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON)).historyId();
+            HistoryEntry written = s.history(row.entity(), row.entityId()).getLast();
+            assertThat(written.id()).isEqualTo(correction);
+            assertThat(written.op()).isEqualTo(HistoryOp.CORRECT);
+            assertThat(written.correctsId()).isEqualTo(row.id());
+            assertThat(written.projectId()).isEqualTo(s.projectId());
+        }
+        assertThat(row(s, created.id()).version()).isEqualTo(created.version());
+
+        // in a batch the correction pins the project of the record and needs the same grant
+        List<BatchOpInput> batched = List.of(new BatchOpInput.Correct(createRow.id(), Scenario.REASON, null));
+        BatchService batches = s.bean(BatchService.class);
+        assertThat(refused(() -> batches.batch(Scenario.ISSUE_ONLY, Scenario.uuid(), batched)))
+                .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+        assertThat(batches.batch(updater, Scenario.uuid(), batched).count()).isEqualTo(1);
+        assertThat(s.history(HistoryEntity.ADR, created.id()).getLast().correctsId()).isEqualTo(createRow.id());
     }
 }

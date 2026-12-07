@@ -253,6 +253,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 - 같은 프로젝트의 이슈·명세·작업, 그리고 마일스톤(`kind`가 `milestone`, `id`는 마일스톤 이름) 연결은 상태와 무관하게 추가하거나 `remove=true`로 제거할 수 있습니다.
 - 소유자는 관리 웹에서도 기록을 승인·반려·폐기할 수 있습니다. 기록 작성과 대체는 에이전트가 합니다.
 - `ledger_get`, `ledger_search`(`kinds=["adr"]`), `ledger_history`(기록은 `entity=adr`, 연결은 `adr_link`)가 기록을 포함합니다.
+- `ledger_correct`로 기록이나 그 연결의 이력 행에 오류를 표시하려면 기록이 속한 프로젝트의 `adr_update`가 필요합니다. 기록 자체는 바뀌지 않습니다.
 
 ## 입력·출력·오류
 

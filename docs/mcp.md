@@ -267,6 +267,7 @@ An architecture decision record (ADR) keeps one decision of a project: its conte
 - Links to issues, specifications and tasks of the same project, and to milestones (`kind` `milestone` with the milestone name), may be added or removed (`remove=true`) in any status.
 - The owner may also accept, reject or deprecate a record in the admin console; writing and superseding records stay with the agents.
 - `ledger_get`, `ledger_search` (`kinds=["adr"]`) and `ledger_history` (`entity=adr` for records, `adr_link` for their links) include the records.
+- `ledger_correct` marks a history row of a record or of one of its links as erroneous with `adr_update` in the project of the record; the record itself does not change.
 
 ## Input, output, and errors
 

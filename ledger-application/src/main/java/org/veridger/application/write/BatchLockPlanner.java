@@ -181,7 +181,7 @@ class BatchLockPlanner {
             case BatchOpInput.RecordCase c -> addIssueIfPresent(c.issueId(), issueIds);
             case BatchOpInput.Link l -> discoverLink(l, projectIds, issueIds, specIds, taskIds, criterionIds,
                     discoveredCriteria);
-            case BatchOpInput.Correct c -> discoverCorrect(c, issueIds, specIds, taskIds, criterionIds,
+            case BatchOpInput.Correct c -> discoverCorrect(c, projectIds, issueIds, specIds, taskIds, criterionIds,
                     discoveredCriteria);
             case BatchOpInput.Milestone m -> projectId(m.projectId()).filter(projects::existsById).ifPresent(project -> {
                 projectIds.add(project);
@@ -371,8 +371,8 @@ class BatchLockPlanner {
         });
     }
 
-    private void discoverCorrect(BatchOpInput.Correct c, TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds,
-            TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds,
+    private void discoverCorrect(BatchOpInput.Correct c, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
+            TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds,
             Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
         for (CorrectOperation.EndpointRef ref : correctOperation.referencedEndpoints(c.historyId())) {
             switch (ref) {
@@ -384,6 +384,8 @@ class BatchLockPlanner {
                         .ifPresent(row -> taskIds.add(row.id()));
                 case CorrectOperation.EndpointRef.CriterionRef r -> addCriterionWithOptionalProject(r.id().value(),
                         criterionIds, null, discoveredCriteria, false);
+                // a row of a decision record pins the project of the record, as the single correction does
+                case CorrectOperation.EndpointRef.AdrRef r -> projectIds.add(r.project());
             }
         }
     }
@@ -565,6 +567,7 @@ class BatchLockPlanner {
                 case CorrectOperation.EndpointRef.CriterionRef r ->
                     resolveCriterionProject(r.id().value(), criterionProjects)
                             .ifPresent(p -> targets.add(new Target(p, r.scope())));
+                case CorrectOperation.EndpointRef.AdrRef r -> targets.add(new Target(r.project(), r.scope()));
             }
         }
     }
