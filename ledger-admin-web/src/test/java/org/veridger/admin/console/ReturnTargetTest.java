@@ -13,7 +13,7 @@ import org.veridger.database.repository.SessionSort;
 import org.veridger.database.repository.SessionStatus;
 
 /**
- * GRX-07, GRX-08: the address a form of the grants list goes back to. Only the path of the list itself
+ * GRX-07 .. GRX-09: the address a form of the grants list or of the OAuth console goes back to. Only the path of the list itself
  * with parameters the list knows is read from the text the form carried, and the address the answer goes to is made again from
  * the values read; any other text leads to the list without a narrowing.
  */
@@ -67,5 +67,32 @@ class ReturnTargetTest {
         String longest = prefix + "a".repeat(ReturnTo.MAX_LENGTH - prefix.length());
         assertThat(GrantsFilter.returnedTo(longest).q()).hasSize(ReturnTo.MAX_LENGTH - prefix.length());
         assertThat(GrantsFilter.returnedTo(longest + "a")).isEqualTo(GrantsFilter.NONE);
+    }
+
+    @Test
+    @DisplayName("GRX-09: the OAuth console reads back its own page (the choices of both lists, the page of each, the rows a page holds) and nothing else; its links keep the place of the other list")
+    void grx09_theOAuthConsoleReadsBackItsOwnPage() {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(
+                "/oauth?clients=all&cursor=c1.a&back=-&connections=all&ccursor=c1.b&cback=-&limit=25");
+
+        assertThat(shown).isEqualTo(new OAuthConsoleFilter("all", "c1.a", "-", "all", "c1.b", "-", 25));
+        assertThat(shown.query().allClients()).isTrue();
+        assertThat(shown.query().allConnections()).isTrue();
+        assertThat(shown.query().clientCursor()).isEqualTo("c1.a");
+        assertThat(shown.query().connectionCursor()).isEqualTo("c1.b");
+        assertThat(shown.query().limit()).isEqualTo(25);
+        assertThat(shown.href()).isEqualTo("/oauth?clients=all&connections=all&ccursor=c1.b&cback=-&limit=25"
+                + "&cursor=c1.a&back=-");
+        assertThat(shown.clientLinkParameters()).containsEntry("ccursor", "c1.b").doesNotContainKey("cursor");
+        assertThat(shown.connectionLinkParameters()).containsEntry("cursor", "c1.a").doesNotContainKey("ccursor");
+        for (String other : new String[] {"https://evil.example/oauth", "//evil.example/oauth", "/oauth/clients",
+            "/grants?q=a", "/oauth?session=x", "/oauth?clients=all#x", null}) {
+            assertThat(OAuthConsoleFilter.returnedTo(other)).as(other).isEqualTo(OAuthConsoleFilter.NONE);
+        }
+        OAuthConsoleFilter live = new OAuthConsoleFilter("live", null, null, " ", null, null, null);
+        assertThat(live.allClients()).as("only all lists every row").isFalse();
+        assertThat(live.query().allConnections()).isFalse();
+        assertThat(live.query().clientCursor()).isNull();
+        assertThat(live.href()).isEqualTo("/oauth?limit=50");
     }
 }

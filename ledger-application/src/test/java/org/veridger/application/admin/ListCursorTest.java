@@ -11,11 +11,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.application.oauth.CreatedCursor;
+import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionSort;
 
 /**
- * GRX-04: the cursors of the grants list. A cursor names the place of the next page in the order
+ * GRX-04: the cursors of the grants list and of the OAuth console lists. A cursor names the place of the next page in the order
  * it was made for and reads back as that place; any other text (the plain author that earlier versions used, a damaged text,
  * the cursor of another order) is no place, so the list starts at its first page instead of refusing the link.
  */
@@ -62,5 +64,24 @@ class ListCursorTest {
         String sort = plain.contains("\n") ? plain.substring(0, plain.indexOf('\n')) : plain;
 
         assertThat(SessionCursor.decode(cursor, SessionSort.valueOf(sort))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("GRX-04: a cursor of an OAuth console list reads back as the creation time and the id it was made of; no place makes no cursor, and any other text starts at the first page")
+    void grx04_createdCursor() {
+        CreatedKey key = new CreatedKey(AT, "oc_1");
+        String cursor = CreatedCursor.encode(key);
+
+        assertThat(cursor).startsWith("c1.").doesNotContain("oc_1");
+        assertThat(CreatedCursor.decode(cursor)).contains(key);
+        assertThat(CreatedCursor.encode(null)).isNull();
+        for (String other : new String[] {null, "", "oc_1", "c1.", "c1.!!!", cursorOf("no time\noc_1"),
+            cursorOf(AT.toString()), cursorOf(AT + "\n"), "c2." + cursor.substring(3)}) {
+            assertThat(CreatedCursor.decode(other)).as(String.valueOf(other)).isEmpty();
+        }
+    }
+
+    private static String cursorOf(String plain) {
+        return "c1." + Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
     }
 }

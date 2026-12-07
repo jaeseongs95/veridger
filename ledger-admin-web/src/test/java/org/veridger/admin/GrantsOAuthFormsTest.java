@@ -3,15 +3,20 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
@@ -26,7 +31,7 @@ import org.veridger.application.admin.SessionAliasService;
 import org.veridger.testing.TestOwners;
 
 /**
- * GRX-14, GRX-15: the forms of the session grants page against the server. Each change goes back to
+ * GRX-14 .. GRX-16: the forms of the session grants page and of the OAuth console against the server. Each change goes back to
  * the page of the list it was sent from (its narrowing, order, page and selected session), and only to that page of that list;
  * a refusal shows the same page again with the form open; the dangerous changes need the name typed again, also when the
  * browser's check is passed by.
@@ -35,6 +40,7 @@ import org.veridger.testing.TestOwners;
 class GrantsOAuthFormsTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
+    private static final Pattern CLIENT_ID = Pattern.compile("data-client-id=\"(oc_[^\"]+)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -160,5 +166,69 @@ class GrantsOAuthFormsTest {
         owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "", "project", project.project(),
                 "scopes", "issue", "returnTo", selected), csrf)).andExpect(status().isBadRequest());
         assertThat(grants.live(author)).as("a deleted session is granted again only with a name").isEmpty();
+    }
+
+    @Test
+    @DisplayName("GRX-16: the OAuth console names the refused lines of the redirect URIs and keeps the registration open; it shows the credentials once and never caches the page; the client list shows the active clients by default and every one with all, a page at a time; a revocation of a client needs its name, and every form goes back to the page of the console it came from")
+    void grx16_oauthConsoleForms() throws Exception {
+        String name = "Forms client " + SEQUENCE.incrementAndGet();
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/oauth");
+
+        String refused = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
+                        "https://ok.example/cb\nftp://bad.example/cb\nhttp://remote.example/cb\n\nhttp://127.0.0.1:9/cb",
+                        "authMethod", "none", "returnTo", "/oauth?clients=all&limit=25"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("Line 2, 3: use an https:// address", "id=\"modal-register-client\"",
+                "data-open-on-load=\"true\"", "ftp://bad.example/cb", "aria-invalid=\"true\"",
+                "name=\"returnTo\" value=\"/oauth?clients=all&amp;limit=25\"");
+        String korean = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
+                        "ftp://bad.example/cb", "authMethod", "none"), csrf).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("1번째 줄:");
+
+        FlashMap created = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
+                        "https://forms.example.test/cb", "authMethod", "client_secret_basic", "returnTo",
+                        "/oauth?clients=all&limit=25"), csrf))
+                .andExpect(redirectedUrl("/oauth?clients=all&limit=25")).andReturn().getFlashMap();
+        String once = mvc.perform(owner.get("/oauth").flashAttrs(created)).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(once).contains("data-secret-once", "id=\"created-oauth-client-secret\"", "ocs_");
+        String again = owner.perform(owner.get("/oauth")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(again).contains(name).doesNotContain("data-secret-once", "ocs_");
+        String clientId = clientIdOf(again, name);
+
+        owner.perform(owner.form("/oauth/clients", Form.of("clientName", name + " second", "redirectUrisText",
+                "https://forms.example.test/cb", "authMethod", "none"), csrf)).andExpect(status().is3xxRedirection());
+        String first = owner.perform(owner.get("/oauth").param("limit", "1")).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+        Matcher next = Pattern.compile("href=\"(/oauth\\?[^\"]*cursor=c1\\.[^\"]*)\" rel=\"next\"").matcher(first);
+        assertThat(next.find()).as("a next page of the clients").isTrue();
+        String second = owner.perform(owner.get(next.group(1).replace("&amp;", "&"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(CLIENT_ID.matcher(second).results().map(found -> found.group(1)).toList()).hasSize(1)
+                .doesNotContainAnyElementsOf(CLIENT_ID.matcher(first).results().map(found -> found.group(1)).toList());
+
+        owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", clientId, "confirmName", "Forms client",
+                "returnTo", "/oauth?clients=all"), csrf)).andExpect(status().isBadRequest());
+        owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", clientId, "confirmName", name, "returnTo",
+                        "/oauth?clients=all&cursor=c1.x"), csrf))
+                .andExpect(redirectedUrl("/oauth?clients=all&limit=50&cursor=c1.x"));
+        assertThat(owner.perform(owner.get("/oauth")).andReturn().getResponse().getContentAsString())
+                .as("the active clients").doesNotContain("data-client-id=\"" + clientId + "\"")
+                .doesNotContain("<code>" + clientId + "</code>");
+        assertThat(owner.perform(owner.get("/oauth").param("clients", "all")).andReturn().getResponse()
+                .getContentAsString()).as("every client").contains("<code>" + clientId + "</code>");
+        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", "no-such-family", "returnTo",
+                "/oauth?connections=all"), csrf)).andExpect(status().isNotFound());
+    }
+
+    private static String clientIdOf(String page, String name) {
+        Matcher matcher = Pattern.compile("data-client-id=\"(oc_[^\"]+)\",?[^>]*data-client-name=\"" + Pattern.quote(name)
+                + "\"").matcher(page);
+        assertThat(matcher.find()).as("the row of %s", name).isTrue();
+        return matcher.group(1);
     }
 }

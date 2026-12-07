@@ -553,6 +553,32 @@ function initializeAdminPage() {
       if (submit) { submit.textContent = target === "project" ? submit.dataset.labelProject : submit.dataset.labelSession; }
     }
 
+    // OAuth: confirm the revocation of a client (its name typed again) or of one connection
+    if (modalId === "modal-revoke-client") {
+      const name = trigger.dataset.clientName || "";
+      setField("revoke-client-id", trigger.dataset.clientId || "");
+      setText("revoke-client-id-label", trigger.dataset.clientId || "");
+      setText("revoke-client-expected-name", name);
+      const title = document.getElementById("revoke-client-title");
+      if (title && title.dataset.titlePattern) { title.textContent = title.dataset.titlePattern.replace("{0}", name); }
+      const impact = document.getElementById("revoke-client-impact");
+      if (impact && impact.dataset.pattern) { impact.textContent = impact.dataset.pattern.replace("{0}", trigger.dataset.liveConnections || "0"); }
+      const confirmInput = document.getElementById("revoke-client-confirm");
+      if (confirmInput) {
+        confirmInput.value = "";
+        confirmInput.dataset.expected = name;
+        confirmInput.removeAttribute("aria-invalid");
+        syncConfirmName(confirmInput.form);
+      }
+    }
+
+    if (modalId === "modal-revoke-family") {
+      setField("revoke-family-id", trigger.dataset.familyId || "");
+      setText("revoke-family-id-label", trigger.dataset.familyId || "");
+      setText("revoke-family-session", trigger.dataset.sessionLabel || "");
+      setText("revoke-family-client", trigger.dataset.clientName || "");
+    }
+
     // Codes: Add / Edit modal
     if (modalId === "modal-code-editor") {
       const action = trigger.dataset.codeAction || "add";
@@ -1124,6 +1150,23 @@ function initializeAdminPage() {
       formatCount(group.querySelector("[data-oauth-chosen]"), chosen, boxes.length);
     }, { signal: pageListeners.signal });
   }
+  // OAuth: the credentials of a new client are shown once; the panel takes the focus, and a secret must be confirmed as
+  // stored before the panel can be closed.
+  const secretPanel = document.querySelector("[data-secret-once]");
+  if (secretPanel) {
+    const saved = secretPanel.querySelector("[data-secret-saved]");
+    const close = secretPanel.querySelector("[data-secret-close]");
+    if (saved) {
+      saved.addEventListener("change", () => { close.disabled = !saved.checked; }, { signal: pageListeners.signal });
+    }
+    close.addEventListener("click", () => {
+      if (close.disabled) { return; }
+      secretPanel.remove();
+      document.getElementById("oauth-clients-heading")?.focus();
+    }, { signal: pageListeners.signal });
+    if (!document.querySelector("dialog[open]")) { secretPanel.querySelector("h2")?.focus({ preventScroll: true }); }
+  }
+
   const oauthCompleteLink = document.getElementById("oauth-complete-link");
   if (oauthCompleteLink && oauthCompleteLink.href) {
     window.location.replace(oauthCompleteLink.href);

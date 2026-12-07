@@ -72,7 +72,7 @@ curl -fsS https://mcp.example.com/.well-known/oauth-authorization-server
    `ledger.admin.oauth.mcp-resource-url`은 `ledger.mcp.oauth.public-url`과 같은 주소입니다. 다른 리소스에 대한 연결 요청은 거부합니다.
 2. 관리 웹을 다시 시작합니다(Linux `systemctl restart veridger-admin`, Windows `Restart-Service veridger-admin`).
 
-**확인:** 로그인하면 메뉴에 **OAuth 클라이언트**(`/oauth`)가 있고, 그 화면에 보호 MCP 리소스 `https://mcp.example.com/mcp`가 보입니다.
+**확인:** 로그인한 뒤 **OAuth 클라이언트**(`/oauth`)에서 관리 웹 OAuth 화면이 켜짐으로 나오고, 보호 MCP 리소스 `https://mcp.example.com/mcp`가 보입니다.
 
 ## 3. 프록시에서 OAuth 경로 통과시키기
 
@@ -100,7 +100,7 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
 
 ### 직접 등록하기
 
-1. 관리 웹의 **OAuth 클라이언트**(`/oauth`)를 열고 클라이언트 이름과 리다이렉트 URI(한 줄에 하나, 최대 10개)를 입력한 뒤 토큰 엔드포인트 인증
+1. 관리 웹의 **OAuth 클라이언트**(`/oauth`)를 열고 **+ 클라이언트 등록**을 누른 뒤 클라이언트 이름과 리다이렉트 URI(한 줄에 하나, 최대 10개)를 입력한 뒤 토큰 엔드포인트 인증
    방식을 고르고 **클라이언트 등록**을 누릅니다. 또는 서버에서 다음 명령을 실행합니다.
 
    ```sh
@@ -142,7 +142,7 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
    하나도 없어도 이 연결은 읽기 도구로 모든 프로젝트를 읽을 수 있습니다.
 5. **연결 승인** 또는 **거부**를 누릅니다. 브라우저는 클라이언트로 돌아갑니다.
 
-**확인:** 클라이언트가 `ledger_whoami`를 호출하면, 응답에 고른 세션 작성자와 그 권한이 나옵니다. 이 연결은 `/oauth`의 **토큰 계열**과
+**확인:** 클라이언트가 `ledger_whoami`를 호출하면, 응답에 고른 세션 작성자와 그 권한이 나옵니다. 이 연결은 `/oauth`의 **연결(토큰 계열)**과
 `ledger-cli oauth-grant-list`에 나옵니다.
 
 ## 6. 연결이 할 수 있는 일 바꾸기
@@ -156,9 +156,9 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 
 ## 7. 연결 끝내기
 
-- 연결 하나를 해지하려면 **토큰 계열**의 해당 행에서 **해지**를 누르거나, `ledger-cli oauth-grant-list`와
+- 연결 하나를 해지하려면 **연결(토큰 계열)**의 해당 행에서 **해지…**를 누르고 확인하거나, `ledger-cli oauth-grant-list`와
   `ledger-cli oauth-grant-revoke <family-id>`를 실행합니다.
-- 클라이언트와 그 모든 연결을 해지하려면 **등록된 클라이언트**의 해당 행에서 **해지**를 누르거나 `ledger-cli oauth-client-revoke <client-id>`를
+- 클라이언트와 그 모든 연결을 해지하려면 **등록된 클라이언트**의 해당 행에서 **해지…**를 누르고 이름을 입력하거나 `ledger-cli oauth-client-revoke <client-id>`를
   실행합니다.
 
 호출에는 둘 다 즉시 적용됩니다. 그 연결의 다음 읽기·쓰기 호출은 `401`로 응답합니다. 연결이 열어 둔 이벤트 스트림은 서버가 다음에 그

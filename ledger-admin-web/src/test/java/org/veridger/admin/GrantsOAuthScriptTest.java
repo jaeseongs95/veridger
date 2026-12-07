@@ -24,8 +24,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.servlet.FlashMap;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -37,7 +39,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * GRX-10 .. GRX-12: the session grants page as a browser lays it out and runs their scripts, at a
+ * GRX-10 .. GRX-13: the session grants page and the OAuth console as a browser lays them out and runs their scripts, at a
  * desktop width (1280 by 800) and at a phone width (390 by 844). The page is rendered by the application (MockMvc, an owner
  * session), saved with the scripts and styles of the application, and shown in a frame of that size inside a page that a
  * headless Chrome or Edge opens from the disk ({@link HeadlessBrowser}); a headless window is never narrower than 500 pixels,
@@ -101,7 +103,7 @@ class GrantsOAuthScriptTest {
               + (typeof element.className === "string" && element.className.trim()
                 ? "." + element.className.trim().split(/\\s+/).join(".") : "");
             window.awm.layout = () => {
-              const rows = [...document.querySelectorAll("tr[data-session-id]")];
+              const rows = [...document.querySelectorAll("tr[data-session-id], .oauth-table tbody tr")];
               // the elements that reach past the right edge of the page, not counting what a region scrolls on its own
               const scrolled = (element) => {
                 for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
@@ -358,6 +360,65 @@ class GrantsOAuthScriptTest {
         assertThat(back.get("listShownAfterBack").asBoolean()).isTrue();
         assertThat(back.get("detailShownAfterBack").asBoolean()).isFalse();
         assertThat(back.get("hostAfterBack").asString()).isEqualTo(fixture.host());
+    }
+
+    @Test
+    @DisplayName("GRX-13: the OAuth console at 1280 and at 390: no horizontal scroll; the credentials of a new confidential client take the focus and close only once the secret is stored, then the focus is on the client list; the revocation of a client asks again with the focus on Cancel and stays off until the name of the client is typed")
+    void grx13_oauthConsoleSecretAndRevocation() throws Exception {
+        String name = "Script client " + SEQUENCE.incrementAndGet();
+        Browser owner = Browser.signedIn(mvc);
+        FlashMap flash = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
+                        "https://script.example.test/cb", "authMethod", "client_secret_post"), owner.csrfOf("/oauth")))
+                .andExpect(status().is3xxRedirection()).andReturn().getFlashMap();
+        String page = mvc.perform(owner.get("/oauth").flashAttrs(flash)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+
+        for (int width : new int[] {1280, 390}) {
+            JsonNode result = run(page, width, width == 390 ? 844 : 800, Map.of(), """
+                    const awm = window.awm;
+                    const r = { layout: awm.layout(), focusAtLoad: awm.focused() };
+                    const close = awm.q("[data-secret-close]");
+                    r.closeOffAtFirst = close.disabled;
+                    close.click();
+                    r.stillShown = Boolean(awm.q("[data-secret-once]"));
+                    awm.q("[data-secret-saved]").click();
+                    r.closeOnWhenSaved = !close.disabled;
+                    close.click();
+                    r.panelGone = !awm.q("[data-secret-once]");
+                    r.focusAfterClose = awm.focused();
+                    const trigger = [...document.querySelectorAll("[data-modal-open='modal-revoke-client']")]
+                      .find((button) => button.dataset.clientName === awm.name);
+                    trigger.click();
+                    const submit = awm.q("#modal-revoke-client [data-confirm-submit]");
+                    r.revokeOpen = awm.q("#modal-revoke-client").open;
+                    r.revokeCancelFocused = document.activeElement.hasAttribute("data-initial-focus");
+                    r.revokeTitle = awm.q("#revoke-client-title").textContent;
+                    r.revokeOff = submit.disabled;
+                    awm.type(awm.q("#revoke-client-confirm"), awm.name.toUpperCase());
+                    r.revokeOffForOtherCase = submit.disabled;
+                    awm.type(awm.q("#revoke-client-confirm"), awm.name);
+                    r.revokeOn = !submit.disabled;
+                    r.registerShown = awm.shown(awm.q("[data-modal-open='modal-register-client']"));
+                    awm.done(r);
+                    """.replace("awm.name", JSON.writeValueAsString(name)));
+
+            assertThat(result.get("layout").get("width").asInt()).isEqualTo(width);
+            assertThat(result.get("layout").get("overflow").asInt()).as("width %d: %s", width,
+                    result.get("layout").get("wide")).isLessThanOrEqualTo(0);
+            assertThat(result.get("focusAtLoad").asString()).isEqualTo("oauth-created-heading");
+            assertThat(result.get("closeOffAtFirst").asBoolean()).isTrue();
+            assertThat(result.get("stillShown").asBoolean()).isTrue();
+            assertThat(result.get("closeOnWhenSaved").asBoolean()).isTrue();
+            assertThat(result.get("panelGone").asBoolean()).isTrue();
+            assertThat(result.get("focusAfterClose").asString()).isEqualTo("oauth-clients-heading");
+            assertThat(result.get("revokeOpen").asBoolean()).isTrue();
+            assertThat(result.get("revokeCancelFocused").asBoolean()).isTrue();
+            assertThat(result.get("revokeTitle").asString()).contains(name);
+            assertThat(result.get("revokeOff").asBoolean()).isTrue();
+            assertThat(result.get("revokeOffForOtherCase").asBoolean()).isTrue();
+            assertThat(result.get("revokeOn").asBoolean()).isTrue();
+            assertThat(result.get("registerShown").asBoolean()).isTrue();
+        }
     }
 
     /** Sessions of a new host: {@code count - 1} without a name and one named one with two projects, the last in the list. */

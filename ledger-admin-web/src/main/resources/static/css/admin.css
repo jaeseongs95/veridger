@@ -4192,7 +4192,8 @@ main.narrow.oauth-consent-page {
 
 /* The hidden labels of the cells (sr-only, absolutely positioned) stay inside the region that scrolls the table
    instead of widening the page. */
-.grants-page .table-wrap {
+.grants-page .table-wrap,
+.oauth-page .table-wrap {
   position: relative;
 }
 
@@ -4456,3 +4457,87 @@ main.narrow.oauth-consent-page {
   }
 }
 
+/* OAuth console (/oauth): status first, the lists, then the dialogs */
+.oauth-status h2 {
+  font-size: 1.05rem;
+}
+
+.oauth-status-facts code {
+  margin-left: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.oauth-howto pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.oauth-enable-steps h3 {
+  font-size: 0.95rem;
+}
+
+.oauth-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.oauth-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.oauth-list h2 {
+  font-size: 1.05rem;
+}
+
+.secret-once {
+  margin-bottom: var(--space-4);
+}
+
+.secret-once h2 {
+  font-size: 1.05rem;
+}
+
+.secret-once-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.oauth-auth-methods {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.radio-option {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-top: var(--space-2);
+}
+
+.radio-option-text {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 1023px) {
+  .oauth-table .col-redirects,
+  .oauth-table .oauth-redirects {
+    display: none;
+  }
+}
+
+.secret-once code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
