@@ -36,6 +36,7 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -178,8 +179,8 @@ class MilestoneMigrationIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0177-01: two projects with one version id each stop the upgrade before V32 with SCHEMA_DATA_CONFLICT naming the check; nothing is changed and no attempt is recorded")
-    void aVersionIdInTwoProjectsStopsTheUpgrade() {
+    @DisplayName("I0177-01: two projects with one version id each are both carried: the version V32 keeps keeps the id, the other gets a deterministic id of its own, and every link arrives in its project")
+    void aVersionIdInTwoProjectsIsCarriedForBoth() {
         upTo(31).migrate();
         project("p1");
         project("p2");
@@ -187,22 +188,118 @@ class MilestoneMigrationIntegrityTest {
         version("p2", "shared-id", "2.0", "second project");
         link("p1", "shared-id", "issue", "P1-I-0001");
         link("p2", "shared-id", "issue", "P2-I-0001");
+        link("p2", "shared-id", "task", "P2-T-0001");
+        String p2Id = ProjectVersionIdRepair.candidateId("p2", "shared-id", "2.0", 0);
+
+        assertThat(upTo(33).migrate()).containsExactly(32, 33);
+
+        assertThat(rows("SELECT project_id, id, name, description FROM milestone ORDER BY project_id, name")).containsExactly(
+                "p1|shared-id|1.0|first project", "p2|" + p2Id + "|2.0|second project");
+        assertThat(rows("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item "
+                + "ORDER BY project_id, item_kind, item_id")).containsExactly("p1|shared-id|issue|P1-I-0001",
+                "p2|" + p2Id + "|issue|P2-I-0001", "p2|" + p2Id + "|task|P2-T-0001");
+        assertThat(p2Id).matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    }
+
+    @Test
+    @DisplayName("I0177-05: one version id with two names in one project, and in a second project with two names again: every (project, name) becomes a milestone, the issue, spec and task links of the id reach every name of it in its project, a criterion link moves to the version of its milestone")
+    void aVersionIdWithSeveralNamesIsCarriedForEveryName() {
+        upTo(31).migrate();
+        project("p1");
+        project("p2");
+        version("p1", "v-1", "1.0", null);
+        version("p1", "v-1", "1.1", "second name");
+        version("p2", "v-1", "2.0", null);
+        version("p2", "v-1", "2.1", null);
+        link("p1", "v-1", "issue", "P1-I-0001");
+        link("p2", "v-1", "spec", "P2-S-0001");
+        criterion("p1", "P1-C-1", "1.1", "G-1");
+        link("p1", "v-1", "criterion", "P1-C-1");
+        criterion("p2", "P2-C-1", "2.1", "G-1");
+        link("p2", "v-1", "criterion", "P2-C-1");
+        String p1Second = ProjectVersionIdRepair.candidateId("p1", "v-1", "1.1", 0);
+        String p2First = ProjectVersionIdRepair.candidateId("p2", "v-1", "2.0", 0);
+        String p2Second = ProjectVersionIdRepair.candidateId("p2", "v-1", "2.1", 0);
+
+        assertThat(upTo(33).migrate()).containsExactly(32, 33);
+
+        assertThat(rows("SELECT project_id, name, id, description FROM milestone ORDER BY project_id, name")).containsExactly(
+                "p1|1.0|v-1|null", "p1|1.1|" + p1Second + "|second name", "p2|2.0|" + p2First + "|null",
+                "p2|2.1|" + p2Second + "|null");
+        assertThat(rows("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item "
+                + "ORDER BY project_id, milestone_id, item_kind, item_id")).containsExactlyInAnyOrder(
+                "p1|v-1|issue|P1-I-0001", "p1|" + p1Second + "|issue|P1-I-0001", "p2|" + p2First + "|spec|P2-S-0001",
+                "p2|" + p2Second + "|spec|P2-S-0001");
+        assertThat(rows("SELECT id, milestone_id FROM milestone_criterion ORDER BY id"))
+                .containsExactly("P1-C-1|" + p1Second, "P2-C-1|" + p2Second);
+    }
+
+    @Test
+    @DisplayName("I0177-06: a version name whose lowest id is held by another project is carried under its other id; a new id that a version already has is not given again (the next attempt is)")
+    void aNameWhoseLowestIdIsSharedAndATakenCandidateAreCarried() {
+        upTo(31).migrate();
+        project("p1");
+        project("p2");
+        project("p3");
+        version("p1", "a", "1.0", null);
+        version("p2", "a", "2.0", null);
+        version("p2", "b", "2.0", null);
+        link("p2", "a", "issue", "P2-I-0001");
+        link("p2", "b", "issue", "P2-I-0002");
+        String taken = ProjectVersionIdRepair.candidateId("p2", "a", "2.0", 0);
+        version("p3", taken, "3.0", null);
+        String p2Id = ProjectVersionIdRepair.candidateId("p2", "a", "2.0", 1);
+
+        assertThat(upTo(33).migrate()).containsExactly(32, 33);
+
+        assertThat(rows("SELECT project_id, name FROM milestone ORDER BY project_id, name"))
+                .containsExactly("p1|1.0", "p2|2.0", "p3|3.0");
+        assertThat(rows("SELECT id FROM milestone WHERE project_id = 'p3'")).containsExactly(taken);
+        assertThat(rows("SELECT item_id FROM milestone_item WHERE project_id = 'p2' ORDER BY item_id"))
+                .containsExactly("P2-I-0001", "P2-I-0002");
+        assertThat(rows("SELECT DISTINCT milestone_id FROM milestone_item WHERE project_id = 'p2'"))
+                .containsExactly(p2Id.compareTo("b") < 0 ? p2Id : "b");
+    }
+
+    @Test
+    @DisplayName("I0177-07: the new ids are undone with the attempt when another check refuses V32: SCHEMA_DATA_CONFLICT names only that check and the legacy rows are as they were")
+    void theNewIdsAreUndoneWhenAnotherCheckRefusesV32() {
+        upTo(31).migrate();
+        project("p1");
+        project("p2");
+        version("p1", "shared-id", "1.0", null);
+        version("p2", "shared-id", "2.0", null);
+        link("p2", "shared-id", "issue", "P2-I-0001");
+        link("p2", "v-missing", "issue", "P2-I-0002");
         List<String> before = legacyState();
 
         InfrastructureException refused = refused(upTo(33));
 
-        assertThat(refused.args()).containsExactly("32", V32_FILE, "project_version.id_in_two_projects=2", "2");
+        assertThat(refused.args()).containsExactly("32", V32_FILE, "project_version_item.not_carried=1", "1");
         assertThat(appliedVersions()).hasSize(31);
-        assertThat(count("SELECT COUNT(*) FROM schema_history WHERE version = 32")).isZero();
-        assertThat(tableExists("milestone")).isFalse();
+        assertThat(legacyState()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("I0177-08: a criterion link to a shared version id whose names are none of the criterion's milestone stays for the checks: the run stops with project_version_item.not_carried and nothing is changed")
+    void aCriterionLinkOfNoNameOfItsIdStaysForTheChecks() {
+        upTo(31).migrate();
+        project("p1");
+        project("p2");
+        version("p1", "shared-id", "1.0", null);
+        version("p2", "shared-id", "2.0", null);
+        criterion("p2", "P2-C-1", "3.0", "G-1");
+        link("p2", "shared-id", "criterion", "P2-C-1");
+        List<String> before = legacyState();
+
+        InfrastructureException refused = refused(upTo(33));
+
+        assertThat(refused.args()).containsExactly("32", V32_FILE, "project_version_item.not_carried=1", "1");
         assertThat(legacyState()).isEqualTo(before);
     }
 
     static Stream<Arguments> rowsV32WouldNotCarry() {
         return Stream.of(
-                Arguments.of("one version id with two names in one project", List.of(
-                        "INSERT INTO project_version (project_id, id, name) VALUES ('p1', 'v-1', '1.0'), ('p1', 'v-1', '1.1')"),
-                        "project_version.id_with_two_names=2"),
                 Arguments.of("a version without id", List.of(
                         "INSERT INTO project_version (project_id, id, name) VALUES ('p1', NULL, 'unnamed id')"),
                         "project_version.incomplete=1"),

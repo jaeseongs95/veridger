@@ -27,6 +27,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
+import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -55,17 +56,19 @@ class SchemaFileApplierTest {
         DataSource dataSource = mock(DataSource.class);
         SchemaHistoryRepository history = mock(SchemaHistoryRepository.class);
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
+        ProjectVersionIdRepair repair = mock(ProjectVersionIdRepair.class);
         when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2), new Conflict("b.check", 3)));
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0, "TEXT"));
+                () -> new SchemaFileApplier(dataSource, history, checks, repair).apply(file, 1, T0, "TEXT"));
 
         assertThat(refused).as("the attempt is refused").isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("7", FILE, "a.check=2, b.check=3", "5");
-        InOrder order = inOrder(history, checks);
+        InOrder order = inOrder(history, checks, repair);
         order.verify(history).append(new Row(7, 1, FILE, file.digest(), T0, Outcome.FAILED));
         order.verify(checks).lockTablesOf(FILE);
+        order.verify(repair).repairBefore(FILE);
         order.verify(checks).conflictsBefore(FILE);
         verifyNoInteractions(dataSource);
         verify(history, never()).succeed(anyInt(), anyInt());
@@ -78,16 +81,18 @@ class SchemaFileApplierTest {
         DataSource dataSource = mock(DataSource.class);
         SchemaHistoryRepository history = mock(SchemaHistoryRepository.class);
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
+        ProjectVersionIdRepair repair = mock(ProjectVersionIdRepair.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("check failed");
         when(checks.conflictsBefore(FILE)).thenThrow(failure);
 
         Throwable thrown = catchThrowableOfType(DataAccessResourceFailureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0, "TEXT"));
+                () -> new SchemaFileApplier(dataSource, history, checks, repair).apply(file, 1, T0, "TEXT"));
 
         assertThat(thrown).isSameAs(failure);
-        InOrder order = inOrder(history, checks);
+        InOrder order = inOrder(history, checks, repair);
         order.verify(history).append(new Row(7, 1, FILE, file.digest(), T0, Outcome.FAILED));
         order.verify(checks).lockTablesOf(FILE);
+        order.verify(repair).repairBefore(FILE);
         order.verify(checks).conflictsBefore(FILE);
         verifyNoInteractions(dataSource);
         verify(history, never()).succeed(anyInt(), anyInt());

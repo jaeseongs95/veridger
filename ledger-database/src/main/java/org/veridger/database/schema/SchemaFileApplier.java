@@ -8,6 +8,7 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
+import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -33,7 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Before its checks the attempt locks the tables they read against writes of other transactions
  * ({@link MigrationDataCheckRepository#lockTablesOf}); the lock lasts until the attempt ends. So what the checks read is what the
  * file reads: a row that another transaction writes waits for the attempt, and one written before the lock is committed before the
- * checks run and is counted by them.
+ * checks run and is counted by them. Between the lock and the checks come the repairs of the data that the file would otherwise
+ * not carry and that can be repaired without a choice of the operator ({@link ProjectVersionIdRepair}); they are undone with the
+ * attempt when a check refuses the file.
  *
  * <p>The data checks come after the claim on purpose: concurrent migration runs are serialized by the claim, so the checks of a
  * second runner only read the tables of the file once the first runner has ended its attempt, and never while that runner is in
@@ -54,11 +57,14 @@ public class SchemaFileApplier {
     private final DataSource dataSource;
     private final SchemaHistoryRepository history;
     private final MigrationDataCheckRepository dataChecks;
+    private final ProjectVersionIdRepair versionIds;
 
-    public SchemaFileApplier(DataSource dataSource, SchemaHistoryRepository history, MigrationDataCheckRepository dataChecks) {
+    public SchemaFileApplier(DataSource dataSource, SchemaHistoryRepository history, MigrationDataCheckRepository dataChecks,
+            ProjectVersionIdRepair versionIds) {
         this.dataSource = dataSource;
         this.history = history;
         this.dataChecks = dataChecks;
+        this.versionIds = versionIds;
     }
 
     /**
@@ -79,6 +85,7 @@ public class SchemaFileApplier {
     public void apply(MigrationFile file, int attempt, Instant appliedAt, String longTextType) {
         history.append(new Row(file.version(), attempt, file.fileName(), file.digest(), appliedAt, Outcome.FAILED));
         dataChecks.lockTablesOf(file.fileName());
+        versionIds.repairBefore(file.fileName());
         requireNoDataConflict(file);
         String sql = file.text().replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, longTextType);
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
