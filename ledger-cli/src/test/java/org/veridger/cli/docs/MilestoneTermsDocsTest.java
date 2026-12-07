@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
  * release readiness of a project per milestone. A sentence that still says "for each version" or "버전별" sends a reader to a
  * screen and a field that no longer exist. The release notes, which tell the history, and the test case catalogue are not read.
  *
- * <p>I-0214: the check looks for the concept, not for a few fixed sentences. A version that a project owns, that a record is
+ * <p>The check looks for the concept, not for a few fixed sentences. A version that a project owns, that a record is
  * linked to, or that groups the work of a project is reported in any wording; a version of the schema, of a row, of a release
  * or of a runtime is not. A line that explains how the schema upgrade folds the former release versions of a 12.x database into
  * milestones, or how the release notes are named, tells that history and is not read as a description of the current model.
