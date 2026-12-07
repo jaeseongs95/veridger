@@ -26,6 +26,8 @@ public enum Scope implements Token {
     DELIVERABLE_EDIT("deliverable_update", DELIVERABLE),
     MILESTONE_CREATE("milestone_create", ISSUE),
     MILESTONE_UPDATE("milestone_update", ISSUE),
+    /** Recording a verification (S-0023); the stored name fits the 16 characters of {@code session_grant.grant_scope}. */
+    VERIFICATION_REC("verification_record", DELIVERABLE),
     VERIFY("verify");
 
     private final String token;
@@ -73,7 +75,8 @@ public enum Scope implements Token {
         }
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION -> entity.updateScope();
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
+                    VERIFICATION ->
                 throw ValidationException.invalid("entity", ValidationReason.HAS_NO_STATE, entity.token());
         };
     }

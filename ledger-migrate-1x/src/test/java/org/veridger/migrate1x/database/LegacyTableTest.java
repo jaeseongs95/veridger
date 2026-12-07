@@ -40,10 +40,12 @@ class LegacyTableTest {
      * {@code history.project_id} (V30, nullable: derived data set after {@code owner_key} by
      * {@code LegacyTargetRepository.fillHistoryProjects}), and
      * {@code milestone_criterion.milestone_id} (V32, nullable: derived milestone foreign key materialized after copy by
-     * {@code LegacyTargetRepository.fillImportedMilestones}).
+     * {@code LegacyTargetRepository.fillImportedMilestones}), and
+     * {@code project.verify_required} (V38, default 1: an imported project requires a verification record for a completion,
+     * like every project after the upgrade) and {@code project.next_ver_no} (V38, default 0: 1.x had no verification records).
      */
     private static final Map<LegacyTable, List<String>> SCHEMA_ONLY = Map.of(
-            LegacyTable.PROJECT, List.of("active"),
+            LegacyTable.PROJECT, List.of("active", "verify_required", "next_ver_no"),
             LegacyTable.HISTORY, List.of("attachment_id", "owner_key", "project_id"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
             LegacyTable.RELEASE_CONDITION, List.of("milestone_id"),

@@ -1,7 +1,7 @@
 -- Least-privilege grants for the application account, the one account of the MCP server, the admin web and the owner commands
 -- of ledger-cli (operator step: `ledger-cli migrate --app-account=<account>` applies it through the DDL account, after the
 -- schema and again after every upgrade). ${dml_account} is replaced by the account name. ANSI GRANT only. The account gets no DDL right, no UPDATE or
--- DELETE on history, attachment, attachment_file, attachment_storage and schema_history, and no DELETE except on link tables, upload_staging, and retention-pruned session and OAuth tables.
+-- DELETE on history, attachment, attachment_file, attachment_storage, the verification tables and schema_history, and no DELETE except on link tables, upload_staging, and retention-pruned session and OAuth tables.
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone TO ${dml_account};
@@ -20,6 +20,12 @@ GRANT SELECT, INSERT, DELETE ON spec_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_relation TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
+GRANT SELECT, INSERT ON verification TO ${dml_account};
+GRANT SELECT, INSERT ON verification_target TO ${dml_account};
+GRANT SELECT, INSERT ON verification_item TO ${dml_account};
+GRANT SELECT, INSERT ON verification_evidence TO ${dml_account};
+GRANT SELECT, INSERT ON verification_retraction TO ${dml_account};
+GRANT SELECT, INSERT ON verification_waiver TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_grant TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON ledger_session TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_key TO ${dml_account};

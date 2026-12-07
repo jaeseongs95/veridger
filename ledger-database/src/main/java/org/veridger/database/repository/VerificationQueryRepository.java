@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.VerificationShow;
+import org.veridger.domain.value.MaxRows;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * The list of verification records and waived completions, newest first, in keyset pages. The two kinds of rows come from two
+ * tables and are merged here: each table is read with the same order and cursor and at most {@code max + 1} rows, then the two
+ * lists are merged in that order and cut. The order is the time ({@code recorded_at} of a record, {@code waived_at} of a waiver,
+ * newest first), then a waiver before a record of the same time, then the id (newest first). Values are bind parameters; the SQL is
+ * built from fixed fragments.
+ */
+@Repository
+public class VerificationQueryRepository {
+
+    /**
+     * Optional filters, combined with AND; a null is a filter that is not given. {@code targetKind} is {@code ISSUE},
+     * {@code SPEC} or {@code TASK}. {@code from} is inclusive, {@code until} exclusive. {@code latestOnly} keeps only the records
+     * that are the latest standing record of one of their targets (the record a completion is decided on); it does not narrow
+     * the waived completions.
+     */
+    public record Filter(String project, String targetId, String targetKind, VerificationShow show, String actor, Instant from,
+            Instant until, boolean latestOnly) {
+
+        public static final Filter NONE = new Filter(null, null, null, null, null, null, null);
+
+        public Filter(String project, String targetId, String targetKind, VerificationShow show, String actor, Instant from,
+                Instant until) {
+            this(project, targetId, targetKind, show, actor, from, until, false);
+        }
+    }
+
+    /** The place after which the next page starts: the time, whether the last row was a waiver, and its key. */
+    public record Cursor(Instant at, boolean waiver, String key) {
+    }
+
+    /**
+     * One row of the list: a record ({@code waiver} false: id, verdict, retracted, the counts of its items and evidence) or a
+     * waived completion ({@code waiver} true: its history row, target, state and reason).
+     */
+    public record Row(boolean waiver, Instant at, String id, long historyId, String projectId, String verdict, boolean retracted,
+            String actor, Instant performedAt, int items, int passed, int failed, int notApplicable, int evidence,
+            String targetEntity, String targetId, String toState, String reason) {
+
+        public Cursor cursor() {
+            return new Cursor(at, waiver, waiver ? Long.toString(historyId) : id);
+        }
+    }
+
+    private static final Comparator<Row> ORDER = Comparator.comparing(Row::at, Comparator.reverseOrder())
+            .thenComparing(row -> row.waiver() ? 0 : 1)
+            .thenComparing((a, b) -> a.waiver() ? Long.compare(b.historyId(), a.historyId()) : b.id().compareTo(a.id()));
+
+    private static final String RECORDS = "SELECT v.id, v.project_id, v.verdict, v.created_by, v.performed_at, v.recorded_at, "
+            + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
+            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id) AS items, "
+            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'PASS') AS passed, "
+            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'FAIL') AS failed, "
+            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na, "
+            + "(SELECT COUNT(*) FROM verification_evidence e WHERE e.verification_id = v.id) AS evidence "
+            + "FROM verification v";
+
+    private static final String WAIVERS = "SELECT w.history_id, w.project_id, w.target_entity, w.target_id, w.to_state, "
+            + "w.reason, w.waived_by, w.waived_at FROM verification_waiver w";
+
+    private static final String RETRACTED = "EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)";
+
+    /**
+     * The record is the latest standing record of one of its targets (of those the filter names, when it names a target or a
+     * kind): no record of the same project that is not retracted and that has a higher number is about the same target (a
+     * correlated subquery, no window function). The marker is replaced by the narrowing of the target, or by nothing.
+     */
+    private static final String LATEST_OF_A_TARGET = "EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id"
+            + "%s AND NOT EXISTS (SELECT 1 FROM verification_target t2 JOIN verification v2 ON v2.id = t2.verification_id "
+            + "WHERE v2.project_id = v.project_id AND v2.ver_no > v.ver_no AND (t2.issue_id = t.issue_id "
+            + "OR t2.spec_id = t.spec_id OR t2.task_id = t.task_id) AND NOT EXISTS (SELECT 1 FROM verification_retraction r2 "
+            + "WHERE r2.verification_id = v2.id)))";
+
+    private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
+
+    public VerificationQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
+        this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
+    }
+
+    /** A page of the rows that match, newest first, after {@code after} (none: the first page). */
+    public KeysetPage<Row> page(Filter filter, MaxRows maxRows, Cursor after) {
+        List<Row> merged = new ArrayList<>();
+        if (filter.show() != VerificationShow.WAIVED) {
+            merged.addAll(records(filter, maxRows, after));
+        }
+        if (filter.show() == null || filter.show() == VerificationShow.WAIVED) {
+            merged.addAll(waivers(filter, maxRows, after));
+        }
+        merged.sort(ORDER);
+        return KeysetPage.of(merged.size() > maxRows.value() + 1 ? merged.subList(0, maxRows.value() + 1) : merged,
+                maxRows.value());
+    }
+
+    /** How many rows of each kind match the filter without its {@code show}: passing, failing, retracted, waived. */
+    public Counts counts(Filter filter) {
+        Filter all = new Filter(filter.project(), filter.targetId(), filter.targetKind(), null, filter.actor(), filter.from(),
+                filter.until(), filter.latestOnly());
+        return new Counts(countRecords(all, VerificationShow.PASS), countRecords(all, VerificationShow.FAIL), countRecords(all, VerificationShow.RETRACTED),
+                countWaivers(all));
+    }
+
+    /** The counts of a list by kind. */
+    public record Counts(long passed, long failed, long retracted, long waived) {
+    }
+
+    private List<Row> records(Filter filter, MaxRows maxRows, Cursor after) {
+        List<String> conditions = recordConditions(filter, filter.show());
+        if (after != null) {
+            conditions.add(after.waiver() ? "v.recorded_at <= :at" : "(v.recorded_at < :at OR (v.recorded_at = :at AND v.id < :key))");
+        }
+        String sql = RECORDS + where(conditions) + " ORDER BY v.recorded_at DESC, v.id DESC";
+        JdbcClient.StatementSpec spec = bindRecords(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
+                .param("row_count", maxRows.value() + 1), filter, filter.show());
+        if (after != null) {
+            spec = spec.param("at", UtcTime.toDb(after.at()));
+            if (!after.waiver()) {
+                spec = spec.param("key", after.key());
+            }
+        }
+        return spec.query((rs, n) -> record(rs)).list();
+    }
+
+    private List<Row> waivers(Filter filter, MaxRows maxRows, Cursor after) {
+        List<String> conditions = waiverConditions(filter);
+        Long key = null;
+        if (after != null) {
+            if (after.waiver()) {
+                key = Long.parseLong(after.key());
+                conditions.add("(w.waived_at < :at OR (w.waived_at = :at AND w.history_id < :key))");
+            } else {
+                conditions.add("w.waived_at < :at");
+            }
+        }
+        String sql = WAIVERS + where(conditions) + " ORDER BY w.waived_at DESC, w.history_id DESC";
+        JdbcClient.StatementSpec spec = bindWaivers(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
+                .param("row_count", maxRows.value() + 1), filter);
+        if (after != null) {
+            spec = spec.param("at", UtcTime.toDb(after.at()));
+            if (key != null) {
+                spec = spec.param("key", key);
+            }
+        }
+        return spec.query((rs, n) -> waiver(rs)).list();
+    }
+
+    private long countRecords(Filter filter, VerificationShow show) {
+        return bindRecords(jdbc.sql("SELECT COUNT(*) FROM verification v" + where(recordConditions(filter, show))), filter,
+                show).query(Long.class).single();
+    }
+
+    private long countWaivers(Filter filter) {
+        return bindWaivers(jdbc.sql("SELECT COUNT(*) FROM verification_waiver w" + where(waiverConditions(filter))), filter)
+                .query(Long.class).single();
+    }
+
+    private static List<String> recordConditions(Filter filter, VerificationShow show) {
+        List<String> conditions = new ArrayList<>();
+        if (filter.project() != null) {
+            conditions.add("v.project_id = :project");
+        }
+        if (filter.targetId() != null) {
+            conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND (t.issue_id = :target "
+                    + "OR t.spec_id = :target OR t.task_id = :target))");
+        }
+        if (filter.targetKind() != null) {
+            conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
+                    + VerificationRepository.column(filter.targetKind()) + " IS NOT NULL)");
+        }
+        if (filter.actor() != null) {
+            conditions.add("v.created_by = :actor");
+        }
+        if (filter.from() != null) {
+            conditions.add("v.recorded_at >= :dateFrom");
+        }
+        if (filter.until() != null) {
+            conditions.add("v.recorded_at < :dateUntil");
+        }
+        if (show == VerificationShow.PASS || show == VerificationShow.FAIL) {
+            conditions.add("v.verdict = :verdict");
+            conditions.add("NOT " + RETRACTED);
+        } else if (show == VerificationShow.RETRACTED) {
+            conditions.add(RETRACTED);
+        }
+        if (filter.latestOnly()) {
+            StringBuilder narrowing = new StringBuilder();
+            if (filter.targetId() != null) {
+                narrowing.append(" AND (t.issue_id = :target OR t.spec_id = :target OR t.task_id = :target)");
+            }
+            if (filter.targetKind() != null) {
+                narrowing.append(" AND t.").append(VerificationRepository.column(filter.targetKind())).append(" IS NOT NULL");
+            }
+            conditions.add("NOT " + RETRACTED);
+            conditions.add(LATEST_OF_A_TARGET.formatted(narrowing));
+        }
+        return conditions;
+    }
+
+    private static List<String> waiverConditions(Filter filter) {
+        List<String> conditions = new ArrayList<>();
+        if (filter.project() != null) {
+            conditions.add("w.project_id = :project");
+        }
+        if (filter.targetId() != null) {
+            conditions.add("w.target_id = :target");
+        }
+        if (filter.targetKind() != null) {
+            VerificationRepository.column(filter.targetKind());
+            conditions.add("w.target_entity = :kind");
+        }
+        if (filter.actor() != null) {
+            conditions.add("w.waived_by = :actor");
+        }
+        if (filter.from() != null) {
+            conditions.add("w.waived_at >= :dateFrom");
+        }
+        if (filter.until() != null) {
+            conditions.add("w.waived_at < :dateUntil");
+        }
+        return conditions;
+    }
+
+    private static String where(List<String> conditions) {
+        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+    }
+
+    private static JdbcClient.StatementSpec bindRecords(JdbcClient.StatementSpec spec, Filter filter, VerificationShow show) {
+        JdbcClient.StatementSpec bound = bindCommon(spec, filter);
+        return show == VerificationShow.PASS || show == VerificationShow.FAIL ? bound.param("verdict", show.name()) : bound;
+    }
+
+    private static JdbcClient.StatementSpec bindWaivers(JdbcClient.StatementSpec spec, Filter filter) {
+        JdbcClient.StatementSpec bound = bindCommon(spec, filter);
+        return filter.targetKind() == null ? bound : bound.param("kind", filter.targetKind());
+    }
+
+    private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter) {
+        JdbcClient.StatementSpec bound = spec;
+        if (filter.project() != null) {
+            bound = bound.param("project", filter.project());
+        }
+        if (filter.targetId() != null) {
+            bound = bound.param("target", filter.targetId());
+        }
+        if (filter.actor() != null) {
+            bound = bound.param("actor", filter.actor());
+        }
+        if (filter.from() != null) {
+            bound = bound.param("dateFrom", UtcTime.toDb(filter.from()));
+        }
+        if (filter.until() != null) {
+            bound = bound.param("dateUntil", UtcTime.toDb(filter.until()));
+        }
+        return bound;
+    }
+
+    private static Row record(ResultSet rs) throws SQLException {
+        return new Row(false, UtcTime.read(rs, "recorded_at"), rs.getString("id"), 0, rs.getString("project_id"),
+                rs.getString("verdict"), rs.getLong("retracted") > 0, rs.getString("created_by"),
+                UtcTime.read(rs, "performed_at"), rs.getInt("items"), rs.getInt("passed"), rs.getInt("failed"),
+                rs.getInt("na"), rs.getInt("evidence"), null, null, null, null);
+    }
+
+    private static Row waiver(ResultSet rs) throws SQLException {
+        return new Row(true, UtcTime.read(rs, "waived_at"), null, rs.getLong("history_id"), rs.getString("project_id"), null,
+                false, rs.getString("waived_by"), null, 0, 0, 0, 0, 0, rs.getString("target_entity"), rs.getString("target_id"),
+                rs.getString("to_state"), rs.getString("reason"));
+    }
+}

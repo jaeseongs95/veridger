@@ -47,7 +47,12 @@ public enum TextRule {
     PROJECT_TITLE(200, true),
     PROJECT_NAME(200, true),
     CODE_NAME(200, true),
-    CODE_DESCRIPTION(500, false);
+    CODE_DESCRIPTION(500, false),
+    METHOD_SUMMARY(10000, false),
+    ENVIRONMENT(2000, true),
+    VERIFICATION_WAIVED_REASON(2000, true),
+    CHECK_WHAT(2000, true),
+    CHECK_DETAIL(4000, false);
 
     private final int max;
     private final boolean trimmed;

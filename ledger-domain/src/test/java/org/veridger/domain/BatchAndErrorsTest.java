@@ -44,7 +44,17 @@ class BatchAndErrorsTest {
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
-                "record_case", "link", "correct", "milestone");
+                "record_case", "link", "correct", "milestone", "record_verification");
+        // S-0023: the verification record of a batch takes the arguments of ledger_record_verification, and both completion
+        // operations take the waiver reason of a completion without a passing record
+        assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",
+                "method_summary", "items", "result", "reason");
+        assertThat(BatchOpKind.RECORD_VERIFICATION.allowedKeys()).containsExactlyInAnyOrder("project_id", "targets",
+                "method_summary", "items", "result", "reason", "performed_at", "environment", "attachment_ids", "op");
+        assertThat(List.of(BatchOpKind.TRANSITION, BatchOpKind.RECORD_DELIVERABLE)).allSatisfy(kind -> {
+            assertThat(kind.allowedKeys()).contains("verification_waived_reason");
+            assertThat(kind.requiredKeys()).doesNotContain("verification_waived_reason");
+        });
         assertThat(BatchOpKind.SAVE.requiredKeys()).containsExactlyInAnyOrder("entity", "fields", "reason");
         assertThat(BatchOpKind.SAVE.allowedKeys()).containsExactlyInAnyOrder("entity", "fields", "reason", "id",
                 "expected_version", "milestone", "op");
@@ -132,7 +142,8 @@ class BatchAndErrorsTest {
         // 13.1.0: MILESTONE_NOT_READY (unforced close/archive of empty or blocked milestones) is one more: 93
         // SCHEMA_DATA_CONFLICT (a schema file whose data checks find rows it would drop or orphan is not applied) is one more: 94
         // the OAuth signing keys have their own three codes (no usable key, an unusable key directory, a disk failure): 97
-        assertThat(codes).hasSize(97);
+        // S-0023: VERIFICATION_REQUIRED (a completion without a passing verification record) is one more: 98
+        assertThat(codes).hasSize(98);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

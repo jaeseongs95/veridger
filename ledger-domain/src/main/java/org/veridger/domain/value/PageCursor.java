@@ -18,7 +18,7 @@ public record PageCursor(Kind kind, String sortKey, String id) {
 
     /** The list a cursor belongs to; a cursor of another list is rejected. */
     public enum Kind {
-        ISSUES, SPECS, TASKS, CRITERIA, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES, DELIVERABLES
+        ISSUES, SPECS, TASKS, CRITERIA, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES, DELIVERABLES, VERIFICATIONS
     }
 
     private static final String PATH = "cursor";

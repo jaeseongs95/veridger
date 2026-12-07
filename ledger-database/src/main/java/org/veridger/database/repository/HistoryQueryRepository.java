@@ -157,6 +157,9 @@ public class HistoryQueryRepository {
     private static final String TASK_DIRECT = "h.entity_id IN (SELECT t.id FROM task t WHERE t.project_id = :project)";
     private static final String CRITERION_DIRECT = "h.entity_id IN (SELECT c.id FROM milestone_criterion c "
             + "WHERE c.project_id = :project)";
+    /** A verification record never moves: the project of its row is the project it was written for. */
+    private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
+            + "WHERE v.project_id = :project)";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
             issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
@@ -192,7 +195,8 @@ public class HistoryQueryRepository {
             + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') AND " + ISSUE_CHILD + ") "
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
-            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + "))";
+            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
+            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -760,6 +764,7 @@ public class HistoryQueryRepository {
             case CRITERION_LINK ->
                 row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
             case DELIVERABLE -> resolveDeliverableTarget(row);
+            case VERIFICATION -> null;
         };
     }
 
@@ -824,6 +829,7 @@ public class HistoryQueryRepository {
             case SPEC_TASK -> SPEC_CHILD;
             case DELIVERABLE -> DELIVERABLE_IN_PROJECT;
             case CRITERION_LINK -> CRITERION_CHILD;
+            case VERIFICATION -> VERIFICATION_DIRECT;
         };
     }
 

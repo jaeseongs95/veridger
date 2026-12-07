@@ -13,16 +13,20 @@ import org.veridger.domain.value.Token;
 public enum BatchOpKind implements Token {
     SAVE("save", Set.of("entity", "fields", "reason"), Set.of("id", "expected_version", "milestone")),
     TRANSITION("transition", Set.of("entity", "id", "expected_version", "to", "reason"),
-            Set.of("evidence_uri", "evidence_sha256", "merged_into", "attachment_id")),
+            Set.of("evidence_uri", "evidence_sha256", "merged_into", "attachment_id", "verification_waived_reason")),
     RECORD_DELIVERABLE("record_deliverable",
             Set.of("target_entity", "target_id", "kind", "deliverable_ref", "summary", "reason"),
-            Set.of("location", "check_ref", "check_result", "checked_at", "mark_done", "attachment_id")),
+            Set.of("location", "check_ref", "check_result", "checked_at", "mark_done", "attachment_id",
+                    "verification_waived_reason")),
     RECORD_CASE("record_case", Set.of("issue_id", "observation", "reason"),
             Set.of("evidence", "source_quote", "observed_at", "attachment_id")),
     LINK("link", Set.of("kind", "a", "b", "reason"), Set.of("remove")),
     CORRECT("correct", Set.of("history_id", "reason"), Set.of("attachment_id")),
     MILESTONE("milestone", Set.of("project_id", "name", "reason"),
-            Set.of("create", "original_name", "description", "link_items", "unlink_items"));
+            Set.of("create", "original_name", "description", "link_items", "unlink_items")),
+    RECORD_VERIFICATION("record_verification",
+            Set.of("project_id", "targets", "method_summary", "items", "result", "reason"),
+            Set.of("performed_at", "environment", "attachment_ids"));
 
     /** The most operations one batch holds (a batch has 1 to this many). */
     public static final int MAX_OPS_PER_BATCH = 200;

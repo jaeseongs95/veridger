@@ -16,7 +16,13 @@ public enum TransitionCode implements ErrorCode {
     PROJECT_MOVE_FORBIDDEN,
     MILESTONE_NOT_ACTIVE,
     MILESTONE_NOT_READY,
-    NOTHING_CHANGES;
+    NOTHING_CHANGES,
+    /**
+     * The completion of an issue (RESOLVED) or a task (COMPLETED) in a project that requires verification records has no
+     * passing latest verification and no waiver reason. Arguments: the entity, the id, the gap ({@code NONE},
+     * {@code LATEST_FAILED}, {@code STALE_AFTER_RETURN}), and the latest verification id or {@code -}.
+     */
+    VERIFICATION_REQUIRED;
 
     @Override
     public ErrorCategory category() {
