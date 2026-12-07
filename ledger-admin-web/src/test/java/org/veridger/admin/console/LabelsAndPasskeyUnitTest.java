@@ -70,6 +70,7 @@ class LabelsAndPasskeyUnitTest {
         messages.addMessage("codes.state.ACTIVE", Locale.ENGLISH, "Active");
         messages.addMessage("deliverable.checkResult.passed", Locale.ENGLISH, "Passed");
         messages.addMessage("grants.scope.issue", Locale.ENGLISH, "Issue Scope");
+        messages.addMessage("criteria.detail.archivedSource.BACKUP", Locale.ENGLISH, "from the backup");
 
         List<CodeView> sampleCodes = List.of(
                 new CodeView("PRIORITY", "P1", "긴급", "Urgent", null, null, 1, CodeState.ACTIVE, null),
@@ -98,6 +99,10 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.taskState("UNKNOWN")).isEqualTo("UNKNOWN");
 
         assertThat(labels.criterionState(null)).isEmpty();
+        // CVL-31: the source of an archived criterion link, and a value without a label shown as it is
+        assertThat(labels.archivedLinkSource(null)).isEmpty();
+        assertThat(labels.archivedLinkSource("BACKUP")).isEqualTo("from the backup");
+        assertThat(labels.archivedLinkSource("COPY")).isEqualTo("COPY");
         assertThat(labels.criterionState("NOT_MET")).isEqualTo("Not Met");
         assertThat(labels.criterionState("UNKNOWN")).isEqualTo("UNKNOWN");
 
