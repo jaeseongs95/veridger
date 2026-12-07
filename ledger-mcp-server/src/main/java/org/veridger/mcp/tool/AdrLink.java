@@ -3,7 +3,6 @@
 package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.util.ArrayList;
 import java.util.List;
 import org.veridger.application.write.AdrSaveCommand;
 
@@ -19,16 +18,9 @@ public record AdrLink(@JsonProperty("kind") String kind, @JsonProperty("id") Str
         return new AdrSaveCommand.LinkInput(kind, id, remove);
     }
 
-    /** The links as the application takes them; no list stays no list (nothing to change), a null entry stays null. */
+    /** The links as the application takes them; no list stays no list (nothing to change). */
     public static List<AdrSaveCommand.LinkInput> inputs(List<AdrLink> links) {
-        if (links == null) {
-            return null;
-        }
-        // a null entry stays null, so that the validation names it (REQUIRED at links)
-        List<AdrSaveCommand.LinkInput> inputs = new ArrayList<>();
-        for (AdrLink link : links) {
-            inputs.add(link == null ? null : link.toInput());
-        }
-        return inputs;
+        // the schema of the tool refuses a null entry before the call reaches here
+        return links == null ? null : links.stream().map(AdrLink::toInput).toList();
     }
 }

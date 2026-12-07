@@ -92,6 +92,8 @@ class AdrInputTest {
         assertInvalid(s, new Cmd(null, null, " ", "T", null, null, null, null, null), "project_id", ValidationReason.REQUIRED);
         assertInvalid(s, new Cmd(null, 3L, s.projectId(), "T", null, null, null, null, null), "id",
                 ValidationReason.REQUIRED_TO_EDIT);
+        assertInvalid(s, new Cmd(" ", 3L, s.projectId(), "T", null, null, null, null, null), "id",
+                ValidationReason.REQUIRED_TO_EDIT);
         assertInvalid(s, new Cmd(self, null, null, null, null, "DEPRECATED", null, null, null), "expected_version",
                 ValidationReason.REQUIRED_TO_EDIT);
         assertInvalid(s, new Cmd(self, -1L, null, null, null, "DEPRECATED", null, null, null), "expected_version",
@@ -162,6 +164,10 @@ class AdrInputTest {
         AdrReadService reads = s.bean(AdrReadService.class);
         assertThat(reads.list(new ListQuery(s.projectId(), " Valid ", null, null, null)).items())
                 .extracting(AdrReadService.AdrItem::id).contains(a.id());
+        assertThat(reads.list(new ListQuery(s.projectId(), " ", "A", null, null)).items())
+                .extracting(AdrReadService.AdrItem::id).contains(a.id());
+        assertThat(catchThrowableOfType(ValidationException.class,
+                () -> reads.list(new ListQuery(null, null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
         assertThat(catchThrowableOfType(ValidationException.class,
                 () -> reads.list(new ListQuery(" ", null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
         assertThat(catchThrowableOfType(ValidationException.class, () -> reads.list(new ListQuery(s.projectId(), null,
@@ -181,5 +187,10 @@ class AdrInputTest {
         PageModel refused = shown.get().get();
         assertThat(refused.attributes()).containsEntry("statusFormFailed", true);
         assertThat((String) refused.attributes().get("statusOperationKey")).isNotBlank();
+        // a key the page sent is kept, for the decision and for the page of its refusal
+        AdrResult b = accepted(s, "B");
+        String key = Scenario.uuid();
+        screens.changeStatus(OWNER, new StatusForm("adr", b.id(), 2L, "DEPRECATED", Scenario.REASON, key), shown::set);
+        assertThat(shown.get().get().attributes()).containsEntry("statusOperationKey", key);
     }
 }
