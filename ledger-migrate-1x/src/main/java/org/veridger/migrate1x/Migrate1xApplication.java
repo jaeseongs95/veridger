@@ -2,7 +2,12 @@
 
 package org.veridger.migrate1x;
 
+import java.util.List;
+
+import org.veridger.cli.CliHelp;
+import org.veridger.cli.StreamCliOutput;
 import org.veridger.database.time.JvmZone;
+import org.veridger.migrate1x.tool.ToolCommand;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
@@ -20,7 +25,8 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
  * {@code ledger-cli}, imported class by class in {@code wiring.CommandLineKit}; nothing of it is copied. Only the packages named
  * here are scanned: the commands, the 1.x environment file, the service commands and the configurations of the database
  * ({@code wiring}). The classes of the 1.x source and of the import ({@code database}, {@code service}) are imported by those
- * configurations, under the conditions of the database.
+ * configurations, under the conditions of the database. A request for help or for the version is answered before the
+ * application starts ({@link CliHelp}).
  */
 @SpringBootApplication(exclude = DataSourceAutoConfiguration.class, scanBasePackages = {
         "org.veridger.migrate1x.command", "org.veridger.migrate1x.secret", "org.veridger.migrate1x.host",
@@ -29,6 +35,15 @@ public class Migrate1xApplication {
 
     public static void main(String[] args) {
         JvmZone.pinUtc();
+        if (CliHelp.answer(args, program(), StreamCliOutput::help)) {
+            return; // nothing has started a thread: the JVM ends with exit code 0
+        }
         System.exit(SpringApplication.exit(SpringApplication.run(Migrate1xApplication.class, args)));
+    }
+
+    /** This program for its help: its commands and the base names of {@code spring.messages.basename}. */
+    static CliHelp.Program program() {
+        return new CliHelp.Program("ledger-migrate-1x", Migrate1xApplication.class.getPackage().getImplementationVersion(),
+                List.of(ToolCommand.values()), List.of("messages/migrate-1x", "messages"));
     }
 }

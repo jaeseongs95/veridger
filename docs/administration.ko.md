@@ -15,6 +15,11 @@
 `java -jar ledger-cli.jar <command> [arguments]`. 옵션은 `--name=value` 형태로 씁니다. Spring 속성(`--ledger.jdbc.url=...`처럼 점이 있는 이름)도 같은 방식으로 전달합니다.
 이 도구는 비밀 디렉터리를 소유한 사용자(Linux에서는 서비스 사용자)로 실행하며, 모든 소유자 작업은 그 사용자 이름으로 기록됩니다.
 
+첫 단어가 `--help`(또는 `-h`, `help`)이면 모든 명령의 사용법을, `<command> --help`이면 그 명령의 줄을 출력합니다. `--version`만
+주면 jar의 버전을 출력합니다. 이들은 표준 출력에 쓰고 설정·비밀·데이터베이스를 읽지 않은 채 종료 코드 `0`으로 끝납니다. 잘못된
+명령 줄은 종료 코드 `2`로 거부되며 보고에 사용법이 들어갑니다. `ledger-migrate-1x.jar`도 `--help`, `<command> --help`,
+`--version`에 같은 방식으로 답합니다.
+
 비밀은 옵션으로 주지 않습니다. 제품의 비밀을 가리키는 옵션(`ledger.jdbc.password`, `ledger.mcp.token`,
 `ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, OpenID Connect 등록의 클라이언트 시크릿. Spring Boot가
 같은 이름으로 묶는 모든 표기 포함)과, 어떤 설정이든 실을 수 있는 옵션 `spring.application.json`은 명령을 실행하기 전에

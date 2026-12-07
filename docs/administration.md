@@ -16,6 +16,11 @@ For navigating and maintaining project records, use the [user guide](user-guide.
 `--ledger.jdbc.url=...`) is passed the same way. The tool runs as the user that owns the secret directory (on Linux the
 service user), and every owner operation is recorded with that user.
 
+`--help` (also `-h` or `help`) as the first word prints the usage of every command, and `<command> --help` prints the line of
+that command; `--version` alone prints the version of the jar. These print to standard output and end with exit code `0` without
+reading a setting, a secret or the database. A command line that is wrong is refused with exit code `2` and the usage in the
+report. `ledger-migrate-1x.jar` answers `--help`, `<command> --help` and `--version` the same way.
+
 A secret is never given as an option. An option that names a secret of the product (`ledger.jdbc.password`, `ledger.mcp.token`,
 `ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, or the client secret of an OpenID Connect
 registration, in every spelling that Spring Boot binds to the same name) and the option `spring.application.json`, which can carry
