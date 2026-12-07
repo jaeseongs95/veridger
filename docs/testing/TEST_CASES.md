@@ -4100,6 +4100,8 @@ An architecture decision record is a record kind of its own (schema V37): the se
 | ADR-44 | UNIT | a detail with a link and a milestone; a batch result that holds the result of a record write | map them to the wire records | the link and the milestone are kept; the record write is a saved item and the batch takes its author and login | 15.0.0 ADR | no |
 | ADR-45 | UNIT | a conditional row write that found the row at another version or gone | make the refusal | `VERSION_CONFLICT` with the entity, the id, the expected and the current version (`-1` when gone) | 15.0.0 ADR | no |
 | ADR-46 | UNIT | a console without an active project (choices of a double) | open the decision record list | the screen holds the project choice only: no page, no sessions, and no record is read | 15.0.0 ADR | no |
+| ADR-47 | INSTALL | `deploy/install-hook.sh` and the hook files of `clients/` (`InstallHookMatchersTest`) | read the matchers the installer writes for Claude, Codex and Antigravity | each is exactly the matcher of the hook file of that client, so `ledger_adr_save` and every other tool of the hook files is signed when the installer set the hook up | 15.0.0 integration of the decision records | no |
+| ADR-48 | INSTALL | `deploy/install-hook.cmd` and the hook files of `clients/` | the same | the same | 15.0.0 integration of the decision records | no |
 
 ## 89. GRX: session grants and OAuth console screens
 
