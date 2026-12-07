@@ -111,7 +111,7 @@ class ContractVectorsTest {
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
         expected.addAll(texts(tools.path("attachment")));
         assertThat(Arrays.stream(WriteTool.values()).map(WriteTool::canonicalName).toList()).isEqualTo(expected);
-        assertThat(expected).hasSize(19);
+        assertThat(expected).hasSize(20);
     }
 
     @Test
@@ -164,8 +164,8 @@ class ContractVectorsTest {
         List<String> known = new ArrayList<>(texts(tools.path("write")));
         known.addAll(texts(tools.path("attachment")));
 
-        assertThat(claim).as("operationKeyClaim is in the file").hasSize(13).doesNotHaveDuplicates();
-        assertThat(argument).as("operationKeyArgument is in the file").hasSize(14).doesNotHaveDuplicates();
+        assertThat(claim).as("operationKeyClaim is in the file").hasSize(14).doesNotHaveDuplicates();
+        assertThat(argument).as("operationKeyArgument is in the file").hasSize(15).doesNotHaveDuplicates();
         assertThat(known).containsAll(claim).containsAll(argument);
         assertThat(claim).doesNotContain("ledger_whoami", "artifact_begin", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read");

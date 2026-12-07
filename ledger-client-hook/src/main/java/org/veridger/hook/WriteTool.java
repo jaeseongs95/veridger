@@ -8,12 +8,12 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * The nineteen tools of the server that carry the host attestation (the external contract): fourteen ledger tools
+ * The twenty tools of the server that carry the host attestation (the external contract): fifteen ledger tools
  * named {@code ledger_<operation>} and the five snake_case attachment tools named {@code artifact_<operation>}. Read
  * tools ({@code ledger_get}, {@code ledger_history}, {@code ledger_search}, {@code ledger_issues}, ...) are
  * deliberately absent.
  *
- * <p>The thirteen mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami}
+ * <p>The fourteen mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami}
  * and the five attachment tools do not: their claim's operation key is empty (the begin is made idempotent by its own
  * {@code operationKey}, which the digest of the arguments covers, and chunk and finish are bound to the upload by
  * {@code uploadId} / {@code attachmentId}, taking no {@code operationKey}).
