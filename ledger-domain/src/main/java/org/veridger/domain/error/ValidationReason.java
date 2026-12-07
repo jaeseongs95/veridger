@@ -68,6 +68,7 @@ public enum ValidationReason {
     /** {0} = the number of hex characters. */
     MUST_BE_LOWER_CASE_HEX,
     ISSUE_ID_FORMAT,
+    ADR_ID_FORMAT,
     MUST_BE_POSITIVE,
     /** {0} = the longest length in characters: an id of a spec, task or criterion has 1 to {0} characters, no whitespace, no control character. */
     MUST_BE_ID,

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -71,6 +72,15 @@ public class Labels {
         return parsed.isPresent() ? message("task.state." + parsed.orElseThrow().name(), value) : value;
     }
 
+    /** Localized label for an {@link AdrStatus} name. */
+    public String adrStatus(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<AdrStatus> parsed = Tokens.find(value, AdrStatus.values());
+        return parsed.isPresent() ? message("adr.status." + parsed.orElseThrow().name(), value) : value;
+    }
+
     /** Localized label for a {@link CriterionState} name. */
     public String criterionState(String value) {
         if (!StringUtils.hasText(value)) {
@@ -112,6 +122,7 @@ public class Labels {
             case SPEC -> specStatus(stateValue);
             case TASK -> taskState(stateValue);
             case CRITERION -> criterionState(stateValue);
+            case ADR -> adrStatus(stateValue);
             default -> stateValue;
         };
     }

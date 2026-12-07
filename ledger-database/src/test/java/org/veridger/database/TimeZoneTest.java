@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.repository.AdminSessionRepository;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
@@ -52,6 +53,9 @@ import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
+import org.veridger.domain.model.Adr;
+import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.value.AdrId;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
@@ -274,6 +278,9 @@ class TimeZoneTest {
             expected.put("oauth_token_family.revoked_at", I.plusSeconds(23));
             expected.put("oauth_refresh_token.issued_at", I);
             expected.put("oauth_refresh_token.rotated_at", I.plusSeconds(24));
+            expected.put("adr.created_at", I);
+            expected.put("adr.decided_at", I.plusSeconds(25));
+            expected.put("adr.updated_at", I.plusSeconds(26));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -296,6 +303,15 @@ class TimeZoneTest {
                 Task.plan(TaskId.issue(project.code(), 1),
                         TaskFields.of(Patch.set(project.id().value()), Patch.set("t"), Patch.set("p"),
                                 Patch.set("s"), Patch.absent(), Patch.absent(), Patch.absent()), I))));
+        Adr adr = new Adr(AdrId.of(project.code(), ctx.tx(() -> ids.nextAdrNo(project.code()))), project.id(), "a",
+                AdrStatus.PROPOSED, null, null, null, null, null, null, null, null, 1, I, I, Seed.ALICE.value());
+        ctx.tx(() -> {
+            ctx.bean(AdrRepository.class).insert(adr);
+            Adr decided = adr.moved(AdrStatus.ACCEPTED, null, I.plusSeconds(25));
+            return ctx.bean(AdrRepository.class).update(new Adr(decided.id(), decided.projectId(), decided.title(),
+                    decided.status(), null, null, null, null, decided.decidedAt(), null, null, null, decided.version(),
+                    I, I.plusSeconds(26), decided.createdBy()));
+        });
         ctx.tx(() -> ctx.bean(DeliverableRepository.class).insert(Deliverable.record(ids.next(Counter.DELIVERABLE),
                 DeliverableTarget.ISSUE, issue.id().value(), CodeValue.of("CODE_PATCH"), "f".repeat(40), null,
                 "deliverable", "ref", CheckResult.PASSED, I.plusSeconds(1), null, Seed.ALICE, I)));

@@ -3,6 +3,7 @@
 package org.veridger.application.history;
 
 import java.time.Instant;
+import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
@@ -19,6 +20,18 @@ import org.veridger.domain.model.Task;
  * Component names match column names (written in snake_case JSON); instants are UTC.
  */
 public sealed interface Snapshot {
+
+    record AdrRow(String id, String projectId, String title, String status, String contextText, String decisionText,
+            String alternatives, String consequences, Instant decidedAt, String supersededBy, String ownerActorId,
+            String originRef, long version, Instant createdAt, Instant updatedAt, String createdBy) implements Snapshot {
+
+        public static AdrRow of(Adr a) {
+            return new AdrRow(a.id().value(), a.projectId().value(), a.title(), a.status().name(), a.context(),
+                    a.decision(), a.alternatives(), a.consequences(), a.decidedAt(),
+                    a.supersededBy() == null ? null : a.supersededBy().value(), a.ownerActorId(), a.originRef(),
+                    a.version(), a.createdAt(), a.updatedAt(), a.createdBy());
+        }
+    }
 
     record IssueRow(String id, String projectId, String title, String category, String severity, String status,
             String mergedInto, String symptom, String rootCause, String ownerActorId, long caseSeq, long version,

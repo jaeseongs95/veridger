@@ -16,7 +16,14 @@ public enum TransitionCode implements ErrorCode {
     PROJECT_MOVE_FORBIDDEN,
     MILESTONE_NOT_ACTIVE,
     MILESTONE_NOT_READY,
-    NOTHING_CHANGES;
+    NOTHING_CHANGES,
+    /** The title or text of a decided architecture decision record is changed. Arguments: the record id, its status. */
+    ADR_DECIDED,
+    /**
+     * A record that is not accepted is named to be superseded, or a record that is itself superseded is named to supersede.
+     * Arguments: the record id, its status.
+     */
+    ADR_NOT_ACCEPTED;
 
     @Override
     public ErrorCategory category() {

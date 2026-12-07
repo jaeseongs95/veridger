@@ -157,6 +157,12 @@ public class HistoryQueryRepository {
     private static final String TASK_DIRECT = "h.entity_id IN (SELECT t.id FROM task t WHERE t.project_id = :project)";
     private static final String CRITERION_DIRECT = "h.entity_id IN (SELECT c.id FROM milestone_criterion c "
             + "WHERE c.project_id = :project)";
+    /**
+     * An architecture decision record never moves to another project and its id has the fixed form
+     * {@code <CODE>-ADR-NNNN}; a row of one of its links stores the record as its owner (every such row is written with it).
+     */
+    private static final String ADR_DIRECT = "h.entity_id IN (SELECT a.id FROM adr a WHERE a.project_id = :project)";
+    private static final String ADR_CHILD = "h.owner_key IN (SELECT a.id FROM adr a WHERE a.project_id = :project)";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
             issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
@@ -192,7 +198,9 @@ public class HistoryQueryRepository {
             + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') AND " + ISSUE_CHILD + ") "
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
-            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + "))";
+            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
+            + "OR (h.entity = 'ADR' AND " + ADR_DIRECT + ") "
+            + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -482,12 +490,20 @@ public class HistoryQueryRepository {
     private static final String MILESTONE_OWNER = "(" + MILESTONE_OWNER_OF_ISSUE + " OR " + MILESTONE_OWNER_OF_SPEC
             + " OR " + MILESTONE_OWNER_OF_TASK + ")";
 
+    /** The rows of an architecture decision record of the milestone: its own rows and the rows of its links (by their owner). */
+    private static final String IN_ADR_MILESTONE = "((h.entity = 'ADR' AND h.entity_id IN (SELECT ref.item_id FROM "
+            + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
+            + "AND ref.item_kind = 'adr')) OR (h.entity = 'ADR_LINK' AND h.owner_key IN (SELECT ref.item_id FROM "
+            + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
+            + "AND ref.item_kind = 'adr')))";
+
     /** The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}. */
     static final String IN_MILESTONE = "("
             + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
             + inMilestone("'spec'", "'SPEC'", MILESTONE_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
             + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
-            + inCriterionMilestone()
+            + inCriterionMilestone() + " OR "
+            + IN_ADR_MILESTONE
             + ")";
 
     /** Compile-time constant statement resolving milestones for unkeyed history rows backed by {@code milestone_item}. */
@@ -687,6 +703,7 @@ public class HistoryQueryRepository {
             case SPEC -> "SELECT id, project_id FROM spec WHERE id IN (:ids)";
             case TASK -> "SELECT id, project_id FROM task WHERE id IN (:ids)";
             case CRITERION -> "SELECT id, project_id FROM milestone_criterion WHERE id IN (:ids)";
+            case ADR -> "SELECT id, project_id FROM adr WHERE id IN (:ids)";
             default -> throw new IllegalArgumentException("Unsupported owner kind: " + kind);
         };
         Map<String, String> out = new HashMap<>();
@@ -753,7 +770,8 @@ public class HistoryQueryRepository {
 
     private static OwnerTarget resolveOwnerTarget(HistoryMetaRow row) {
         return switch (row.entity()) {
-            case ISSUE, SPEC, TASK, CRITERION -> new OwnerTarget(row.entity(), row.entityId());
+            case ISSUE, SPEC, TASK, CRITERION, ADR -> new OwnerTarget(row.entity(), row.entityId());
+            case ADR_LINK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.ADR, row.ownerKey());
             case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC -> issueTarget(
                     row.ownerKey() != null ? row.ownerKey() : beforeFirstSeparatorText(row.entityId()));
             case SPEC_TASK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.SPEC, row.ownerKey());
@@ -824,6 +842,8 @@ public class HistoryQueryRepository {
             case SPEC_TASK -> SPEC_CHILD;
             case DELIVERABLE -> DELIVERABLE_IN_PROJECT;
             case CRITERION_LINK -> CRITERION_CHILD;
+            case ADR -> ADR_DIRECT;
+            case ADR_LINK -> ADR_CHILD;
         };
     }
 

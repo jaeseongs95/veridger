@@ -16,7 +16,9 @@ public enum HistoryEntity implements Token {
     SPEC_TASK("spec_task"),
     ISSUE_RELATION("issue_relation"),
     CRITERION_LINK("criterion_link"),
-    ISSUE_CASE("issue_case");
+    ISSUE_CASE("issue_case"),
+    ADR("adr"),
+    ADR_LINK("adr_link");
 
     private final String token;
 
@@ -36,7 +38,8 @@ public enum HistoryEntity implements Token {
             case TASK -> Scope.TASK_CREATE;
             case CRITERION -> Scope.CRITERION_CREATE;
             case DELIVERABLE -> Scope.DELIVERABLE_ADD;
-            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> updateScope();
+            case ADR -> Scope.ADR_CREATE;
+            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK -> updateScope();
         };
     }
 
@@ -48,6 +51,7 @@ public enum HistoryEntity implements Token {
             case TASK -> Scope.TASK_UPDATE;
             case CRITERION, CRITERION_LINK -> Scope.CRITERION_UPDATE;
             case DELIVERABLE -> Scope.DELIVERABLE_EDIT;
+            case ADR, ADR_LINK -> Scope.ADR_UPDATE;
         };
     }
 }

@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Fetches issues, specifications, tasks, and milestone criteria by exact IDs in caller-requested order without
+ * Fetches issues, specifications, tasks, milestone criteria and architecture decision records by exact IDs in caller-requested order without
  * erroring on unknown IDs.
  */
 @Service
@@ -55,13 +55,16 @@ public class GetService {
         Map<String, Found> specs = new LinkedHashMap<>();
         Map<String, Found> tasks = new LinkedHashMap<>();
         Map<String, Found> criteria = new LinkedHashMap<>();
+        Map<String, Found> adrs = new LinkedHashMap<>();
         for (EntityLookupRepository.TypedFound tf : lookup.findAny(keys)) {
             switch (tf.entity()) {
                 case ISSUE -> issues.put(tf.row().id(), tf.row());
                 case SPEC -> specs.put(tf.row().id(), tf.row());
                 case TASK -> tasks.put(tf.row().id(), tf.row());
                 case CRITERION -> criteria.put(tf.row().id(), tf.row());
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
+                case ADR -> adrs.put(tf.row().id(), tf.row());
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
+                        ADR_LINK -> {
                 }
             }
         }
@@ -88,6 +91,11 @@ public class GetService {
             Found crit = criteria.get(id);
             if (crit != null) {
                 items.add(toItem(HistoryEntity.CRITERION, crit));
+                found = true;
+            }
+            Found adr = adrs.get(id);
+            if (adr != null) {
+                items.add(toItem(HistoryEntity.ADR, adr));
                 found = true;
             }
             if (!found) {
