@@ -163,7 +163,20 @@ public final class ReadOutputs {
             @JsonProperty("created_by") String createdBy, @JsonProperty("last_change") LastChange lastChange,
             @JsonProperty("issues") List<String> issues, @JsonProperty("specs") List<String> specs,
             @JsonProperty("tasks") List<String> tasks,
-            @JsonProperty("recent_changes") List<ChangeSummary> recentChanges) {
+            @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
+            @JsonProperty("archived_version_links") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<ArchivedVersionLink> archivedVersionLinks) {
+    }
+
+    /**
+     * A 12.x link of the criterion to another version, kept read-only: the version name and id as the link had them, the
+     * milestone the version became, the source it was restored from ({@code BACKUP}, {@code HISTORY_KEEP} or {@code HISTORY}),
+     * and when. The criterion has no place in that milestone.
+     */
+    public record ArchivedVersionLink(@JsonProperty("version_name") String versionName,
+            @JsonProperty("version_id") String versionId, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("milestone") String milestone, @JsonProperty("source") String source,
+            @JsonProperty("restored_at") Instant restoredAt) {
     }
 
     /**
@@ -386,7 +399,9 @@ public final class ReadOutputs {
     public static Criterion criterion(DetailService.CriterionDetail c) {
         return new Criterion(c.id(), c.projectId(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(),
                 c.state(), c.version(), c.createdBy(), lastChange(c.lastChange()),
-                c.issues(), c.specs(), c.tasks(), changes(c.recentChanges()));
+                c.issues(), c.specs(), c.tasks(), changes(c.recentChanges()),
+                c.archivedVersionLinks().stream().map(a -> new ArchivedVersionLink(a.versionName(), a.versionId(),
+                        a.milestoneId(), a.milestone(), a.source(), a.restoredAt())).toList());
     }
 
     /** @param includeBefore whether the caller asked for {@code before_data}: when not, the key is left out */
