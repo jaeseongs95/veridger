@@ -186,9 +186,9 @@ class MigrateCommandTest {
         assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
         assertThat(run(cli, new RecordingOutput(), "project-add", "legacy", "LEG", "Carried milestones").exitCode()).isZero();
         String longName = "v".repeat(110);
-        database.update("INSERT INTO milestone (id, project_id, name, description, status) VALUES "
-                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE'), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE'), "
-                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE'), ('ms-d', 'legacy', ?, NULL, 'ACTIVE')", longName,
+        database.update("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE', -1), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE', -2), "
+                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE', -3), ('ms-d', 'legacy', ?, NULL, 'ACTIVE', -4)", longName,
                 " ev\u001b[2Jil");
         RecordingOutput output = new RecordingOutput();
 

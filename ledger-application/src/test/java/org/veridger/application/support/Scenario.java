@@ -294,6 +294,13 @@ public final class Scenario {
         return bean(CriterionRepository.class).findById(CriterionId.of(id)).orElseThrow();
     }
 
+    /** The current name of the milestone of the criterion (the criterion keeps the milestone id only). */
+    public String criterionMilestone(String id) {
+        Criterion criterion = criterion(id);
+        return bean(org.veridger.database.repository.MilestoneRepository.class)
+                .findById(criterion.projectId().value(), criterion.milestoneId()).orElseThrow().name();
+    }
+
     public List<HistoryEntry> history(HistoryEntity entity, String entityId) {
         return bean(HistoryRepository.class).findByEntityAndEntityIdOrderById(entity, entityId);
     }

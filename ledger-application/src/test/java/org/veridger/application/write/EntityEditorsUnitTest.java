@@ -60,8 +60,8 @@ class EntityEditorsUnitTest {
                 "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
         assertThat(editors.keys(HistoryEntity.TASK)).containsExactly("project_id", "title", "purpose",
                 "success_condition", "owner_actor_id", "origin_ref", "origin_quote");
-        assertThat(editors.keys(HistoryEntity.CRITERION)).containsExactly("project_id", "milestone", "goal_label",
-                "code", "criterion_text");
+        assertThat(editors.keys(HistoryEntity.CRITERION)).containsExactly("project_id", "milestone",
+                "milestone_id", "goal_label", "code", "criterion_text");
 
         assertThat(editors.keySet(HistoryEntity.ISSUE)).isEqualTo(Set.copyOf(editors.keys(HistoryEntity.ISSUE)));
         assertThat(editors.keySet(HistoryEntity.SPEC)).isEqualTo(Set.copyOf(editors.keys(HistoryEntity.SPEC)));
@@ -229,10 +229,11 @@ class EntityEditorsUnitTest {
                     .containsEntry("purpose", "p").containsEntry("success_condition", "sc");
             assertThat(editors.columns(t2)).containsEntry("owner_actor_id", null);
 
-            Criterion c1 = Criterion.open(CriterionId.of("P1-C-1"), critFields);
-            assertThat(editors.columns(c1)).containsExactly(
+            Criterion c1 = Criterion.open(CriterionId.of("P1-C-1"), critFields, "ms-1");
+            assertThat(editors.columns(c1, "M1")).containsExactly(
                     Map.entry("project_id", "p1"),
                     Map.entry("milestone", "M1"),
+                    Map.entry("milestone_id", "ms-1"),
                     Map.entry("goal_label", "G1"),
                     Map.entry("code", "C1"),
                     Map.entry("criterion_text", "text"));

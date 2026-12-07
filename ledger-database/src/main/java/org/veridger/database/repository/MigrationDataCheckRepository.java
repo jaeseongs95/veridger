@@ -26,6 +26,10 @@ import org.springframework.stereotype.Repository;
  *     carry nothing and are not counted.
  * <li>{@code V33__milestone_project_keys.sql} makes a milestone link and a release criterion refer to a milestone of their own
  *     project. The checks count the rows that already refer to a milestone of another project, which the new keys would refuse.
+ * <li>{@code V36__milestone_order_and_criterion_keys.sql} makes the release criteria again without their copy of the milestone
+ *     name: the milestone id becomes required and the code unique per milestone id. The checks count the criteria without a
+ *     milestone of their own project, which the copy would refuse, and the criteria whose code is held twice by one milestone
+ *     (possible only when the copies of the name had drifted apart), which the new key would refuse.
  * </ul>
  */
 @Repository
@@ -39,6 +43,21 @@ public class MigrationDataCheckRepository {
     }
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
+            "V36__milestone_order_and_criterion_keys.sql", List.of(
+                    new Check("milestone_criterion.milestone_id_missing", """
+                            SELECT COUNT(*) FROM milestone_criterion c
+                            WHERE c.milestone_id IS NULL OR NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.id = c.milestone_id
+                            )
+                            """),
+                    new Check("milestone_criterion.code_in_two_names", """
+                            SELECT COUNT(*) FROM milestone_criterion c
+                            WHERE c.milestone_id IS NOT NULL AND EXISTS (
+                              SELECT 1 FROM milestone_criterion o
+                              WHERE o.project_id = c.project_id AND o.milestone_id = c.milestone_id AND o.code = c.code
+                                AND o.id <> c.id
+                            )
+                            """)),
             "V32__unify_milestones.sql", List.of(
                     new Check("project_version.id_in_two_projects", """
                             SELECT COUNT(*) FROM project_version pv

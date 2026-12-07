@@ -130,7 +130,7 @@ class ReadServicesBranchTest {
         ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
                 mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo);
         when(milestoneRepo.find("p1", "old")).thenReturn(
-                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED)));
+                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED, 1L)));
 
         service.milestoneRollups("p1", false, "old");
         service.milestoneRollups("p1", true, "old");
@@ -207,7 +207,7 @@ class ReadServicesBranchTest {
 
         // Resolved milestone with countMatches = true and full filter fields
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         IssueSummary mergedIssue = new IssueSummary(IssueId.of("PRJ-I-0001"), "merged", CodeValue.of("ARC"),
                 CodeValue.of("P1"), IssueStatus.MERGED, IssueId.of("PRJ-I-0002"), "claude:a", 2L, T1, T2);
         when(issueRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(IssueQueryRepository.Order.OLDEST_FIRST),
@@ -279,9 +279,9 @@ class ReadServicesBranchTest {
         // Criteria with DateQuery sort (both non-null createdAt and null createdAt) and cursor positioning
         DateQuery sortedByCreated = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);
         CriterionQueryRepository.CriterionSummary critDated = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-1"), "m1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
+                CriterionId.of("PRJ-C-1"), "m1", "ver-1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
         CriterionQueryRepository.CriterionSummary critNullDate = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-2"), "m1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
+                CriterionId.of("PRJ-C-2"), "m1", "ver-1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
         when(criterionRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(sortedByCreated), any()))
                 .thenReturn(new KeysetPage<>(List.of(critDated), true))
                 .thenReturn(new KeysetPage<>(List.of(critNullDate), true));
@@ -339,9 +339,9 @@ class ReadServicesBranchTest {
 
         // milestoneRollups (with version and without version) and criterionLinkCounts (null, empty, populated)
         when(criterionRepo.milestoneRollups(ProjectId.of("p1"), false, null))
-                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r1", 2, 1, 0, 1, 0, 0, 0)));
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("id-r1", "r1", 2, 1, 0, 1, 0, 0, 0)));
         when(criterionRepo.milestoneRollups(ProjectId.of("p1"), true, "ver-1"))
-                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r2", 1, 1, 0, 0, 0, 0, 0)));
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("id-r2", "r2", 1, 1, 0, 0, 0, 0, 0)));
         assertThat(service.milestoneRollups("p1", false, null)).singleElement()
                 .satisfies(r -> assertThat(r.metPercent()).isEqualTo(50));
         assertThat(service.milestoneRollups("p1", true, "1.0.0")).singleElement()
@@ -405,7 +405,7 @@ class ReadServicesBranchTest {
 
         // Milestone-scoped search with known milestone and hit having null createdAt encodes EPOCH in cursor
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE, 1L)));
         SearchQueryRepository.Hit nullDateHit = new SearchQueryRepository.Hit(SearchQueryRepository.Kind.CRITERION,
                 "PRJ-C-1", "p1", "title", "MET", null);
         when(searchRepo.page(any(), any(), isNull(), eq("ver-1")))

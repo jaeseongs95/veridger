@@ -111,8 +111,7 @@ class BatchLockPlannerEdgeTest {
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
         return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
-                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
-                s.bean(org.veridger.database.repository.MilestoneRepository.class));
+                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class));
     }
 
     @Test
@@ -284,8 +283,8 @@ class BatchLockPlannerEdgeTest {
     }
 
     @Test
-    @DisplayName("I0183-01: a batch rename whose original name has Unicode white space around it pre-pins the criteria of the milestone it renames")
-    void renameWithUnicodeWhiteSpacePrePinsTheCriteriaOfTheMilestone(Scenario s) {
+    @DisplayName("I0183-01: a batch rename whose original name has Unicode white space around it renames the milestone, which its criterion then reads, and pins no criterion: a criterion keeps only the milestone id")
+    void renameWithUnicodeWhiteSpaceRenamesTheMilestoneWithoutPinningItsCriteria(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
         SaveResult crit = s.newCriterion("ws-1", "M-WS", "C1");
         String padded = "　M-WS ";
@@ -295,13 +294,13 @@ class BatchLockPlannerEdgeTest {
         BatchBuffer buffer = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(AuthorId.of(Scenario.AUTHOR),
                 List.of(rename)));
         assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id())))
-                .as("the criterion whose milestone name the rename rewrites is pinned before the grants").isTrue();
+                .as("a rename writes no criterion row, so the planner pins none").isFalse();
 
-        // the operation reads the original name by the same rule and renames the milestone and its criterion
+        // the operation reads the original name by the rule of the name and renames the milestone the criterion refers to
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rename));
-        assertThat(s.criterion(crit.id()).milestone()).isEqualTo("M-WS-NEW");
+        assertThat(s.criterionMilestone(crit.id())).isEqualTo("M-WS-NEW");
 
-        // a name that differs from the original only by that white space is no rename: nothing is pre-pinned
+        // a name that differs from the original only by that white space is no rename: nothing is pinned either
         BatchOpInput.Milestone same = new BatchOpInput.Milestone(s.projectId(), "M-WS-NEW　", Scenario.REASON, false,
                 " M-WS-NEW", "described", null, null);
         BatchBuffer unchanged = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(

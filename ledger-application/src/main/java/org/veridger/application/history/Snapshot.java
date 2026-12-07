@@ -58,11 +58,13 @@ public sealed interface Snapshot {
     }
 
     record CriterionRow(String id, String projectId, String milestoneName, String goalLabel, String code,
-            String criterionText, String state, long version, String createdBy) implements Snapshot {
+            String criterionText, String state, long version, String createdBy, String milestoneId)
+            implements Snapshot {
 
-        public static CriterionRow of(Criterion c) {
-            return new CriterionRow(c.id().value(), c.projectId().value(), c.milestone(), c.goalLabel(), c.code(),
-                    c.criterionText(), c.state().name(), c.version(), c.createdBy().value());
+        /** The criterion as it was, with the name its milestone had then. */
+        public static CriterionRow of(Criterion c, String milestoneName) {
+            return new CriterionRow(c.id().value(), c.projectId().value(), milestoneName, c.goalLabel(), c.code(),
+                    c.criterionText(), c.state().name(), c.version(), c.createdBy().value(), c.milestoneId());
         }
     }
 

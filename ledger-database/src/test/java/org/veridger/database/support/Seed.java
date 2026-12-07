@@ -99,7 +99,7 @@ public final class Seed {
 
     public Criterion criterion(Project project, String id, String milestone, String code) {
         CriterionFields fields = CriterionFields.of(Patch.set(project.id().value()), Patch.set(milestone),
-                Patch.absent(), Patch.set(code), Patch.set("criterion text"));
+                Patch.absent(), Patch.absent(), Patch.set(code), Patch.set("criterion text"));
         MilestoneRepository milestones = beans.get(MilestoneRepository.class);
         return LedgerTestContext.as(ALICE, () -> transactions.run(() -> {
             String msId = milestones.find(project.id().value(), milestone)

@@ -27,9 +27,9 @@ import org.veridger.testing.database.LockWaits;
 
 /**
  * A batch edit of a milestone against a transaction that holds a criterion of that milestone. The order of the locks of a
- * batch is: the entities (Tiers 1..5, the criteria at Tier 5), then the grants (Tier 6). A batch edit writes the criterion
- * rows of its milestone only when it renames it, and the criteria of a rename are pinned before the grants; so a batch never
- * holds a grant row while it waits for a criterion row. Each race is made deterministic by the lock of the database: the
+ * batch is: the entities (Tiers 1..5, the criteria at Tier 5), then the grants (Tier 6). A criterion refers to its milestone
+ * by the milestone id, so no edit of a milestone, a rename included, writes or locks a criterion row: a batch never holds a
+ * grant row while it waits for a criterion row. Each race is made deterministic by the lock of the database: the
  * criterion is held by a transaction that stays open, and the test waits until the database shows the batch waiting for it,
  * or until the batch has ended without waiting. No test retries a deadlock.
  */
@@ -43,7 +43,7 @@ class MilestoneEditLockOrderTest {
     }
 
     @Test
-    @DisplayName("I0222-01: a batch edit that changes only the description of a milestone writes no criterion of the milestone and so never waits for one while it holds grant rows; a rename waits for the criterion before it takes any grant row")
+    @DisplayName("I0222-01: a batch edit that changes only the description of a milestone, and a rename of it, write no criterion of the milestone and so never wait for one while they hold grant rows; the criterion reads the new name through the milestone id")
     void descriptionEditHoldsNoGrantWhileACriterionOfTheMilestoneIsHeld(Scenario s) throws Exception {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
         SaveResult criterion = s.newCriterion("ed-1", MILESTONE, "C1");
@@ -59,16 +59,18 @@ class MilestoneEditLockOrderTest {
         assertThat(described.waited()).as("a description edit writes no criterion row, so it does not wait for one")
                 .isFalse();
         assertThat(description(s)).isEqualTo("described only");
-        assertThat(s.criterion(criterion.id()).milestone()).isEqualTo(MILESTONE);
+        assertThat(s.criterionMilestone(criterion.id())).isEqualTo(MILESTONE);
 
-        // the rename writes the criterion: it waits for it, and it waits before it takes any grant row (Phase 1 pins it)
+        // the rename changes the one milestone row: it neither writes nor waits for the criterion
+        String milestoneId = s.criterion(criterion.id()).milestoneId();
         Contention renamed = whileCriterionHeld(s, criterion.id(), () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Milestone(s.projectId(), MILESTONE + "-2", Scenario.REASON, false, MILESTONE,
                         null, null, null))));
 
-        assertThat(renamed.waited()).as("a rename writes the criterion of its milestone").isTrue();
-        assertThat(renamed.grantsHeldWhileWaiting()).as("the rename pins the criterion before the grants").isEmpty();
-        assertThat(s.criterion(criterion.id()).milestone()).isEqualTo(MILESTONE + "-2");
+        assertThat(renamed.waited()).as("a rename writes no criterion row, so it does not wait for one").isFalse();
+        assertThat(renamed.grantsHeldWhileWaiting()).isEmpty();
+        assertThat(s.criterion(criterion.id()).milestoneId()).isEqualTo(milestoneId);
+        assertThat(s.criterionMilestone(criterion.id())).isEqualTo(MILESTONE + "-2");
     }
 
     @Test

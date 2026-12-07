@@ -146,11 +146,29 @@ public class SchemaHistoryRepository {
         });
     }
 
+    /**
+     * Reads no row of {@code table} (a plain name the caller fixes), to prove that the account of this connection may read it.
+     * A table that an upgrade made again loses the grants of the old one, so this fails until they are given again.
+     *
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read
+     */
+    public void probeRead(String table) {
+        if (!SIMPLE_NAME.matcher(table).matches()) {
+            throw new IllegalArgumentException("table name must be lower case letters, digits and _ (max 30): " + table);
+        }
+        jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE 1 = 0").query(Long.class).single();
+    }
+
     public boolean tableExists() {
+        return tableExists(TABLE);
+    }
+
+    /** Whether the schema of the connection holds the table {@code table} (a plain name the caller fixes). */
+    public boolean tableExists(String table) {
         return inspect(dataSource, metaData -> {
             Connection connection = metaData.getConnection();
             try (ResultSet rs = metaData.getTables(connection.getCatalog(),
-                    exactPattern(metaData, connection.getSchema()), exactPattern(metaData, fold(metaData, TABLE)), new String[] {"TABLE"})) {
+                    exactPattern(metaData, connection.getSchema()), exactPattern(metaData, fold(metaData, table)), new String[] {"TABLE"})) {
                 return rs.next();
             }
         });

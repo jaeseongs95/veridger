@@ -65,7 +65,8 @@ public class MilestoneService {
     private static final int MAX_MILESTONE_ID_LENGTH = 200;
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
-    public record Milestone(String id, String name, String description, MilestoneStatus status) {}
+    /** A milestone; {@code sortOrder} is its place in the order of its project (a larger value is a later milestone). */
+    public record Milestone(String id, String name, String description, MilestoneStatus status, long sortOrder) {}
 
     /** One issue, specification, task or criterion of a milestone workspace page. */
     public record Item(String id, String title, String state) {}
@@ -80,13 +81,13 @@ public class MilestoneService {
     public record Readiness(String id, String name, String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long criteriaRemaining, MilestoneReadinessState readinessState) {
+            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
 
         static Readiness of(MilestoneRepository.Readiness row) {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
-                    row.criteriaRemaining(), row.readinessState());
+                    row.criteriaRemaining(), row.readinessState(), row.sortOrder());
         }
     }
 
@@ -137,7 +138,8 @@ public class MilestoneService {
     @Transactional(readOnly = true)
     public List<Milestone> list(String project, boolean includeInactive) {
         return milestones.list(List.of(ProjectId.of(project).value()), includeInactive).stream()
-                .map(row -> new Milestone(row.id(), row.name(), row.description(), row.status())).toList();
+                .map(row -> new Milestone(row.id(), row.name(), row.description(), row.status(), row.sortOrder()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -153,7 +155,8 @@ public class MilestoneService {
                 .map(row -> new Item(row.id(), row.title(), row.state())).toList();
         var page = found.size() > limit ? found.subList(0, limit) : found;
         return new MilestoneItems(
-                new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status()),
+                new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status(),
+                        milestone.sortOrder()),
                 page, found.size() > limit ? page.getLast().id() : null);
     }
 

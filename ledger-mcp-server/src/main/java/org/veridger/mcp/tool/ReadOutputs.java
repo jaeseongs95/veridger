@@ -151,7 +151,8 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Criterion(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone") String milestone, @JsonProperty("goal_label") String goalLabel,
+            @JsonProperty("milestone") String milestone, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("goal_label") String goalLabel,
             @JsonProperty("code") String code, @JsonProperty("criterion_text") String criterionText,
             @JsonProperty("state") String state, @JsonProperty("version") long version,
             @JsonProperty("created_by") String createdBy, @JsonProperty("last_change") LastChange lastChange,
@@ -213,7 +214,7 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CriterionRow(@JsonProperty("id") String id, @JsonProperty("milestone") String milestone,
-            @JsonProperty("goal_label") String goalLabel, @JsonProperty("code") String code,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("goal_label") String goalLabel, @JsonProperty("code") String code,
             @JsonProperty("criterion_text") String criterionText, @JsonProperty("state") String state,
             @JsonProperty("version") long version) {
     }
@@ -338,7 +339,7 @@ public final class ReadOutputs {
     }
 
     public static Criterion criterion(DetailService.CriterionDetail c) {
-        return new Criterion(c.id(), c.projectId(), c.milestone(), c.goalLabel(), c.code(), c.criterionText(),
+        return new Criterion(c.id(), c.projectId(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(),
                 c.state(), c.version(), c.createdBy(), lastChange(c.lastChange()),
                 c.issues(), c.specs(), c.tasks(), changes(c.recentChanges()));
     }
@@ -384,7 +385,7 @@ public final class ReadOutputs {
     }
 
     public static CriterionRow criterionRow(ListService.CriterionItem c) {
-        return new CriterionRow(c.id(), c.milestone(), c.goalLabel(), c.code(), c.criterionText(), c.state(),
+        return new CriterionRow(c.id(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(), c.state(),
                 c.version());
     }
 

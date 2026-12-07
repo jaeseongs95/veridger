@@ -172,26 +172,20 @@ public class LegacyTargetRepository {
     }
 
     /**
-     * Materialises {@code milestone} rows for imported {@code milestone_criterion} rows and links their derived
-     * {@code milestone_id} foreign key (matching {@code V32__unify_milestones.sql}).
+     * Makes the milestone {@code id} named {@code name} in {@code project} unless it is there: the milestone of the release of an
+     * imported criterion, made before the criterion that refers to it. Its sort order is temporary (zero or below, distinct in
+     * the project: zero minus the number of milestones the project holds); the import numbers the milestones of every project
+     * at its end, as {@code ledger-cli migrate} numbers those of an upgrade.
      */
-    public void fillImportedMilestones() {
-        jdbc.sql("""
-                INSERT INTO milestone (id, project_id, name, description, status)
-                SELECT DISTINCT 'ms:' || c.project_id || ':' || c.milestone_name,
-                       c.project_id, c.milestone_name, NULL, 'ACTIVE'
-                FROM milestone_criterion c
-                WHERE NOT EXISTS (
-                  SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.name = c.milestone_name
-                )
-                """).update();
-        jdbc.sql("""
-                UPDATE milestone_criterion SET milestone_id = (
-                  SELECT m.id FROM milestone m
-                  WHERE m.project_id = milestone_criterion.project_id
-                    AND m.name = milestone_criterion.milestone_name
-                ) WHERE milestone_id IS NULL
-                """).update();
+    public void ensureImportedMilestone(String project, String id, String name) {
+        boolean present = jdbc.sql("SELECT COUNT(*) FROM milestone WHERE project_id = :project AND id = :id")
+                .param("project", project).param("id", id).query(Long.class).single() > 0;
+        if (!present) {
+            jdbc.sql("""
+                    INSERT INTO milestone (id, project_id, name, description, status, sort_order)
+                    SELECT :id, :project, :name, NULL, 'ACTIVE', 0 - COUNT(*) FROM milestone WHERE project_id = :project
+                    """).param("id", id).param("project", project).param("name", name).update();
+        }
     }
 
     /** Calls the consumer with every row of the table, one row at a time, in no particular order. */

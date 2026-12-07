@@ -143,13 +143,19 @@ public class ListService {
             Instant createdAt, Instant updatedAt, List<String> milestones) {
     }
 
-    public record CriterionItem(String id, String milestone, String goalLabel, String code, String criterionText,
+    public record CriterionItem(String id, String milestone, String milestoneId, String goalLabel, String code,
+            String criterionText,
             String state, long version, Instant createdAt, Instant updatedAt) {
     }
 
     /** Per-milestone criterion readiness summary. */
     public record MilestoneRollup(String milestone, long total, long met, long completed, long active, long planned,
-            long notMet, long unknown) {
+            long notMet, long unknown, String milestoneId) {
+
+        public MilestoneRollup(String milestone, long total, long met, long completed, long active, long planned,
+                long notMet, long unknown) {
+            this(milestone, total, met, completed, active, planned, notMet, unknown, null);
+        }
 
         public int metPercent() {
             return total <= 0L ? 0 : (int) Math.round((met * 100.0) / total);
@@ -336,7 +342,7 @@ public class ListService {
         var page = after.map(position -> criteria.page(project, filter, maxRows, dates, position))
                 .orElseGet(() -> criteria.page(project, filter, maxRows, dates, null));
         var result = cursors.page(page, PageCursor.Kind.CRITERIA, criteriaKey,
-                r -> new CriterionItem(r.id().value(), r.milestone(), r.goalLabel(), r.code(),
+                r -> new CriterionItem(r.id().value(), r.milestone(), r.milestoneId(), r.goalLabel(), r.code(),
                         Texts.orEmpty(r.criterionText()), r.state().name(), r.version(), r.createdAt(), r.updatedAt()),
                 r -> criterionSortKey(r, dates),
                 r -> r.id().value());
@@ -348,7 +354,7 @@ public class ListService {
         return result.withMatchingCount(total);
     }
 
-    /** Per-milestone readiness rollups for a project, ordered by milestone name. */
+    /** Per-milestone readiness rollups for a project, the most recent milestone (by sort order) first. */
     public List<MilestoneRollup> milestoneRollups(String project, boolean archived, String milestone) {
         ProjectId projectId = requireProject(project);
         String name = TextRule.MILESTONE_NAME.optional(milestone);
@@ -358,7 +364,7 @@ public class ListService {
         }
         return criteria.milestoneRollups(projectId, archivedFilter(name, archived), milestoneId).stream()
                 .map(r -> new MilestoneRollup(r.milestone(), r.total(), r.met(), r.completed(), r.active(),
-                        r.planned(), r.notMet(), r.unknown()))
+                        r.planned(), r.notMet(), r.unknown(), r.milestoneId()))
                 .toList();
     }
 

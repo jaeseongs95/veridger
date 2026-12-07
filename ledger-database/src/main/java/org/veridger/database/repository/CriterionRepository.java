@@ -34,5 +34,5 @@ public interface CriterionRepository extends Repository<Criterion, CriterionId>,
     /** Raw fetch of several criteria; like {@link #findOneById} it may return a differently cased row, compare the id. */
     List<Criterion> findByIdIn(Collection<CriterionId> ids);
 
-    Optional<Criterion> findByProjectIdAndMilestoneAndCode(ProjectId projectId, String milestone, String code);
+    Optional<Criterion> findByProjectIdAndMilestoneIdAndCode(ProjectId projectId, String milestoneId, String code);
 }

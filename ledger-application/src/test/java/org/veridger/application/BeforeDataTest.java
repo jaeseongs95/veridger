@@ -92,7 +92,7 @@ class BeforeDataTest {
         Snapshot.SpecRow spec = Snapshot.SpecRow.of(s.spec(sp.id()));
         Snapshot.TaskRow task = Snapshot.TaskRow.of(s.task(t.id()));
         Snapshot.CriterionRow criterion = Snapshot.CriterionRow.of(s.bean(CriterionRepository.class)
-                .findById(CriterionId.of(c.id())).orElseThrow());
+                .findById(CriterionId.of(c.id())).orElseThrow(), s.criterionMilestone(c.id()));
         SaveResult specEdit = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("spec", sp.id(), 1,
                 Map.of("title", "sp2")));
         SaveResult taskEdit = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", t.id(), 1,

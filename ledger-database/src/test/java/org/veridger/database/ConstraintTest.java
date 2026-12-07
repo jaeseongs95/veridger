@@ -145,11 +145,11 @@ class ConstraintTest {
     @Test
     void repo022_aCriterionIsUniquePerProjectMilestoneAndCode() {
         Project project = seed.project();
-        seed.criterion(project, project.code().value() + "-C1", "1.0", "X");
+        Criterion first = seed.criterion(project, project.code().value() + "-C1", "1.0", "X");
         assertThatThrownBy(() -> seed.criterion(project, project.code().value() + "-C2", "1.0", "X"))
                 .isInstanceOf(DuplicateKeyException.class);
-        assertThat(ctx.bean(CriterionRepository.class).findByProjectIdAndMilestoneAndCode(project.id(), "1.0", "X"))
-                .isPresent();
+        assertThat(ctx.bean(CriterionRepository.class)
+                .findByProjectIdAndMilestoneIdAndCode(project.id(), first.milestoneId(), "X")).isPresent();
     }
 
     @DisplayName("REPO-022 / LDIR-03: relations and spec links enforce uniqueness and direction")
@@ -206,8 +206,8 @@ class ConstraintTest {
                 "INSERT INTO issue_task (issue_id, task_id, created_by) VALUES ('NOSUCH-I-0001', 'X', 'user:owner')",
                 "INSERT INTO issue_relation (a, b, kind, created_by) VALUES ('AAA-I-0001', 'AAA-I-0002', 'k', "
                         + "'user:owner')",
-                "INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, criterion_text, state, "
-                        + "version, created_by) VALUES ('ORPHAN-C', 'ORPHAN-C', 'nope', '1', 'c', 't', 'UNKNOWN', 1, "
+                "INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, criterion_text, state, "
+                        + "version, created_by) VALUES ('ORPHAN-C', 'ORPHAN-C', 'nope', 'nope-ms', 'c', 't', 'UNKNOWN', 1, "
                         + "'user:owner')",
                 "INSERT INTO criterion_link (link_key, criterion_id, task_id, created_by) VALUES ('k', 'NOSUCH', "
                         + "'X', 'user:owner')",

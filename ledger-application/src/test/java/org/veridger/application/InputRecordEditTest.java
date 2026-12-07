@@ -34,8 +34,8 @@ class InputRecordEditTest {
             "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
     private static final List<String> TASK_KEYS = List.of("project_id", "title", "purpose", "success_condition",
             "owner_actor_id", "origin_ref", "origin_quote");
-    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone", "goal_label", "code",
-            "criterion_text");
+    private static final List<String> CRITERION_KEYS = List.of("project_id", "milestone", "milestone_id",
+            "goal_label", "code", "criterion_text");
 
     private record Foreign(HistoryEntity entity, String id, String key, List<String> editable) {
     }

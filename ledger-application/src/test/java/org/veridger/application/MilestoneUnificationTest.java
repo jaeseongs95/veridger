@@ -88,7 +88,7 @@ class MilestoneUnificationTest {
                 OwnerAction.MILESTONE_CLOSED, OwnerAction.MILESTONE_ARCHIVED, OwnerAction.MILESTONE_RESTORED);
 
         milestones.update(s.projectId(), "v13.0", "v13.1", "Renamed release");
-        assertThat(s.criterion(criterion.id()).milestone()).isEqualTo("v13.1");
+        assertThat(s.criterionMilestone(criterion.id())).isEqualTo("v13.1");
         assertThat(s.bean(DetailService.class).criterion(criterion.id()).milestone()).isEqualTo("v13.1");
     }
 

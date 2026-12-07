@@ -37,6 +37,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.TextRule;
 import org.veridger.migrate1x.database.ColumnRule;
 import org.veridger.migrate1x.database.LegacyColumn;
 import org.veridger.migrate1x.database.LegacyRow;
@@ -49,6 +50,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 final class LegacyRowMapper {
+
+    /** The prefix of the id of a milestone made from the release of a 1.x criterion. */
+    static final String IMPORTED_MILESTONE_PREFIX = "ms:";
+
+    /** The columns of the new schema that the mapping makes from another column, by the column it reports a problem as. */
+    private static final Map<String, String> DERIVED = Map.of("milestone_id", "milestone_name");
 
     /** The row of the new schema, and everything that is wrong with it (empty when it can be written). */
     record Mapped(LegacyRow row, List<LegacyViolation> violations) {
@@ -236,7 +243,8 @@ final class LegacyRowMapper {
             }
             Object value = target.get(column.name());
             if (value == null) {
-                if (!rule.nullable()) {
+                // a column made from another one (the milestone id from the release) is reported as that one, once
+                if (!rule.nullable() && !violations.reported(DERIVED.getOrDefault(column.name(), column.name()))) {
                     violations.add(column.name(), ValidationReason.REQUIRED);
                 }
             } else if (value instanceof String text && rule.maxChars() > 0 && !violations.reported(column.name())
@@ -333,8 +341,11 @@ final class LegacyRowMapper {
 
     private static void milestoneCriterion(LegacyRow s, Map<String, Object> t, Violations v) {
         copy(s, t, "id", "project_id", "goal_label", "code", "state", "version", "created_by");
-        t.put("milestone_name", s.text("release"));
+        t.put("milestone_id", importedMilestoneId(s.text("project_id"), s.text("release")));
         t.put("criterion_text", s.text("condition_text"));
+        if (s.text("release") == null || s.text("release").isEmpty()) {
+            v.add("milestone_name", ValidationReason.REQUIRED);
+        }
         milestoneName(v, "milestone_name", s.text("release"));
         entityId(v, "id", s.text("id"));
         t.put("id_key", idKey(s.text("id")));
@@ -351,11 +362,28 @@ final class LegacyRowMapper {
         if (release == null || release.isEmpty()) {
             return;
         }
-        if (release.isBlank()) {
+        if (release.codePointCount(0, release.length()) > TextRule.MILESTONE_NAME.max()) {
+            v.add(column, ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(TextRule.MILESTONE_NAME.max()));
+        } else if (release.isBlank()) {
             v.add(column, ValidationReason.MUST_NOT_BE_BLANK);
         } else if (!Objects.equals(release.strip(), release)) {
             v.add(column, ValidationReason.MUST_BE_TRIMMED);
         }
+    }
+
+    /**
+     * The id of the milestone that the release of a 1.x criterion becomes: {@code ms:<project>:<release>}, the id the upgrade of
+     * the milestones gave the milestones it made from criteria. The criterion refers to it; the import makes the milestone
+     * before the criterion ({@code LegacyTargetRepository#ensureImportedMilestone}). No id without a project and a release.
+     */
+    static String importedMilestoneId(String project, String release) {
+        return project == null || release == null || release.isEmpty() ? null
+                : IMPORTED_MILESTONE_PREFIX + project + ":" + release;
+    }
+
+    /** The release of the imported milestone of {@code milestoneId} in {@code project}, the inverse of {@link #importedMilestoneId}. */
+    static String importedMilestoneName(String project, String milestoneId) {
+        return milestoneId.substring(IMPORTED_MILESTONE_PREFIX.length() + project.length() + 1);
     }
 
     /** An id of a task or criterion that has the form of 1.x (the id of an issue is {@link IssueId}); it is never case-folded. */

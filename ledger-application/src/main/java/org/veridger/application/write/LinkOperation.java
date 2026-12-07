@@ -84,10 +84,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     }
 
     private void requireActiveCriterionMilestone(Criterion row) {
-        MilestoneRepository.Stored stored = (row.milestoneId() != null
-                ? milestones.findById(row.projectId().value(), row.milestoneId())
-                : milestones.find(row.projectId().value(), row.milestone()))
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestone())));
+        MilestoneRepository.Stored stored = milestones.findById(row.projectId().value(), row.milestoneId())
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestoneId())));
         if (!stored.status().acceptsWork()) {
             throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
                     List.of(stored.name(), stored.status().name()));

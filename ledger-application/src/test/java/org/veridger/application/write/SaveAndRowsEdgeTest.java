@@ -120,7 +120,8 @@ class SaveAndRowsEdgeTest {
         return new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class), s.bean(EntityEditors.class),
                 customRows, s.bean(CodeRules.class), s.bean(IssueRepository.class), s.bean(SpecRepository.class),
                 s.bean(TaskRepository.class), s.bean(CriterionRepository.class), s.bean(IdAllocator.class),
-                s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(MilestoneRepository.class));
+                s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(MilestoneRepository.class),
+                s.bean(org.veridger.application.admin.MilestoneRefs.class));
     }
 
     @Test

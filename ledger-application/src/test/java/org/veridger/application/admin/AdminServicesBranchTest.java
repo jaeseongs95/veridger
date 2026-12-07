@@ -311,13 +311,13 @@ class AdminServicesBranchTest {
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
                 mock(ConsoleMilestoneHistory.class));
 
-        MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
+        MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L);
 
         // Read queries: list, readiness, items (truncated, non-truncated, missing)
         when(milestones.list(List.of("p1"), false))
-                .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
+                .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0, 1L)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
         assertThat(service.readiness("p1", false)).hasSize(1);
 
@@ -361,7 +361,7 @@ class AdminServicesBranchTest {
         verify(milestones).update("p1", "mid-1", "1.0.0", "Updated");
 
         when(milestones.find("p1", "2.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("mid-2", "2.0.0", null, MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("mid-2", "2.0.0", null, MilestoneStatus.ACTIVE, 1L)));
         assertThatThrownBy(() -> service.update("p1", "1.0.0", "2.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
@@ -398,7 +398,7 @@ class AdminServicesBranchTest {
         List<String> sixIds = List.of("b-1", "b-2", "b-3", "b-4", "b-5", "b-6");
         for (String id : sixIds) {
             when(milestones.findById("p1", id))
-                    .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE)));
+                    .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE, 1L)));
         }
         when(milestones.readiness("p1", true)).thenReturn(List.of());
         assertThatThrownBy(() -> service.changeStatuses("p1", sixIds, MilestoneStatus.CLOSED, false, OWNER))
@@ -409,7 +409,7 @@ class AdminServicesBranchTest {
 
         // Ready milestone transitions without force and records batched owner audit
         when(milestones.readiness("p1", true)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1L)));
         when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
         assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.CLOSED, false, OWNER)).isTrue();
         verify(audit).recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of("1.0.0"));

@@ -50,6 +50,11 @@ public enum InfrastructureCode implements ErrorCode {
     SCHEMA_ENCODING_NOT_UTF8,
     /** The grants cannot be applied to the account. */
     SCHEMA_GRANT_FAILED,
+    /**
+     * The schema is up to date but the account cannot read a table that an upgrade made again (its grants went with the old
+     * table); {0} = the table.
+     */
+    SCHEMA_TABLE_NOT_GRANTED,
     /** The default time zone of the JVM is not UTC. */
     JVM_ZONE_NOT_UTC,
     /** The session time zone of the database is not UTC; {0} = how far its clock is from the UTC clock. */

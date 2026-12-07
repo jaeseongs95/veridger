@@ -189,11 +189,11 @@ class OverviewServiceAndControllerTest {
 
     private static MilestoneService.Readiness ready(String name) {
         return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                MilestoneReadinessState.READY_TO_CLOSE);
+                MilestoneReadinessState.READY_TO_CLOSE, 0L);
     }
 
     private static MilestoneService.Readiness blocked(String name) {
         return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                MilestoneReadinessState.BLOCKED);
+                MilestoneReadinessState.BLOCKED, 0L);
     }
 }

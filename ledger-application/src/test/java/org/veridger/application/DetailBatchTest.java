@@ -351,10 +351,11 @@ class DetailBatchTest {
         //                 cases, attachments of the cases, milestones
         //   specs      8: rows, deliverables, transitions, children, tasks, issues, criteria, milestones
         //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, milestones
-        //   criteria   3: rows, links, first creation
+        //   criteria   4: rows, links, first creation, the current names of their milestones (a criterion keeps only the
+        //                 milestone id)
         // plus one read of the newest five history rows for each issue, spec and criterion (a task has no digest; the
         // read is by id because one read for all the ids reads their whole history).
-        int perKind = 11 + 8 + 7 + 3;
+        int perKind = 11 + 8 + 7 + 4;
         int digestsPerSet = 3;
         assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);

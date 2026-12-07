@@ -145,7 +145,6 @@ public class LegacyImportService {
             refuse(validate(source, rules, counters));
             Map<LegacyTable, TableDigest> legacySide = pass(source, rules, counters, true, TableDigest::new);
             target.fillHistoryOwners();
-            target.fillImportedMilestones();
             for (Counter counter : COPIED_COUNTERS) {
                 ids.raise(counter, counters.highest(counter));
             }
@@ -355,6 +354,11 @@ public class LegacyImportService {
     private void store(LegacyTable table, LegacyRow row) {
         if (table == LegacyTable.COMMON_CODE) {
             target.putCommonCode(row);
+        } else if (table == LegacyTable.RELEASE_CONDITION) {
+            String project = row.text("project_id");
+            String milestoneId = row.text("milestone_id");
+            target.ensureImportedMilestone(project, milestoneId, LegacyRowMapper.importedMilestoneName(project, milestoneId));
+            target.insert(table, row);
         } else {
             target.insert(table, row);
         }

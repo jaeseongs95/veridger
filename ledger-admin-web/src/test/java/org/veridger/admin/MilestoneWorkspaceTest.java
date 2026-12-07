@@ -358,7 +358,8 @@ class MilestoneWorkspaceTest {
         String name = "release/1.0/" + "x".repeat(82);
         String syntheticId = "ms:" + project.project() + ":" + name;
         assertThat(syntheticId.length()).isGreaterThan(100);
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status) VALUES (:id, :project, :name, NULL, 'ACTIVE')")
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
+                + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project")
                 .param("id", syntheticId).param("project", project.project()).param("name", name).update();
 
         var browser = Browser.signedIn(mvc);
@@ -465,7 +466,8 @@ class MilestoneWorkspaceTest {
         // Single V32 composite milestone ID containing a comma must not be split by Spring MVC binding
         String commaName = "1.0, hotfix";
         String commaId = "ms:" + project.project() + ":" + commaName;
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status) VALUES (:id, :project, :name, NULL, 'ACTIVE')")
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
+                + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project")
                 .param("id", commaId).param("project", project.project()).param("name", commaName).update();
         var commaBulk = Form.of("project", project.project(), "status", "CLOSED", "force", "true", "tab", "ACTIVE");
         commaBulk.add("milestoneIds", commaId);
@@ -494,8 +496,8 @@ class MilestoneWorkspaceTest {
         for (int i = 0; i < MilestoneService.MAX_BULK_STATUS; i++) {
             String name = Character.toString(0x1F600 + i).repeat(100);
             String id = "msc:" + project + ":" + name;
-            jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status) "
-                    + "VALUES (:id, :project, :name, NULL, 'ACTIVE')")
+            jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
+                    + "SELECT :id, :project, :name, NULL, 'ACTIVE', COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project")
                     .param("id", id).param("project", project).param("name", name).update();
             ids.add(id);
         }

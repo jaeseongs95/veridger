@@ -27,15 +27,25 @@ public class MilestoneRepository {
             + "WHERE m.id = c.milestone_id AND m.status = 'ARCHIVED')";
     public static final String CRITERION_NOT_ARCHIVED = "NOT " + CRITERION_ARCHIVED;
 
-    public record Entry(String projectId, String id, String name, String description, MilestoneStatus status) {}
+    /**
+     * A milestone of a list. {@code sortOrder} orders the milestones of a project: a new milestone gets the largest value of its
+     * project plus one, so a larger value is a later milestone unless an author moved it. A value of zero or below is the
+     * temporary value of an upgraded milestone that {@code ledger-cli migrate} has not numbered yet; it sorts first.
+     */
+    public record Entry(String projectId, String id, String name, String description, MilestoneStatus status,
+            long sortOrder) {}
 
-    public record Stored(String id, String name, String description, MilestoneStatus status) {}
+    public record Stored(String id, String name, String description, MilestoneStatus status, long sortOrder) {}
+
+    /** The place of one milestone in the order of its project. */
+    public record Placement(String id, String name, long sortOrder) {}
 
     public record Item(String id, String title, String state) {}
 
     public record Readiness(String id, String name, String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+            long sortOrder) {
 
         public long criteriaRemaining() {
             return Math.max(0L, criteriaTotal - criteriaMet - criteriaNotMet - criteriaAwaitingVerification);
@@ -55,13 +65,14 @@ public class MilestoneRepository {
         this.sql = sql;
     }
 
-    private static final String LIST_ALL_SQL = "SELECT project_id, id, name, description, status FROM milestone "
-            + "WHERE project_id IN (:projects) ORDER BY project_id, name";
-    private static final String LIST_ACTIVE_SQL = "SELECT project_id, id, name, description, status FROM milestone "
-            + "WHERE project_id IN (:projects) AND status = 'ACTIVE' ORDER BY project_id, name";
+    private static final String LIST_ALL_SQL = "SELECT project_id, id, name, description, status, sort_order FROM milestone "
+            + "WHERE project_id IN (:projects) ORDER BY project_id, sort_order";
+    private static final String LIST_ACTIVE_SQL = "SELECT project_id, id, name, description, status, sort_order FROM milestone "
+            + "WHERE project_id IN (:projects) AND status = 'ACTIVE' ORDER BY project_id, sort_order";
+    private static final String STORED_COLUMNS = "id, name, description, status, sort_order";
 
     private static final String READINESS_PREFIX = """
-            SELECT m.project_id, m.id, m.name, m.description, m.status,
+            SELECT m.project_id, m.id, m.name, m.description, m.status, m.sort_order,
                    COALESCE(ik.open_n, 0) AS open_issues, COALESCE(ik.total_n, 0) AS total_issues,
                    COALESCE(sk.open_n, 0) AS open_specs, COALESCE(sk.total_n, 0) AS total_specs,
                    COALESCE(tk.open_n, 0) AS open_tasks, COALESCE(tk.total_n, 0) AS total_tasks,
@@ -107,10 +118,11 @@ public class MilestoneRepository {
                 GROUP BY c.milestone_id
             ) ck ON ck.milestone_id = m.id
             WHERE m.project_id IN (:projects)""";
-    private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.name, m.id";
+    private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
-            + " AND m.status = 'ACTIVE' ORDER BY m.project_id, m.name, m.id";
+            + " AND m.status = 'ACTIVE' ORDER BY m.project_id, m.sort_order";
 
+    /** The milestones of {@code projects}, each project's in its sort order (the earliest first). */
     public List<Entry> list(Collection<String> projects, boolean includeInactive) {
         if (projects == null || projects.isEmpty()) {
             return List.of();
@@ -120,7 +132,7 @@ public class MilestoneRepository {
         for (List<String> chunk : InLists.chunks(projects)) {
             out.addAll(jdbc.sql(query).param("projects", chunk)
                     .query((rs, row) -> new Entry(rs.getString(1), rs.getString(2), rs.getString(3),
-                            rs.getString(4), MilestoneStatus.valueOf(rs.getString(5))))
+                            rs.getString(4), MilestoneStatus.valueOf(rs.getString(5)), rs.getLong(6)))
                     .list());
         }
         return out;
@@ -131,7 +143,8 @@ public class MilestoneRepository {
     }
 
     /**
-     * Aggregated blocker and release-gate readiness metrics for all matching milestones across {@code projects}.
+     * Aggregated blocker and release-gate readiness metrics for all matching milestones across {@code projects}, each
+     * project's in its sort order (the earliest first).
      */
     public Map<String, List<Readiness>> readinessForProjects(Collection<String> projects, boolean includeInactive) {
         if (projects == null || projects.isEmpty()) {
@@ -148,7 +161,8 @@ public class MilestoneRepository {
                             rs.getLong("open_specs"), rs.getLong("total_specs"),
                             rs.getLong("open_tasks"), rs.getLong("total_tasks"),
                             rs.getLong("criteria_total"), rs.getLong("criteria_met"),
-                            rs.getLong("criteria_not_met"), rs.getLong("criteria_awaiting"))))
+                            rs.getLong("criteria_not_met"), rs.getLong("criteria_awaiting"),
+                            rs.getLong("sort_order"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));
@@ -186,7 +200,7 @@ public class MilestoneRepository {
     public List<Stored> milestonesForItem(String project, HistoryEntity kind, String item) {
         requireLinkableKind(kind);
         return jdbc.sql("""
-                SELECT m.id, m.name, m.description, m.status FROM milestone m
+                SELECT m.id, m.name, m.description, m.status, m.sort_order FROM milestone m
                 JOIN milestone_item ref ON ref.project_id = m.project_id AND ref.milestone_id = m.id
                 WHERE ref.project_id = :project AND ref.item_kind = :kind AND ref.item_id = :item
                 ORDER BY m.name
@@ -205,13 +219,13 @@ public class MilestoneRepository {
         Map<String, List<Stored>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(ids)) {
             jdbc.sql("""
-                    SELECT ref.item_id, m.id, m.name, m.description, m.status FROM milestone m
+                    SELECT ref.item_id, m.id, m.name, m.description, m.status, m.sort_order FROM milestone m
                     JOIN milestone_item ref ON ref.project_id = m.project_id AND ref.milestone_id = m.id
                     WHERE ref.project_id = :project AND ref.item_kind = :kind AND ref.item_id IN (:ids)
                     ORDER BY ref.item_id, m.name
                     """).param("project", project).param("kind", kind.token()).param("ids", chunk)
                     .query((rs, row) -> Map.entry(rs.getString(1), mapStored(rs.getString(2), rs.getString(3),
-                            rs.getString(4), rs.getString(5))))
+                            rs.getString(4), rs.getString(5), rs.getLong(6))))
                     .list().forEach(entry -> out.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
                             .add(entry.getValue()));
         }
@@ -219,10 +233,24 @@ public class MilestoneRepository {
     }
 
     public Optional<Stored> find(String project, String name) {
-        return jdbc.sql("SELECT id, name, description, status FROM milestone WHERE project_id = :project AND name = :name")
+        return jdbc.sql("SELECT " + STORED_COLUMNS + " FROM milestone WHERE project_id = :project AND name = :name")
                 .param("project", project).param("name", name)
                 .query((rs, row) -> mapStored(rs)).list().stream()
                 .filter(row -> Objects.equals(row.name(), name)).findFirst();
+    }
+
+    /** The current names of the milestones of {@code ids} (by id); an id without a milestone is left out. */
+    public Map<String, String> names(Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("SELECT id, name FROM milestone WHERE id IN (:ids)").param("ids", chunk)
+                    .query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2))).list()
+                    .forEach(entry -> out.put(entry.getKey(), entry.getValue()));
+        }
+        return out;
     }
 
     /** The projects that have at least one milestone, in the order of their ids. */
@@ -231,23 +259,34 @@ public class MilestoneRepository {
     }
 
     public Optional<Stored> findById(String project, String id) {
-        return jdbc.sql("SELECT id, name, description, status FROM milestone WHERE project_id = :project AND id = :id")
+        return jdbc.sql("SELECT " + STORED_COLUMNS + " FROM milestone WHERE project_id = :project AND id = :id")
                 .param("project", project).param("id", id)
                 .query((rs, row) -> mapStored(rs)).optional();
     }
 
-    public void insert(String project, String id, String name, String description) {
+    /**
+     * Adds an ACTIVE milestone after every other milestone of its project: its sort order is the largest of the project plus one
+     * (1 when the project has none above zero), read and written by one statement. Two additions to one project must not run
+     * at once: every caller pins the project first (Tier 1), so the second reads the largest value the first committed; the
+     * unique key {@code (project_id, sort_order)} refuses a caller that did not ({@code DuplicateKeyException}).
+     *
+     * @return the sort order the milestone got
+     */
+    public long insert(String project, String id, String name, String description) {
         jdbc.sql("""
-                INSERT INTO milestone (project_id, id, name, description, status)
-                VALUES (:project, :id, :name, :description, 'ACTIVE')
+                INSERT INTO milestone (project_id, id, name, description, status, sort_order)
+                SELECT :project, :id, :name, :description, 'ACTIVE', COALESCE(MAX(CASE WHEN m.sort_order > 0
+                  THEN m.sort_order END), 0) + 1
+                FROM milestone m WHERE m.project_id = :project
                 """).param("project", project).param("id", id).param("name", name)
                 .param("description", description).update();
+        return jdbc.sql("SELECT sort_order FROM milestone WHERE project_id = :project AND id = :id")
+                .param("project", project).param("id", id).query(Long.class).single();
     }
 
     /**
-     * Writes the name and description of the milestone, and the name kept by its criteria. A criterion row is written only
-     * when its name changes: an edit that keeps the name writes and locks no criterion, so it does not wait for one after the
-     * caller took its grants (the criteria of a rename are pinned before the grants, {@code BatchLockPlanner}).
+     * Writes the name and description of the milestone: one row. The criteria refer to the milestone by its id, so a rename
+     * writes and locks no criterion.
      */
     public void update(String project, String id, String name, String description) {
         jdbc.sql("""
@@ -255,19 +294,48 @@ public class MilestoneRepository {
                 WHERE project_id = :project AND id = :id
                 """).param("project", project).param("id", id).param("name", name)
                 .param("description", description).update();
-        jdbc.sql("""
-                UPDATE milestone_criterion SET milestone_name = :name
-                WHERE project_id = :project AND milestone_id = :id AND milestone_name <> :name
-                """).param("project", project).param("id", id).param("name", name).update();
     }
 
-    /** Returns all criterion IDs belonging to the given milestone in canonical order, for Tier 5 lock planning. */
-    public List<String> criterionIds(String project, String milestoneId) {
-        return jdbc.sql("""
-                SELECT id FROM milestone_criterion
-                WHERE project_id = :project AND milestone_id = :milestoneId
-                ORDER BY id
-                """).param("project", project).param("milestoneId", milestoneId).query(String.class).list();
+    /** The milestones of {@code project} in their sort order, the earliest first (ties, which the key forbids, by id). */
+    public List<Placement> placements(String project) {
+        return jdbc.sql("SELECT id, name, sort_order FROM milestone WHERE project_id = :project ORDER BY sort_order, id")
+                .param("project", project)
+                .query((rs, row) -> new Placement(rs.getString(1), rs.getString(2), rs.getLong(3))).list();
+    }
+
+    /**
+     * Gives the milestones of {@code project} the sort orders of {@code order} (milestone id to its new value; the values are
+     * above zero and distinct, and differ from the value of every milestone not in {@code order}). The unique key is checked
+     * after each statement, so a row cannot simply take the value another row still holds: the rows are moved in two steps,
+     * first below the lowest value of the project ({@code floor - value}, distinct and held by no row, also when temporary
+     * values of an upgrade are left), then to their new value, which no row holds any more. The caller holds the project pin
+     * (Tier 1), so no other change of the project's order runs in between.
+     *
+     * @return the number of milestones whose value was written
+     */
+    public int renumber(String project, Map<String, Long> order) {
+        if (order.isEmpty()) {
+            return 0;
+        }
+        long floor = Math.min(0L, jdbc.sql("SELECT COALESCE(MIN(sort_order), 0) FROM milestone WHERE project_id = :project")
+                .param("project", project).query(Long.class).single());
+        String step = "UPDATE milestone SET sort_order = :value WHERE project_id = :project AND id = :id";
+        for (var entry : order.entrySet()) {
+            jdbc.sql(step).param("value", floor - entry.getValue()).param("project", project)
+                    .param("id", entry.getKey()).update();
+        }
+        int changed = 0;
+        for (var entry : order.entrySet()) {
+            changed += jdbc.sql(step).param("value", entry.getValue()).param("project", project)
+                    .param("id", entry.getKey()).update();
+        }
+        return changed;
+    }
+
+    /** The projects with a milestone that is not numbered yet (a sort order of zero or below), in the order of their ids. */
+    public List<String> projectsToNumber() {
+        return jdbc.sql("SELECT DISTINCT project_id FROM milestone WHERE sort_order <= 0 ORDER BY project_id")
+                .query(String.class).list();
     }
 
     public boolean updateStatus(String project, String id, MilestoneStatus status) {
@@ -363,10 +431,10 @@ public class MilestoneRepository {
 
     private static Stored mapStored(java.sql.ResultSet rs) throws java.sql.SQLException {
         return mapStored(rs.getString("id"), rs.getString("name"), rs.getString("description"),
-                rs.getString("status"));
+                rs.getString("status"), rs.getLong("sort_order"));
     }
 
-    private static Stored mapStored(String id, String name, String description, String status) {
-        return new Stored(id, name, description, MilestoneStatus.valueOf(status));
+    private static Stored mapStored(String id, String name, String description, String status, long sortOrder) {
+        return new Stored(id, name, description, MilestoneStatus.valueOf(status), sortOrder);
     }
 }

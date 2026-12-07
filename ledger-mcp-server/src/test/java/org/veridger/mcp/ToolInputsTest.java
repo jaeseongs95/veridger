@@ -23,7 +23,7 @@ class ToolInputsTest {
 
     private static SaveFields titled(String title) {
         return new SaveFields(Patch.set("p1"), null, Patch.set(title), null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     @Test

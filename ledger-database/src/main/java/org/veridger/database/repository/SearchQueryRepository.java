@@ -120,7 +120,8 @@ public class SearchQueryRepository {
 
     private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String milestoneId) {
         StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", EPOCH,
-                "milestone_criterion", List.of("criterion_text", "code", "goal_label", "milestone_name"),
+                "milestone_criterion",
+                List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
                 filter, criterionAfter != null, milestoneId));
         sql.append(" ORDER BY id DESC");
         JdbcClient.StatementSpec spec = bindCommon(

@@ -215,9 +215,9 @@ class ValuesTest {
         assertThat(task.requireCreatable().originRef().orElse("unset")).isNull();
         Expect.invalid(() -> TaskFields.of(set("e2e"), set("t"), none(), set("s"), none(), none(), none())
                 .requireCreatable());
-        CriterionFields criterion = CriterionFields.of(set("e2e"), set("1.0"), none(), set("C1"), set("text"));
+        CriterionFields criterion = CriterionFields.of(set("e2e"), set("1.0"), none(), none(), set("C1"), set("text"));
         assertThat(criterion.requireCreatable()).isSameAs(criterion);
-        Expect.invalid(() -> CriterionFields.of(none(), none(), none(), none(), none()).requireEditable());
+        Expect.invalid(() -> CriterionFields.of(none(), none(), none(), none(), none(), none()).requireEditable());
 
         assertThat(IssueFields.class.getRecordComponents()).extracting("name").containsExactly("projectId",
                 "title", "category", "severity", "symptom", "rootCause", "ownerActorId");
@@ -226,7 +226,7 @@ class ValuesTest {
         assertThat(TaskFields.class.getRecordComponents()).extracting("name").containsExactly("projectId", "title",
                 "purpose", "successCondition", "ownerActorId", "originRef", "originQuote");
         assertThat(CriterionFields.class.getRecordComponents()).extracting("name").containsExactly("projectId",
-                "milestone", "goalLabel", "code", "criterionText");
+                "milestone", "milestoneId", "goalLabel", "code", "criterionText");
     }
 
     @DisplayName("DOM-031: cursors round trip and detect damage")

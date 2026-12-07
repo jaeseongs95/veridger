@@ -53,7 +53,7 @@ class CriterionProjectPinRaceTest {
             Reason.of("verify tier-1 project pin before criterion pin"),
             OperationKey.parse(UUID.randomUUID().toString()));
     private static final Criterion CRITERION_IN_P1 = new Criterion(
-            CRITERION_ID, P1, "ms-1", "1.0", "Release", "G-1", "Gate text", CriterionState.PLANNED, 1L,
+            CRITERION_ID, P1, "ms-1", "Release", "G-1", "Gate text", CriterionState.PLANNED, 1L,
             AuthorId.of("claude:race-test"), null);
 
     @Test

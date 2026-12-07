@@ -111,7 +111,8 @@ public class DetailService {
             List<String> milestones) {
     }
 
-    public record CriterionDetail(String id, String projectId, String milestone, String goalLabel, String code,
+    public record CriterionDetail(String id, String projectId, String milestone, String milestoneId, String goalLabel,
+            String code,
             String criterionText, String state, long version, String createdBy, LastChange lastChange,
             List<String> issues, List<String> specs, List<String> tasks, List<ChangeSummary> recentChanges,
             @JsonIgnore Instant createdAt) {
@@ -330,6 +331,8 @@ public class DetailService {
         Map<String, List<CriterionLink>> linkRows = links.linksOfCriteria(rawIds);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.CRITERION, rawIds);
         Map<String, Instant> createdAt = historyQueries.firstCreationsAt(HistoryEntity.CRITERION, rawIds);
+        Map<String, String> milestoneNames = milestones.names(
+                rows.values().stream().map(Criterion::milestoneId).toList());
         Map<String, CriterionDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
             Criterion c = rows.get(rawId);
@@ -341,7 +344,8 @@ public class DetailService {
             List<String> linkedTasks = linked.stream().filter(l -> l.taskId() != null)
                     .map(l -> l.taskId().value()).sorted().toList();
             HistoryDigest digest = digests.get(rawId);
-            out.put(rawId, new CriterionDetail(rawId, c.projectId().value(), c.milestone(), c.goalLabel(), c.code(),
+            out.put(rawId, new CriterionDetail(rawId, c.projectId().value(), milestoneNames.get(c.milestoneId()),
+                    c.milestoneId(), c.goalLabel(), c.code(),
                     Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
                     digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
                     createdAt.get(rawId)));
