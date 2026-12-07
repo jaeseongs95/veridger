@@ -49,6 +49,7 @@ import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -173,6 +174,10 @@ public class AdminSecurityConfiguration {
                 })
                 .securityContext(context -> context.securityContextRepository(sessionContextRepository))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
+                // a request of nobody signed in makes no session: the page asked for before the sign-in is kept only in a
+                // session the browser already has, and a CSRF token gets a new session only for a page that shows a form
+                .requestCache(cache -> cache.requestCache(pagesAskedFor()))
+                .csrf(csrf -> csrf.csrfTokenRepository(new SessionFormTokens()))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(failures)
                         .defaultAuthenticationEntryPointFor(failures,
                                 PathPatternRequestMatcher.withDefaults().matcher("/api/**"))
@@ -196,12 +201,8 @@ public class AdminSecurityConfiguration {
             http.formLogin(form -> form.loginPage("/login").passwordParameter("token").defaultSuccessUrl("/")
                     .failureHandler(failures));
         }
-        ClientRegistrationRepository registrations = clients.getIfAvailable();
         if (console && oidc) {
-            if (registrations == null) {
-                throw new IllegalStateException("ledger.admin.sign-in=oidc needs a client registration "
-                        + "(spring.security.oauth2.client.registration.*)");
-            }
+            ClientRegistrationRepository registrations = oidcRegistrations(clients.getIfAvailable());
             // PKCE for every client, also a confidential one (Spring Security: OAuth2AuthorizationRequestCustomizers.withPkce)
             DefaultOAuth2AuthorizationRequestResolver authorizations = new DefaultOAuth2AuthorizationRequestResolver(
                     registrations, "/oauth2/authorization");
@@ -211,6 +212,15 @@ public class AdminSecurityConfiguration {
                     .userInfoEndpoint(user -> user.oidcUserService(owners)).failureHandler(failures));
         }
         return http.build();
+    }
+
+    /** The client registrations of the OpenID Connect sign-in, which cannot start without one. */
+    static ClientRegistrationRepository oidcRegistrations(ClientRegistrationRepository registrations) {
+        if (registrations == null) {
+            throw new IllegalStateException("ledger.admin.sign-in=oidc needs a client registration "
+                    + "(spring.security.oauth2.client.registration.*)");
+        }
+        return registrations;
     }
 
     /**
@@ -223,6 +233,19 @@ public class AdminSecurityConfiguration {
         html.setIgnoredMediaTypes(Set.of(MediaType.ALL));
         RequestMatcher ajax = new RequestHeaderRequestMatcher("X-Requested-With", "XMLHttpRequest");
         return new AndRequestMatcher(html, new NegatedRequestMatcher(ajax));
+    }
+
+    /**
+     * Where the sign-in leads back to: the page a browser asked for ({@code GET} of a page, as {@link #browserPages()} reads
+     * it) while nobody was signed in, kept in the session the browser already has. A request without a session is not kept,
+     * so that it makes none; its sign-in leads to the start page.
+     */
+    private static HttpSessionRequestCache pagesAskedFor() {
+        HttpSessionRequestCache cache = new HttpSessionRequestCache();
+        cache.setRequestMatcher(new AndRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/**"),
+                browserPages()));
+        cache.setCreateSessionAllowed(false);
+        return cache;
     }
 
     /**
