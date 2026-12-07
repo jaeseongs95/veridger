@@ -117,7 +117,7 @@ class HookClientCallBudgetTest {
                     .isTrue();
         } finally {
             sleeper.destroyForcibly();
-            HookClientStartDeadlineTest.endStubs(parts.state());
+            HookClientStartDeadlineTest.endStubsOnceNamed(parts.state());
             ResidentLauncherLifecycleTest.awaitRuntimeCleanup(parts.home());
         }
     }

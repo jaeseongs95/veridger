@@ -190,7 +190,7 @@ class ResidentReplacementTest {
             assertThat(parts.state().logFile()).as("the program of this build was started after it").exists();
         } finally {
             held.close();
-            HookClientStartDeadlineTest.endStubs(parts.state());
+            HookClientStartDeadlineTest.endStubsOnceNamed(parts.state());
         }
     }
 
