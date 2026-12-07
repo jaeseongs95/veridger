@@ -80,6 +80,30 @@ class GrantsUxTest {
     }
 
     @Test
+    @DisplayName("GRX-17: the detail of a session shows the decision record permissions as a group of its own, in the table of"
+            + " each project and in the editor, in English and Korean")
+    void grx17_decisionRecordPermissionsAreAGroupOfTheDetail() throws Exception {
+        Seeded project = seeds.project();
+        String session = author("grx17");
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+                project.project(), "scopes", "issue", "scopes", "adr_create"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+
+        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(enHtml).containsSubsequence(">Milestones</th>", ">Decisions</th>", ">Verify</th>")
+                .containsSubsequence("Milestones: </span>", "Decisions: </span>", ">1 of 2<")
+                .contains("data-scope-group=\"adr\"", "All decision record permissions");
+
+        String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(koHtml).containsSubsequence(">마일스톤</th>", ">결정 기록</th>").contains("data-scope-group=\"adr\"");
+    }
+
+    @Test
     @DisplayName("GUX-02: POST /grants/sync atomically adds new scopes, revokes removed scopes, keeps unchanged grant IDs, and records both audit entries")
     void gux02_syncAtomicallyAddsAndRevokesScopes() throws Exception {
         Seeded project = seeds.project();

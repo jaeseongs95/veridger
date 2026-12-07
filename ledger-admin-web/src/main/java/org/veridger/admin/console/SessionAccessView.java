@@ -16,13 +16,14 @@ import org.veridger.domain.rule.Scope;
 
 /**
  * Session-centric view model of the {@code /grants} console: the live grants of a session grouped by project, each project
- * summed up by permission group (the issue, spec, task, criterion, deliverable and milestone groups and verification) for the
- * matrix of the detail panel, and the counts the list row shows.
+ * summed up by permission group (the issue, spec, task, criterion, deliverable, milestone and decision record groups and
+ * verification) for the matrix of the detail panel and the groups of the scope editor, and the counts the list row shows.
  */
 public final class SessionAccessView {
 
     /** The permission groups of the matrix, in its column order; verification is its own column after them. */
-    public static final List<String> GROUPS = List.of("issue", "spec", "task", "criterion", "deliverable", "milestone");
+    public static final List<String> GROUPS = List.of("issue", "spec", "task", "criterion", "deliverable", "milestone",
+            "adr");
 
     /** The token of the verification permission. */
     public static final String VERIFY = "verify";
