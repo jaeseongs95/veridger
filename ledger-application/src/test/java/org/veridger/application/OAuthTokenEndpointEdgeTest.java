@@ -57,6 +57,7 @@ class OAuthTokenEndpointEdgeTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";
     private static final TokenPolicy POLICY = OAuthFlows.POLICY;
+    private static final Duration ACCESS = POLICY.accessTokenTtl();
 
     private static OAuthTokenService tokens(Scenario s) {
         return s.bean(OAuthTokenService.class);
@@ -311,22 +312,22 @@ class OAuthTokenEndpointEdgeTest {
                 AuthorId.of("oauth:someone-else"), caller.clientId(), caller.familyId(), "mcp:tools", now, later),
                 POLICY)).as("another author").isEmpty();
 
-        assertThat(service.isFamilyLive(caller.familyId())).isTrue();
-        assertThat(service.isFamilyLive(null)).isFalse();
-        assertThat(service.isFamilyLive(" ")).isFalse();
-        assertThat(service.isFamilyLive(UUID.randomUUID().toString())).isFalse();
+        assertThat(service.isFamilyLive(caller.familyId(), ACCESS)).isTrue();
+        assertThat(service.isFamilyLive(null, ACCESS)).isFalse();
+        assertThat(service.isFamilyLive(" ", ACCESS)).isFalse();
+        assertThat(service.isFamilyLive(UUID.randomUUID().toString(), ACCESS)).isFalse();
 
         TokenOutcome.Issued other = OAuthFlows.issued(s, REDIRECT, null);
         String otherFamily = familyOf(s, other.accessToken());
         s.bean(OAuthTokenRepository.class).revokeFamily(otherFamily, now, "test", OAuthRevocationReason.TOKEN_REVOKED);
-        assertThat(service.isFamilyLive(otherFamily)).isFalse();
+        assertThat(service.isFamilyLive(otherFamily, ACCESS)).isFalse();
         assertThat(service.authenticateAccessToken(other.accessToken(), POLICY)).isEmpty();
 
         s.bean(OAuthAdminService.class).revokeClient(caller.clientId(), OAuthFlows.OWNER);
         s.ctx().jdbc().sql("UPDATE oauth_token_family SET revoked_at = NULL, revoked_by = NULL, "
                 + "revocation_reason = NULL WHERE family_id = :id").param("id", caller.familyId()).update();
         assertThat(service.authenticateAccessToken(issued.accessToken(), POLICY)).as("a revoked client").isEmpty();
-        assertThat(service.isFamilyLive(caller.familyId())).as("a live family of a revoked client").isFalse();
+        assertThat(service.isFamilyLive(caller.familyId(), ACCESS)).as("a live family of a revoked client").isFalse();
     }
 
     @Test

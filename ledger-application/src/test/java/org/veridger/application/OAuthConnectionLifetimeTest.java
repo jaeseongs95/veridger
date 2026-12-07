@@ -45,14 +45,14 @@ class OAuthConnectionLifetimeTest {
 
         assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(ACCESS));
         clock.set(issuedAt.plus(ACCESS).minusSeconds(1));
-        assertThat(tokens.isFamilyLive(family)).as("one second before the access token expires").isTrue();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("one second before the access token expires").isTrue();
         assertThat(authenticate(tokens, issued)).isTrue();
 
         clock.set(issuedAt.plus(ACCESS));
-        assertThat(tokens.isFamilyLive(family)).as("when the access token expires").isFalse();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("when the access token expires").isFalse();
         assertThat(authenticate(tokens, issued)).isFalse();
         clock.set(issuedAt.plus(Duration.ofDays(29)));
-        assertThat(tokens.isFamilyLive(family)).as("within the refresh-token lifetime").isFalse();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("within the refresh-token lifetime").isFalse();
     }
 
     @Test
@@ -68,9 +68,9 @@ class OAuthConnectionLifetimeTest {
 
         assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(REFRESH));
         clock.set(issuedAt.plus(ACCESS));
-        assertThat(tokens.isFamilyLive(family)).as("after the access token expired, while it can refresh").isTrue();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("after the access token expired, while it can refresh").isTrue();
         clock.set(issuedAt.plus(REFRESH));
-        assertThat(tokens.isFamilyLive(family)).as("at the refresh-token lifetime").isFalse();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("at the refresh-token lifetime").isFalse();
     }
 
     @Test
@@ -100,10 +100,10 @@ class OAuthConnectionLifetimeTest {
         assertThat(familyExpiry(s, family)).isEqualTo(narrowedAt.plus(ACCESS));
 
         clock.set(narrowedAt.plus(ACCESS).minusSeconds(1));
-        assertThat(tokens.isFamilyLive(family)).as("before the narrowed access token expires").isTrue();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("before the narrowed access token expires").isTrue();
         assertThat(authenticate(tokens, narrowed)).isTrue();
         clock.set(narrowedAt.plus(ACCESS));
-        assertThat(tokens.isFamilyLive(family)).as("when the narrowed access token expires").isFalse();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).as("when the narrowed access token expires").isFalse();
         assertThat(authenticate(tokens, narrowed)).isFalse();
     }
 
@@ -126,7 +126,7 @@ class OAuthConnectionLifetimeTest {
         assertThat(narrowed.refreshToken()).isNull();
         assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(REFRESH));
         clock.set(issuedAt.plus(REFRESH));
-        assertThat(tokens.isFamilyLive(family)).isFalse();
+        assertThat(tokens.isFamilyLive(family, ACCESS)).isFalse();
     }
 
     private static String familyOf(OAuthTokenService tokens, TokenOutcome.Issued issued) {

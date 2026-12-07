@@ -160,20 +160,24 @@ class BoundedTransportOAuthStreamTest {
     }
 
     @Test
-    @DisplayName("OAP-10: with the token service the family check is its isFamilyLive")
+    @DisplayName("OAP-10: with the token service the family check is its isFamilyLive with the access-token lifetime of the settings")
     void tokenServiceIsTheCheck() throws Exception {
         transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
                 Duration.ofSeconds(30), 4L, CLOCK);
         OAuthTokenService tokens = mock(OAuthTokenService.class);
-        when(tokens.isFamilyLive("fam-a")).thenReturn(false);
-        transport.useOAuthTokens(tokens);
+        when(tokens.isFamilyLive("fam-a", Duration.ofMinutes(7))).thenReturn(false);
+        LedgerMcpProperties properties = mock(LedgerMcpProperties.class);
+        when(properties.oauth()).thenReturn(new LedgerMcpProperties.OAuth(true, null, null, null, false,
+                LedgerMcpProperties.OAuth.DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(7), Duration.ofDays(30),
+                Duration.ofMinutes(15), Duration.ofDays(7)));
+        transport.useOAuthTokens(tokens, properties);
         McpStreamableServerSession session = listeningSession("s-service");
         installSequence(session);
         openListening(session, "fam-a", 1);
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
-        verify(tokens).isFamilyLive("fam-a");
+        verify(tokens).isFamilyLive("fam-a", Duration.ofMinutes(7));
         verify(session).releaseListeningStream();
     }
 

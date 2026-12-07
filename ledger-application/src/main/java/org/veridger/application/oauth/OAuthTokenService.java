@@ -234,16 +234,20 @@ public class OAuthTokenService {
     }
 
     /**
-     * Whether a token family can still authorize a caller now: it exists, is neither revoked nor expired, and its
-     * client is not revoked. A read without row locks, for a stream that was authenticated when it opened.
+     * Whether a token family can still authorize a caller now: it exists, is not revoked, the connection can still
+     * authenticate ({@link OAuthTokenFamily#isLiveAt(Instant, boolean, Duration)}: until its expiry with an unused refresh
+     * token, else until the last access token issued for it expires), and its client is not revoked. A read without row
+     * locks, for a stream that was authenticated when it opened.
      */
     @Transactional(readOnly = true)
-    public boolean isFamilyLive(String familyId) {
+    public boolean isFamilyLive(String familyId, Duration accessTokenTtl) {
+        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
         if (familyId == null || familyId.isBlank()) {
             return false;
         }
         Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
-        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant())) {
+        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant(),
+                tokens.hasUnrotatedRefreshToken(familyId), accessTokenTtl)) {
             return false;
         }
         return clients.findByClientId(family.orElseThrow().clientId())

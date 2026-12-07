@@ -4,12 +4,15 @@ package org.veridger.application.oauth;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OAuthTokenRepository.PruneResult;
+import org.veridger.domain.model.OAuthTokenFamily;
 
 /**
  * Short single-batch retention cleanup transaction for expired OAuth authorization codes and token families, and then for
@@ -50,5 +53,27 @@ public class OAuthPruneService {
         PruneResult tokenPruned = tokens.pruneExpiredAndRevoked(cutoff, batchSize);
         int deletedClients = clients.deleteUnusedDynamic(cutoff, batchSize);
         return new BatchPruneResult(codes, tokenPruned.deletedFamilies(), tokenPruned.deletedTokens(), deletedClients);
+    }
+
+    /**
+     * Stores the end of up to {@code batchSize} live connections that hold no unused refresh token as their expiry: such a
+     * connection can authenticate only until the last access token issued for it expires
+     * ({@link OAuthTokenFamily#endsAt}), so every reader of the expiry (the connection lists of the admin web and the CLI
+     * among them) sees it end then. An expiry is only brought forward, the rows in {@link OAuthTokenRepository#FAMILY_LOCK_ORDER},
+     * and the number of connections whose expiry moved is answered.
+     */
+    public int endConnectionsWithoutRefreshToken(Instant now, Duration accessTokenTtl, int batchSize) {
+        int ended = 0;
+        List<OAuthTokenFamily> families = tokens.findLiveFamiliesWithoutRefreshToken(now, batchSize).stream()
+                .sorted(Comparator.comparing(OAuthTokenFamily::familyId, OAuthTokenRepository.FAMILY_LOCK_ORDER))
+                .toList();
+        for (OAuthTokenFamily family : families) {
+            Instant end = family.endsAt(false, accessTokenTtl);
+            if (end.isBefore(family.expiresAt())) {
+                tokens.capFamilyExpiry(family.familyId(), end);
+                ended++;
+            }
+        }
+        return ended;
     }
 }

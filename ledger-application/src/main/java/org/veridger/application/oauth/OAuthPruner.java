@@ -27,6 +27,19 @@ public class OAuthPruner {
         this.clock = clock;
     }
 
+    /**
+     * Ends the live connections without an unused refresh token whose last access token has expired, by storing that
+     * end as their expiry (see {@link OAuthPruneService#endConnectionsWithoutRefreshToken}); one batch of
+     * {@link OAuthPruneService#PRUNE_BATCH_SIZE}, the latest expiry first, per call.
+     */
+    public int endConnectionsWithoutRefreshToken(Duration accessTokenTtl) {
+        if (accessTokenTtl == null || accessTokenTtl.isNegative() || accessTokenTtl.isZero()) {
+            throw new IllegalArgumentException("accessTokenTtl must be positive");
+        }
+        return pruneService.endConnectionsWithoutRefreshToken(clock.instant(), accessTokenTtl,
+                OAuthPruneService.PRUNE_BATCH_SIZE);
+    }
+
     public Run prune(Duration retention) {
         return prune(retention, OAuthPruneService.PRUNE_BATCH_SIZE, OAuthPruneService.PRUNE_MAX_BATCHES);
     }

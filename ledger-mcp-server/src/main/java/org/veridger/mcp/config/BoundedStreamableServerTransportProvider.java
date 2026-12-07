@@ -177,11 +177,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     /**
      * Checks the OAuth token family of a listening stream with the database before the stream is sent to (a
      * notification or a keep-alive ping), so a stream opened with a token whose family was revoked, expired or whose
-     * client was revoked since is closed instead of receiving more. Without this bean every stream counts as live.
+     * client was revoked since, or whose connection has no unused refresh token and its last access token expired
+     * ({@code ledger.mcp.oauth.access-token-ttl}), is closed instead of receiving more. Without this bean every stream
+     * counts as live.
      */
     @Autowired(required = false)
-    void useOAuthTokens(OAuthTokenService oauthTokens) {
-        useLiveFamilies(oauthTokens::isFamilyLive);
+    void useOAuthTokens(OAuthTokenService oauthTokens, LedgerMcpProperties properties) {
+        Duration accessTokenTtl = properties.oauth().accessTokenTtl();
+        useLiveFamilies(familyId -> oauthTokens.isFamilyLive(familyId, accessTokenTtl));
     }
 
     /** The check of the token family of a listening stream (tests give their own). */
