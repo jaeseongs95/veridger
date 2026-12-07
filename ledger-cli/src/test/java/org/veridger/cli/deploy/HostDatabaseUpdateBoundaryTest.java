@@ -41,6 +41,8 @@ class HostDatabaseUpdateBoundaryTest {
     private static final String APP = "ledger_app";
     private static final String OWNER = "ledger_owner";
     private static final String MARKER = ".schema-updates";
+    /** Only keeps a broken update from hanging the build: no case waits for it to pass. */
+    private static final Duration STALL_GUARD = Duration.ofSeconds(60);
 
     @TempDir
     Path temp;
@@ -123,10 +125,10 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("interrupting backup restores interrupt status, returns exit code 1, and removes temporary passfile")
+    @DisplayName("WCL-07 interrupting backup restores interrupt status, returns exit code 1, and removes temporary passfile: the backup program runs until it is ended, so the interrupt always finds it running")
     void backupInterruptRestoresInterruptFlagAndCleansPassfile() throws Exception {
         writeSettings(settings.resolve("application.yaml"), URL, APP, "");
-        Path dump = dumpProgram("echo started\nexec sleep 5",
+        Path dump = dumpProgram("echo started\nwhile :; do sleep 1; done",
                 "@echo started\r\n:wait\r\ngoto wait");
         assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
         Files.createFile(installed.resolve(MARKER));
@@ -141,19 +143,19 @@ class HostDatabaseUpdateBoundaryTest {
         });
         worker.start();
 
-        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        // the log is made when the backup program starts; the bounds only keep a broken update from hanging the build
+        long deadline = System.nanoTime() + STALL_GUARD.toNanos();
         while (!Files.exists(logFile) && System.nanoTime() < deadline) {
             Thread.sleep(20);
         }
         assertThat(logFile).exists();
-        Thread.sleep(100);
         worker.interrupt();
-        worker.join(5000);
+        worker.join(STALL_GUARD.toMillis());
 
         assertThat(worker.isAlive()).isFalse();
         assertThat(exitCode).hasValue(1);
         assertThat(wasInterrupted.get()).isTrue();
-        long releaseDeadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        long releaseDeadline = System.nanoTime() + STALL_GUARD.toNanos();
         while (Files.exists(logFile) && System.nanoTime() < releaseDeadline) {
             try {
                 Files.deleteIfExists(logFile);
