@@ -12,10 +12,14 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OAuthTokenRepository.PruneResult;
 
 /**
- * Short single-batch retention cleanup transaction for expired OAuth authorization codes and token families, and then for
- * the dynamically registered clients that were registered before the cutoff and that no code or family refers to any
- * more (a client that was never used, or whose last family expired or was revoked before the cutoff). Manually
- * registered clients are kept.
+ * Short retention cleanup transactions of one batch: {@link #pruneCodesAndFamilies} for expired OAuth authorization codes
+ * and token families, and then {@link #pruneUnusedClients} for the dynamically registered clients that were registered
+ * before the cutoff and that no code or family refers to any more (a client that was never used, or whose last family
+ * expired or was revoked before the cutoff). Manually registered clients are kept.
+ *
+ * <p>The two are separate transactions, so the cleanup never holds a family row while it waits for a client row: the
+ * clients are locked in a transaction that holds no family, as the owner's revocation of a client and a code exchange
+ * lock the client row before its families.
  */
 @Service
 @Transactional
@@ -45,10 +49,15 @@ public class OAuthPruneService {
         this.clients = clients;
     }
 
-    public BatchPruneResult pruneBatch(Instant cutoff, int batchSize) {
+    /** One batch of expired codes and of expired or revoked token families, in one transaction; no client is deleted. */
+    public BatchPruneResult pruneCodesAndFamilies(Instant cutoff, int batchSize) {
         int codes = authCodes.pruneExpired(cutoff, batchSize);
         PruneResult tokenPruned = tokens.pruneExpiredAndRevoked(cutoff, batchSize);
-        int deletedClients = clients.deleteUnusedDynamic(cutoff, batchSize);
-        return new BatchPruneResult(codes, tokenPruned.deletedFamilies(), tokenPruned.deletedTokens(), deletedClients);
+        return new BatchPruneResult(codes, tokenPruned.deletedFamilies(), tokenPruned.deletedTokens(), 0);
+    }
+
+    /** One batch of unused dynamically registered clients, in a transaction of its own; the number deleted. */
+    public int pruneUnusedClients(Instant cutoff, int batchSize) {
+        return clients.deleteUnusedDynamic(cutoff, batchSize);
     }
 }

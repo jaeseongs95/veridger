@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,6 +36,9 @@ public class OAuthClientRepository {
     private static final String UNREFERENCED = "NOT EXISTS (SELECT 1 FROM oauth_auth_code "
             + "WHERE oauth_auth_code.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_token_family "
             + "WHERE oauth_token_family.client_id = oauth_client.client_id)";
+
+    /** The order in which the cleanup locks client rows: the order of their ids. */
+    static final Comparator<String> CLIENT_LOCK_ORDER = Comparator.naturalOrder();
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
@@ -86,7 +90,15 @@ public class OAuthClientRepository {
     /**
      * Deletes up to {@code batchSize} dynamically registered clients, oldest first, that were registered before
      * {@code cutoff} and that no authorization code and no token family refers to (any more: the cleanup of codes and
-     * families runs first). Manually registered clients are never deleted.
+     * families runs first, in a transaction of its own). Manually registered clients are never deleted.
+     *
+     * <p>The batch is chosen without locks; each client is then handled on its own, in the order of
+     * {@link #CLIENT_LOCK_ORDER}. A live client is locked first ({@link #lockLive}), and a statement of its own then reads its
+     * references and deletes it: a consent or a code exchange locks the live client row before it writes a code or a family
+     * for it, so it either committed before and its row keeps the client, or waits and then finds the client gone. A client
+     * that is not live (revoked) gets no new code or family (both need it live), so it is deleted while its references, as
+     * committed when its revocation committed, are none. The client row comes before the family rows, as in the owner's
+     * revocation of a client.
      *
      * @return the number of deleted clients
      */
@@ -104,12 +116,14 @@ public class OAuthClientRepository {
                 .query(String.class)
                 .list();
         int deleted = 0;
-        for (List<String> chunk : InLists.chunks(clientIds)) {
-            // the reference check again: a code or family committed since the select keeps its client
-            deleted += jdbc.sql("DELETE FROM oauth_client WHERE reg_kind = :regKind AND client_id IN (:ids) AND "
+        for (String clientId : clientIds.stream().sorted(CLIENT_LOCK_ORDER).toList()) {
+            // a live client: locked, then its references read by the statement after the lock; one that is not live any
+            // more: only while it is revoked (a client that is gone deletes nothing)
+            String state = lockLive(clientId) ? "" : "revoked_at IS NOT NULL AND ";
+            deleted += jdbc.sql("DELETE FROM oauth_client WHERE client_id = :id AND reg_kind = :regKind AND " + state
                     + UNREFERENCED)
+                    .param("id", clientId)
                     .param("regKind", OAuthRegistrationKind.DCR.name())
-                    .param("ids", chunk)
                     .update();
         }
         return deleted;

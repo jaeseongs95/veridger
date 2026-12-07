@@ -39,12 +39,15 @@ import org.veridger.domain.value.Sha256;
  * {@code OWNER_AUDIT} until the transaction ends, and only then the policy row and the family rows, as the owner's
  * operations on the passkeys do (closing or resetting a passkey revokes the passkey families after its audit row, see
  * {@code PasskeyService}). Two operations that lock several family rows therefore never run side by side, so the order of
- * those rows cannot cross. A sign-in, a restore, a touch and a sign-out lock one family row and no counter. The revocation of
- * a compromised family locks its one row and then the counter (its audit row is written only when it revoked the family); when
- * an owner's operation waits for that same row at that moment, the database ends one of the two, which rolls back whole. A
- * restore that revokes its family because the sign-in changed does the same. The revocation of every family of another
- * sign-in when the server starts ({@link #revokeFamiliesOfOtherSignIns}) locks several family rows, so it takes the counter
- * first, as the owner's operations do.
+ * those rows cannot cross. A sign-in, a touch and a sign-out lock one family row and no counter; a restore locks its token row
+ * and then its family row, and no counter. Every revocation that the server makes itself takes the counter first too, before
+ * the family row: the revocation of a compromised family (another client, a token used again), the revocation of a family
+ * whose sign-in changed on a restore, and the revocation of every family of another sign-in when the server starts
+ * ({@link #revokeFamiliesOfOtherSignIns}). A revocation of one family takes its audit number first
+ * ({@link OwnerAuditWriter#recordFirstIf}) and then revokes the family by a conditional update; it writes its audit row only
+ * when it revoked the family (a family that another path, a sign-out or the owner, revoked at that moment leaves the number
+ * unused). A restore that finds its token already rotated holds no family row when it revokes, because it locks its token row
+ * before the family row.
  */
 @Service
 @Transactional
@@ -319,10 +322,10 @@ public class AdminSessionService {
             return rejected();
         }
         if (!configured.admits(family.signInMethod(), family.credentialBinding())) {
-            if (repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED)) {
-                audit.record(SERVER, OwnerAction.SIGN_IN_CHANGED, shortId(family.familyId()),
-                        "familyId=" + family.familyId());
-            }
+            // the audit number before the family row (the order of the locks above); a row only for a revocation
+            audit.recordFirstIf(SERVER, OwnerAction.SIGN_IN_CHANGED, shortId(family.familyId()),
+                    () -> repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED),
+                    "familyId=" + family.familyId());
             return rejected();
         }
         if (!clientMatches(family, clientFamily)) {
@@ -332,14 +335,19 @@ public class AdminSessionService {
         if (token.rotatedAt() != null) {
             return handleAlreadyRotated(token, family, now, effectiveExpires);
         }
-        // Serialize on the parent family row before rotating or inserting tokens so concurrent revocations cannot commit behind us.
-        if (!repository.touchFamily(family.familyId(), now)) {
-            return rejected();
-        }
-        if (!repository.markTokenRotated(tokenHash, now)) {
+        // the token row first, without changing it: a restore whose token another one rotated meanwhile holds no family row,
+        // so the revocation it may make takes the audit counter before the family row (the order of the locks above)
+        if (!repository.lockUnrotatedToken(tokenHash)) {
             TokenRow reloaded = repository.findToken(tokenHash).orElse(token);
             return handleAlreadyRotated(reloaded, family, now, effectiveExpires);
         }
+        // then the family row, before the token is rotated and the next one issued, so a revocation that commits first
+        // refuses the restore (nothing is rotated) and one that comes later waits for it and ends the family it restored
+        if (!repository.touchFamily(family.familyId(), now)) {
+            return rejected();
+        }
+        // the token row is locked and was not rotated, so this rotation is the one
+        repository.markTokenRotated(tokenHash, now);
         String nextToken = newRawToken();
         repository.insertToken(new TokenRow(hashText(nextToken), family.familyId(), now, null));
         long maxAgeSeconds = Math.max(1L, Duration.between(now, effectiveExpires).getSeconds());
@@ -465,11 +473,15 @@ public class AdminSessionService {
         return compromised();
     }
 
+    /**
+     * Revokes a compromised family and records it ({@code SESSION_COMPROMISE}): the audit number is taken before the family row
+     * (the order of the locks above), and the row is written only when this call revoked the family.
+     */
     private void revokeCompromised(FamilyRow family, String reason, Instant now) {
-        if (repository.revokeFamily(family.familyId(), now, family.ownerIdentity(), reason)) {
-            audit.record(OwnerIdentity.of(family.ownerIdentity()), OwnerAction.SESSION_COMPROMISE,
-                    shortId(family.familyId()), "reason=" + reason);
-        }
+        audit.recordFirstIf(OwnerIdentity.of(family.ownerIdentity()), OwnerAction.SESSION_COMPROMISE,
+                shortId(family.familyId()),
+                () -> repository.revokeFamily(family.familyId(), now, family.ownerIdentity(), reason),
+                "reason=" + reason);
     }
 
     private static Instant effectiveExpiresAt(FamilyRow family, PolicyRow policy) {
