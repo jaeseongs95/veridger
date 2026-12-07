@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.InstallerSandbox;
 
@@ -55,7 +56,7 @@ class InstallerSandboxTest {
         assertThat(folder.resolve("schtasks.cmd")).isRegularFile();
 
         ProcessBuilder both = new ProcessBuilder("cmd.exe");
-        pathNames(both).forEach(both.environment()::remove);
+        ChildEnvironment.remove(both.environment(), "PATH");
         both.environment().put("PATH", "C:/one");
         both.environment().put("Path", "C:/two");
         both.environment().put("path", "C:/three");
@@ -69,7 +70,7 @@ class InstallerSandboxTest {
                 .containsEntry("FAKE_SCHTASKS_CREATE", "5").containsEntry("FAKE_SCHTASKS_QUERY", "0");
 
         ProcessBuilder none = new ProcessBuilder("cmd.exe");
-        pathNames(none).forEach(none.environment()::remove);
+        ChildEnvironment.remove(none.environment(), "PATH");
         sandbox.apply(none);
         assertThat(pathNames(none)).hasSize(1);
         assertThat(none.environment().get(pathNames(none).getFirst())).startsWith(folder.toString());

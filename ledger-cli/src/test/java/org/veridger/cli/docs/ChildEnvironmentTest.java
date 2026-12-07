@@ -77,4 +77,46 @@ class ChildEnvironmentTest {
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(lines).containsExactly("ProgramFiles=" + tmp);
     }
+
+    @Test
+    @DisplayName("HEI-01 removing a variable takes away every name that equals it without case (PSMODULEPATH, psmodulepath, classpath, Java_Tool_Options), as a shell may hand them down, and keeps every other variable with its name and value")
+    void hei01_removesTheNamesOfEveryCase() {
+        Map<String, String> environment = new HashMap<>(Map.of("PSMODULEPATH", "C:/modules", "psmodulepath", "C:/lower",
+                "classpath", "C:/leak.jar", "Java_Tool_Options", "-Dleak=1", "_java_options", "-Dleak=2",
+                "JDK_JAVA_OPTIONS", "-Dleak=3", "PATH", "C:/bin", "PSModulePathOther", "C:/kept"));
+
+        ChildEnvironment.remove(environment, "PSModulePath");
+        ChildEnvironment.remove(environment, ChildEnvironment.JVM_OPTION_VARIABLES);
+        ChildEnvironment.remove(environment, "NOT_THERE");
+
+        assertThat(environment).containsExactlyInAnyOrderEntriesOf(Map.of("PATH", "C:/bin", "PSModulePathOther", "C:/kept"));
+        assertThat(ChildEnvironment.JVM_OPTION_VARIABLES).containsExactly("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
+                "JDK_JAVA_OPTIONS");
+    }
+
+    @Test
+    @DisplayName("HEI-02 on Windows a child cmd.exe whose environment inherited PSMODULEPATH, classpath and Java_Tool_Options in another case than the test names them sees none of them after the test removed PSModulePath and the JVM option variables")
+    void hei02_theChildSeesNoRemovedVariable(@TempDir Path tmp) throws Exception {
+        var views = tmp.getFileSystem().supportedFileAttributeViews();
+        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
+        Map<String, String> environment = builder.environment();
+        // the environment as another shell hands it down: the names in a case of their own
+        ChildEnvironment.remove(environment, "PSModulePath", "CLASSPATH", "JAVA_TOOL_OPTIONS");
+        environment.put("PSMODULEPATH", tmp.resolve("modules").toString());
+        environment.put("classpath", tmp.resolve("leak.jar").toString());
+        environment.put("Java_Tool_Options", "-Dleak=1");
+
+        ChildEnvironment.remove(environment, "PSModulePath");
+        ChildEnvironment.remove(environment, ChildEnvironment.JVM_OPTION_VARIABLES);
+
+        Process process = builder.start();
+        List<String> lines = process.inputReader(StandardCharsets.ISO_8859_1).lines()
+                .map(line -> line.toUpperCase(Locale.ROOT))
+                .filter(line -> line.startsWith("PSMODULEPATH=") || line.startsWith("CLASSPATH=")
+                        || line.startsWith("JAVA_TOOL_OPTIONS="))
+                .toList();
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(lines).isEmpty();
+    }
 }

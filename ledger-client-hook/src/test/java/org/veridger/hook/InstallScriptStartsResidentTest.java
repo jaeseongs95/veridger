@@ -83,16 +83,16 @@ class InstallScriptStartsResidentTest {
         Path out = workspace.root().resolve("install-" + System.nanoTime() + ".out");
         ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
                 .redirectOutput(out.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
-        builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
-        builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
+        ChildEnvironment.put(builder.environment(), HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
+        ChildEnvironment.put(builder.environment(), "LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
         if (windows) {
             ChildEnvironment.put(builder.environment(), "USERPROFILE", workspace.home().toString());
             ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", workspace.root().resolve("local").toString());
             sandbox.apply(builder);
         } else {
-            builder.environment().put("HOME", workspace.home().toString());
-            builder.environment().put("XDG_DATA_HOME", workspace.root().resolve("data").toString());
+            ChildEnvironment.put(builder.environment(), "HOME", workspace.home().toString());
+            ChildEnvironment.put(builder.environment(), "XDG_DATA_HOME", workspace.root().resolve("data").toString());
         }
         Process process = builder.start();
         if (!process.waitFor(120, TimeUnit.SECONDS)) {

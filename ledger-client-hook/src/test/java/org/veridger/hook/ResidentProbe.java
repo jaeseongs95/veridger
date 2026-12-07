@@ -15,6 +15,7 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.ResidentException;
 import org.veridger.hookclient.Wire;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The resident program started directly by a test, with the JVM options and the environment the test chooses, the way the light
@@ -54,9 +55,9 @@ final class ResidentProbe implements AutoCloseable {
         Path log = workspace.work().resolve("probe-" + System.nanoTime() + ".log");
         ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
-        builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
-        builder.environment().putAll(env);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
+        ChildEnvironment.put(builder.environment(), HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
+        ChildEnvironment.putAll(builder.environment(), env);
         Process process = builder.start();
         process.getOutputStream().close();
         return new ResidentProbe(process, state);

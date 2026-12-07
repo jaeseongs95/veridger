@@ -8,20 +8,18 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import org.veridger.hookclient.AddressFile;
-import org.veridger.hookclient.ResidentAddress;
-import org.veridger.hookclient.ResidentJar;
-import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The light client jar of the staged plugin folder (the resident program lies next to it), started the way a host starts it:
  * {@code java <the JVM options of the command of hooks.json> -jar ledger-client-hook.jar <words>} of the JDK that runs the
  * tests, from an empty working directory with the class path variables removed. Files of one fixture live in its own directory.
- * The key folder of the test is handed to the process through {@code LEDGER_HOOK_KEY_DIR} and its home folder is the {@code home}
+ * The key folder of the test is handed to the process through {@code LEDGER_HOOK_KEY_DIR} (unless the test asks for a start
+ * without it, {@link #withoutKeyFolderVariable()}) and its home folder is the {@code home}
  * folder of the workspace ({@code -Duser.home}), so the real home folder is never touched and the resident program that the
  * first call starts is the test's own (it is ended with the workspace, {@link TestWorkspace}); the resident program uses the
  * real system clock, so the issue time of a token is checked against a window around the run ({@link #stamp}).
@@ -41,24 +39,38 @@ final class HookJar {
     private final Path home;
     private final Path keyDirectory;
     private final Path clientJar;
+    private final boolean keyFolderVariable;
     private final Clock clock = Clock.systemUTC();
     private long startedAt;
     private long finishedAt;
 
     HookJar(Path work, Path home, Path keyDirectory) {
-        this(work, home, keyDirectory, JAR);
+        this(work, home, keyDirectory, JAR, true);
     }
 
-    private HookJar(Path work, Path home, Path keyDirectory, Path clientJar) {
+    private HookJar(Path work, Path home, Path keyDirectory, Path clientJar, boolean keyFolderVariable) {
         this.work = work;
         this.home = home;
         this.keyDirectory = keyDirectory;
         this.clientJar = clientJar;
+        this.keyFolderVariable = keyFolderVariable;
     }
 
     /** The same workspace, started from another copy of the client jar (a test of a plugin folder of its own). */
     HookJar using(Path otherClientJar) {
-        return new HookJar(work, home, keyDirectory, otherClientJar);
+        return new HookJar(work, home, keyDirectory, otherClientJar, keyFolderVariable);
+    }
+
+    /**
+     * The same workspace, started the way a host starts the hook when the owner has set no key folder: without
+     * {@code LEDGER_HOOK_KEY_DIR} and without any variable of the families that a Spring Boot program takes settings from
+     * ({@code LEDGER_*}, {@code SPRING_*}, {@code LOGGING_*}, {@code DEBUG}, {@code TRACE}) that the shell of the tests may hand
+     * down, so only the settings files and the system properties could set the key folder, the key owner or the log levels. The
+     * key folder is the default one of the home folder, {@code <home>/.veridger/host-keys}. The start line of the resident program
+     * is still asked for ({@link #builder}).
+     */
+    HookJar withoutKeyFolderVariable() {
+        return new HookJar(work, home, home.resolve(".veridger").resolve("host-keys"), clientJar, false);
     }
 
     /** The home folder of the processes this jar starts. */
@@ -119,11 +131,15 @@ final class HookJar {
         command.add(clientJar.toString());
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
-        builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
+        if (keyFolderVariable) {
+            ChildEnvironment.put(builder.environment(), KEY_DIR_VARIABLE, keyDirectory.toString());
+        } else {
+            builder.environment().keySet().removeIf(HookJar::isSettingVariable);
+        }
         // the start line of every resident program (INFO) is how the tests count the starts (Residents.startsOf)
-        builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
-        builder.environment().putAll(env);
+        ChildEnvironment.put(builder.environment(), "LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
+        ChildEnvironment.putAll(builder.environment(), env);
         return builder;
     }
 
@@ -165,7 +181,15 @@ final class HookJar {
 
     /** {@link #prepareResident()} with these variables in the environment of the program ({@link #startResident(Map)}). */
     void prepareResident(Map<String, String> env) throws IOException {
-        Run started = startResident(env);
+        prepareResident(List.of(), env);
+    }
+
+    /**
+     * {@link #prepareResident()} by a light client with these JVM options and these variables: the program that a call of that
+     * client would start gets the environment of that client, and so does the program that its word {@code start} starts.
+     */
+    void prepareResident(List<String> jvmArgs, Map<String, String> env) throws IOException {
+        Run started = start(JAVA, jvmArgs, env, new byte[0], "start").run();
         if (started.exit() != 0) {
             throw new AssertionError("the word start did not start the resident program (exit " + started.exit() + "): "
                     + started.err());
@@ -186,54 +210,11 @@ final class HookJar {
         return cwd;
     }
 
-    /**
-     * For HK-055 only: starts the resident program of this home and key folder directly in the working directory given (a
-     * directory of a project with settings files of its own) and returns when it is ready. It is not the start of the product
-     * and it is not a way to prepare a program for other tests ({@link #prepareResident()} is): the light client starts the
-     * program with the JVM options of {@code ResidentLauncher.JVM_OPTIONS}, from its copy in {@code resident-runtime}, isolated
-     * from the client (Windows: a process of its own without a console; POSIX: a session of its own) and in the temporary folder
-     * of the system as working directory. This one runs the original program file next to the client jar with
-     * {@code start <state-folder> <build>} (the build of that file, so a later call finds it as the program of its build),
-     * without those options, without the copy, without that isolation, and in the project directory. That last one is the
-     * point: the product never starts the program in a project directory, and HK-055 shows that even there the program reads
-     * its settings from its jar only (a harsher condition than the product makes). The environment is the one of the calls of
-     * this workspace. The wait is the bound of every process of a test (60 s).
-     */
-    void startResidentIn(Path cwd) throws IOException {
-        ResidentJar program = ResidentJar.besideClient(clientJar);
-        StateFolder state = StateFolder.locate(home.toString(), keyDirectory.toString());
-        List<String> command = new ArrayList<>();
-        command.add(JAVA.toString());
-        command.add("-Duser.home=" + home);
-        command.addAll(List.of("-jar", program.file().toString(), "start", state.directory().toString(), program.build()));
-        Path log = Files.createTempFile(work, "resident", ".log");
-        ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
-                .redirectOutput(log.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
-        builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
-        Process process = builder.start();
-        process.getOutputStream().close();
-        AddressFile addressFile = new AddressFile(state.addressFile());
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-        try {
-            while (process.isAlive() && System.nanoTime() < end) {
-                Optional<ResidentAddress> address = addressFile.read();
-                if (address.isPresent() && address.get().build().equals(program.build())) {
-                    return;
-                }
-                Thread.sleep(20);
-            }
-        } catch (InterruptedException e) {
-            process.destroyForcibly();
-            Thread.currentThread().interrupt();
-            throw new AssertionError("interrupted", e);
-        }
-        if (!process.isAlive()) {
-            throw new AssertionError("the resident program ended before it was ready (exit code " + process.exitValue()
-                    + "; its output is in " + log + ")");
-        }
-        process.destroyForcibly();
-        throw new AssertionError("the resident program did not get ready in 60 s (its output is in " + log + ")");
+    /** Whether a variable of this name can carry a setting of a Spring Boot program ({@link #withoutKeyFolderVariable()}). */
+    static boolean isSettingVariable(String name) {
+        String upper = name.toUpperCase(Locale.ROOT);
+        return upper.startsWith("LEDGER_") || upper.startsWith("SPRING_") || upper.startsWith("LOGGING_") || "DEBUG".equals(upper)
+                || "TRACE".equals(upper);
     }
 
     /** The working directories of the processes started so far (each one was empty when its process started). */
