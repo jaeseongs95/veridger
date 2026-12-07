@@ -4,9 +4,17 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,28 +25,31 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The public documents name no tracking id of the internal ledger: every Markdown file below {@code docs/} (the test case
- * catalogue and the release notes included) and every README of the repository. A case of the catalogue is referred to by
+ * The public documents name nothing of the internal records of the work: every Markdown file below {@code docs/} (the test
+ * case catalogue and the release notes included) and every README of the repository. A case of the catalogue is referred to by
  * its own row id and by the feature it covers in plain words; the record of the work behind it stays in the ledger.
  *
- * <p>The forms are those of the public text rule of the repository (the commit check {@code .github/scripts/commit_hygiene.py}
- * applies the same ones to commit messages): an id of the ledger (a letter {@code I}, {@code D}, {@code S}, {@code T} or
- * {@code C}, a hyphen and four digits), the code of the project of the ledger, an audit mark ({@code SEC} or {@code AUD} with
- * a number of one or two digits, {@code Wave} with a number), a ledger trailer of a commit, and the ids of the tracker that the
- * plans of the rewrite used. An id that the product issues ({@code <CODE>-D-0001}, {@code STUDIO-T-0012}) has a project code
- * in front and is a notation of the product, not an internal id; a row id of the catalogue with three digits ({@code SEC-001})
- * is the secret store area of the catalogue.
+ * <p>The forms of the ids are those of the public text rule of the repository (the commit check
+ * {@code .github/scripts/commit_hygiene.py} applies the same ones to commit messages): an id of the ledger (a letter {@code I},
+ * {@code D}, {@code S}, {@code T} or {@code C}, a hyphen and four digits), the code of the project of the ledger, an audit mark
+ * ({@code SEC} or {@code AUD} with a number of one or two digits, {@code Wave} with a number), a ledger trailer of a commit, and
+ * the ids of the tracker that the plans of the rewrite used. An id that the product issues ({@code <CODE>-D-0001},
+ * {@code STUDIO-T-0012}) has a project code in front and is a notation of the product; a row id of the catalogue with three
+ * digits ({@code SEC-001}) is the secret store area of the catalogue.
  *
- * <p>Seven rows of the catalogue were given a ledger id as their row id before this rule, and tests carry those ids in their
- * names; the first cell of exactly those rows is not read, and no other cell and no other row has that allowance.
+ * <p>Two more kinds are internal: the labels of internal reviews and audits ({@code BLOCKING-L<n>}, {@code audit F<n>},
+ * {@code audit2 N<n>}, a finding {@code R<n> F<n>} of a review round) and the name of a Markdown file that is not in the
+ * repository, which can only be an internal plan or note (a reader cannot open it). The one Markdown name that the documents
+ * may give without a file is the release body that the release procedure writes ({@code RELEASE_NOTES.md}).
  */
 class PublicDocsLedgerIdsTest {
 
     static final String CATALOGUE = "docs/testing/TEST_CASES.md";
 
-    /** The row ids that were ledger ids before the rule; the tests that carry them still resolve to their rows. */
-    static final Set<String> LEGACY_ROW_IDS = Set.of("D-0029", "D-0049", "I-0109", "I-0109-02", "I-0127", "S-0006",
-            "S-0006-RACE");
+    /** A Markdown file that a documented command writes; it is not kept in the repository. */
+    private static final Set<String> WRITTEN_BY_COMMANDS = Set.of("RELEASE_NOTES.md");
+
+    private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", "build", "node_modules");
 
     private static final List<Pattern> FORBIDDEN = List.of(
             Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
@@ -46,10 +57,16 @@ class PublicDocsLedgerIdsTest {
             Pattern.compile("(?<![A-Za-z0-9_-])(?:SEC|AUD)-\\d{1,2}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bWave\\s+\\d+", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bLedger-(?:Issue|Task|Spec|Criterion)\\s*:", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\bAGS-\\d+\\b|\\bAGS\\d+-[IDST]-\\d{4}\\b", Pattern.CASE_INSENSITIVE));
+            Pattern.compile("\\bAGS-\\d+\\b|\\bAGS\\d+-[IDST]-\\d{4}\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bBLOCKING-L\\d+\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\b(?i:audit)\\d* [A-Z]{1,2}\\d+\\b"),
+            Pattern.compile("\\bR\\d+ F\\d+\\b"));
 
-    /** The first cell of a table row: the text between the leading bar and the first separator. */
-    private static final Pattern FIRST_CELL = Pattern.compile("^\\|\\s*([^|]*?)\\s*\\|");
+    /**
+     * A Markdown file name as a word of its own: not a part of a path (a slash before it), of a pattern ({@code *.ko.md}) or of a
+     * placeholder ({@code <version>.md}).
+     */
+    private static final Pattern MARKDOWN_NAME = Pattern.compile("(?<![A-Za-z0-9_./*<>-])[A-Za-z0-9_.-]*[A-Za-z0-9_]\\.md(?![A-Za-z0-9_-])");
 
     static Stream<String> documents() {
         List<String> documents = new ArrayList<>();
@@ -79,38 +96,60 @@ class PublicDocsLedgerIdsTest {
         return Repository.resolve("").relativize(file).toString().replace('\\', '/');
     }
 
-    /** What the document names of the internal ledger, each with the number of its line. */
-    static List<String> disclosures(String document, String text) {
+    /** The names of the Markdown files of the repository, the folders of the build and of the tools left out. */
+    static Set<String> markdownNames() {
+        Path root = Repository.resolve("");
+        Set<String> names = new HashSet<>(WRITTEN_BY_COMMANDS);
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
+                    boolean skipped = !Objects.equals(dir, root) && SKIPPED_DIRECTORIES.contains(dir.getFileName().toString());
+                    return skipped ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    String name = file.getFileName().toString();
+                    if (name.endsWith(".md")) {
+                        names.add(name);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return names;
+    }
+
+    /** What the text names of the internal records, each with the number of its line. */
+    static List<String> disclosures(String text, Set<String> markdownNames) {
         List<String> found = new ArrayList<>();
         String[] lines = text.split("\\R", -1);
         for (int index = 0; index < lines.length; index++) {
-            String line = readable(document, lines[index]);
+            String line = lines[index];
             for (Pattern pattern : FORBIDDEN) {
                 Matcher matcher = pattern.matcher(line);
                 while (matcher.find()) {
                     found.add((index + 1) + ": " + matcher.group());
                 }
             }
+            Matcher name = MARKDOWN_NAME.matcher(line);
+            while (name.find()) {
+                if (!markdownNames.contains(name.group())) {
+                    found.add((index + 1) + ": " + name.group());
+                }
+            }
         }
         return found;
     }
 
-    /** The line as it is read: in the catalogue, the first cell of a legacy row is left out. */
-    private static String readable(String document, String line) {
-        if (!CATALOGUE.equals(document)) {
-            return line;
-        }
-        Matcher cell = FIRST_CELL.matcher(line);
-        if (cell.find() && LEGACY_ROW_IDS.contains(cell.group(1))) {
-            return line.substring(cell.end());
-        }
-        return line;
-    }
-
-    @ParameterizedTest(name = "I0217-01: {0} names no id of the internal ledger")
+    @ParameterizedTest(name = "I0217-01: {0} names no id, label or plan file of the internal records")
     @MethodSource("documents")
-    void noPublicDocumentNamesAnInternalLedgerId(String document) {
-        assertThat(disclosures(document, Repository.read(document))).as("internal ids in %s", document).isEmpty();
+    void noPublicDocumentNamesAnInternalRecord(String document) {
+        assertThat(disclosures(Repository.read(document), markdownNames())).as("internal records named in %s", document)
+                .isEmpty();
     }
 
     @Test
@@ -123,36 +162,48 @@ class PublicDocsLedgerIdsTest {
     }
 
     @Test
-    @DisplayName("I0217-03: the check finds every form of an internal id and no notation of the product")
+    @DisplayName("I0217-03: the check finds every form of an internal id and label and no notation of the product")
     void theCheckFindsEveryFormAndNothingElse() {
+        Set<String> names = Set.of("README.md", "guide.md");
         List<String> found = List.of("I-0217", "D-0012", "S-0023", "T-0008", "C-0001", "i-0217", "PG_LEDGER_MCP-I-0217",
                 "PG_LEDGER_MCP", "(I-0131)", "`D-0071`", "SEC-01", "SEC-7", "AUD-12", "Wave 6", "wave 12", "Ledger-Issue: x",
-                "AGS-3446", "ags-3446-solid-plan.md", "AGS3-D-0268");
+                "AGS-3446", "ags-3446-solid-plan.md", "AGS3-D-0268", "BLOCKING-L3", "(BLOCKING-L1)", "audit F4", "audit D8",
+                "audit2 N3", "Audit U7", "R3 F1", "R5 F1, NB3");
         for (String text : found) {
-            assertThat(disclosures("docs/guide.md", "fixed by " + text + ".")).as(text).isNotEmpty();
+            assertThat(disclosures("fixed by " + text + ".", names)).as(text).isNotEmpty();
         }
         List<String> kept = List.of("<CODE>-D-0001", "<CODE>-T-0005", "<code>-t-0005", "STUDIO-T-0012", "WEB-I-0007",
                 "E2E-D-0001", "e2e-d-0001", "OLD-D-0001", "AGS-D-0001", "MISSING-I-1000", "SEC-001", "SEC-016 .. SEC-022",
-                "SEC-0xx", "W7-SEC-01", "R9-D0065", "I0130-01", "S-1-5-18", "SHA-256", "UTF-8", "V28", "ISO-8601", "I-018",
-                "D-00001", "waves 6", "AGS-ledger");
+                "SEC-0xx", "W7-SEC-01", "R9-D0065", "R2-BLOCKING-1", "R5-F2", "I0130-01", "S-1-5-18", "SHA-256", "UTF-8", "V28",
+                "ISO-8601", "I-018", "D-00001", "waves 6", "AGS-ledger", "an audit row", "the audit of V27", "R3, F1",
+                "an independent audit", "README.md", "`guide.md`", "docs/plan.md", "../plan.md", "*.ko.md", "<version>.md",
+                "RELEASE_NOTES.md", "x.mdx", "readme.md-like");
         for (String text : kept) {
-            assertThat(disclosures("docs/guide.md", "see " + text + ".")).as(text).isEmpty();
+            assertThat(disclosures("see " + text + ".", Set.of("README.md", "guide.md", "RELEASE_NOTES.md"))).as(text)
+                    .isEmpty();
         }
     }
 
     @Test
-    @DisplayName("I0217-04: only the first cell of a legacy row of the catalogue is left out; any other row or cell is read")
-    void onlyTheFirstCellOfALegacyRowIsLeftOut() {
-        String legacy = "| S-0006-RACE | SERVICE | two registrations | save | one is live | single owner passkey | yes |";
-        String legacyInBody = "| S-0006 | SERVICE | two registrations | save | one is live | S-0006 | yes |";
-        String newRow = "| I-0300 | SERVICE | a case | run | passes | feature | no |";
-        String laterCell = "| PSK-001 | SERVICE | see D-0029 | run | passes | feature | no |";
+    @DisplayName("I0217-04: no cell is left out: a row id of the ledger form, a later cell and a line of prose are read alike")
+    void noCellIsLeftOut() {
+        Set<String> names = Set.of();
+        assertThat(disclosures("| S-0006-RACE | SERVICE | two registrations | save | one is live | passkeys | yes |", names))
+                .containsExactly("1: S-0006");
+        assertThat(disclosures("| PSK-001 | SERVICE | see D-0029 | run | passes | feature | no |", names))
+                .containsExactly("1: D-0029");
+        assertThat(disclosures("text\n| VRF-052 | x |\nmore I-0217", names)).containsExactly("3: I-0217");
+    }
 
-        assertThat(disclosures(CATALOGUE, legacy)).isEmpty();
-        assertThat(disclosures(CATALOGUE, legacyInBody)).containsExactly("1: S-0006");
-        assertThat(disclosures(CATALOGUE, newRow)).containsExactly("1: I-0300");
-        assertThat(disclosures(CATALOGUE, laterCell)).containsExactly("1: D-0029");
-        assertThat(disclosures("docs/guide.md", legacy)).containsExactly("1: S-0006");
-        assertThat(disclosures(CATALOGUE, "text\n| D-0049 | x |\nmore I-0217")).containsExactly("3: I-0217");
+    @Test
+    @DisplayName("I0217-05: a Markdown name that no file of the repository has is an internal plan; a name of a file of the repository is not")
+    void aMarkdownNameWithoutAFileIsAnInternalPlan() {
+        Set<String> names = markdownNames();
+
+        assertThat(names).contains("README.md", "TEST_CASES.md", "RELEASE_NOTES_FORMAT.md", "AGENTS.md", "RELEASE_NOTES.md")
+                .doesNotContain("luminous-baking-garden.md");
+        assertThat(disclosures("Design authority: the approved plan (`luminous-baking-garden.md`).", names))
+                .containsExactly("1: luminous-baking-garden.md");
+        assertThat(disclosures("See `AGENTS.md`, TEST_CASES.md and [the format](../RELEASE_NOTES_FORMAT.md).", names)).isEmpty();
     }
 }

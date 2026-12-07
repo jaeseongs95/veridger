@@ -36,7 +36,7 @@ class OAuthCacheAncestorsTest {
     private static final UserPrincipal USERS = principal("BUILTIN\\Users");
 
     @Test
-    @DisplayName("I-0109-02 a home owned by the system or the administrators is as trusted as one owned by the account; one owned by another ordinary account is not")
+    @DisplayName("CLI-OAUTH-02 a home owned by the system or the administrators is as trusted as one owned by the account; one owned by another ordinary account is not")
     void ownersOfAnAncestor() throws IOException {
         assertThat(OAuthCacheAncestors.trusted(CURRENT, CURRENT, ACCOUNTS)).isTrue();
         assertThat(OAuthCacheAncestors.trusted(SYSTEM, CURRENT, ACCOUNTS)).isTrue();
@@ -46,7 +46,7 @@ class OAuthCacheAncestorsTest {
     }
 
     @Test
-    @DisplayName("I-0109-02 the usual ACL of a home (full control for the system, the administrators and the account, all inherited) lets nobody else change it")
+    @DisplayName("CLI-OAUTH-02 the usual ACL of a home (full control for the system, the administrators and the account, all inherited) lets nobody else change it")
     void usualHomeAcl() throws IOException {
         List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class), true),
                 allow(ADMINISTRATORS, EnumSet.allOf(AclEntryPermission.class), true),
@@ -56,7 +56,7 @@ class OAuthCacheAncestorsTest {
     }
 
     @Test
-    @DisplayName("I-0109-02 another account that may only read (list, traverse, read attributes) does not control an ancestor, whatever else the ACL holds")
+    @DisplayName("CLI-OAUTH-02 another account that may only read (list, traverse, read attributes) does not control an ancestor, whatever else the ACL holds")
     void readersAreHarmless() throws IOException {
         List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class), true),
                 allow(OTHER, ServicePrincipalAcl.READ_FOLDER, true), allow(USERS, ServicePrincipalAcl.READ_FILE, true));
@@ -65,7 +65,7 @@ class OAuthCacheAncestorsTest {
     }
 
     @Test
-    @DisplayName("I-0109-02 another account that may add files or folders, append, delete, delete a child, change the ACL or take ownership controls an ancestor")
+    @DisplayName("CLI-OAUTH-02 another account that may add files or folders, append, delete, delete a child, change the ACL or take ownership controls an ancestor")
     void everyControlRightIsRefused() throws IOException {
         for (AclEntryPermission right : OAuthCacheAncestors.CONTROL) {
             List<AclEntry> acl = List.of(allow(CURRENT, EnumSet.allOf(AclEntryPermission.class), true),
@@ -80,7 +80,7 @@ class OAuthCacheAncestorsTest {
     }
 
     @Test
-    @DisplayName("I-0109-02 an entry that only applies to what is inherited below, and a DENY entry, grant nothing on the ancestor itself")
+    @DisplayName("CLI-OAUTH-02 an entry that only applies to what is inherited below, and a DENY entry, grant nothing on the ancestor itself")
     void inheritOnlyAndDenyEntriesAreIgnored() throws IOException {
         AclEntry inheritOnly = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(OTHER)
                 .setPermissions(EnumSet.allOf(AclEntryPermission.class))
@@ -92,7 +92,7 @@ class OAuthCacheAncestorsTest {
     }
 
     @Test
-    @DisplayName("I-0109-02 a link, a junction or another reparse point, and a file are not a plain directory")
+    @DisplayName("CLI-OAUTH-02 a link, a junction or another reparse point, and a file are not a plain directory")
     void onlyARealDirectoryIsPlain() {
         assertThat(OAuthCacheAncestors.plainDirectory(attributes(true, false, false))).isTrue();
         assertThat(OAuthCacheAncestors.plainDirectory(attributes(true, true, false))).isFalse();

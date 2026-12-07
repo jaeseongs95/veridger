@@ -47,7 +47,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.TaskId;
 
-/** SVC-IDS-01 .. SVC-IDS-13, D-0049: server-assigned ids (PostgreSQL of the test PC). */
+/** SVC-IDS-01 .. SVC-IDS-14: server-assigned ids (PostgreSQL of the test PC). */
 @LedgerServiceTest
 class IdsTest {
 
@@ -69,7 +69,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("E-11 / SVC-IDS-02 / D-0049: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
+    @DisplayName("E-11 / SVC-IDS-02: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
     void ids02_prefixMismatch(Scenario s) {
         Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, "OTHER-I-0009", "x")),
                 ValidationCode.ID_PREFIX_MISMATCH);
@@ -84,7 +84,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("D-0049: moving an issued-form task or spec to another project is PROJECT_MOVE_FORBIDDEN")
+    @DisplayName("SVC-IDS-14: moving an issued-form task or spec to another project is PROJECT_MOVE_FORBIDDEN")
     void d0049_issuedFormTaskAndSpecCannotMoveAcrossProjects(Scenario s) {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec", "task");
@@ -187,7 +187,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("VRF-046 / VRF-048 (D-0049): an explicit issue id is stored only in the canonical form: no other padding, no number 0")
+    @DisplayName("VRF-046 / VRF-048: an explicit issue id is stored only in the canonical form: no other padding, no number 0")
     void vrf046_canonicalIssueIds(Scenario s) {
         s.newIssue("one");
         s.newIssue("two");
@@ -219,7 +219,7 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("VRF-047 / VRF-048 (D-0049): an explicit task id of the issued form is stored only in the canonical form, a free text is unchanged")
+    @DisplayName("VRF-047 / VRF-048: an explicit task id of the issued form is stored only in the canonical form, a free text is unchanged")
     void vrf047_canonicalTaskIds(Scenario s) {
         s.newTask("one");
         SaveService save = s.bean(SaveService.class);
