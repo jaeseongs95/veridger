@@ -144,6 +144,12 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    correct the date of the note in the repository, run the command again, and replace the text of the release with
    `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`. `gh release view vX.Y.Z --json body -q .body` shows the corrected
    date.
+6. After publishing, update the description of the milestone of the release in the ledger of the project, so that it records
+   what was published and no longer reads as planned: the time of publication, the tag and the commit it points to, the commit
+   that brings `main` back into `develop`, the database schema of the release, the runs of the release candidate verification
+   and of `release-publish.yml`, and the quality figures of the release analysis (coverage and duplicated lines of all and of
+   new code, issues and security hotspots to review). Read the milestone again to confirm the new description; the release is
+   complete only then.
 
 The public key is a literal in the six scripts and in `ReleaseSignatureVerifier`; a new signing key is a change of all of them
 and a new release.
