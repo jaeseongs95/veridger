@@ -916,7 +916,7 @@ form.list-filters {
   padding: var(--space-4);
 }
 
-.list-filters .filter-field, .session-toolbar .filter-field {
+.list-filters .filter-field {
   flex: 1 1 140px;
   min-width: 0;
   max-width: none;
@@ -1019,8 +1019,9 @@ form.list-filters {
   min-width: 48rem;
 }
 
+/* The automatic table layout: a column is never narrower than the longest word of its heading or its cells (see the wrapping of
+   the cells below), so no word is cut; the widths of the headings are the shares the columns start from. */
 .results-table :is(.criteria-table, .history-table, .issues-table, .attention-table, .specs-table, .tasks-table) {
-  table-layout: fixed;
   min-width: 54rem;
 }
 
@@ -1237,6 +1238,12 @@ form.list-filters {
   vertical-align: middle;
 }
 
+/* With the automatic layout the history has ten columns of their own smallest widths: the reason and the changes (a button
+   that opens them) start narrower than in the other lists, so that the table fits beside the menu at 1440 pixels. */
+.history-table :is(.cell-reason, .cell-changes) {
+  min-width: 9rem;
+}
+
 .history-table .cell-changes button {
   white-space: normal;
   text-align: start;
@@ -1258,7 +1265,14 @@ form.list-filters {
 .specs-table th:nth-child(6) { width: 12%; }
 .specs-table th:nth-child(7) { width: 11%; }
 
+/* A heading or a cell wraps between words only. A token, which has no space to wrap at (an id, an author, code), may break
+   anywhere (as may the recorded values of a change), so that a long one does not widen its column; a word or token longer than its column still breaks (break-word)
+   rather than reach out of the cell. */
 .results-table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.results-table :is(.cell-id, .cell-owner, .cell-changes, code) {
   overflow-wrap: anywhere;
 }
 
@@ -1268,7 +1282,7 @@ form.list-filters {
 
 .results-table .badge {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: normal;
 }
 
@@ -1445,22 +1459,22 @@ td.cell-actions {
 }
 
 /* Success */
-.badge-VERIFIED, .badge-MET, .badge-ACTIVE, .badge-READY_TO_CLOSE, .badge-UP, .badge-PASS, .badge-passed {
+.badge-VERIFIED, .badge-MET, .badge-ACTIVE, .badge-READY_TO_CLOSE, .badge-UP, .badge-PASS, .badge-passed, .badge-ACCEPTED {
   background: var(--success-bg);
   border-color: var(--success-border);
   color: var(--success-text);
 }
-.badge-VERIFIED::before, .badge-MET::before, .badge-ACTIVE::before, .badge-READY_TO_CLOSE::before, .badge-UP::before, .badge-PASS::before, .badge-passed::before {
+.badge-VERIFIED::before, .badge-MET::before, .badge-ACTIVE::before, .badge-READY_TO_CLOSE::before, .badge-UP::before, .badge-PASS::before, .badge-passed::before, .badge-ACCEPTED::before {
   background: var(--success-dot);
 }
 
 /* Info */
-.badge-IN_PROGRESS, .badge-APPROVED, .badge-RESOLVED, .badge-COMPLETED, .badge-DONE, .badge-PLANNED {
+.badge-IN_PROGRESS, .badge-APPROVED, .badge-RESOLVED, .badge-COMPLETED, .badge-DONE, .badge-PLANNED, .badge-PROPOSED {
   background: var(--info-bg);
   border-color: var(--info-border);
   color: var(--info-text);
 }
-.badge-IN_PROGRESS::before, .badge-APPROVED::before, .badge-RESOLVED::before, .badge-COMPLETED::before, .badge-DONE::before, .badge-PLANNED::before {
+.badge-IN_PROGRESS::before, .badge-APPROVED::before, .badge-RESOLVED::before, .badge-COMPLETED::before, .badge-DONE::before, .badge-PLANNED::before, .badge-PROPOSED::before {
   background: var(--info-dot);
 }
 
@@ -1485,7 +1499,8 @@ td.cell-actions {
 }
 
 /* Neutral */
-.badge-INACTIVE, .badge-EMPTY, .badge-CLOSED, .badge-ARCHIVED, .badge-DUPLICATE, .badge-WONT_FIX, .badge-NOT_AN_ISSUE, .badge-CANCELLED, .badge-cancelled, .badge-P2, .badge-P3, .badge-MERGED {
+.badge-INACTIVE, .badge-EMPTY, .badge-CLOSED, .badge-ARCHIVED, .badge-DUPLICATE, .badge-WONT_FIX, .badge-NOT_AN_ISSUE, .badge-CANCELLED, .badge-cancelled, .badge-P2, .badge-P3, .badge-MERGED,
+.badge-REJECTED, .badge-SUPERSEDED, .badge-DEPRECATED {
   background: var(--neutral-bg);
   border-color: var(--neutral-border);
   color: var(--neutral-text);
@@ -2020,10 +2035,6 @@ blockquote.origin-quote {
    Session-Centric Grants Console
    ========================================================================== */
 
-.sessions-section {
-  margin-bottom: var(--space-6);
-}
-
 .section-bar {
   display: flex;
   flex-wrap: wrap;
@@ -2035,33 +2046,6 @@ blockquote.origin-quote {
 
 .section-bar h2 {
   margin-bottom: 0;
-}
-
-.session-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  margin-bottom: var(--space-4);
-}
-
-.session-toolbar .filter-actions {
-  flex-wrap: wrap;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-}
-
-.session-search-wrap {
-  flex: 1 1 240px;
-  max-width: 380px;
-}
-
-.session-search-wrap input[type="search"] {
-  width: 100%;
 }
 
 .filter-pills {
@@ -2092,60 +2076,12 @@ blockquote.origin-quote {
   color: var(--accent);
 }
 
-.session-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.session-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xs);
-  overflow: hidden;
-}
-
-.session-card-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  background: var(--bg-surface-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
 .session-identity {
   display: flex;
   flex: 1 1 22rem;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-
-.session-name-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.session-author-name {
-  font-size: 0.98rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.session-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 
 .badge-neutral {
@@ -2158,64 +2094,11 @@ blockquote.origin-quote {
   font-family: var(--font-mono);
 }
 
-.session-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.session-alert {
-  margin: var(--space-3) var(--space-5) 0;
-}
-
-.session-projects {
-  padding: var(--space-4) var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.session-empty-projects {
-  padding: var(--space-2) 0;
-  font-size: 0.92rem;
-}
-
-.project-grant-item {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-canvas);
-}
-
-.project-grant-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-.project-grant-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  font-size: 0.88rem;
-}
-
 .project-pill {
   font-weight: 700;
   font-size: 0.9rem;
   padding: 2px 8px;
   background: var(--bg-surface);
-}
-
-.project-meta-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .scope-fieldset {
@@ -2691,32 +2574,6 @@ blockquote.origin-quote {
 }
 
 /* Compact read-first project permission row inside session cards */
-.project-grant-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-canvas);
-}
-
-.project-grant-row-info {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 320px;
-}
-
-.scope-pill-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .scope-pill {
   display: inline-flex;
   align-items: center;
@@ -2728,12 +2585,6 @@ blockquote.origin-quote {
   color: var(--accent);
   font-size: 0.8rem;
   font-weight: 600;
-}
-
-.scope-pill-code {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  opacity: 0.8;
 }
 
 .scope-pill-sensitive {
@@ -2970,7 +2821,7 @@ dialog.modal-dialog[open] {
     flex: 1 1 100%;
   }
 
-  .list-filters .filter-field, .session-toolbar .filter-field {
+  .list-filters .filter-field {
     flex-basis: 125px;
   }
 
@@ -2992,19 +2843,6 @@ dialog.modal-dialog[open] {
 
   .filter-date-fields .filter-date-kind {
     flex-basis: 100%;
-  }
-
-  .session-toolbar .filter-actions {
-    flex-basis: 100%;
-  }
-
-  .grants-page .kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-
-  .grants-page .kpi-card {
-    padding: var(--space-3) var(--space-2);
   }
 
   .stepper {
@@ -4301,4 +4139,511 @@ main.narrow.oauth-consent-page {
   .oauth-table .oauth-optional {
     display: none;
   }
+}
+
+/* ==========================================================================
+   Architecture decision records
+   ========================================================================== */
+
+.muted-row .cell-title,
+.muted-row .adr-card-title {
+  color: var(--text-muted);
+}
+
+.adr-successor {
+  margin-left: var(--space-2);
+}
+
+.adr-cards {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.adr-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.adr-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.adr-card-title {
+  font-weight: 600;
+}
+
+.adr-chain {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.adr-chain li {
+  margin: var(--space-1) 0;
+}
+
+.adr-chain li[aria-current="true"] {
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .adr-table-wrap {
+    display: none;
+  }
+
+  .adr-cards {
+    display: block;
+  }
+}
+
+/* ==========================================================================
+   Session grants (/grants): the list beside the detail of the selected session on a wide screen; the list, then the
+   detail on its own (the same address with ?session=) on a narrow one
+   ========================================================================== */
+
+.list-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-3);
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.grants-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.grants-filters .grants-search {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.grants-filters .grants-search input {
+  width: 100%;
+}
+
+/* Folded, the filters are one button beside the search, so the list starts high on the screen; open, they take a line. */
+.grants-filter-fold {
+  flex: 0 0 auto;
+  order: 2;
+}
+
+.grants-filter-fold[open] {
+  flex: 1 1 100%;
+}
+
+.grants-filter-fold > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+}
+
+.grants-filter-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.grants-filter-grid {
+  margin-top: var(--space-2);
+}
+
+.grants-filters .filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  order: 3;
+}
+
+/* The hidden labels of the cells (sr-only, absolutely positioned) stay inside the region that scrolls the table
+   instead of widening the page. */
+.grants-page .table-wrap,
+.oauth-page .table-wrap {
+  position: relative;
+}
+
+.grants-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.grants-list h2,
+.grants-detail h2 {
+  font-size: 1.05rem;
+  margin-bottom: var(--space-2);
+}
+
+.session-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.session-table :is(th, td) {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.session-table thead th {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 650;
+}
+
+.session-table .num {
+  text-align: right;
+}
+
+.session-table .session-cell {
+  font-weight: 400;
+  max-width: 16rem;
+  white-space: normal;
+}
+
+.session-link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.session-link .session-label {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-link .session-id {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-row.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.session-row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.grants-detail {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.grants-detail .empty-state {
+  border: 0;
+  padding: var(--space-4);
+  margin: 0;
+}
+
+.grants-detail-placeholder {
+  padding: var(--space-4) 0;
+}
+
+.detail-back {
+  display: none;
+  margin-bottom: var(--space-2);
+}
+
+.session-detail-head {
+  margin-bottom: var(--space-3);
+}
+
+.session-detail-head .session-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.session-author {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.session-facts {
+  margin: 0;
+}
+
+.grants-detail h3 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.grant-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.grant-matrix :is(th, td) {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.grant-matrix thead th {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.grant-matrix tbody th {
+  text-align: left;
+  font-weight: 400;
+}
+
+.grant-matrix .matrix-note {
+  display: block;
+  font-size: 0.75rem;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grant-matrix .is-all {
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.grant-matrix .is-some {
+  color: var(--text-secondary);
+}
+
+.grant-matrix .is-none {
+  color: var(--text-muted);
+}
+
+.grant-matrix .matrix-expiry {
+  text-align: left;
+}
+
+.danger-zone {
+  margin-top: var(--space-4);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+}
+
+.danger-zone > summary {
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  color: var(--danger-text);
+}
+
+.danger-zone > summary h3 {
+  display: inline;
+  font-size: 0.9rem;
+  color: inherit;
+}
+
+.danger-zone-body {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.danger-zone-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.danger-zone-item .hint {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+.matrix-diff-status {
+  margin: var(--space-2) 0 0;
+}
+
+@media (max-width: 1023px) {
+  .grants-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grants-layout.has-selection .grants-list,
+  .grants-layout:not(.has-selection) .grants-detail {
+    display: none;
+  }
+
+  .grants-page:has(.grants-layout.has-selection) :is(.list-summary, .grants-filters) {
+    display: none;
+  }
+
+  .detail-back {
+    display: inline-block;
+  }
+
+  .session-table .col-optional {
+    display: none;
+  }
+
+  .session-table .session-cell {
+    max-width: 12rem;
+  }
+
+  dialog.modal-dialog.modal-dialog-wide {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  dialog.modal-dialog.modal-dialog-wide .modal-footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg-surface);
+    padding-block: var(--space-2);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .session-table .col-recent {
+    display: none;
+  }
+}
+
+/* OAuth console (/oauth): status first, the lists, then the dialogs */
+.oauth-status h2 {
+  font-size: 1.05rem;
+}
+
+.oauth-status-facts code {
+  margin-left: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.oauth-howto pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.oauth-enable-steps h3 {
+  font-size: 0.95rem;
+}
+
+.oauth-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.oauth-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.oauth-list h2 {
+  font-size: 1.05rem;
+}
+
+.secret-once {
+  margin-bottom: var(--space-4);
+}
+
+.secret-once h2 {
+  font-size: 1.05rem;
+}
+
+.secret-once-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.oauth-auth-methods {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.radio-option {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-top: var(--space-2);
+}
+
+.radio-option-text {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 1023px) {
+  .oauth-table .col-redirects,
+  .oauth-table .oauth-redirects {
+    display: none;
+  }
+}
+
+.secret-once code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* verification records */
+.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.verifications-table .waiver-row td { background: var(--warning-bg, #fff7e6); border-left: 3px solid var(--warning, #b7791f); }
+.verifications-table .waiver-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verification-items tr.item-failed > * { background: var(--danger-bg, #fdecec); }
+.verification-items tr.item-failed > td:first-child { border-left: 3px solid var(--danger, #c53030); }
+.verification-card .verification-earlier { margin: 0.25rem 0 0; }
+.status-verification-note { margin-top: 0.5rem; }
+
+.filter-field-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  align-self: end;
+}
+
+.filter-field-check input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+}
+
+.filter-field-check .hint {
+  flex-basis: 100%;
+  margin: 0;
 }

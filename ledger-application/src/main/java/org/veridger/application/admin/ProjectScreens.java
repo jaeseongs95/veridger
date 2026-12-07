@@ -61,6 +61,12 @@ public class ProjectScreens {
         projects.setActive(command, actor);
     }
 
+    /** Turns the verification rule of a project on or off as the owner; {@code failure} gets the list. */
+    public void setVerificationRequired(String id, boolean required, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(model(null, null)));
+        projects.setVerificationRequired(id, required, actor);
+    }
+
     private String titleOf(String id) {
         return choices.projects().stream().filter(project -> Objects.equals(project.id(), id))
                 .map(project -> project.title()).findFirst().orElse("");
@@ -73,6 +79,7 @@ public class ProjectScreens {
         model.put("projects", all);
         model.put("activeProjectCount", activeCount);
         model.put("inactiveProjectCount", all.size() - activeCount);
+        model.put("verificationOff", projects.projectsWithoutVerification());
         if (formKey != null) {
             model.put(formKey, form);
         }

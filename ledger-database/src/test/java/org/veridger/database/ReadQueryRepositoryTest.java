@@ -425,12 +425,13 @@ class ReadQueryRepositoryTest {
 
         CriterionQueryRepository criterionQueries = ctx.bean(CriterionQueryRepository.class);
         var rollups = criterionQueries.milestoneRollups(project.id());
+        // the most recent milestone (by sort order) first
         assertThat(rollups).extracting(CriterionQueryRepository.MilestoneRollup::milestone)
-                .containsExactly("v4.3.0", "v4.4.0");
-        assertThat(rollups.getFirst()).isEqualTo(
-                new CriterionQueryRepository.MilestoneRollup("v4.3.0", 2L, 1L, 0L, 0L, 1L, 0L, 0L));
-        assertThat(rollups.get(1)).isEqualTo(
-                new CriterionQueryRepository.MilestoneRollup("v4.4.0", 1L, 0L, 0L, 0L, 1L, 0L, 0L));
+                .containsExactly("v4.4.0", "v4.3.0");
+        assertThat(rollups.getFirst()).isEqualTo(new CriterionQueryRepository.MilestoneRollup(c3.milestoneId(),
+                "v4.4.0", 1L, 0L, 0L, 0L, 1L, 0L, 0L));
+        assertThat(rollups.get(1)).isEqualTo(new CriterionQueryRepository.MilestoneRollup(c1.milestoneId(),
+                "v4.3.0", 2L, 1L, 0L, 0L, 1L, 0L, 0L));
 
         var counts = criterionQueries.linkCounts(List.of(c1.id().value(), c2.id().value()));
         assertThat(counts.get(c1.id().value())).isEqualTo(new CriterionQueryRepository.LinkCounts(1L, 1L, 1L));

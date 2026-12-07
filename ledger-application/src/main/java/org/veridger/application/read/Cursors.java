@@ -68,7 +68,7 @@ public class Cursors {
     }
 
     /** Builds the page from a keyset page: the next cursor is made from the last row when more rows follow. */
-    public <T, R> Page<R> page(KeysetPage<T> page, PageCursor.Kind kind, Object filter, Function<T, R> view,
+    <T, R> Page<R> page(KeysetPage<T> page, PageCursor.Kind kind, Object filter, Function<T, R> view,
             Function<T, String> sortKey, Function<T, String> id) {
         List<R> items = page.rows().stream().map(view).toList();
         String next = null;

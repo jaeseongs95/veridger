@@ -48,7 +48,9 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionFilter;
+import org.veridger.database.repository.SessionSort;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -215,49 +217,41 @@ class AdminServicesBranchTest {
         service.deleteSession(AUTHOR.value(), 2L, OWNER);
         verify(sessions).end(active, true);
 
-        // sessionPage: truncated vs last page
+        // sessionPage: truncated vs last page; the next place is the key of the last session of the page in the order
         LedgerSession s1 = new LedgerSession("claude:a", 1L, null, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         LedgerSession s2 = new LedgerSession("claude:b", 1L, null, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
-        when(sessions.listedPage(SessionFilter.ALL, NOW, null, 2)).thenReturn(List.of(s1, s2));
-        SessionPage truncated = service.sessionPage(SessionFilter.ALL, null, 1);
-        assertThat(truncated.sessions()).containsExactly(s1);
-        assertThat(truncated.nextCursor()).isEqualTo("claude:a");
+        LedgerSessionRepository.ListedSession r1 = new LedgerSessionRepository.ListedSession(s1, NOW, null, "claude:a");
+        LedgerSessionRepository.ListedSession r2 = new LedgerSessionRepository.ListedSession(s2, null, null, "claude:b");
+        ListedSession l1 = new ListedSession(s1, NOW, null, "claude:a");
+        ListedSession l2 = new ListedSession(s2, null, null, "claude:b");
+        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, null, 2)).thenReturn(List.of(r1, r2));
+        SessionPage truncated = service.sessionPage(SessionListFilter.ALL, SessionListSort.RECENT, null, 1);
+        assertThat(truncated.sessions()).containsExactly(l1);
+        assertThat(truncated.next()).isEqualTo(new SessionListKey(null, NOW, "claude:a"));
 
-        when(sessions.listedPage(SessionFilter.ALL, NOW, "claude:a", 2)).thenReturn(List.of(s2));
-        SessionPage last = service.sessionPage(SessionFilter.ALL, "claude:a", 1);
-        assertThat(last.sessions()).containsExactly(s2);
-        assertThat(last.nextCursor()).isNull();
+        SessionListKey after = new SessionListKey(null, NOW, "claude:a");
+        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, new SessionKey(null, NOW, "claude:a"), 2))
+                .thenReturn(List.of(r2));
+        SessionPage last = service.sessionPage(SessionListFilter.ALL, SessionListSort.RECENT, after, 1);
+        assertThat(last.sessions()).containsExactly(l2);
+        assertThat(last.next()).isNull();
+
+        // listedSession: the one session of the author when the narrowing lets it through
+        when(sessions.listedPage(SessionFilter.ALL.forAuthor("claude:a"), NOW, SessionSort.ALIAS, null, 1))
+                .thenReturn(List.of(r1));
+        assertThat(service.listedSession(SessionListFilter.ALL, "claude:a")).contains(l1);
+        assertThat(service.listedSession(SessionListFilter.ALL, "claude:zz")).isEmpty();
 
         when(sessions.countListed(SessionFilter.ALL, NOW)).thenReturn(2);
         when(sessions.countListedByHost()).thenReturn(Map.of("claude", 2));
         when(state.findLiveOf(List.of("claude:a"), NOW)).thenReturn(List.of());
-        assertThat(service.countSessions(SessionFilter.ALL)).isEqualTo(2);
+        assertThat(service.countSessions(SessionListFilter.ALL)).isEqualTo(2);
         assertThat(service.sessionCountsByHost()).containsEntry("claude", 2);
         assertThat(service.liveOf(List.of("claude:a"))).isEmpty();
-
-        // activeScopeCount subtracts only overlaps where the part belongs to the bundle
-        when(state.countLiveByScope(NOW)).thenReturn(List.of(
-                new GrantStateRepository.ScopeCount(Scope.ISSUE, 1L),
-                new GrantStateRepository.ScopeCount(Scope.ISSUE_CREATE, 1L),
-                new GrantStateRepository.ScopeCount(Scope.TASK_CREATE, 1L)));
-        when(state.countLiveOverlaps(NOW)).thenReturn(List.of(
-                new GrantStateRepository.ScopeOverlap(Scope.ISSUE, Scope.ISSUE_CREATE, 1L),
-                new GrantStateRepository.ScopeOverlap(Scope.ISSUE, Scope.TASK_CREATE, 1L)));
-        assertThat(service.activeScopeCount()).isEqualTo(5);
-
-        // activeScopeCount skips countLiveOverlaps when no bundle scope has total > 0
-        GrantStateRepository noBundleState = mock(GrantStateRepository.class);
-        GrantService noBundleService = new GrantService(noBundleState, grants, sessions, projects, pinner, ids, audit, CLOCK);
-        when(noBundleState.countLiveByScope(NOW)).thenReturn(List.of(
-                new GrantStateRepository.ScopeCount(Scope.ISSUE, 0L),
-                new GrantStateRepository.ScopeCount(Scope.ISSUE_CREATE, 2L),
-                new GrantStateRepository.ScopeCount(Scope.TASK_CREATE, 1L)));
-        assertThat(noBundleService.activeScopeCount()).isEqualTo(3);
-        verify(noBundleState, never()).countLiveOverlaps(NOW);
     }
 
     @Test
-    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages")
+    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages; a cursor of another order or of an earlier edition starts at the first page")
     void grantScreensMatchingCountShortCircuit() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
@@ -266,6 +260,7 @@ class AdminServicesBranchTest {
         GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions);
 
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
+        ListedSession l1 = new ListedSession(s1, null, null, "a");
         List<ProjectView> mixedProjects = List.of(
                 new ProjectView("p1", "P1", "Active", "Active", true, 1L),
                 new ProjectView("p2", "P2", "Inactive", "Inactive", false, 1L));
@@ -273,31 +268,41 @@ class AdminServicesBranchTest {
         when(pageSessions.of(any())).thenReturn(List.of(s1));
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
-        when(grants.activeScopeCount()).thenReturn(1);
+        SessionListFilter granted = SessionListFilter.ALL.withStatus(SessionListStatus.GRANTED);
+        when(grants.countSessions(granted)).thenReturn(1);
 
-        // Page 1 non-truncated (cursor null or blank, nextCursor == null) -> skips countSessions
-        when(grants.sessionPage(SessionFilter.ALL, null, 10)).thenReturn(new SessionPage(List.of(s1), null));
-        when(grants.sessionPage(SessionFilter.ALL, "  ", 10)).thenReturn(new SessionPage(List.of(s1), null));
-        GrantScreens.Access firstAccess = screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, null));
+        // Page 1 non-truncated (no cursor, or one that is not a cursor of this order) -> skips countSessions
+        when(grants.sessionPage(SessionListFilter.ALL, SessionListSort.ALIAS, null, 10)).thenReturn(new SessionPage(List.of(l1), null));
+        GrantScreens.Access firstAccess = screens.page(narrowing(10, null));
         assertThat(firstAccess.matchingCount()).isEqualTo(1);
+        assertThat(firstAccess.grantedCount()).isEqualTo(1);
+        assertThat(firstAccess.nextCursor()).isNull();
+        assertThat(firstAccess.selected()).isEmpty();
         assertThat(firstAccess.choice().projects()).extracting(ProjectView::id).containsExactly("p1");
         assertThat(firstAccess.allProjects()).extracting(ProjectView::id).containsExactly("p1", "p2");
         assertThat(firstAccess.projectNames()).containsEntry("p1", "Active").containsEntry("p2", "Inactive");
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "  ")).matchingCount())
+        assertThat(screens.page(narrowing(10, "claude:a")).matchingCount()).as("the cursor of an earlier edition")
                 .isEqualTo(1);
-        verify(grants, never()).countSessions(any());
+        assertThat(screens.page(narrowing(10, SessionCursor.encode(SessionListSort.RECENT, new SessionListKey(null, NOW,
+                "claude:a")))).matchingCount()).as("the cursor of another order").isEqualTo(1);
+        verify(grants, never()).countSessions(SessionListFilter.ALL);
 
-        // Truncated page 1 -> calls countSessions
-        when(grants.sessionPage(SessionFilter.ALL, null, 1)).thenReturn(new SessionPage(List.of(s1), "claude:a"));
-        when(grants.countSessions(SessionFilter.ALL)).thenReturn(3);
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 1, null)).matchingCount())
-                .isEqualTo(3);
+        // Truncated page 1 -> calls countSessions and answers the cursor of the next page
+        SessionListKey next = new SessionListKey("a", null, "claude:a");
+        when(grants.sessionPage(SessionListFilter.ALL, SessionListSort.ALIAS, null, 1)).thenReturn(new SessionPage(List.of(l1), next));
+        when(grants.countSessions(SessionListFilter.ALL)).thenReturn(3);
+        GrantScreens.Access truncated = screens.page(narrowing(1, null));
+        assertThat(truncated.matchingCount()).isEqualTo(3);
+        assertThat(SessionCursor.decode(truncated.nextCursor(), SessionListSort.ALIAS)).contains(next);
 
-        // Page 2 (non-blank cursor, nextCursor == null) -> calls countSessions
-        when(grants.sessionPage(SessionFilter.ALL, "claude:a", 10)).thenReturn(new SessionPage(List.of(s1), null));
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "claude:a")).matchingCount())
-                .isEqualTo(3);
-        verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionFilter.ALL);
+        // Page 2 (a cursor of this order, nextCursor == null) -> calls countSessions
+        when(grants.sessionPage(SessionListFilter.ALL, SessionListSort.ALIAS, next, 10)).thenReturn(new SessionPage(List.of(l1), null));
+        assertThat(screens.page(narrowing(10, truncated.nextCursor())).matchingCount()).isEqualTo(3);
+        verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionListFilter.ALL);
+    }
+
+    private static GrantScreens.Narrowing narrowing(int limit, String cursor) {
+        return new GrantScreens.Narrowing(null, null, null, null, null, null, limit, cursor, null);
     }
 
     @Test
@@ -311,13 +316,13 @@ class AdminServicesBranchTest {
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
                 mock(ConsoleMilestoneHistory.class));
 
-        MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE);
+        MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L);
 
         // Read queries: list, readiness, items (truncated, non-truncated, missing)
         when(milestones.list(List.of("p1"), false))
-                .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
+                .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0, 1L)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
         assertThat(service.readiness("p1", false)).hasSize(1);
 
@@ -357,16 +362,20 @@ class AdminServicesBranchTest {
         assertThatThrownBy(() -> service.add("p1", "1.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
-        service.update("p1", "1.0.0", "1.0.0", "Updated");
+        when(milestones.findById("p1", "mid-1")).thenReturn(Optional.of(m1));
+        service.update("p1", "mid-1", "1.0.0", "Updated");
         verify(milestones).update("p1", "mid-1", "1.0.0", "Updated");
+        // no change is no write and no history row
+        service.update("p1", "mid-1", "1.0.0", "First");
+        verify(milestones, never()).update("p1", "mid-1", "1.0.0", "First");
 
         when(milestones.find("p1", "2.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("mid-2", "2.0.0", null, MilestoneStatus.ACTIVE)));
-        assertThatThrownBy(() -> service.update("p1", "1.0.0", "2.0.0", null))
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("mid-2", "2.0.0", null, MilestoneStatus.ACTIVE, 1L)));
+        assertThatThrownBy(() -> service.update("p1", "mid-1", "2.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
         when(milestones.find("p1", "1.1.0")).thenReturn(Optional.empty());
-        service.update("p1", "1.0.0", "1.1.0", "Renamed");
+        service.update("p1", "mid-1", "1.1.0", "Renamed");
         verify(milestones).update("p1", "mid-1", "1.1.0", "Renamed");
 
         // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
@@ -398,7 +407,7 @@ class AdminServicesBranchTest {
         List<String> sixIds = List.of("b-1", "b-2", "b-3", "b-4", "b-5", "b-6");
         for (String id : sixIds) {
             when(milestones.findById("p1", id))
-                    .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE)));
+                    .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE, 1L)));
         }
         when(milestones.readiness("p1", true)).thenReturn(List.of());
         assertThatThrownBy(() -> service.changeStatuses("p1", sixIds, MilestoneStatus.CLOSED, false, OWNER))
@@ -409,7 +418,7 @@ class AdminServicesBranchTest {
 
         // Ready milestone transitions without force and records batched owner audit
         when(milestones.readiness("p1", true)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1L)));
         when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
         assertThat(service.changeStatus("p1", "mid-1", MilestoneStatus.CLOSED, false, OWNER)).isTrue();
         verify(audit).recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of("1.0.0"));
@@ -483,32 +492,33 @@ class AdminServicesBranchTest {
         verify(milestones, org.mockito.Mockito.times(2)).linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
         verify(milestones, org.mockito.Mockito.times(2)).unlinkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
 
-        // applyAuthorizedChange: create with originalName rejected; edit with no change skips update; edit rename preserves description
+        // applyAuthorizedChange: create with a milestone id rejected; edit with no change skips update; edit rename preserves description
         ItemRef ref = new ItemRef(HistoryEntity.ISSUE, "PRJ-I-0001");
         when(lookup.findAny(List.of())).thenReturn(List.of());
         when(lookup.findAny(List.of("PRJ-I-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "p1", "OPEN", 1L, null))));
         assertThatThrownBy(() -> service.applyAuthorizedChange(
-                new Change("p1", "3.0.0", true, "1.0.0", null, Set.of(), Set.of())))
+                new Change("p1", "mid-1", "3.0.0", true, null, null, Set.of(), Set.of())))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
 
         when(milestones.linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1")).thenReturn(true);
         Outcome unchangedEdit = service.applyAuthorizedChange(
-                new Change("p1", "1.0.0", false, null, null, Set.of(ref), Set.of()));
+                new Change("p1", null, "1.0.0", false, null, null, Set.of(ref), Set.of()));
         assertThat(unchangedEdit.linked()).containsExactly(ref);
         verify(milestones, never()).update("p1", "mid-1", "1.0.0", "First");
 
         when(milestones.find("p1", "1.2.0")).thenReturn(Optional.empty());
         Outcome renamedEdit = service.applyAuthorizedChange(
-                new Change("p1", "1.2.0", false, "1.0.0", null, Set.of(), Set.of()));
+                new Change("p1", "mid-1", "1.2.0", false, null, null, Set.of(), Set.of()));
         assertThat(renamedEdit.name()).isEqualTo("1.2.0");
         verify(milestones).update("p1", "mid-1", "1.2.0", "First");
 
         // validateSelection rejects unknown item
         when(lookup.findAny(List.of("PRJ-I-9999"))).thenReturn(List.of());
         assertThatThrownBy(() -> service.applyAuthorizedChange(
-                new Change("p1", "1.0.0", false, null, null, Set.of(new ItemRef(HistoryEntity.ISSUE, "PRJ-I-9999")), Set.of())))
+                new Change("p1", null, "1.0.0", false, null, null, Set.of(new ItemRef(HistoryEntity.ISSUE, "PRJ-I-9999")),
+                        Set.of())))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
@@ -557,7 +567,8 @@ class AdminServicesBranchTest {
 
         ProjectRepository projects = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        ProjectService service = new ProjectService(projects, audit);
+        ProjectService service = new ProjectService(projects, audit,
+                mock(org.veridger.database.repository.VerificationRepository.class));
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);

@@ -21,6 +21,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.veridger.application.attachment.AttachmentFlow;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
@@ -45,6 +46,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class AttachmentTransferControllersTest {
 
+    /** The version header of a client of this release: these cases are about the ticket, not the version. */
+    private static final String VERSION = ProductVersion.current().text();
+
     private static final String AUTHOR = "claude:example";
     private static final String ATTACHMENT = "fe516cc0-f343-456e-98bf-dfef6fc499c4";
     private static final String UPLOAD = "11111111-2222-3333-4444-555555555555";
@@ -63,15 +67,15 @@ class AttachmentTransferControllersTest {
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
         for (String refused : new String[] {null, "garbage", ticket + "x"}) {
-            assertThatThrownBy(() -> controller.upload(refused, UPLOAD, 0, SHA, file))
+            assertThatThrownBy(() -> controller.upload(refused, VERSION, UPLOAD, 0, SHA, file))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
-            assertThatThrownBy(() -> controller.progress(refused, UPLOAD))
+            assertThatThrownBy(() -> controller.progress(refused, VERSION, UPLOAD))
                     .isInstanceOf(ResponseStatusException.class);
         }
-        assertThatThrownBy(() -> controller.upload(ticket, OTHER_UPLOAD, 0, SHA, file))
+        assertThatThrownBy(() -> controller.upload(ticket, VERSION, OTHER_UPLOAD, 0, SHA, file))
                 .isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> controller.progress(ticket, OTHER_UPLOAD))
+        assertThatThrownBy(() -> controller.progress(ticket, VERSION, OTHER_UPLOAD))
                 .isInstanceOf(ResponseStatusException.class);
         verify(flow, never()).ticketChunk(any(), any(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any(), anyString());
         verify(file, never()).getBytes();
@@ -89,8 +93,8 @@ class AttachmentTransferControllersTest {
         when(flow.ticketUploadStatus(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD)).thenReturn(new Status("upload", UPLOAD, ATTACHMENT,
                 0, "STAGING", "a.bin", "application/octet-stream", 4L, SHA, clock.instant(), 4L, 3L, null));
 
-        assertThat(controller.upload(ticket, UPLOAD, 2, SHA, file)).isEqualTo(new Received(2, 4));
-        var progress = controller.progress(ticket, UPLOAD);
+        assertThat(controller.upload(ticket, VERSION, UPLOAD, 2, SHA, file)).isEqualTo(new Received(2, 4));
+        var progress = controller.progress(ticket, VERSION, UPLOAD);
         assertThat(progress.attachmentId()).isEqualTo(ATTACHMENT);
         assertThat(progress.received()).isEqualTo(4L);
         assertThat(progress.sequence()).isEqualTo(3L);
@@ -126,7 +130,7 @@ class AttachmentTransferControllersTest {
                 .issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
         for (String refused : new String[] {null, "garbage", foreign}) {
-            assertThatThrownBy(() -> controller.download(refused, new MockHttpServletResponse()))
+            assertThatThrownBy(() -> controller.download(refused, VERSION, new MockHttpServletResponse()))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         }
@@ -136,7 +140,7 @@ class AttachmentTransferControllersTest {
                 .thenThrow(new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of()));
         HttpStatus[] expected = {HttpStatus.NOT_FOUND, HttpStatus.FORBIDDEN, HttpStatus.SERVICE_UNAVAILABLE};
         for (HttpStatus status : expected) {
-            assertThatThrownBy(() -> controller.download(ticket, new MockHttpServletResponse()))
+            assertThatThrownBy(() -> controller.download(ticket, VERSION, new MockHttpServletResponse()))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(status));
         }

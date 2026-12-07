@@ -87,6 +87,49 @@ public class OAuthClientRepository {
                 .list();
     }
 
+    /**
+     * The next {@code limit} clients after {@code after} (null: from the first), newest first and by id at the same time;
+     * {@code liveOnly} keeps the clients that are not revoked.
+     */
+    public List<ClientRow> page(boolean liveOnly, CreatedKey after, int limit) {
+        StringBuilder statement = new StringBuilder("SELECT " + COLUMNS + " FROM oauth_client WHERE 1 = 1");
+        if (liveOnly) {
+            statement.append(" AND revoked_at IS NULL");
+        }
+        if (after != null) {
+            statement.append(" AND (created_at < :afterAt OR (created_at = :afterAt AND client_id > :afterId))");
+        }
+        statement.append(" ORDER BY created_at DESC, client_id ASC");
+        JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement.toString(), ":row_count"))
+                .param("row_count", limit);
+        if (after != null) {
+            spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
+        }
+        return spec.query((rs, n) -> readRow(rs)).list();
+    }
+
+    /** How many clients there are, and how many of them are not revoked. */
+    public Totals totals() {
+        return jdbc.sql("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN revoked_at IS NULL THEN 1 ELSE 0 END), 0) AS live "
+                + "FROM oauth_client")
+                .query((rs, n) -> new Totals(rs.getLong("total"), rs.getLong("live"))).single();
+    }
+
+    /** A number of rows and how many of them are live. */
+    public record Totals(long total, long live) {
+    }
+
+    /** The clients of the ids, in no particular order; an id that names none is left out. */
+    public List<ClientRow> findByClientIds(List<String> clientIds) {
+        if (clientIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id IN (:ids)")
+                .param("ids", clientIds)
+                .query((rs, n) -> readRow(rs))
+                .list().stream().filter(row -> clientIds.contains(row.clientId())).toList();
+    }
+
     /** The number of dynamically registered clients that are not revoked. */
     public long countLiveDynamic() {
         return jdbc.sql("SELECT COUNT(*) FROM oauth_client WHERE reg_kind = :regKind AND revoked_at IS NULL")

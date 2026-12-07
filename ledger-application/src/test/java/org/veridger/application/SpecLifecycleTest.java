@@ -34,7 +34,7 @@ import org.veridger.domain.error.ValidationCode;
 
 /**
  * Universal specification ({@code spec}) lifecycle: creation, parent hierarchy, deliverable completion, independent
- * reviewer verification, verified-edit lock (F6), cross-project issued-ID lock (D-0049), links, list/detail/search/stats.
+ * reviewer verification, verified-edit lock (F6), cross-project issued-ID lock (SVC-IDS-14), links, list/detail/search/stats.
  */
 @LedgerServiceTest
 class SpecLifecycleTest {
@@ -84,7 +84,7 @@ class SpecLifecycleTest {
         Expect.failure(() -> review.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", child.id(), 3, "VERIFIED",
                 Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
 
-        // Amend deliverable by a third actor -> that amender is also blocked from self-verifying (D-0029)
+        // Amend deliverable by a third actor -> that amender is also blocked from self-verifying (VRF-052)
         String amender = s.actorWith("deliverable", "verify");
         deliverables.recordDeliverable(amender, s.withEvidence(amender, new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(),
                 "document", "docs/scene-1a-v1.pdf", Scenario.REASON, null, "Updated shot list PDF", "review-check-2",
@@ -119,7 +119,7 @@ class SpecLifecycleTest {
     }
 
     @Test
-    @DisplayName("SPEC-02 (D-0049): issued spec IDs of another project prefix are refused on create and issued spec IDs cannot move projects")
+    @DisplayName("SPEC-02: issued spec IDs of another project prefix are refused on create and issued spec IDs cannot move projects")
     void spec02_issuedIdPrefixAndMoveGuards(Scenario s) {
         SaveService save = s.bean(SaveService.class);
         String other = s.otherProject();

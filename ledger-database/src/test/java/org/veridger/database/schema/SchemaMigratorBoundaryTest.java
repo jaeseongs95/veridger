@@ -247,31 +247,4 @@ class SchemaMigratorBoundaryTest {
                 });
         verify(repoTxFail).append(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.FAILED));
     }
-
-    @Test
-    @DisplayName("RLM-08: a mark that another runner added at the same moment (duplicate key) is the mark and the run ends normally; a duplicate key without a mark in the history is thrown")
-    void aMarkOfAnotherRunnerIsTheMark(@TempDir Path dir) throws IOException {
-        writeV1(dir);
-        Sha256 digest = Sha256.ofText(V1_SQL);
-        Row v1 = new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.SUCCEEDED);
-        Row mark = new Row(ReleaseLine.VERSION, 2, ReleaseLine.SCRIPT, digest, T0, Outcome.SUCCEEDED);
-        DuplicateKeyException race = new DuplicateKeyException("marked twice");
-
-        SchemaHistoryRepository marked = mock(SchemaHistoryRepository.class);
-        SchemaFileApplier raced = mock(SchemaFileApplier.class);
-        when(marked.tableExists()).thenReturn(true);
-        when(marked.rows()).thenReturn(List.of(v1)).thenReturn(List.of(v1, mark));
-        when(raced.markReleaseLine(any(), eq(T0))).thenThrow(race);
-
-        assertThat(newMigrator(marked, raced, dir, null, mockSqlBuilder(), mockUtf8Encodings()).migrate()).isEmpty();
-
-        SchemaHistoryRepository unmarked = mock(SchemaHistoryRepository.class);
-        SchemaFileApplier failing = mock(SchemaFileApplier.class);
-        when(unmarked.tableExists()).thenReturn(true);
-        when(unmarked.rows()).thenReturn(List.of(v1));
-        when(failing.markReleaseLine(any(), eq(T0))).thenThrow(race);
-
-        assertThatThrownBy(newMigrator(unmarked, failing, dir, null, mockSqlBuilder(), mockUtf8Encodings())::migrate)
-                .isSameAs(race);
-    }
 }

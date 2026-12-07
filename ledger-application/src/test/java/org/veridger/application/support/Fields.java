@@ -17,7 +17,7 @@ public final class Fields {
     private static final Set<String> KEYS = Set.of(
             "project_id", "parent_id", "title", "category", "severity", "symptom", "root_cause",
             "summary", "acceptance_criteria", "priority", "owner_actor_id", "purpose", "success_condition",
-            "origin_ref", "origin_quote", "milestone", "goal_label", "code", "criterion_text");
+            "origin_ref", "origin_quote", "milestone", "goal_label", "code", "criterion_text", "milestone_id");
 
     private Fields() {
     }
@@ -47,7 +47,8 @@ public final class Fields {
                 patch(raw, "milestone"),
                 patch(raw, "goal_label"),
                 patch(raw, "code"),
-                patch(raw, "criterion_text"));
+                patch(raw, "criterion_text"),
+                patch(raw, "milestone_id"));
     }
 
     public static FieldsInput of(String key, String value) {

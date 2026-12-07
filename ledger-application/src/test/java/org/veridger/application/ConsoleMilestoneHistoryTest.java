@@ -92,7 +92,7 @@ class ConsoleMilestoneHistoryTest {
 
     private static void batch(Scenario s, String milestone, List<String> link, List<String> unlink) {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(),
-                milestone, Scenario.REASON, false, null, null,
+                milestone, Scenario.REASON, false, null,
                 link == null ? null : new BatchOpInput.MilestoneItems(null, null, link),
                 unlink == null ? null : new BatchOpInput.MilestoneItems(null, null, unlink))));
     }

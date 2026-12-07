@@ -8,18 +8,21 @@ rem (WinSW): https://docs.spring.io/spring-boot/how-to/deployment/installing.htm
 rem https://learn.microsoft.com/en-us/windows/win32/services/localservice-account ; sc config (obj=):
 rem https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sc-config
 rem
-rem Non-interactive usage (fully backward-compatible):
-rem   deploy\install.cmd [--stdin] <jars-dir> <winsw.exe> <driver-jar> <driver-class> <owner-account> <app-account> "<jdbc-url>" ["<name>" ["<more render-deploy options>"]]
+rem Non-interactive usage:
+rem   deploy\install.cmd --java <java-exe> [--stdin] <jars-dir> <winsw.exe> <driver-jar> <driver-class> <owner-account> <app-account> "<jdbc-url>" ["<name>" ["<more render-deploy options>"]]
 rem
 rem One-stop interactive/release usage (downloads the release JARs from GitHub Releases, verifies the SSH signature of SHA256SUMS
 rem with the pinned release key and then the SHA-256 of each file, and installs nothing if either fails):
-rem   deploy\install.cmd --download [latest|v14.2.2]
+rem   deploy\install.cmd --java <java-exe> --download [latest|v15.0.0]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
-rem Another Java than the first java.exe of the PATH: give --java <path-to-java.exe> as the very first argument, before --stdin, --download
-rem and the others: deploy\install.cmd --java "C:\Program Files\Eclipse Adoptium\jdk-25\bin\java.exe" [--stdin] <jars-dir> ... (a path with a
-rem space is put in quotes). The installer runs that java and registers the services with it. Without --java the java of the PATH is used.
-rem The path is checked before anything else happens: it has to be an existing java.exe file. The names in it (and in the home of the
+rem The Java is required: give --java <path-to-java.exe> as the very first argument, before --stdin, --download and the others:
+rem deploy\install.cmd --java "C:\Program Files\Eclipse Adoptium\jdk-25\bin\java.exe" [--stdin] <jars-dir> ... (a path with a space is put
+rem in quotes). The installer runs that java and registers the services with it. The PATH is never searched for a java: the script runs
+rem with administrator rights, so what it runs comes only from places that administrators alone can change.
+rem The path is checked before anything else happens: it has to be an existing java.exe file that only administrators can change (no
+rem folder on its way is a link or junction, and no account other than SYSTEM, Administrators and TrustedInstaller owns it or may
+rem change it, its folder or the folder of the JDK, or replace a folder above). The names in it (and in the home of the
 rem installation) are written into the definitions of the services, so they have letters (of any script: a folder of Korean letters
 rem is fine), digits, parentheses (as in "Program Files (x86)") and . _ + - only, and --java also spaces. Every other character (a
 rem quote, % & | ^ ! ; and so on) is refused: it would have to be escaped in every file the path is written to.
@@ -29,6 +32,22 @@ rem (nothing is handed over). Run it again as the same user. Passwords are never
 rem A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
 rem Set VERIDGER_PG_DUMP to the full path of pg_dump.exe to enable automatic PostgreSQL schema updates.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
+rem The accounts that may own and change what an administrator runs: SYSTEM, Administrators and TrustedInstaller. A java.exe and the
+rem folders on its way, and the folder the release files are copied to, are accepted only when no other account can change them.
+set "VI_TRUSTED=S-1-5-18 S-1-5-32-544 S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+set "VI_STAGE_OWNER=S-1-5-32-544"
+rem The programs of Windows that this script runs come from the folder of the cmd.exe that runs it (__APPDIR__, which no
+rem variable of the caller sets; that is the system folder), never from SystemRoot or the PATH: the script may run with
+rem administrator rights, and the environment of its caller chooses no program for it. The programs it starts get the
+rem Windows folder above that folder as SystemRoot and windir.
+set "__APPDIR__="
+set "VI_SYS32=%__APPDIR__:~0,-1%"
+if not exist "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" (echo install.cmd: the folder of cmd.exe, %VI_SYS32%, is not the system folder of Windows& exit /b 1)
+for %%I in ("%VI_SYS32%\..") do set "SystemRoot=%%~fI"
+set "windir=%SystemRoot%"
 set "STDIN="
 set "DL_DIR="
 set "SCRIPT_DIR=%~dp0"
@@ -38,6 +57,8 @@ if /i not "%~1"=="--java" goto :args
 if "%~2"=="" (echo install.cmd: --java needs the path of java.exe& exit /b 1)
 set "VI_JAVA_ARG=%~2"
 call :check_java_arg || exit /b 1
+set "VI_TRUST_FILE=%VI_JAVA_ARG%"
+call :check_trusted_file || exit /b 1
 set "JAVA_ARG=%VI_JAVA_ARG:\=/%"
 shift
 shift
@@ -65,9 +86,9 @@ goto :run_install
 
 :download_mode
 set "VI_VER=%~2"
-if "%VI_VER%"=="" set "VI_VER=v14.2.2"
+if "%VI_VER%"=="" set "VI_VER=v15.0.0"
 set "DL_GUID="
-for /f "usebackq delims=" %%G in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
+for /f "usebackq delims=" %%G in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
 if not defined DL_GUID (
   echo install.cmd: failed to generate temporary directory id
   exit /b 1
@@ -92,13 +113,23 @@ set "MORE_ARG="
 
 :run_install
 if not defined DL_DIR call :verify_local || exit /b 1
-set "JAVA=%JAVA_ARG%"
-if not defined JAVA for %%I in (java.exe) do set "JAVA=%%~$PATH:I"
-if not defined JAVA (
-  echo install.cmd: java is not installed
+rem no java runs before this line: the checks of the release files above are Windows PowerShell only
+if not defined JAVA_ARG (
+  echo install.cmd: give the java.exe of a Java 25 with --java ^<path-to-java.exe^> as the first argument; the PATH is not searched
+  call :unstage
   exit /b 1
 )
+set "JAVA=%JAVA_ARG%"
 set "JAVA=%JAVA:\=/%"
+rem The release files are copied to a folder that only administrators can change and checked there again; every jar that this
+rem script runs or installs comes from that copy, so nothing can replace a file between its check and its use.
+call :stage || (call :unstage & exit /b 1)
+call :install_staged
+set "VI_RC=%ERRORLEVEL%"
+call :unstage
+exit /b %VI_RC%
+
+:install_staged
 set "CLIJAR=%JARS_ARG%\ledger-cli.jar" & set "JVMOPTS=-Duser.timezone=UTC"
 if "%NAME%"=="" call :ask instance-name NAME abcdefghijklmnopqrstuvwxyz0123456789- || exit /b 1
 call :ask mcp-port MCPPORT 0123456789 || exit /b 1
@@ -107,9 +138,9 @@ set "VI_NAME=%NAME%"
 set "VI_MORE=%MORE_ARG%"
 set "VI_MCP=%MCPPORT%"
 set "VI_ADMIN=%ADMINPORT%"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "$n = $env:VI_NAME; if ($n -notmatch '^[a-z][a-z0-9-]{0,22}$' -or $n.EndsWith('-')) { exit 1 }" || (echo install.cmd: invalid instance name& exit /b 1)
-for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
+for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
 if errorlevel 1 (
   echo install.cmd: invalid port value
   exit /b 1
@@ -122,10 +153,9 @@ set JARCMD="%JAVA%" %JVMOPTS% -jar "%WHOME%\lib\ledger-cli.jar"
 set CLI=%JARCMD% --ledger.secrets.home=%HOME%/etc
 "%JAVA%" %JVMOPTS% -jar "%JARS_ARG%\ledger-cli.jar" --ledger.secrets.home=C:/nonexistent render-deploy --check %RENDER% || exit /b 1
 
-for %%S in (%SVC% %ADMIN%) do for /f "skip=2 tokens=3" %%A in ('call "%SystemRoot%\System32\sc.exe" query %%S 2^>nul') do if "%%A"=="4" set "UP=1" & set "UP_%%S=1"
+for %%S in (%SVC% %ADMIN%) do for /f "skip=2 tokens=3" %%A in ('call "%VI_SYS32%\sc.exe" query %%S 2^>nul') do if "%%A"=="4" set "UP=1" & set "UP_%%S=1"
 for %%S in (%SVC% %ADMIN%) do if exist "%WHOME%\lib\%%S.exe" "%WHOME%\lib\%%S.exe" stop /stopwait >nul 2>&1
 call :steps || goto :fail
-if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%"
 echo install.cmd: done. Check the MCP server with: %CLI% mcp-check --url=http://127.0.0.1:%MCPPORT%/mcp
 exit /b 0
 
@@ -133,7 +163,7 @@ exit /b 0
 "%JAVA%" %JVMOPTS% -jar "%JARS_ARG%\ledger-cli.jar" --ledger.secrets.home=C:/nonexistent prepare-host "--jars=%JARS_ARG%" "--winsw=%WINSW_ARG%" "--driver-jar=%DRV_JAR_ARG%" %RENDER% || exit /b 1
 set "VI_LIB=%WHOME%\lib"
 set "VI_JAVA=%JAVA%"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
   "[System.IO.File]::WriteAllText((Join-Path $env:VI_LIB '.updater-java'), $env:VI_JAVA);" ^
   "$jp = Join-Path $env:VI_LIB 'ledger-cli.jar';" ^
@@ -153,11 +183,10 @@ if defined VERIDGER_PG_DUMP (
 ) else (
   %CLI% setup "--owner-account=%OWNER_ARG%" "--app-account=%APP_ARG%" %STDIN% || exit /b 1
 )
-for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" uninstall >nul 2>&1 & "%WHOME%\lib\%%S.exe" install && "%SystemRoot%\System32\sc.exe" config %%S obj= "%ACCOUNT%" >nul || exit /b 1
+for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" uninstall >nul 2>&1 & "%WHOME%\lib\%%S.exe" install && "%VI_SYS32%\sc.exe" config %%S obj= "%ACCOUNT%" >nul || exit /b 1
 for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" start || exit /b 1
 set "UPD_SRC="
 if exist "%JARS_ARG%\veridger-updater.cmd" set "UPD_SRC=%JARS_ARG%\veridger-updater.cmd"
-if not defined UPD_SRC if exist "%SCRIPT_DIR%veridger-updater.cmd" set "UPD_SRC=%SCRIPT_DIR%veridger-updater.cmd"
 if defined UPD_SRC if exist "%JARS_ARG%\SHA256SUMS" (
   set "VI_MODE=updater"
   set "VI_FILE=%UPD_SRC%"
@@ -166,7 +195,7 @@ if defined UPD_SRC if exist "%JARS_ARG%\SHA256SUMS" (
 )
 if defined UPD_SRC (
   copy /y "%UPD_SRC%" "%WHOME%\lib\veridger-updater.cmd" >nul || exit /b 1
-  "%SystemRoot%\System32\schtasks.exe" /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
+  "%VI_SYS32%\schtasks.exe" /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
   if defined VERIDGER_PG_DUMP type nul > "%WHOME%\lib\.schema-updates"
 ) else if defined VERIDGER_PG_DUMP (
   echo install.cmd: host updater script is required for automatic schema updates
@@ -175,13 +204,14 @@ if defined UPD_SRC (
 exit /b 0
 
 :fail
-(if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%") & for %%S in (%SVC% %ADMIN%) do if defined UP_%%S ("%WHOME%\lib\%%S.exe" install >nul 2>&1 & "%SystemRoot%\System32\sc.exe" config %%S obj= "%ACCOUNT%" >nul 2>&1 & "%WHOME%\lib\%%S.exe" start)
+for %%S in (%SVC% %ADMIN%) do if defined UP_%%S ("%WHOME%\lib\%%S.exe" install >nul 2>&1 & "%VI_SYS32%\sc.exe" config %%S obj= "%ACCOUNT%" >nul 2>&1 & "%WHOME%\lib\%%S.exe" start)
 exit /b 1
 
 :ask
 set "%2="
-rem the answer goes to a file, not into a for /f command: a parenthesis in the path of java ("Program Files (x86)") would end that command early
-set "VI_ASK=%TEMP%\veridger-ask-%RANDOM%.txt"
+rem the answer goes to a file, not into a for /f command: a parenthesis in the path of java ("Program Files (x86)") would end that command early;
+rem the file is in the folder of the copies of the release files, which only administrators can change
+set "VI_ASK=%VI_STAGE%\veridger-ask-%RANDOM%.txt"
 "%JAVA%" %JVMOPTS% -jar "%CLIJAR%" --ledger.secrets.home=C:/nonexistent install-default %1 > "%VI_ASK%"
 if errorlevel 1 (del "%VI_ASK%" >nul 2>&1 & echo install.cmd: install-default %1 failed& exit /b 1)
 set /p "%2=" < "%VI_ASK%"
@@ -195,7 +225,7 @@ for /f "delims=%~3" %%X in ("%VALUE%") do echo install.cmd: install-default %1 i
 exit /b 0
 
 :check_java_arg
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
 set "VI_RC=%ERRORLEVEL%"
 if "%VI_RC%"=="0" exit /b 0
 if "%VI_RC%"=="3" (echo install.cmd: --java is not an existing file. Put a path with spaces in quotes& exit /b 1)
@@ -208,8 +238,36 @@ set "VI_DIR=%JARS_ARG%"
 call :run_ps || exit /b 1
 exit /b 0
 
+:check_trusted_file
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$t = $env:VI_TRUSTED -split ' '; $file = [System.IO.Path]::GetFullPath($env:VI_TRUST_FILE); $strict = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000; $above = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000; $item = $file; $n = 0; while ($item) { $i = Get-Item -LiteralPath $item -Force -ErrorAction Stop; if ($i.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { exit 5 }; $acl = Get-Acl -LiteralPath $item; if ($t -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { exit 4 }; $mask = if ($n -le 2) { $strict } else { $above }; foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) { if ($r.AccessControlType -eq 'Allow' -and -not ($r.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -and $t -notcontains $r.IdentityReference.Value -and (([long]$r.FileSystemRights) -band $mask)) { exit 4 } }; $item = [System.IO.Path]::GetDirectoryName($item); $n++ }"
+set "VI_RC=%ERRORLEVEL%"
+if "%VI_RC%"=="0" exit /b 0
+if "%VI_RC%"=="5" (echo install.cmd: --java is in a link or junction, or is one; give the path of the java.exe itself& exit /b 1)
+if "%VI_RC%"=="4" (echo install.cmd: --java can be changed by an account other than SYSTEM, Administrators and TrustedInstaller ^(the file, its folder, the folder of the JDK or a folder above it^); install the JDK in a folder only administrators can change, such as Program Files& exit /b 1)
+echo install.cmd: --java could not be checked& exit /b 1
+
+:stage
+set "VI_STAGE="
+for /f "usebackq delims=" %%G in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('veridger-install-' + [guid]::NewGuid().ToString('N'))"`) do set "VI_STAGE=%%G"
+if not defined VI_STAGE (echo install.cmd: the folder for the release files could not be named& exit /b 1)
+set "VI_MODE=stage"
+set "VI_DIR=%JARS_ARG%"
+set "VI_UPDATER=%SCRIPT_DIR%veridger-updater.cmd"
+set "VI_WINSW=%WINSW_ARG%"
+set "VI_DRIVER=%DRV_JAR_ARG%"
+call :run_ps || exit /b 1
+set "JARS_ARG=%VI_STAGE%"
+set "WINSW_ARG=%VI_STAGE%\winsw.exe"
+for %%D in ("%DRV_JAR_ARG%") do set "DRV_JAR_ARG=%VI_STAGE%\driver\%%~nxD"
+exit /b 0
+
+:unstage
+if defined VI_STAGE if exist "%VI_STAGE%" rmdir /s /q "%VI_STAGE%"
+if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%"
+exit /b 0
+
 :run_ps
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_INSTALL_PS__
 $ErrorActionPreference = 'Stop'
@@ -226,10 +284,11 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
-# taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
-# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
+# environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
-  $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+  $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
     throw 'ssh-keygen.exe was not found in the System32\OpenSSH folder of Windows. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again. The PATH is not searched.'
   }
@@ -331,6 +390,121 @@ function Test-Sha256Entries($sumsFile, $where, $names) {
 }
 
 $serverJars = @('ledger-cli.jar', 'ledger-mcp-server.jar', 'ledger-admin-web.jar')
+
+# The executables of WinSW 2.12.0 (https://github.com/winsw/winsw/releases/tag/v2.12.0), the version whose configuration the
+# services are rendered for, by their SHA-256. WinSW is not signed, so its file is taken only when it is one of these.
+$winswVersion = '2.12.0'
+$winswSha256 = @{
+  '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da' = 'WinSW-x64.exe'
+  '0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae' = 'WinSW-x86.exe'
+  'b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f' = 'WinSW.NET461.exe'
+  '923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66' = 'WinSW.NET4.exe'
+  '136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812' = 'WinSW.NET2.exe'
+}
+
+# Test-PlainItem <path>: the item is there and is no symbolic link or junction (a reparse point), or the reason is thrown.
+function Test-PlainItem($path) {
+  $item = Get-Item -LiteralPath $path -Force
+  if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw ($path + ' is a link or junction: the release files are not taken from it') }
+}
+
+# New-StagingFolder <path>: creates the folder with an access list of its own (no inherited entry) that gives full control to SYSTEM
+# and to the owner (Administrators) only, and checks the result: a folder that was there already, a link or junction, another owner
+# or any other entry is refused. A process of the user without administrator rights can then neither write to it nor change it.
+function New-StagingFolder($path) {
+  if (Test-Path -LiteralPath $path) { throw ($path + ' exists already: the release files are not copied into a folder that was there before') }
+  $parent = Split-Path -Parent $path
+  Test-PlainItem $parent
+  $owner = New-Object System.Security.Principal.SecurityIdentifier($env:VI_STAGE_OWNER)
+  $system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+  $security = New-Object System.Security.AccessControl.DirectorySecurity
+  $security.SetAccessRuleProtection($true, $false)
+  $security.SetOwner($owner)
+  foreach ($sid in @($system, $owner)) {
+    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+  }
+  $null = [System.IO.Directory]::CreateDirectory($path, $security)
+  Test-StagingFolder $path
+}
+
+# Copy-PlainFile <source> <destination>: copies a file that is there, is a file and is no link or junction, or throws the reason.
+function Copy-PlainFile($source, $destination) {
+  if (-not $source -or -not (Test-Path -LiteralPath $source)) { throw ('The file ' + $source + ' is missing') }
+  Test-PlainItem $source
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw ($source + ' is not a file') }
+  Copy-Item -LiteralPath $source -Destination $destination
+}
+
+# Test-StagingFolder <path>: the folder is no reparse point, its access list is its own, its owner is the expected one and every
+# entry is one of SYSTEM or that owner; otherwise the reason is thrown.
+function Test-StagingFolder($path) {
+  Test-PlainItem $path
+  $acl = Get-Acl -LiteralPath $path
+  $allowed = @('S-1-5-18', $env:VI_STAGE_OWNER)
+  if (-not $acl.AreAccessRulesProtected) { throw ($path + ' inherits access entries: the release files are not copied into it') }
+  if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $env:VI_STAGE_OWNER) { throw ($path + ' has another owner: the release files are not copied into it') }
+  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+    if ($allowed -notcontains $rule.IdentityReference.Value) { throw ($path + ' gives access to ' + $rule.IdentityReference.Value + ': the release files are not copied into it') }
+  }
+}
+
+if ($mode -eq 'stage') {
+  # The release files (the jars, the host updater, SHA256SUMS and its signature) are copied to the folder of $env:VI_STAGE, which
+  # only administrators can change, and checked there again: the installer runs and installs only these copies.
+  $stage = $env:VI_STAGE
+  New-StagingFolder $stage
+  try {
+    $names = @($serverJars) + @('SHA256SUMS', 'SHA256SUMS.sig', 'veridger-updater.cmd')
+    foreach ($f in $names) {
+      $source = Join-Path $dir $f
+      if ($f -eq 'veridger-updater.cmd' -and -not (Test-Path -LiteralPath $source) -and $env:VI_UPDATER) { $source = $env:VI_UPDATER }
+      if (-not (Test-Path -LiteralPath $source)) {
+        if ($serverJars -contains $f) { throw ($f + ' is missing in ' + $dir) }
+        continue
+      }
+      Test-PlainItem $source
+      if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw ($source + ' is not a file') }
+      Copy-Item -LiteralPath $source -Destination (Join-Path $stage $f)
+    }
+    $sumsPath = Join-Path $stage 'SHA256SUMS'
+    $sigPath = Join-Path $stage 'SHA256SUMS.sig'
+    # a downloaded release has to carry SHA256SUMS and its signature; a directory of jars is checked when its copies carry either
+    if ($env:DL_DIR -or (Test-Path -LiteralPath $sumsPath) -or (Test-Path -LiteralPath $sigPath)) {
+      if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' has no SHA256SUMS: the release is not installed') }
+      Test-ReleaseSignature $sumsPath $sigPath
+      $expected = if ($env:VI_VER -and $env:DL_DIR) { $env:VI_VER } else { 'latest' }
+      $null = Test-ReleaseVersion $sumsPath $expected
+      $stagedNames = $serverJars
+      if (Test-Path -LiteralPath (Join-Path $stage 'veridger-updater.cmd') -PathType Leaf) { $stagedNames += 'veridger-updater.cmd' }
+      Test-Sha256Entries $sumsPath $stage $stagedNames
+      Write-Host 'The copies of the release files passed the signature and SHA-256 verification again.'
+    }
+    # WinSW runs the services: its copy has to be one of the executables of the version the services are rendered for
+    if (-not $env:VI_WINSW) { throw 'The path of winsw.exe is missing' }
+    $winsw = Join-Path $stage 'winsw.exe'
+    Copy-PlainFile $env:VI_WINSW $winsw
+    $winswHash = (Get-FileHash -LiteralPath $winsw -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not $winswSha256.ContainsKey($winswHash)) {
+      throw ('winsw.exe is not one of the executables of WinSW ' + $winswVersion + ' (its SHA-256 is ' + $winswHash + '): download WinSW-x64.exe of release v' + $winswVersion + ' from https://github.com/winsw/winsw/releases')
+    }
+    Write-Host ('winsw.exe is ' + $winswSha256[$winswHash] + ' of WinSW ' + $winswVersion + '.')
+    # The JDBC driver is yours and no signature of Veridger covers it: its copy is installed, and its SHA-256 is shown so that
+    # you can compare it with the one its publisher gives.
+    if (-not $env:VI_DRIVER) { throw 'The path of the JDBC driver jar is missing' }
+    $driverName = Split-Path -Leaf $env:VI_DRIVER
+    if ($driverName -notmatch '^[\p{L}\p{M}\p{N}._+-]+\.jar$') { throw ('The name of the JDBC driver jar has a character that is refused, or does not end in .jar: ' + $driverName) }
+    $driverFolder = Join-Path $stage 'driver'
+    $null = New-Item -ItemType Directory -Path $driverFolder
+    $driver = Join-Path $driverFolder $driverName
+    Copy-PlainFile $env:VI_DRIVER $driver
+    $driverHash = (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Host ('The JDBC driver ' + $driverName + ' that is installed has SHA-256 ' + $driverHash + '. Check that it is the one its publisher gives.')
+  } catch {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    throw
+  }
+  exit 0
+}
 
 if ($mode -eq 'local') {
   # A directory of release files that was given as the jars directory is verified when it carries SHA256SUMS or its signature:

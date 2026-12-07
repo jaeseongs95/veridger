@@ -6,10 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
@@ -18,12 +16,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
-import org.veridger.database.repository.GrantStateRepository.ScopeCount;
-import org.veridger.database.repository.GrantStateRepository.ScopeOverlap;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
+import org.veridger.database.repository.LedgerSessionRepository.ListedSession;
+import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionGrantRepository;
+import org.veridger.database.repository.SessionSort;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -83,13 +82,19 @@ class SessionListQueryTest {
     }
 
     private List<String> authors(SessionFilter filter, Instant now) {
-        List<String> found = sessions.listedPage(filter, now, null, 100).stream().map(LedgerSession::author).toList();
+        List<String> found = sessions.listedPage(filter, now, SessionSort.ALIAS, null, 100).stream()
+                .map(row -> row.session().author()).toList();
         assertThat(sessions.countListed(filter, now)).as("the count of the same narrowing").isEqualTo(found.size());
         return found;
     }
 
+    private List<String> page(SessionFilter filter, SessionKey after, int limit) {
+        return sessions.listedPage(filter, NOW, SessionSort.ALIAS, after, limit).stream()
+                .map(row -> row.session().author()).toList();
+    }
+
     @Test
-    @DisplayName("T0022-10: a page is a keyset page of the latest generation of each session in author order; a deleted session is not listed")
+    @DisplayName("T0022-10: a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
     void t0022_10_keysetPageOfTheLatestGenerations() {
         String host = newHost();
         String first = host + ":a1";
@@ -106,25 +111,27 @@ class SessionListQueryTest {
         session(last, 1, null, false);
         SessionFilter byHost = new SessionFilter(null, host, null, null);
 
-        List<LedgerSession> all = sessions.listedPage(byHost, NOW, null, 10);
-        assertThat(all).extracting(LedgerSession::author).containsExactly(first, regranted, last);
-        assertThat(all).extracting(LedgerSession::number).as("the latest generation of each").containsExactly(1L, 2L, 1L);
-        assertThat(all).extracting(LedgerSession::alias).containsExactly("One", "Three", null);
+        List<ListedSession> all = sessions.listedPage(byHost, NOW, SessionSort.ALIAS, null, 10);
+        assertThat(all).extracting(row -> row.session().author()).as("the alias, or the author without one, A to Z")
+                .containsExactly(last, first, regranted);
+        assertThat(all).extracting(row -> row.session().number()).as("the latest generation of each")
+                .containsExactly(1L, 1L, 2L);
+        assertThat(all).extracting(row -> row.session().alias()).containsExactly(null, "One", "Three");
+        assertThat(all).extracting(ListedSession::aliasKey).containsExactly(last, "one", "three");
 
-        assertThat(sessions.listedPage(byHost, NOW, null, 2)).extracting(LedgerSession::author)
-                .containsExactly(first, regranted);
-        assertThat(sessions.listedPage(byHost, NOW, regranted, 2)).extracting(LedgerSession::author).containsExactly(last);
-        assertThat(sessions.listedPage(byHost, NOW, first, 1)).extracting(LedgerSession::author)
-                .containsExactly(regranted);
-        assertThat(sessions.listedPage(byHost, NOW, last, 2)).as("past the last author").isEmpty();
-        assertThat(sessions.listedPage(byHost, NOW, deleted, 5)).extracting(LedgerSession::author)
-                .as("a cursor that is not listed (deleted) still starts after its place").containsExactly(regranted, last);
+        assertThat(page(byHost, null, 2)).containsExactly(last, first);
+        assertThat(page(byHost, all.get(1).keyIn(SessionSort.ALIAS), 2)).containsExactly(regranted);
+        assertThat(page(byHost, all.get(0).keyIn(SessionSort.ALIAS), 1)).containsExactly(first);
+        assertThat(page(byHost, all.get(2).keyIn(SessionSort.ALIAS), 2)).as("past the last session").isEmpty();
+        assertThat(page(byHost, new SessionKey("p", null, deleted), 5))
+                .as("a place that is not listed (deleted) still starts after it").containsExactly(regranted);
 
         assertThat(sessions.countListed(byHost, NOW)).isEqualTo(3);
         assertThat(sessions.countListed(SessionFilter.ALL, NOW)).isGreaterThanOrEqualTo(3);
         assertThat(sessions.countListedByHost()).containsEntry(host, 3);
-        assertThat(sessions.listedPage(SessionFilter.ALL, NOW, null, 1000)).extracting(LedgerSession::author)
-                .contains(first, regranted, last).doesNotContain(deleted, closedLast);
+        assertThat(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.ALIAS, null, 1000))
+                .extracting(row -> row.session().author()).contains(first, regranted, last)
+                .doesNotContain(deleted, closedLast);
     }
 
     @Test
@@ -148,7 +155,7 @@ class SessionListQueryTest {
         SessionGrant revoked = grant(p1, three, Scope.ISSUE, null);
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
 
-        assertThat(authors(new SessionFilter(null, host, null, null), NOW)).containsExactly(one, three, two);
+        assertThat(authors(new SessionFilter(null, host, null, null), NOW)).containsExactly(three, one, two);
         assertThat(authors(new SessionFilter(null, other, null, null), NOW)).containsExactly(other + ":one");
         assertThat(authors(new SessionFilter("nightly", host, null, null), NOW)).containsExactly(one);
         assertThat(authors(new SessionFilter("WEEK", host, null, null), NOW)).containsExactly(two);
@@ -177,24 +184,23 @@ class SessionListQueryTest {
         assertThat(authors(new SessionFilter("nightly", host, List.of(p2.id().value()), List.of("VERIFY")), NOW))
                 .as("every narrowing together").containsExactly(one);
 
-        assertThat(sessions.listedPage(new SessionFilter(null, host, List.of(), null), NOW, null, 10)).isEmpty();
+        assertThat(sessions.listedPage(new SessionFilter(null, host, List.of(), null), NOW, SessionSort.ALIAS, null, 10))
+                .isEmpty();
         assertThat(sessions.countListed(new SessionFilter(null, host, List.of(), null), NOW)).isZero();
-        assertThat(sessions.listedPage(new SessionFilter(null, host, null, List.of()), NOW, null, 10)).isEmpty();
+        assertThat(sessions.listedPage(new SessionFilter(null, host, null, List.of()), NOW, SessionSort.ALIAS, null, 10))
+                .isEmpty();
         assertThat(sessions.countListed(new SessionFilter(null, host, null, List.of()), NOW)).isZero();
         assertThat(sessions.countListedByHost()).containsEntry(host, 3).containsEntry(other, 1);
     }
 
     @Test
-    @DisplayName("T0022-12: the grants of a page by key, the live grants by scope, and the pairs of a bundle and a scope that are live together, all as of a moment")
+    @DisplayName("T0022-12: the live grants of the sessions of a page by key, as of a moment")
     void t0022_12_grantAggregates() {
         Project p = seed.project();
         Project q = seed.project();
         int number = SEQUENCE.incrementAndGet();
         String a = "claude:agg" + number + "a";
         String b = "claude:agg" + number + "b";
-        Map<Scope, Long> scopesBefore = counts(state.countLiveByScope(NOW));
-        Map<String, Long> overlapsBefore = overlaps(state.countLiveOverlaps(NOW));
-
         grant(p, a, Scope.ISSUE, null);
         grant(p, a, Scope.ISSUE_CREATE, null);
         grant(p, a, Scope.TASK, null);
@@ -205,17 +211,6 @@ class SessionListQueryTest {
         SessionGrant closed = grant(p, a, Scope.SPEC, null);
         ctx.tx(() -> state.revoke(closed.id(), NOW));
         grant(p, a, Scope.DELIVERABLE, NOW);
-
-        Map<Scope, Long> scopes = diff(counts(state.countLiveByScope(NOW)), scopesBefore);
-        assertThat(scopes).containsEntry(Scope.ISSUE, 2L).containsEntry(Scope.ISSUE_CREATE, 2L)
-                .containsEntry(Scope.TASK, 1L).containsEntry(Scope.TASK_CREATE, 1L).containsEntry(Scope.VERIFY, 1L)
-                .doesNotContainKeys(Scope.SPEC, Scope.DELIVERABLE);
-
-        Map<String, Long> overlaps = diff(overlaps(state.countLiveOverlaps(NOW)), overlapsBefore);
-        assertThat(overlaps).as("every bundle with every scope of the same session and project, parts or not")
-                .containsOnly(Map.entry("ISSUE/ISSUE_CREATE", 1L), Map.entry("ISSUE/TASK_CREATE", 1L),
-                        Map.entry("ISSUE/VERIFY", 1L), Map.entry("TASK/ISSUE_CREATE", 1L),
-                        Map.entry("TASK/TASK_CREATE", 1L), Map.entry("TASK/VERIFY", 1L));
 
         List<String> asked = new ArrayList<>();
         asked.add(a);
@@ -233,29 +228,5 @@ class SessionListQueryTest {
         assertThat(state.findLiveOf(List.of(b), NOW.plusSeconds(1))).as("expired at that moment").isEmpty();
         assertThat(state.findLiveOf(List.of(a.toUpperCase(Locale.ROOT)), NOW)).as("exact author").isEmpty();
         assertThat(state.findLiveOf(List.of(), NOW)).isEmpty();
-    }
-
-    private static Map<Scope, Long> counts(List<ScopeCount> rows) {
-        Map<Scope, Long> counts = new HashMap<>();
-        rows.forEach(row -> counts.merge(row.scope(), row.total(), Long::sum));
-        return counts;
-    }
-
-    private static Map<String, Long> overlaps(List<ScopeOverlap> rows) {
-        Map<String, Long> counts = new HashMap<>();
-        rows.forEach(row -> counts.merge(row.bundle().name() + "/" + row.scope().name(), row.total(), Long::sum));
-        return counts;
-    }
-
-    /** What {@code after} holds more than {@code before}, without the keys that did not change. */
-    private static <K> Map<K, Long> diff(Map<K, Long> after, Map<K, Long> before) {
-        Map<K, Long> changed = new HashMap<>();
-        after.forEach((key, total) -> {
-            long delta = total - before.getOrDefault(key, 0L);
-            if (delta != 0) {
-                changed.put(key, delta);
-            }
-        });
-        return changed;
     }
 }

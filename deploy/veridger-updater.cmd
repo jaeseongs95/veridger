@@ -13,6 +13,18 @@ rem existing JARs, restarts WinSW services, and verifies both /healthz endpoints
 rem The compiler of the handle helper and the signature check write only into that SYSTEM-private directory (TMP and TEMP point to it).
 rem Schema updates require a database backup. JAR-only rollback ends when the database migration begins.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
+rem The programs of Windows that this script runs come from the folder of the cmd.exe that runs it (__APPDIR__, which no
+rem variable of the caller sets; that is the system folder), never from SystemRoot or the PATH: the script may run with
+rem administrator rights, and the environment of its caller chooses no program for it. The programs it starts get the
+rem Windows folder above that folder as SystemRoot and windir.
+set "__APPDIR__="
+set "VU_SYS32=%__APPDIR__:~0,-1%"
+if not exist "%VU_SYS32%\WindowsPowerShell\v1.0\powershell.exe" (echo veridger-updater.cmd: the folder of cmd.exe, %VU_SYS32%, is not the system folder of Windows& exit /b 1)
+for %%I in ("%VU_SYS32%\..") do set "SystemRoot=%%~fI"
+set "windir=%SystemRoot%"
 set "VU_NAME=%~1"
 set "VU_MCP_PORT=%~2"
 set "VU_ADMIN_PORT=%~3"
@@ -22,7 +34,7 @@ if "%VU_MCP_PORT%"=="" set "VU_MCP_PORT=8765"
 if "%VU_ADMIN_PORT%"=="" set "VU_ADMIN_PORT=8865"
 if "%VU_REPO%"=="" set "VU_REPO=jaeseongs95/veridger"
 set "VU_SELF=%~f0"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VU_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_UPDATER_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%VU_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VU_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_UPDATER_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_UPDATER_PS__
 $ErrorActionPreference = 'Stop'
@@ -544,12 +556,13 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
-# taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
-# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline). The files that
+# taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
+# environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline). The files that
 # ssh-keygen needs and writes have fixed names in $work, the folder that only SYSTEM and the administrators can use (the
 # updater runs as SYSTEM: a file of the shared temporary folder could be planted by any user).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
-  $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+  $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
     throw 'ssh-keygen.exe was not found in the System32\OpenSSH folder of Windows. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again. The PATH is not searched.'
   }

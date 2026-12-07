@@ -51,7 +51,7 @@ class EnumsAndCodesTest {
         assertThat(Scope.assignable()).extracting(Scope::token).containsExactly(
                 "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
                 "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
-                "milestone_create", "milestone_update", "verify");
+                "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify");
         assertThat(names(MilestoneStatus.class)).containsExactlyInAnyOrder("ACTIVE", "CLOSED", "ARCHIVED");
         assertThat(MilestoneStatus.ACTIVE.acceptsWork()).isTrue();
         assertThat(MilestoneStatus.CLOSED.acceptsWork()).isFalse();
@@ -64,6 +64,13 @@ class EnumsAndCodesTest {
                 "DELIVERABLE_KIND", "RELATION_KIND");
         assertThat(Tokens.parse("scope", "verify", Scope.values())).isEqualTo(Scope.VERIFY);
         assertThat(Tokens.parse("check_result", "passed", CheckResult.values())).isEqualTo(CheckResult.PASSED);
+    }
+
+    @DisplayName("VER-39: the stored name of every scope fits the column of a grant (session_grant.grant_scope VARCHAR(16))")
+    @Test
+    void ver39_everyScopeNameFitsTheGrantColumn() {
+        assertThat(Scope.values()).allSatisfy(scope -> assertThat(scope.name().length()).as(scope.name()).isLessThanOrEqualTo(16));
+        assertThat(Tokens.parse("scope", "verification_record", Scope.values()).name()).isEqualTo("VERIFICATION_REC");
     }
 
     @DisplayName("DOM-020: unknown tokens fail with the allowed list")

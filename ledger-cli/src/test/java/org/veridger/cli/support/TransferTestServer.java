@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,9 +60,12 @@ public final class TransferTestServer implements AutoCloseable {
             return new Reply(302, new byte[0], Map.of("Location", location));
         }
 
-        /** An answer that declares more bytes than it sends, then goes silent for the time and closes the connection. */
-        public static Reply stalled(byte[] body, long millis) {
-            return new Reply(200, body, Map.of(DECLARED_LENGTH, Integer.toString(body.length + 10), STALL, Long.toString(millis)));
+        /**
+         * An answer that declares more bytes than it sends, then goes silent until the server is closed: a client that does
+         * not give up by itself waits for it until the test ends.
+         */
+        public static Reply stalled(byte[] body) {
+            return new Reply(200, body, Map.of(DECLARED_LENGTH, Integer.toString(body.length + 10), STALL, ""));
         }
 
         /** An answer that declares more bytes than it sends and then closes the connection. */
@@ -71,9 +75,11 @@ public final class TransferTestServer implements AutoCloseable {
     }
 
     private static final String DECLARED_LENGTH = "X-Test-Declared-Length";
-    private static final String STALL = "X-Test-Stall-Millis";
+    private static final String STALL = "X-Test-Stall";
 
     private final HttpServer server;
+    /** Counted down when the server is closed: it ends the silence of a stalled answer. */
+    private final CountDownLatch closing = new CountDownLatch(1);
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
 
     private TransferTestServer(HttpServer server) {
@@ -106,7 +112,7 @@ public final class TransferTestServer implements AutoCloseable {
                     exchange.getResponseBody().flush();
                 }
                 if (reply.headers().containsKey(STALL)) {
-                    sleep(Long.parseLong(reply.headers().get(STALL)));
+                    self.untilClosed();
                 }
                 exchange.close();
             } catch (IOException shortBody) {
@@ -118,9 +124,9 @@ public final class TransferTestServer implements AutoCloseable {
         return self;
     }
 
-    private static void sleep(long millis) {
+    private void untilClosed() {
         try {
-            Thread.sleep(millis);
+            closing.await();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
@@ -140,6 +146,7 @@ public final class TransferTestServer implements AutoCloseable {
 
     @Override
     public void close() {
+        closing.countDown();
         server.stop(0);
     }
 }

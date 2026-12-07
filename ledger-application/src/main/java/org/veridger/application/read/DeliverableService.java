@@ -10,7 +10,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.database.repository.CommonCodeRepository;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.DeliverableQueryRepository;
 import org.veridger.database.repository.DeliverableQueryRepository.CheckFilter;
 import org.veridger.database.repository.DeliverableQueryRepository.Filter;
@@ -114,7 +113,7 @@ public class DeliverableService {
      *     kinds, a target id longer than {@value #MAX_TARGET_ID}, a milestone without a project, or a cursor of another list or
      *     other filters (the milestone is one of them)
      */
-    public Page<DeliverableItem> deliverables(DeliverablesQuery q, DateQuery dates) {
+    public Page<DeliverableItem> deliverables(DeliverablesQuery q, DateRange dates) {
         String milestone = TextRule.MILESTONE_NAME.optional(q.milestone());
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
         if (milestone != null && project == null) {

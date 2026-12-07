@@ -14,7 +14,7 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 | 모듈 | 내용 |
 |---|---|
 | `ledger-domain` | 집합체, 값 타입, 상태 규칙, 오류 코드와 도구 이름 목록인 `ToolContract` |
-| `ledger-attestation` | 서명한 `_hostAttestation` 토큰(`ala4`), 호스트 키 블록, 인자의 RFC 8785 정규형 JSON digest입니다. 훅과 서버가 함께 쓰며, OAuth 액세스 토큰의 `Ed25519` JWS 서명과 검증도 담습니다(JDK만 사용) |
+| `ledger-attestation` | 서명한 `_hostAttestation` 토큰(`ala5`), 훅·`ledger-cli`·서버가 비교하는 릴리스 버전(`ProductVersion`), 호스트 키 블록, 인자의 RFC 8785 정규형 JSON digest입니다. 훅과 서버가 함께 쓰며, OAuth 액세스 토큰의 `Ed25519` JWS 서명과 검증도 담습니다(JDK만 사용) |
 | `ledger-files` | 소유자 전용 POSIX/ACL 파일·폴더 보호와 `NOFOLLOW_LINKS` 검사입니다. 서버, CLI, 훅이 함께 씁니다(JDK만 사용) |
 | `ledger-database` | Spring Data JDBC 저장소, 스키마 파일 `V{n}__*.sql`과 그 적용기, 등록된 JDBC 드라이버의 적재기 |
 | `ledger-application` | 응용 서비스: 쓰기 관문, 영수증, 이력, 쓰기와 읽기 연산, 세션 권한 부여 |
@@ -30,7 +30,7 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 
 ## 도메인 모델
 
-- 프로젝트는 버전과 장부 항목을 관리합니다. 항목 하나는 같은 프로젝트의 여러 버전에 연결할 수 있습니다.
+- 프로젝트는 마일스톤과 장부 항목을 관리합니다. 항목 하나는 같은 프로젝트의 여러 마일스톤에 연결할 수 있습니다.
 - 명세는 기대 결과를 정하고, 작업은 진행을 추적합니다. 이슈는 관찰과 관련 증거를 기록합니다. 마일스톤은 Go/No-Go 판단에 필요한 출시 기준을 묶습니다.
 - 산출물과 첨부는 완료 보고와 검수의 근거가 됩니다. 세션 권한, 작업 영수증, 추가 전용 이력에 권한과 행위자, 변경 내용, 사유를 남깁니다.
 

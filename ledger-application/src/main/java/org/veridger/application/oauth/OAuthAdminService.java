@@ -7,8 +7,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -278,6 +280,54 @@ public class OAuthAdminService {
     @Transactional(readOnly = true)
     public List<OAuthTokenFamily> listFamilies() {
         return tokens.findAllFamiliesOrdered();
+    }
+
+    /**
+     * A page of the console lists: the rows in the order of their creation (newest first), the place the page after starts
+     * after (null on the last page), and the counts of the whole list.
+     */
+    public record ConsolePage<T>(List<T> rows, CreatedPosition next, long total, long live) {
+    }
+
+    /** One page of the clients after {@code after} (null: the first); {@code liveOnly} keeps the clients not revoked. */
+    @Transactional(readOnly = true)
+    public ConsolePage<OAuthClient> clientPage(boolean liveOnly, CreatedPosition after, int limit) {
+        List<ClientRow> fetched = clients.page(liveOnly, CreatedPosition.key(after), limit + 1);
+        boolean more = fetched.size() > limit;
+        List<OAuthClient> rows = (more ? fetched.subList(0, limit) : fetched).stream().map(this::toDomain).toList();
+        OAuthClientRepository.Totals totals = clients.totals();
+        CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().clientId()) : null;
+        return new ConsolePage<>(rows, next, totals.total(), totals.live());
+    }
+
+    /**
+     * One page of the token families after {@code after} (null: the first); {@code liveOnly} keeps the families that can
+     * still be used now (not revoked, not expired, their client not revoked).
+     */
+    @Transactional(readOnly = true)
+    public ConsolePage<OAuthTokenFamily> familyPage(boolean liveOnly, CreatedPosition after, int limit) {
+        Instant now = clock.instant();
+        List<OAuthTokenFamily> fetched = tokens.familyPage(liveOnly, now, CreatedPosition.key(after), limit + 1);
+        boolean more = fetched.size() > limit;
+        List<OAuthTokenFamily> rows = List.copyOf(more ? fetched.subList(0, limit) : fetched);
+        OAuthClientRepository.Totals totals = tokens.familyTotals(now);
+        CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().familyId()) : null;
+        return new ConsolePage<>(rows, next, totals.total(), totals.live());
+    }
+
+    /** The clients of the ids, by id (an id that names none is absent). */
+    @Transactional(readOnly = true)
+    public Map<String, OAuthClient> clientsOf(List<String> clientIds) {
+        Map<String, OAuthClient> found = new LinkedHashMap<>();
+        clients.findByClientIds(clientIds.stream().distinct().toList())
+                .forEach(row -> found.put(row.clientId(), toDomain(row)));
+        return found;
+    }
+
+    /** For each of the clients, how many of its token families are neither revoked nor expired now (none: absent). */
+    @Transactional(readOnly = true)
+    public Map<String, Long> liveFamilyCounts(List<String> clientIds) {
+        return tokens.countLiveFamiliesByClient(clientIds, clock.instant());
     }
 
     @Transactional(readOnly = true)

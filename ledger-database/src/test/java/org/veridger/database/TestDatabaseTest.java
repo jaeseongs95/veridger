@@ -12,12 +12,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,7 +34,7 @@ import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchema;
 
 /**
- * TDB-001 .. TDB-004 (TEST_CASES.md 1.4a): the tests really run on the PostgreSQL of the test PC, the schema of a test
+ * TDB-001 .. TDB-005 (TEST_CASES.md 1.4a): the tests really run on the PostgreSQL of the test PC, the schema of a test
  * exists while it runs and is gone after, the credentials come from a file by its path, and the application account is
  * never replaced by the owner account.
  */
@@ -158,5 +163,44 @@ class TestDatabaseTest {
         assertThatThrownBy(database::appPool).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(TestDatabaseSettings.APP_USER_PROPERTY)
                 .hasMessageContaining("ledger_no_such_account");
+    }
+
+    @Test
+    @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
+    void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {
+        TestDatabase database = databases.database();
+        String name = database.newSchema(Instant.now().minus(Duration.ofHours(2))).name();
+        try (Connection other = database.pool().getConnection()) {
+            other.setAutoCommit(false);
+            try (Statement statement = other.createStatement()) {
+                // the other JVM has dropped the schema and not yet committed: the schema is still visible to this one
+                statement.execute("DROP SCHEMA " + name + " CASCADE");
+            }
+            CompletableFuture<Void> drop = CompletableFuture.runAsync(() -> database.drop(name));
+            awaitLockWait(database, name, drop);
+            other.commit();
+            drop.get(60, TimeUnit.SECONDS);
+        }
+        assertThat(database.exists(name)).isFalse();
+    }
+
+    /** Waits until a session waits for a lock in a drop of the schema (or the drop already ended, which the caller sees). */
+    private static void awaitLockWait(TestDatabase database, String name, CompletableFuture<Void> drop) throws SQLException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        try (Connection watcher = database.pool().getConnection();
+                PreparedStatement waiting = watcher.prepareStatement("SELECT COUNT(*) FROM pg_stat_activity"
+                        + " WHERE wait_event_type = 'Lock' AND query LIKE ?")) {
+            waiting.setString(1, "DROP SCHEMA%" + name + "%");
+            while (!drop.isDone() && System.nanoTime() < deadline) {
+                try (ResultSet count = waiting.executeQuery()) {
+                    count.next();
+                    if (count.getLong(1) > 0) {
+                        return;
+                    }
+                }
+                Thread.onSpinWait();
+            }
+        }
+        assertThat(drop.isDone()).as("the drop neither waited for the lock nor ended").isTrue();
     }
 }

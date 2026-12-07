@@ -302,6 +302,18 @@ public final class Calls {
         }
     }
 
+    /** A proposed architecture decision record of a project ({@code ledger_adr_save}). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AdrSave(String projectId, String title, String context, String reason,
+            @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static AdrSave create(String projectId, String title, String author) {
+            return new AdrSave(projectId, title, "context of " + title, Scenario.REASON, freshKey(), author);
+        }
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record Whoami(@JsonProperty("_hostAttestation") String hostAttestation) {

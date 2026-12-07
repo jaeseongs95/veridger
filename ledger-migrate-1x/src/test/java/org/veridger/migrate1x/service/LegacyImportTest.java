@@ -46,6 +46,8 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -55,6 +57,7 @@ import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WhoamiService.GrantView;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
+import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.AttachmentRepository;
@@ -212,6 +215,30 @@ class LegacyImportTest {
     }
 
     // ---------------------------------------------------------------------------------------------- MIG-001 .. 004
+
+    @Test
+    @DisplayName("MSO-15 the import makes one milestone per release of a project, numbered 1..n in the order of their names as a person reads them (1.x recorded no creation of a release), and every criterion refers to the milestone of its release by id")
+    void mso15_importedMilestonesAreNumberedAndReferredToById() {
+        LegacyLedger legacy = LegacyFixtures.rich();
+        for (String[] release : new String[][] {{"OLD-C-R10", "1.0.10"}, {"OLD-C-R9", "1.0.9"}, {"OLD-C-R2", "2.0"}}) {
+            legacy.insert("condition", "id", release[0], "project_id", "old", "release", release[1], "code", "R",
+                    "condition_text", "text", "state", "UNKNOWN", "version", 1, "created_by", LegacyFixtures.SEED);
+        }
+        withRig(legacy, rig -> {
+            rig.importAll();
+
+            assertThat(rig.rows("SELECT name, sort_order FROM milestone WHERE project_id = 'old' ORDER BY sort_order"))
+                    .extracting(row -> row.get("name") + "=" + row.get("sort_order"))
+                    .containsExactly("1.0.9=1", "1.0.10=2", "2.0=3", "old=4");
+            assertThat(rig.count("SELECT COUNT(*) FROM milestone WHERE sort_order <= 0")).isZero();
+            assertThat(rig.rows("SELECT c.id, m.name FROM milestone_criterion c JOIN milestone m ON m.project_id = "
+                    + "c.project_id AND m.id = c.milestone_id WHERE c.id IN ('OLD-C-R10', 'OLD-C-R9', 'OLD-C-1') "
+                    + "ORDER BY c.id")).extracting(row -> row.get("id") + "=" + row.get("name"))
+                    .containsExactly("OLD-C-1=old", "OLD-C-R10=1.0.10", "OLD-C-R9=1.0.9");
+            assertThat(rig.count("SELECT COUNT(*) FROM milestone_criterion c WHERE NOT EXISTS (SELECT 1 FROM milestone m "
+                    + "WHERE m.project_id = c.project_id AND m.id = c.milestone_id)")).isZero();
+        });
+    }
 
     @Test
     @DisplayName("MIG-001 every table of the 1.x ledger that is copied (twelve: the request receipts are not, M1X-003) arrives with its row count, no extra rows; the report has one line per table")
@@ -891,7 +918,7 @@ class LegacyImportTest {
     // ---------------------------------------------------------------------------------------------- MIG-018 .. 019
 
     @Test
-    @DisplayName("MIG-018 after the import the ledger works on the imported data: create (ids continue), edit with the imported version, record a deliverable and a case, move to RESOLVED and verify; versions continue, new history, deliverable and case ids exceed every imported id, no key collides")
+    @DisplayName("MIG-018 after the import the ledger works on the imported data: create (ids continue), edit with the imported version, record a deliverable, a case and a passing verification record, move to RESOLVED and verify; versions continue, new history, deliverable and case ids exceed every imported id, no key collides")
     void mig018_writesContinue() {
         withRich(rig -> {
             rig.importAll();
@@ -921,6 +948,15 @@ class LegacyImportTest {
                     "OLD-D-0001", "seen again after the import", Scenario.REASON, null, null, null));
             assertThat(observed.caseId()).isEqualTo(6);
 
+            // an imported project requires a passing verification record before a completion, like any project after the
+            // upgrade; its records are numbered from 1
+            RecordVerificationResult checked = ctx.bean(RecordVerificationService.class).recordVerification(SEED,
+                    new RecordVerificationCommand(Scenario.uuid(), "old",
+                            List.of(new RecordVerificationCommand.TargetInput("issue", "OLD-D-0001")), "ran the fix",
+                            List.of(new RecordVerificationCommand.ItemInput("the fix", null, null, null, "PASS")), "PASS",
+                            Scenario.REASON, null, null, null));
+            assertThat(checked.id()).isEqualTo("OLD-VER-0001");
+
             RecordDeliverableResult fixed = ctx.bean(RecordDeliverableService.class).recordDeliverable(SEED,
                     new RecordDeliverableCommand(Scenario.uuid(), "issue", "OLD-D-0001", "code_change", "d".repeat(40),
                             Scenario.REASON, "repo/old", "fix after import", null, null, null, true,
@@ -942,9 +978,9 @@ class LegacyImportTest {
             // or a collision, and they are exactly the ones the calls returned (the deliverable also moved the issue to
             // RESOLVED, which is a second history row of its own)
             List<Long> returned = List.of(created.historyId(), task.historyId(), edited.historyId(), observed.historyId(),
-                    fixed.historyId(), fixed.transitionHistoryId(), verified.historyId(), moved.historyId());
+                    checked.historyId(), fixed.historyId(), fixed.transitionHistoryId(), verified.historyId(), moved.historyId());
             assertThat(rig.ctx().jdbc().sql("SELECT id FROM history WHERE id > 57 ORDER BY id").query(Long.class).list())
-                    .containsExactlyInAnyOrderElementsOf(returned).containsExactly(58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L);
+                    .containsExactlyInAnyOrderElementsOf(returned).containsExactly(58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L, 66L);
             assertThat(rig.count("SELECT COUNT(*) FROM history")).isEqualTo(10 + returned.size());
         });
     }

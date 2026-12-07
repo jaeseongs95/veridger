@@ -26,6 +26,9 @@ public record Paging(int limit, int number, String previousHref, String nextHref
     public static final int MAX_LIMIT = 100;
     public static final int MAX_TRAIL = 200;
     private static final String FIRST_PAGE = "-";
+    private static final String CURSOR = "cursor";
+    private static final String BACK = "back";
+    private static final Names DEFAULT_NAMES = new Names(CURSOR, BACK);
 
     /** The page size choices of the page-size select. */
     public static final List<Integer> SIZES = List.of(25, 50, 100);
@@ -53,6 +56,17 @@ public record Paging(int limit, int number, String previousHref, String nextHref
      */
     public static Paging of(String path, Map<String, String> filters, Integer limit, String cursor, String back,
             String nextCursor) {
+        return of(path, filters, CURSOR, BACK, limit, cursor, back, nextCursor);
+    }
+
+    /**
+     * As {@link #of(String, Map, Integer, String, String, String)} for a page that pages more than one list: the cursor and the
+     * cursors before it of this list are the parameters {@code cursorName} and {@code backName}, and {@code filters} carry
+     * what the page keeps of the other lists.
+     */
+    public static Paging of(String path, Map<String, String> filters, String cursorName, String backName, Integer limit,
+            String cursor, String back, String nextCursor) {
+        Names names = new Names(cursorName, backName);
         int size = limitOf(limit);
         List<String> rawTrail = StringUtils.hasText(back)
                 ? List.of(StringUtils.commaDelimitedListToStringArray(back)) : List.of();
@@ -63,7 +77,7 @@ public record Paging(int limit, int number, String previousHref, String nextHref
         if (!first) {
             String last = trail.isEmpty() ? FIRST_PAGE : trail.getLast();
             List<String> before = trail.isEmpty() ? List.of() : trail.subList(0, trail.size() - 1);
-            previousHref = href(path, filters, size, FIRST_PAGE.equals(last) ? null : last, before);
+            previousHref = href(path, filters, names, size, FIRST_PAGE.equals(last) ? null : last, before);
         }
         String nextHref = null;
         if (nextCursor != null) {
@@ -72,16 +86,21 @@ public record Paging(int limit, int number, String previousHref, String nextHref
             if (after.size() > MAX_TRAIL) {
                 after = after.subList(after.size() - MAX_TRAIL, after.size());
             }
-            nextHref = href(path, filters, size, nextCursor, after);
+            nextHref = href(path, filters, names, size, nextCursor, after);
         }
         return new Paging(size, first ? 1 : trail.size() + 1, previousHref, nextHref);
     }
 
-    private static String href(String path, Map<String, String> filters, int limit, String cursor, List<String> back) {
+    /** The names of the parameters of the cursor of a page and of the cursors before it. */
+    private record Names(String cursor, String back) {
+    }
+
+    private static String href(String path, Map<String, String> filters, Names names, int limit, String cursor,
+            List<String> back) {
         Map<String, String> parameters = new LinkedHashMap<>(filters);
         parameters.put("limit", Integer.toString(limit));
-        parameters.put("cursor", cursor);
-        parameters.put("back", back.isEmpty() ? null : String.join(",", back));
+        parameters.put(names.cursor(), cursor);
+        parameters.put(names.back(), back.isEmpty() ? null : String.join(",", back));
         UriComponentsBuilder uri = UriComponentsBuilder.fromPath(path);
         parameters.forEach((name, value) -> {
             if (StringUtils.hasText(value)) {
@@ -96,11 +115,11 @@ public record Paging(int limit, int number, String previousHref, String nextHref
     static String currentHref(String path, Map<String, String> filters, Integer limit, String cursor, String back) {
         List<String> trail = StringUtils.hasText(back)
                 ? List.of(StringUtils.commaDelimitedListToStringArray(back)) : List.of();
-        return href(path, filters, limitOf(limit), StringUtils.hasText(cursor) ? cursor : null,
+        return href(path, filters, DEFAULT_NAMES, limitOf(limit), StringUtils.hasText(cursor) ? cursor : null,
                 trail.size() > MAX_TRAIL ? trail.subList(trail.size() - MAX_TRAIL, trail.size()) : trail);
     }
 
     static String firstHref(String path, Map<String, String> filters, Integer limit) {
-        return href(path, filters, limitOf(limit), null, List.of());
+        return href(path, filters, DEFAULT_NAMES, limitOf(limit), null, List.of());
     }
 }

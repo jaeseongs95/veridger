@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,9 +21,10 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 
 /**
- * OAW-01 .. OAW-03: the OAuth surface of the admin web is off unless {@code ledger.admin.oauth.enabled} is set. The shared
- * admin test context has no such setting, so it is the default installation: no OAuth route, no anonymous access to the
- * authorization entry and no menu entry. The context with the switch on is {@link OAuthAdminWebFlowTest}.
+ * OAW-01 .. OAW-03: the OAuth authorization surface of the admin web is off unless {@code ledger.admin.oauth.enabled} is set.
+ * The shared admin test context has no such setting, so it is the default installation: no authorization or consent route
+ * and no anonymous access to the authorization entry; the console page of the owner and its menu entry are there and say that
+ * OAuth is off. The context with the switch on is {@link OAuthAdminWebFlowTest}.
  */
 @AdminTest
 class OAuthSurfaceOffTest {
@@ -34,24 +36,36 @@ class OAuthSurfaceOffTest {
     private ApplicationContext context;
 
     @Test
-    @DisplayName("OAW-01: by default ledger.admin.oauth.enabled is false and no controller of the OAuth surface exists; "
-            + "every OAuth route, read or write, answers 404 to the signed-in owner")
+    @DisplayName("OAW-01: by default ledger.admin.oauth.enabled is false and the authorization controller does not exist: "
+            + "every authorization and consent route, read or write, answers 404 to the signed-in owner; the console page is "
+            + "there for the owner only, says that OAuth is off, how to switch it on and how to check the MCP server")
     void oaw01_routesDoNotExistByDefault() throws Exception {
         assertThat(context.getBeanNamesForType(OAuthAuthorizeController.class)).isEmpty();
-        assertThat(context.getBeanNamesForType(OAuthClientsController.class)).isEmpty();
-
+        assertThat(context.getBeanNamesForType(OAuthClientsController.class)).hasSize(1);
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/projects");
-        for (String page : new String[] {"/oauth", "/oauth/authorize?client_id=oc_x&response_type=code",
+        for (String page : new String[] {"/oauth/authorize?client_id=oc_x&response_type=code",
                 "/oauth/authorize/consent?client_id=oc_x", "/oauth/authorize/ready?handoff=h", "/oauth/complete?handoff=h"}) {
             owner.perform(owner.get(page)).andExpect(status().isNotFound());
         }
-        for (String action : new String[] {"/oauth/clients", "/oauth/clients/revoke", "/oauth/grants/revoke",
-                "/oauth/authorize/consent"}) {
-            owner.perform(owner.form(action, Form.of("clientId", "oc_x", "familyId", "f", "clientName", "n",
-                    "redirectUrisText", "https://a.example/cb", "decision", "approve"), csrf))
-                    .andExpect(status().isNotFound());
-        }
+        owner.perform(owner.form("/oauth/authorize/consent", Form.of("clientId", "oc_x", "decision", "approve"), csrf))
+                .andExpect(status().isNotFound());
+
+        String console = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(console).contains("<code>ledger.admin.oauth.enabled=false</code>", "How to switch OAuth on",
+                "You can register clients now; they can connect once OAuth is on.",
+                "Cannot be checked from the admin web",
+                "curl -s http://127.0.0.1:8765/.well-known/oauth-authorization-server",
+                "data-modal-open=\"modal-register-client\"", "action=\"/oauth/clients\"");
+        String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains("OAuth를 켜는 방법", "관리 웹에서 확인할 수 없습니다");
+
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/oauth")).andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
     @Test
@@ -65,11 +79,11 @@ class OAuthSurfaceOffTest {
     }
 
     @Test
-    @DisplayName("OAW-03: by default the menu of the console has no OAuth entry")
-    void oaw03_menuHidesOAuthByDefault() throws Exception {
+    @DisplayName("OAW-03: by default the menu of the console has the OAuth entry too")
+    void oaw03_menuShowsOAuthByDefault() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("id=\"sidebar\"").contains("href=\"/grants\"").doesNotContain("href=\"/oauth\"");
+        assertThat(html).contains("id=\"sidebar\"").contains("href=\"/grants\"").contains("href=\"/oauth\"");
     }
 }

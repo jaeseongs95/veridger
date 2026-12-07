@@ -8,8 +8,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.veridger.database.time.UtcTime;
@@ -51,8 +54,11 @@ public class SchemaHistoryRepository {
     public record Row(int version, int attempt, String script, Sha256 digest, Instant appliedAt, Outcome outcome) {
     }
 
+    /** The smallest project key, or {@code NULL} without a project: ANSI SQL, one row, no row limit clause needed. */
+    private static final String FIRST_PROJECT = "SELECT MIN(id) FROM project";
     private static final Pattern SIMPLE_NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
-    private static final String TABLE = "schema_history";
+    /** The name of the history table. */
+    public static final String HISTORY_TABLE = "schema_history";
 
     private final DataSource dataSource;
     private final JdbcClient jdbc;
@@ -146,11 +152,72 @@ public class SchemaHistoryRepository {
         });
     }
 
+    /**
+     * Reads no row of {@code table} (a table of the grant template), to prove that the account of this connection may read it.
+     * A table that an upgrade made again loses the grants of the old one, so this fails until they are given again. The
+     * statement is the fixed one kept for the table ({@link TableReadProbes}); a table without one is refused before any
+     * statement.
+     *
+     * @throws IllegalArgumentException when no statement is kept for the table
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read
+     */
+    public void probeRead(String table) {
+        jdbc.sql(TableReadProbes.of(table)).query(Long.class).single();
+    }
+
+    /**
+     * Who the connections are and where they are: the account the database reports and the schema the connection is in
+     * ({@code Connection.getSchema}), or {@code null} when the connection is in no schema. A connection is in the schema that
+     * was chosen for it only when its account may use that schema; on PostgreSQL a schema in the search path that the account
+     * may not use is skipped, so the connection then reports no schema (or another one).
+     *
+     * @param account the account name, as the database reports it
+     * @param schema  the schema of the connection, or {@code null}
+     */
+    public record Session(String account, String schema) {
+    }
+
+    /** The account and the schema of a connection of this data source. */
+    public Session session() {
+        return inspect(dataSource, metaData -> new Session(metaData.getUserName(), metaData.getConnection().getSchema()));
+    }
+
+    /** The names of the tables in the schema of the connection, lower case. */
+    public Set<String> tableNames() {
+        return inspect(dataSource, metaData -> {
+            Connection connection = metaData.getConnection();
+            Set<String> names = new HashSet<>();
+            try (ResultSet rs = metaData.getTables(connection.getCatalog(),
+                    exactPattern(metaData, connection.getSchema()), "%", new String[] {"TABLE"})) {
+                while (rs.next()) {
+                    names.add(rs.getString("TABLE_NAME").toLowerCase(Locale.ROOT));
+                }
+            }
+            return Set.copyOf(names);
+        });
+    }
+
+    /**
+     * Whether the ledger holds data: a project, as every record belongs to one. One fixed statement on every product: the
+     * smallest key of the primary key ({@link #FIRST_PROJECT}) is one row, read from the end of the key index, so a large
+     * ledger is not scanned, and it is {@code NULL} when there is no project.
+     *
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read
+     */
+    public boolean holdsProject() {
+        return jdbc.sql(FIRST_PROJECT).query(String.class).list().stream().anyMatch(Objects::nonNull);
+    }
+
     public boolean tableExists() {
+        return tableExists(HISTORY_TABLE);
+    }
+
+    /** Whether the schema of the connection holds the table {@code table} (a plain name the caller fixes). */
+    private boolean tableExists(String table) {
         return inspect(dataSource, metaData -> {
             Connection connection = metaData.getConnection();
             try (ResultSet rs = metaData.getTables(connection.getCatalog(),
-                    exactPattern(metaData, connection.getSchema()), exactPattern(metaData, fold(metaData, TABLE)), new String[] {"TABLE"})) {
+                    exactPattern(metaData, connection.getSchema()), exactPattern(metaData, fold(metaData, table)), new String[] {"TABLE"})) {
                 return rs.next();
             }
         });

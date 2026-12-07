@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
@@ -51,7 +52,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to the 15 read tools: schemas, the removed SQL tools, the bearer. */
+/** MCR cases common to the 19 read tools: schemas, the removed SQL tools, the bearer. */
 @McpServerTest
 class ReadContractTest {
 
@@ -131,7 +132,8 @@ class ReadContractTest {
                 .isInstanceOf(LookupException.class);
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
-        milestones.update(seed.project(), original, renamed, "운영 검토에 사용");
+        milestones.update(seed.project(), scenario.bean(MilestoneRepository.class).find(seed.project(), original)
+                .orElseThrow().id(), renamed, "운영 검토에 사용");
 
         List<String> ids = List.of(seed.issue(), seed.spec(), "missing-record", seed.resolved());
         Args lookup = Args.of().with("ids", ids).with("include_details", true);
@@ -145,8 +147,12 @@ class ReadContractTest {
         assertThat(batch.notFound()).containsExactly("missing-record");
         assertThat(batch.issueDetails()).extracting(ReadOutputs.Issue::id).containsExactly(seed.issue(), seed.resolved());
         ReadOutputs.Issue single = session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class);
-        assertThat(batch.issueDetails().getFirst()).isEqualTo(single);
-        assertThat(single.milestones()).containsExactly(renamed);
+        // ledger_get carries no verification state (ledger_issue alone reads it); everything else is the same
+        assertThat(batch.issueDetails().getFirst()).usingRecursiveComparison().ignoringFields("verification")
+                .isEqualTo(single);
+        assertThat(batch.issueDetails().getFirst().verification()).isNull();
+        assertThat(single.verification()).isNotNull();
+        assertThat(single.milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(renamed);
         assertThat(batch.issueDetails().getLast().milestones()).isEmpty();
         assertThat(session.ok("ledger_get", new Calls.Ids(ids), ReadOutputs.Got.class).issueDetails()).isNull();
 
@@ -239,13 +245,17 @@ class ReadContractTest {
 
         String renamed = "운영 검토 확정본";
         var rename = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", renamed)
-                .with("original_name", name).with("unlink_items", Map.of("issue", List.of(seed.resolved())));
+                .with("milestone_id", result.path("milestone_id").asString())
+                .with("unlink_items", Map.of("issue", List.of(seed.resolved())));
         var edited = session.call("ledger_batch", batch.with("operationKey", Calls.freshKey()).with("ops", List.of(rename)));
         JsonNode changed = session.mapper().valueToTree(edited.structuredContent()).path("data").path("results").get(0);
         assertThat(changed.path("milestone_id")).isEqualTo(result.path("milestone_id"));
         assertThat(changed.path("unlinked").asInt()).isEqualTo(1);
         var data = session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class);
-        assertThat(data.milestones()).containsExactly(renamed);
+        assertThat(data.milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(renamed);
+        // the detail names the milestone by its id too, which did not change with the rename
+        assertThat(data.milestones()).extracting(ReadOutputs.MilestoneRef::milestoneId)
+                .containsExactly(result.path("milestone_id").asString());
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.resolved()), ReadOutputs.Issue.class).milestones())
                 .isEmpty();
     }
@@ -283,9 +293,9 @@ class ReadContractTest {
         var details = Args.of().with("ids", List.of(seed.issue(), seed.spec(), seed.task()))
                 .with("include_details", true);
         var linked = session.ok("ledger_get", details, ReadOutputs.Got.class);
-        assertThat(linked.issueDetails().getFirst().milestones()).containsExactly(name);
-        assertThat(linked.specDetails().getFirst().milestones()).containsExactly(name);
-        assertThat(linked.taskDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(linked.issueDetails().getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
+        assertThat(linked.specDetails().getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
+        assertThat(linked.taskDetails().getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
 
         var unlink = authorizedLink.with("operationKey", Calls.freshKey())
                 .with("ops", List.of(milestone.with("unlink_items", items)));
@@ -372,9 +382,9 @@ class ReadContractTest {
         List<String> ids = IntStream.range(1, results.size()).mapToObj(i -> results.get(i).path("id").asString()).toList();
         ReadOutputs.Got details = session.ok("ledger_get", Args.of().with("ids", ids).with("include_details", true),
                 ReadOutputs.Got.class);
-        assertThat(details.specDetails().getFirst().milestones()).containsExactly(name);
-        assertThat(details.issueDetails().getFirst().milestones()).containsExactly(name);
-        assertThat(details.taskDetails().getFirst().milestones()).containsExactly(name);
+        assertThat(details.specDetails().getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
+        assertThat(details.issueDetails().getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
+        assertThat(details.taskDetails().getFirst().milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(name);
         assertThat(details.criterionDetails().getFirst().milestone()).isEqualTo(name);
 
         var filter = Args.of().with("project", project).with("milestone", name);
@@ -415,11 +425,9 @@ class ReadContractTest {
                 .with("milestone", "Another")).code()).isEqualTo("VALIDATION_FAILED");
         assertThat(session.failed("ledger_search", filter.without("project")).code()).isEqualTo("VALIDATION_FAILED");
         for (String tool : List.of("ledger_search", "ledger_specs", "ledger_issues", "ledger_tasks", "ledger_criteria")) {
-            var unmatched = session.call(tool, filter.with("milestone", "Unregistered"));
-            assertThat(unmatched.isError()).isFalse();
-            var rows = session.mapper().valueToTree(unmatched.structuredContent()).path("data").path("items");
-            assertThat(rows.isArray()).isTrue();
-            assertThat(rows.isEmpty()).isTrue();
+            // a milestone the project does not have is NOT_FOUND, not an empty page
+            assertThat(session.failed(tool, filter.with("milestone", "Unregistered")).code()).as(tool)
+                    .isEqualTo("NOT_FOUND");
         }
     }
 
@@ -513,7 +521,7 @@ class ReadContractTest {
                 .with("milestone", activeName);
         var created = session.ok("ledger_issue_save", flatIssue, WriteOutputs.Saved.class);
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(created.id()), ReadOutputs.Issue.class).milestones())
-                .containsExactly(activeName);
+                .extracting(ReadOutputs.MilestoneRef::name).containsExactly(activeName);
         var activeStats = session.ok("ledger_stats",
                 Args.of().with("project", seed.project()).with("milestone", activeName), ReadOutputs.Stats.class);
         assertThat(activeStats.readiness().totalIssues()).isEqualTo(1L);
@@ -623,7 +631,7 @@ class ReadContractTest {
 
     @Test
     void everyToolOffersResponseOptionsAndBatchRetriesKeepTheSameReceipt(McpSession session, Scenario scenario) {
-        assertThat(session.tools()).hasSize(34).allSatisfy(tool -> {
+        assertThat(session.tools()).hasSize(40).allSatisfy(tool -> {
             SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
             assertThat(input.properties().get("fields").type()).isEqualTo("array");
             assertThat(input.properties().get("structured_only").type()).isEqualTo("boolean");

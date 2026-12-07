@@ -40,6 +40,9 @@ class InstallCmdJavaOptionTest {
     private static final String ROUTINE = ":check_java_arg";
     private static final String SELECT_START = "set \"JAVA=%JAVA_ARG%\"";
     private static final String SELECT_END = "set \"JAVA=%JAVA:\\=/%\"";
+    private static final String TRUST = ":check_trusted_file";
+    private static final String VERIFY = "if not defined DL_DIR call :verify_local";
+    private static final String REQUIRED = "if not defined JAVA_ARG (";
 
     private static List<String> code() throws IOException {
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
@@ -84,28 +87,6 @@ class InstallCmdJavaOptionTest {
         return lines.subList(from, to);
     }
 
-    @Test
-    @DisplayName("D0095E-09 install.cmd checks --java before it looks for --download or --stdin and before anything is changed, never echoes the value, and runs the java of the option for every step (JAVA is the option first, the PATH only when there is none)")
-    void theOptionIsCheckedFirstAndItsJavaIsTheOneThatRuns() throws IOException {
-        List<String> code = code();
-        List<String> check = routine(code, ROUTINE);
-
-        assertThat(index(code, "call :check_java_arg")).isNotNegative().isLessThan(index(code, "\"%~1\"==\"--download\""));
-        assertThat(index(code, "\"%~1\"==\"--download\"")).isLessThan(index(code, "\"%~1\"==\"--stdin\""));
-        assertThat(index(code, "call :check_java_arg")).isLessThan(index(code, "render-deploy --check"))
-                .isLessThan(index(code, "stop /stopwait"));
-        assertThat(code.get(index(code, "call :check_java_arg"))).as("a refusal ends the script").endsWith("|| exit /b 1");
-        assertThat(check).as("the value of the option is never written to the screen").noneMatch(line -> line.contains("echo")
-                && (line.contains("VI_JAVA_ARG") || line.contains("JAVA_ARG")));
-        assertThat(check.get(1)).as("the file is a leaf of the file system, the form is the one of render-deploy")
-                .contains("Test-Path -LiteralPath $p -PathType Leaf", "java\\.exe$");
-        assertThat(index(code, SELECT_START)).as("the option first, then the PATH").isNotNegative()
-                .isLessThan(index(code, "for %%I in (java.exe) do set \"JAVA=%%~$PATH:I\""));
-        assertThat(code.get(index(code, "for %%I in (java.exe)"))).startsWith("if not defined JAVA for ");
-        assertThat(index(code, "--java=%JAVA%")).as("the service definitions are rendered with the same JAVA").isPositive();
-        assertThat(index(code, "VI_JAVA=%JAVA%")).as("so is the java the host updater uses").isPositive();
-    }
-
     // ---- cmd.exe: the option ----
 
     private record Run(int exit, String output) {
@@ -143,10 +124,15 @@ class InstallCmdJavaOptionTest {
     private static Run option(Path tmp, String commandLine, String value) throws Exception {
         List<String> code = code();
         List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
+        // the lines that take the system folder from cmd.exe (VI_SYS32), which the routine runs PowerShell from
+        script.addAll(between(code, "set \"__APPDIR__=\"", "set \"windir="));
         script.addAll(between(code, OPTION_START, OPTION_END));
         script.add("echo JAVA_ARG=[%JAVA_ARG%] NEXT=[%~1]");
         script.add("exit /b 0");
         script.addAll(routine(code, ROUTINE));
+        // the form and the file are what these cases are about; which accounts may change the file has the cases I0298-05
+        script.add(TRUST);
+        script.add("exit /b 0");
         return cmd(tmp, script, Map.of("VI_TEST_JAVA", value), commandLine);
     }
 
@@ -288,37 +274,6 @@ class InstallCmdJavaOptionTest {
                 Arguments.of("a share", new String[0]));
     }
 
-    // ---- cmd.exe: the java that is run ----
-
-    /** The lines that choose JAVA, run with a PATH of the test and the variables the option leaves. */
-    private static Run select(Path tmp, Map<String, String> environment) throws Exception {
-        List<String> code = code();
-        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
-        script.addAll(between(code, SELECT_START, SELECT_END));
-        script.add("echo JAVA=[%JAVA%]");
-        script.add("exit /b 0");
-        return cmd(tmp, script, environment, "");
-    }
-
-    @Test
-    @DisplayName("D0095E-14 JAVA is the path of the option when there is one, even if another java.exe is on the PATH; without the option it is the first java.exe of the PATH (with /); with neither the script stops with exit 1, and a JAVA of the environment is never taken")
-    void theJavaThatRunsIsTheOptionThenThePath(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path onPath = file(tmp, "path dir", "java.exe");
-        String chosen = "C:/chosen/jdk/bin/java.exe";
-
-        Run option = select(tmp, Map.of("JAVA_ARG", chosen, "PATH", onPath.getParent().toString()));
-        Run path = select(tmp, Map.of("PATH", onPath.getParent().toString(), "JAVA", "C:/stale/java.exe"));
-        Run none = select(tmp, Map.of("PATH", tmp.resolve("empty").toString(), "JAVA", "C:/stale/java.exe"));
-
-        assertThat(option.exit()).as(option.output()).isZero();
-        assertThat(option.output()).contains("JAVA=[" + chosen + "]");
-        assertThat(path.exit()).as(path.output()).isZero();
-        assertThat(path.output()).contains("JAVA=[" + onPath.toString().replace('\\', '/') + "]");
-        assertThat(none.exit()).as(none.output()).isEqualTo(1);
-        assertThat(none.output()).contains("install.cmd: java is not installed").doesNotContain("stale");
-    }
-
     // ---- cmd.exe: the answers of the installer defaults (D0095E-08) ----
 
     /** A copy of cmd.exe named java.exe, in the directory of the names. {@code ask} runs it with the options of the test. */
@@ -341,15 +296,15 @@ class InstallCmdJavaOptionTest {
      */
     private static Run ask(Path tmp, Path java, String jvmOptions, String allowed) throws Exception {
         List<String> code = code();
-        Path temp = Files.createDirectories(tmp.resolve("temp (x)"));
+        Path temp = Files.createDirectories(tmp.resolve("stage (x)"));
         List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
                 "set \"JAVA=%VI_TEST_JAVA:\\=/%\"", "set \"JVMOPTS=" + jvmOptions + "\"",
                 "set \"CLIJAR=C:/nonexistent/ledger-cli.jar\"",
                 "call :ask instance-name NAME " + allowed + " || exit /b 1",
-                "echo NAME=[%NAME%]", "set \"LEFT=0\"", "for %%F in (\"%TEMP%\\veridger-ask-*.txt\") do set /a LEFT+=1",
+                "echo NAME=[%NAME%]", "set \"LEFT=0\"", "for %%F in (\"%VI_STAGE%\\veridger-ask-*.txt\") do set /a LEFT+=1",
                 "echo LEFT=[%LEFT%]", "exit /b 0"));
         script.addAll(routine(code, ":ask"));
-        return cmd(tmp, script, Map.of("VI_TEST_JAVA", java.toString(), "TEMP", temp.toString()), "");
+        return cmd(tmp, script, Map.of("VI_TEST_JAVA", java.toString(), "VI_STAGE", temp.toString()), "");
     }
 
     static Stream<Arguments> askJavas() {
@@ -361,7 +316,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("askJavas")
-    @DisplayName("D0095E-08 the routine that asks the installer defaults runs a java whose path has parentheses or letters outside ASCII, takes its answer from a file in a TEMP that has parentheses too, and leaves no file behind")
+    @DisplayName("D0095E-08 the routine that asks the installer defaults runs a java whose path has parentheses or letters outside ASCII, takes its answer from a file in the folder of the copies of the release files (a path with parentheses too), and leaves no file behind")
     void theAnswerComesThroughAFile(String name, String[] names, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = fakeJava(tmp, names);
@@ -370,7 +325,7 @@ class InstallCmdJavaOptionTest {
 
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(run.output()).contains("NAME=[veridger]");
-        assertThat(run.output()).as("no answer file is left in TEMP").contains("LEFT=[0]");
+        assertThat(run.output()).as("no answer file is left in the folder").contains("LEFT=[0]");
     }
 
     @Test
@@ -389,5 +344,141 @@ class InstallCmdJavaOptionTest {
         assertThat(bad.output()).contains("install.cmd: install-default instance-name is not of the form its value has");
         assertThat(silent.exit()).as(silent.output()).isEqualTo(1);
         assertThat(silent.output()).contains("install.cmd: install-default instance-name gave no value");
+    }
+
+    // ---- the java of an installation that runs with administrator rights ----
+
+    @Test
+    @DisplayName("I0298-03 install.cmd checks the form of --java and then the accounts that may change it before it looks for --download or --stdin, never searches the PATH for a java, stops without --java before any jar runs, and runs the java of the option for every step")
+    void theJavaIsTheOptionAndNeverOneOfThePath() throws IOException {
+        List<String> code = code();
+        int form = index(code, "call :check_java_arg");
+        int trust = index(code, "call " + TRUST);
+
+        assertThat(form).isNotNegative().isLessThan(index(code, "\"%~1\"==\"--download\""));
+        assertThat(index(code, "\"%~1\"==\"--download\"")).isLessThan(index(code, "\"%~1\"==\"--stdin\""));
+        assertThat(code.get(form)).as("a refusal ends the script").endsWith("|| exit /b 1");
+        assertThat(code.get(trust)).as("a refusal ends the script").endsWith("|| exit /b 1");
+        assertThat(trust).as("the accounts are checked right after the form").isEqualTo(form + 2);
+        assertThat(code.get(form + 1)).isEqualTo("set \"VI_TRUST_FILE=%VI_JAVA_ARG%\"");
+        assertThat(code).as("no line looks a program up on the PATH").noneMatch(line -> line.contains("~$PATH:"))
+                .noneMatch(line -> line.contains("(java.exe) do"));
+        for (String label : List.of(ROUTINE, TRUST)) {
+            assertThat(routine(code, label)).as("the value of the option is never written to the screen: " + label)
+                    .noneMatch(line -> line.contains("echo") && (line.contains("VI_JAVA_ARG") || line.contains("JAVA_ARG")
+                            || line.contains("VI_TRUST_FILE")));
+        }
+        int required = index(code, REQUIRED);
+        assertThat(required).as("without --java the script stops right after the checks of the release files, before any java runs")
+                .isEqualTo(index(code, VERIFY) + 1).isLessThan(index(code, SELECT_START)).isLessThan(index(code, "call :stage"))
+                .isLessThan(index(code, "install-default")).isLessThan(index(code, "render-deploy --check"));
+        assertThat(code.subList(0, required)).as("no java runs before it").noneMatch(line -> line.contains("-jar ")
+                || line.contains("%JAVA%"));
+        assertThat(code.get(required + 1)).contains("--java", "the PATH is not searched");
+        assertThat(code.get(required + 2).strip()).as("a download is removed").isEqualTo("call :unstage");
+        assertThat(code.get(required + 3).strip()).isEqualTo("exit /b 1");
+        assertThat(index(code, "--java=%JAVA%")).as("the service definitions are rendered with the same JAVA").isPositive();
+        assertThat(index(code, "VI_JAVA=%JAVA%")).as("so is the java the host updater uses").isPositive();
+    }
+
+    /**
+     * The lines that stop the script without --java (when it has them) and the lines that choose JAVA, run with a PATH of the test
+     * and the variables the option leaves.
+     */
+    private static Run choose(Path tmp, Map<String, String> environment) throws Exception {
+        List<String> code = code();
+        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
+        if (index(code, REQUIRED) >= 0) {
+            script.addAll(between(code, REQUIRED, ")"));
+        }
+        script.addAll(between(code, SELECT_START, SELECT_END));
+        script.add("echo JAVA=[%JAVA%]");
+        script.add("exit /b 0");
+        if (code.contains(":unstage")) {
+            script.addAll(routine(code, ":unstage"));
+        }
+        return cmd(tmp, script, environment, "");
+    }
+
+    @Test
+    @DisplayName("I0298-04 JAVA is the path of the option even when another java.exe is first on the PATH; without the option the script stops with exit 1 and names --java, whatever java.exe the PATH holds, and a JAVA of the environment is never taken")
+    void withoutTheOptionNoJavaIsTakenFromThePath(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path onPath = file(tmp, "path dir", "java.exe");
+        String chosen = "C:/chosen/jdk/bin/java.exe";
+
+        Run option = choose(tmp, Map.of("JAVA_ARG", chosen, "PATH", onPath.getParent().toString()));
+        Run path = choose(tmp, Map.of("PATH", onPath.getParent().toString(), "JAVA", "C:/stale/java.exe"));
+        Run none = choose(tmp, Map.of("PATH", tmp.resolve("empty").toString(), "JAVA", "C:/stale/java.exe"));
+
+        assertThat(option.exit()).as(option.output()).isZero();
+        assertThat(option.output()).contains("JAVA=[" + chosen + "]");
+        for (Run refused : List.of(path, none)) {
+            assertThat(refused.exit()).as(refused.output()).isEqualTo(1);
+            assertThat(refused.output()).contains("install.cmd: give the java.exe of a Java 25 with --java <path-to-java.exe>",
+                    "the PATH is not searched").doesNotContain("JAVA=[").doesNotContain("stale")
+                    .doesNotContain(onPath.getParent().toString());
+        }
+    }
+
+    /** The routine that checks the accounts that may change a file, run on one file with the trusted accounts of the test. */
+    private static Run trusted(Path tmp, String file, String extraTrusted) throws Exception {
+        List<String> code = code();
+        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
+        // the script clears the module path that a PowerShell 7 of the caller hands down, so its Windows PowerShell loads Get-Acl
+        script.add(code.get(code.indexOf("set \"PSModulePath=\"")));
+        script.addAll(between(code, "set \"VI_TRUSTED=", "set \"VI_TRUSTED="));
+        if (!extraTrusted.isEmpty()) {
+            script.add("set \"VI_TRUSTED=%VI_TRUSTED% " + extraTrusted + "\"");
+        }
+        script.addAll(between(code, "set \"__APPDIR__=\"", "set \"windir="));
+        script.add("call " + TRUST + " || exit /b 1");
+        script.add("echo TRUSTED");
+        script.add("exit /b 0");
+        script.addAll(routine(code, TRUST));
+        return cmd(tmp, script, Map.of("VI_TRUST_FILE", file), "");
+    }
+
+    /** The SID of the account that runs the test, as Windows PowerShell names it. */
+    private static String currentSid() throws Exception {
+        Process process = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0",
+                "powershell.exe").toString(), "-NoProfile", "-Command",
+                "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value").redirectErrorStream(true).start();
+        String sid = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining()).strip();
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(sid).matches("S-1-5-[0-9-]+");
+        return sid;
+    }
+
+    @Test
+    @DisplayName("I0298-05 a java.exe is accepted only when no account other than SYSTEM, Administrators and TrustedInstaller owns or may change it, its folder, the folder above it or replace a folder further up, and none of them is a link or junction: a file of Windows passes, a file of the user (Modify, owner) and a file reached through a junction are refused with exit 1 and a message that names no path")
+    void onlyAFileThatOnlyAdministratorsCanChangeIsTaken(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        String system = Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString();
+        Path own = file(tmp, "jdk", "bin", "java.exe");
+        Path link = tmp.resolve("link");
+        Process junction = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c",
+                "mklink /J \"" + link + "\" \"" + Path.of(System.getenv("SystemRoot"), "System32") + "\"").redirectErrorStream(true)
+                .start();
+        String made = junction.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        assertThat(junction.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(junction.exitValue()).as(made).isZero();
+
+        Run windows = trusted(tmp, system, "");
+        Run user = trusted(tmp, own.toString(), "");
+        Run throughJunction = trusted(tmp, link.resolve("cmd.exe").toString(), "");
+        // the user and the accounts every signed-in user has (Authenticated Users, Users): with them trusted the same file passes
+        Run userTrusted = trusted(tmp, own.toString(), currentSid() + " S-1-5-11 S-1-5-32-545");
+
+        assertThat(windows.exit()).as(windows.output()).isZero();
+        assertThat(windows.output()).contains("TRUSTED");
+        assertThat(user.exit()).as(user.output()).isEqualTo(1);
+        assertThat(user.output()).contains("install.cmd: --java can be changed by an account other than SYSTEM, Administrators and TrustedInstaller")
+                .doesNotContain("TRUSTED").doesNotContain(own.toString());
+        assertThat(throughJunction.exit()).as(throughJunction.output()).isEqualTo(1);
+        assertThat(throughJunction.output()).contains("install.cmd: --java is in a link or junction, or is one").doesNotContain("TRUSTED");
+        assertThat(userTrusted.exit()).as("the accounts of the user are the only reason of the refusal: " + userTrusted.output())
+                .isZero();
+        Files.delete(link);
     }
 }

@@ -173,7 +173,8 @@ class ToolDescriptionsTest {
         for (String ops : List.of(en("param.ops"), ko("param.ops"))) {
             assertThat(ops).contains(Arrays.stream(BatchOpKind.values()).map(BatchOpKind::token).toList()
                     .toArray(new String[0]));
-            assertThat(ops).contains("original_name", "description", "milestone_update", "milestone_create");
+            assertThat(ops).contains("milestone_id", "description", "milestone_update", "milestone_create",
+                    "move_before_id", "move_after_id", "move_to").doesNotContain("original_name");
             assertThat(ops).contains(Integer.toString(BatchOpKind.MAX_OPS_PER_BATCH), "1000");
         }
         assertThat(en("param.ops")).contains("in total per direction", "name is the new name");
@@ -276,13 +277,15 @@ class ToolDescriptionsTest {
     // ------------------------------------------------------------------ read tools
 
     @Test
-    @DisplayName("MCR-014: keywords are required unless project and milestone are given; milestone needs project and answers an unregistered name with an empty page")
+    @DisplayName("MCR-014: keywords are required unless project and milestone are given; milestone needs project and answers an unregistered name with NOT_FOUND; milestone_id is described beside it")
     void searchRulesAreDescribed() {
         assertThat(en("param.keywords")).contains("Required unless both project and milestone are given",
                 "case-insensitively", "substrings");
         assertThat(ko("param.keywords")).contains("project", "milestone", "대소문자");
-        assertThat(en("param.milestone")).contains("ledger_search", "need project", "empty page");
-        assertThat(ko("param.milestone")).contains("ledger_search", "빈 결과");
+        assertThat(en("param.milestone")).contains("ledger_search", "need project", "NOT_FOUND");
+        assertThat(ko("param.milestone")).contains("ledger_search", "NOT_FOUND");
+        assertThat(en("param.milestone_filter_id")).contains("milestone_id", "same milestone", "NOT_FOUND");
+        assertThat(ko("param.milestone_filter_id")).contains("milestone_id", "같은 마일스톤", "NOT_FOUND");
         assertThat(en("tool.ledger_search")).contains("milestone needs project", "Omit project", "newest first",
                 "archived milestones", "no creation time");
     }
@@ -431,7 +434,8 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCR-014: param project is required for the four list tools only, and the text says exactly that")
+    @DisplayName("MCR-014: param project is required for the four list tools and the decision record list only, and the text of the "
+            + "shared parameter says exactly that for the four (the decision record list has a text of its own)")
     void projectIsRequiredForTheListToolsOnly() {
         Set<String> required = new TreeSet<>();
         toolMethods().forEach((tool, method) -> {
@@ -442,7 +446,9 @@ class ToolDescriptionsTest {
                 }
             }
         });
-        assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria");
+        assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria",
+                "ledger_adrs");
+        required.remove("ledger_adrs");
         for (String tool : required) {
             assertThat(en("param.project")).contains(tool);
             assertThat(ko("param.project")).contains(tool);
@@ -461,6 +467,15 @@ class ToolDescriptionsTest {
                 "fields argument", "save, transition, record, link and correct tools", "ledger_batch", "ledger_review");
         assertThat(TOOL_NAME.matcher(instructions).results().map(result -> result.group()).distinct().toList())
                 .isSubsetOf(ToolNames.all());
+    }
+
+    @Test
+    @DisplayName("VER-43: the tool map of the server instructions names every tool of the server, so a tool added by a later "
+            + "feature is not left out of the map")
+    void instructionsNameEveryTool() {
+        List<String> named = TOOL_NAME.matcher(instructions()).results().map(result -> result.group()).distinct().toList();
+
+        assertThat(named).containsAll(ToolNames.all());
     }
 
     private static String instructions() {
@@ -618,7 +633,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 34 in all, 13 write, 6 attachment, 15 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 40 in all, 15 write, 6 attachment, 19 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = new ArrayList<>();
         try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/messages/mcp.properties")) {
@@ -626,7 +641,7 @@ class ToolDescriptionsTest {
         }
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.get(0));
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(34);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(40);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",

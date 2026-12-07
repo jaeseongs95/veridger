@@ -51,19 +51,19 @@ class MilestoneNameRepairServiceTest {
     private static void insertMilestone(Scenario s, String project, String id, String name, String description,
             String status) {
         s.ctx().jdbc().sql("""
-                INSERT INTO milestone (id, project_id, name, description, status)
-                VALUES (:id, :project, :name, :description, :status)
+                INSERT INTO milestone (id, project_id, name, description, status, sort_order)
+                SELECT :id, :project, :name, :description, :status, COALESCE(MAX(sort_order), 0) + 1 FROM milestone WHERE project_id = :project
                 """).param("id", id).param("project", project).param("name", name)
                 .param("description", description).param("status", status).update();
     }
 
-    private static void insertCriterion(Scenario s, String id, String milestoneId, String milestoneName, String code) {
+    private static void insertCriterion(Scenario s, String id, String milestoneId, String code) {
         s.ctx().jdbc().sql("""
-                INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, criterion_text, state, version,
+                INSERT INTO milestone_criterion (id, id_key, project_id, code, criterion_text, state, version,
                                                  created_by, milestone_id)
-                VALUES (:id, :idKey, :project, :name, :code, 'carried gate', 'UNKNOWN', 1, 'claude:legacy', :milestoneId)
+                VALUES (:id, :idKey, :project, :code, 'carried gate', 'UNKNOWN', 1, 'claude:legacy', :milestoneId)
                 """).param("id", id).param("idKey", id.toUpperCase(Locale.ROOT)).param("project", s.projectId())
-                .param("name", milestoneName).param("code", code).param("milestoneId", milestoneId).update();
+                .param("code", code).param("milestoneId", milestoneId).update();
     }
 
     @Test
@@ -82,7 +82,7 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-trail", "1.0 ", null, "CLOSED");
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
         String carried = s.criterionId("carried");
-        insertCriterion(s, carried, "ms-ws-lead", " 1.0", "GATE-A");
+        insertCriterion(s, carried, "ms-ws-lead", "GATE-A");
         // before the repair a lookup by the normalised name reaches another milestone than the carried one
         assertThat(milestones.find(project, TextRule.MILESTONE_NAME.required(" 1.0")).orElseThrow().id()).isEqualTo(current);
 
@@ -105,7 +105,7 @@ class MilestoneNameRepairServiceTest {
         assertThat(milestones.findById(project, "ms-trail").orElseThrow().status()).isEqualTo(MilestoneStatus.CLOSED);
         assertThat(milestones.findById(project, "ms-long").orElseThrow().description()).isEqualTo("legacy version");
         assertThat(milestones.find(project, "1.0").orElseThrow().id()).isEqualTo(current);
-        assertThat(s.criterion(carried).milestone()).isEqualTo("1.0 (3)");
+        assertThat(s.criterionMilestone(carried)).isEqualTo("1.0 (3)");
 
         List<OwnerAuditEntry> audit = s.bean(OwnerAuditRepository.class).findBySubjectOrderById(project).stream()
                 .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED).toList();
@@ -117,10 +117,10 @@ class MilestoneNameRepairServiceTest {
         // every carried milestone is now reached by its name: filtered, renamed, given a criterion
         assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(project, null, "1.0 (3)", 50, null)).items())
                 .extracting(ListService.CriterionItem::id).containsExactly(carried);
-        service.update(project, "1.0 (3)", "1.0-legacy", null);
+        service.update(project, "ms-ws-lead", "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");
-        assertThat(s.criterion(carried).milestone()).isEqualTo("1.0-legacy");
-        assertThat(s.criterion(s.newCriterion("long", cutLong, "GATE-L").id()).milestone()).isEqualTo(cutLong);
+        assertThat(s.criterionMilestone(carried)).isEqualTo("1.0-legacy");
+        assertThat(s.criterionMilestone(s.newCriterion("long", cutLong, "GATE-L").id())).isEqualTo(cutLong);
         assertThat(milestones.find(project, "2.0").orElseThrow().id()).isEqualTo("ms-ideo");
 
         // a second run finds nothing to do and writes nothing

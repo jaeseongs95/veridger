@@ -5,6 +5,7 @@ package org.veridger.mcp.support;
 import java.util.List;
 import java.util.function.BiFunction;
 import org.veridger.mcp.support.Calls.Fields;
+import org.veridger.mcp.tool.AdrOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /**
@@ -29,7 +30,7 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
         return arguments.apply(seed, null);
     }
 
-    /** The thirteen write tools of the 2.0 contract. */
+    /** The fourteen write tools of the 2.0 contract. */
     public static List<WriteCase> all() {
         return List.of(
                 new WriteCase("ledger_issue_save", WriteOutputs.Saved.class, Scenario.AUTHOR,
@@ -60,10 +61,12 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
                 new WriteCase("ledger_review_correct", WriteOutputs.Corrected.class, Scenario.REVIEWER,
                         (seed, actor) -> Calls.Correct.of(seed.verificationRow(), actor)),
                 new WriteCase("ledger_whoami", WriteOutputs.Whoami.class, Scenario.AUTHOR,
-                        (seed, actor) -> new Calls.Whoami(actor)));
+                        (seed, actor) -> new Calls.Whoami(actor)),
+                new WriteCase("ledger_adr_save", AdrOutputs.AdrSaved.class, Scenario.AUTHOR,
+                        (seed, actor) -> Calls.AdrSave.create(seed.project(), "another decision", actor)));
     }
 
-    /** The twelve write tools that carry a required {@code operationKey} (all except {@code ledger_whoami}). */
+    /** The thirteen write tools that carry a required {@code operationKey} (all except {@code ledger_whoami}). */
     public static List<WriteCase> keyed() {
         return all().stream().filter(write -> !"ledger_whoami".equals(write.tool())).toList();
     }

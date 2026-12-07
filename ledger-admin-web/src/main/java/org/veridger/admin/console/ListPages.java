@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.veridger.admin.console.AdrsController.AdrFilter;
 import org.veridger.admin.console.DeliverablesController.DeliverableFilter;
 import org.veridger.admin.console.HistoryController.HistoryFilter;
 import org.veridger.admin.console.IssuesController.IssueFilter;
@@ -13,12 +14,16 @@ import org.veridger.admin.console.TasksController.CriterionFilter;
 import org.veridger.admin.console.TasksController.TaskFilter;
 import org.veridger.application.admin.ListScreens.ListScreen;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.read.AdrReadService;
+import org.veridger.application.read.AdrReadService.AdrItem;
 import org.veridger.application.read.DeliverableService.DeliverableItem;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
+import org.veridger.application.read.VerificationReadService;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
@@ -39,6 +44,7 @@ import org.springframework.util.StringUtils;
 public class ListPages {
 
     private static final String DELIVERABLES = "/deliverables";
+    private static final String VERIFICATIONS = "/verifications";
 
     private final Links links;
 
@@ -85,6 +91,31 @@ public class ListPages {
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
             rows(model, screen, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+        }
+        return new PageModel(model, screen.sessions());
+    }
+
+    /**
+     * The decision record list: the status filter offers the records in force or proposed (the default, also for a blank
+     * value), all records, and each status; the list is ordered by number only, so it has no date filter or sort.
+     */
+    PageModel adrs(AdrFilter filter, ListScreen<AdrItem> screen) {
+        Map<String, Object> model = common(screen);
+        String status = StringUtils.hasText(filter.status()) ? filter.status() : AdrReadService.VALID;
+        model.put("statuses", AdrStatus.values());
+        model.put("statusValid", AdrReadService.VALID);
+        model.put("statusAll", AdrReadService.ALL);
+        model.put("selectedStatus", status);
+        model.put("hasFilters", hasAny(filter.q()) || !AdrReadService.VALID.equals(status));
+        model.put("resetHref", links.projectHref("/adrs", screen.choice().selected()));
+        if (screen.page() != null) {
+            Map<String, String> filters = new LinkedHashMap<>();
+            filters.put("project", screen.choice().selected());
+            filters.put("status", filter.status());
+            filters.put("q", filter.q());
+            model.put("page", screen.page());
+            model.put("paging", Paging.of("/adrs", filters, filter.limit(), filter.cursor(), filter.back(),
+                    screen.page().nextCursor()));
         }
         return new PageModel(model, screen.sessions());
     }
@@ -179,8 +210,45 @@ public class ListPages {
 
     /** True for the path of the deliverable list with or without a query, and nothing else (no other path, host or scheme). */
     static boolean isDeliverableList(String address) {
-        return address != null && address.startsWith(DELIVERABLES)
-                && (address.length() == DELIVERABLES.length() || address.charAt(DELIVERABLES.length()) == '?')
+        return isListOf(DELIVERABLES, address);
+    }
+
+    PageModel verifications(VerificationsController.VerificationFilter filter,
+            ListScreen<VerificationReadService.Row> screen) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        filters.put("project", filter.project());
+        filters.put("show", filter.show());
+        filters.put("targetKind", filter.targetKind());
+        filters.put("target", filter.target());
+        filters.put("actor", filter.actor());
+        filters.put("period", filter.period());
+        filters.put("latest", Boolean.TRUE.equals(filter.latest()) ? "true" : null);
+        // the next pages keep the start of the default period that this page used, so their cursors keep its filters
+        filters.put("since", (String) screen.data().get("since"));
+        Map<String, Object> model = common(screen);
+        model.put("page", screen.page());
+        model.put("hasFilters", hasAny(filter.project(), filter.show(), filter.targetKind(), filter.target(), filter.actor(),
+                filter.period(), filters.get("latest")));
+        // a list narrowed by more than its project and period says that nothing matches; otherwise that nothing is recorded yet
+        model.put("narrowed", hasAny(filter.show(), filter.targetKind(), filter.target(), filter.actor(), filters.get("latest")));
+        model.put("resetHref", VERIFICATIONS);
+        model.put("paging", Paging.of(VERIFICATIONS, filters, filter.limit(), filter.cursor(), filter.back(),
+                screen.page().nextCursor()));
+        model.put("listHref", Paging.currentHref(VERIFICATIONS, filters, filter.limit(), filter.cursor(), filter.back()));
+        return new PageModel(model, screen.sessions());
+    }
+
+    /** The page of one verification record with the way back to the list it was opened from (or the first page of the list). */
+    PageModel verification(PageModel page, String from) {
+        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        model.put("backHref", isListOf(VERIFICATIONS, from) ? from : VERIFICATIONS);
+        return new PageModel(model, page.sessions());
+    }
+
+    /** True for the path of the list with or without a query, and nothing else (no other path, host or scheme). */
+    static boolean isListOf(String list, String address) {
+        return address != null && address.startsWith(list)
+                && (address.length() == list.length() || address.charAt(list.length()) == '?')
                 && address.chars().noneMatch(character -> character == '\\' || Character.isISOControl(character));
     }
 

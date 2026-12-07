@@ -73,7 +73,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.admin.update.repository` | admin web | GitHub repository (`owner/repo`) queried for releases, default `jaeseongs95/veridger` |
 | `ledger.admin.update.directory` | admin web | directory where verified update JARs and `request.properties` are staged for the host updater, default `/etc/veridger/update` |
 | `ledger.admin.update.schema-migration-marker` | admin web | read-only host marker for automatic PostgreSQL schema migrations, set by the installer |
-| `ledger.admin.oauth.enabled` | admin web | whether the admin web serves the OAuth pages: the authorization entry `/oauth/authorize`, the consent and completion pages, the `/oauth` page and its menu entry, default false. Off, those paths answer `404` to the owner and none of them is open to a browser that is not signed in. Turn it on together with `ledger.mcp.oauth.enabled` |
+| `ledger.admin.oauth.enabled` | admin web | whether the admin web serves the OAuth authorization pages: the authorization entry `/oauth/authorize` and the consent and completion pages, default false. Off, those paths answer `404` and none of them is open to a browser that is not signed in; the `/oauth` page of the owner stays, says that OAuth is off and how to switch it on, and registers clients beforehand. Turn it on together with `ledger.mcp.oauth.enabled` |
 | `ledger.admin.oauth.mcp-resource-url` | admin web | the address of `/mcp` that tokens are issued for, the same address as `ledger.mcp.oauth.public-url`, default `http://127.0.0.1:8765/mcp`. `https`, or plain `http` for a loopback host only; no user information, query or fragment. A request for another resource is refused |
 | `ledger.attachments.directory` | servers, CLI | where the files of the attachments are kept (the installer sets it to `<data folder>/attachments`); when it is not set the attachment tools are not registered |
 | `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory` (the start fails when it is inside); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
@@ -163,7 +163,9 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   downloads or installs Java, the JDBC driver or WinSW. It downloads the release files only when `--jars` is omitted, and then
   it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
   release). Running it again with newer jars is the upgrade: files and services are replaced, the schema and the grants are applied
-  again, and secrets, tokens and data are kept. A run that stopped half way is repaired the same way: run it again with the same
+  again, and secrets, tokens and data are kept. A new major version upgrades only from the last release of the previous one (15.x from
+  14.2.2: run its `migrate` once first, also on a current schema), and `migrate` refuses an older database before it changes anything; see the
+  [upgrade path](compatibility.md#upgrade-path). A run that stopped half way is repaired the same way: run it again with the same
   options (the commands that store secrets do not need the database). The settings directory is `ledger.secrets.home` of the tool; the
   services read the same sources through `spring.config.import`.
 
@@ -172,7 +174,7 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 | Option | Meaning |
 |---|---|
 | `--name=<name>` | the name of the instance, default `veridger`: lower-case letters, digits and hyphens, at most 23 characters, not ending with `-admin`; Java validates it before anything is created |
-| `--java=<path>` | the Java 25 runtime, default the `java` on the `PATH` of root; the service user runs it too, so it is at a path every account can execute (not under `/home`), which the script checks right after it creates the service user and before it makes anything else |
+| `--java=<path>` | the Java 25 runtime, default the `java` in the system folders (`/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`: the installer and the host updater run every program from these folders, whatever `PATH` they were started with, and keep their temporary files below `/tmp`); the service user runs it too, so it is at a path every account can execute (not under `/home`), which the script checks right after it creates the service user and before it makes anything else |
 | `--jars=<dir>` | optional: the directory that holds the three jars; when omitted, the installer downloads the release jars and verifies the signature of `SHA256SUMS` and then every digest (see Verifying a release). A directory that carries `SHA256SUMS` or `SHA256SUMS.sig` is verified the same way; a directory of jars that you built yourself has neither and is used as it is |
 | `--version=<tag>` | optional: release tag to download when `--jars` is omitted (`vX.Y.Z` or `latest`), default the release that the script belongs to (the installer of a release pins that release; `latest` has to be asked for and is verified in the same way) |
 | `--repo=<owner/name>` | optional: GitHub repository to download releases from when `--jars` is omitted, default `jaeseongs95/veridger` |
@@ -229,7 +231,8 @@ The release files are run with the rights of the host (the installers as root or
   (a rollback), and a file without the line is refused.
 - **ssh-keygen.** On Linux and macOS the root scripts (`install.sh`, `veridger-updater.sh`) run `/usr/bin/ssh-keygen` or
   `/bin/ssh-keygen` and never one found on the `PATH`; `install-hook.sh`, which runs as a user, uses the same places first and then
-  the `PATH`. On Windows only `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` is used (the `PATH` is not searched); when it is
+  the `PATH`. On Windows only `ssh-keygen.exe` in `System32\OpenSSH` of the system folder that Windows names is used (no environment
+  variable such as `SystemRoot` and no `PATH` chooses it); when it is
   missing the script stops and tells you to add the OpenSSH Client. When ssh-keygen refuses a signature, the first line of what it
   said is part of the message.
 - **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
@@ -280,6 +283,8 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 
 The installer enables and restarts the two services (`<name>` and `<name>-admin`, `veridger` and `veridger-admin` by default) and installs the least-privilege host updater (`veridger-updater.sh` triggered by a systemd `.path` unit); check them with `systemctl status veridger veridger-admin`. When `--jars` and required options are omitted in an interactive terminal, `deploy/install.sh` downloads the release of its own version, verifies the signature of `SHA256SUMS` and every digest, and prompts for missing values.
 
+The JDBC driver is yours: no signature of Veridger covers it, and you are responsible for where it comes from. The installer refuses a driver that is a symbolic link or not a regular file, or whose file name has a character other than letters, digits and `. _ + -`; it copies the file once into a new folder that only root can open, installs only that copy (into `/etc/<name>/drivers`, which only the service user can reach, and to the schema updates) and prints its SHA-256 (`install.sh: the JDBC driver <name> that is installed has SHA-256 <digest>.`). Compare that value with the SHA-256 that the publisher of the driver gives, or with the digest that `sha256sum <file>` shows on a computer you trust for a copy you downloaded there over HTTPS from the publisher; if they differ, install again with the right file.
+
 ### Reaching the servers from outside
 
 Both servers listen on `127.0.0.1` only, and no setting changes that. To reach them from another machine, the operator runs a
@@ -313,15 +318,26 @@ web asks the owner to sign in as well. The steps are in [Connect a remote MCP cl
 ### Windows: a personal PC or a server
 
 Run in an elevated prompt. The script takes its arguments in this order, and the services are registered with WinSW, the way
-Spring Boot's documentation describes for Windows services; you obtain the WinSW 2.x executable yourself, as you do the JDBC driver,
-and the installer neither bundles nor downloads it.
+Spring Boot's documentation describes for Windows services; you obtain the WinSW executable yourself, as you do the JDBC driver,
+and the installer neither bundles nor downloads it. It has to be one of the executables of WinSW 2.12.0 (the version the service
+definitions are written for, from https://github.com/winsw/winsw/releases/tag/v2.12.0; `WinSW-x64.exe` on a 64-bit Windows). WinSW
+is not signed, so the installer takes only a file whose SHA-256 is one of these and refuses every other file:
+
+| File | SHA-256 |
+|---|---|
+| `WinSW-x64.exe` | `05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da` |
+| `WinSW-x86.exe` | `0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae` |
+| `WinSW.NET461.exe` | `b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f` |
+| `WinSW.NET4.exe` | `923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66` |
+| `WinSW.NET2.exe` | `136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812` |
+
 
 | Argument | Meaning |
 |---|---|
-| `[--java <java-exe>]` | optional, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered, instead of the first `java.exe` of the `PATH`; a path with a space is put in quotes (see Paths that are refused) |
-| `[--stdin]` | optional, and only as the first argument (after `--java <java-exe>` when that is given): read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
+| `--java <java-exe>` | required, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered; the `PATH` is not searched for a Java. A path with a space is put in quotes (see Paths that are refused) |
+| `[--stdin]` | optional, and only right after `--java <java-exe>`: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
 | `<jars-dir>` | the directory that holds the three jars |
-| `<winsw-exe>` | the WinSW 2.x executable |
+| `<winsw-exe>` | an executable of WinSW 2.12.0 (see above) |
 | `<driver-jar>` | the JDBC driver jar |
 | `<driver-class>` | the driver class |
 | `<ddl-account>` | the DDL account |
@@ -331,29 +347,34 @@ and the installer neither bundles nor downloads it.
 | `"<more options>"` | optional, in quotes, after the name: more options of `render-deploy`, for example the host names of a server |
 
 ```bat
-deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
+deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
 ```
 
 A server that is reached from outside adds the host name of each service and puts a reverse proxy that you have prepared in front of the
 two loopback ports (see Reaching the servers from outside):
 
 ```bat
-deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
+deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
 ```
 
-To use a Java that is not the first one of the `PATH`, give `--java` first. The installer runs that Java for every step and registers the services with it:
+The installer runs the Java of `--java` for every step and registers the services with it; it never takes a Java from the `PATH`: it runs with administrator rights, so what it runs comes only from places that administrators alone can change. Give `--java` first, every time (also with `--download`).
 
-```bat
-deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
-```
+The path has to be an existing `java.exe` file that only administrators can change; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused, a link or junction on the way, or an account other than SYSTEM, Administrators and TrustedInstaller that owns or may change the file, its folder or the folder of the JDK, or may replace a folder above them). A JDK installed below `C:\Program Files` by its installer passes; a JDK unpacked into your user profile or into a folder of a drive that every signed-in user may change does not: install it below `C:\Program Files` instead.
 
-The path has to be an existing `java.exe` file; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused).
+Before any jar runs, the installer copies the release files (the jars, the host updater, `SHA256SUMS` and its signature), WinSW and the JDBC driver into a new folder below `C:\ProgramData` that only SYSTEM and Administrators may change (its access list inherits nothing; a folder that is there already, or a link or junction, is refused), checks the signature and every digest of the release files and the SHA-256 of WinSW again on those copies, and runs and installs only the copies; it removes the folder when it ends, whether it succeeded or not. The services find the copies in `C:\ProgramData\<name>`, which only SYSTEM and Administrators may change.
 
-For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+The JDBC driver is yours: no signature of Veridger covers it, and you are responsible for where it comes from. The installer refuses a driver that is a link or junction or whose file name has a character other than letters, digits and `. _ + -`, and prints the SHA-256 of the copy it installs (`The JDBC driver <name> that is installed has SHA-256 <digest>.`). Compare that value with the SHA-256 that the publisher of the driver gives, or with the digest that `Get-FileHash -Algorithm SHA256 <file>` shows on a computer you trust for a copy you downloaded there over HTTPS from the publisher; if they differ, uninstall and install again with the right file.
+
+#### Known limits of the Windows installer
+
+- **Jars you built yourself are not checked.** A jars directory without `SHA256SUMS` and its signature is installed as it is (a build of your own is not signed). Build into, or copy the jars to, a folder that only administrators can change before you run the installer, or install a signed release (`--download`, or a jars directory with the files of a release).
+- **The installer itself runs from where it is.** `install.cmd` reads itself while it runs, so a copy in a folder that programs of your user without administrator rights can change (the Downloads folder, the desktop) is only as safe as that folder. Put `install.cmd` and `veridger-updater.cmd` in a folder that only administrators can change (for example a new folder below `C:\Program Files`) and run them from there.
+
+For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
 
 #### Paths that are refused
 
-The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services (an XML file, YAML settings, a command line), so they are held to a list of characters: a drive letter, then names made of letters of any script (a folder of Korean letters, `café`), combining marks, digits, parentheses and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files (x86)`). So `C:\Program Files (x86)\Java\jdk-25\bin\java.exe` and `C:\Users\홍길동\jdk-25\bin\java.exe` are accepted. Every other character is refused, and none of them is escaped to make it pass: a quote, `'`, `%`, `&`, `|`, `^`, `$`, `!`, `;`, `<`, `>`, a backtick, `=`, `,`, `#`, braces and brackets, a backslash inside a name, a line end and the invisible characters of Unicode (a zero width space, the right-to-left override) would each need a different escape in the XML of the service, in the YAML, in the command line of the service, in `cmd.exe` and in PowerShell, or are read there as syntax (`%` is expanded by `cmd.exe`, `&` and `|` end a command, `$` and the backtick are read by PowerShell). A path with such a character is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed; `install.cmd` checks `--java` with the same list before anything else. The home of an installation has no space (the service gets its arguments as one command line); use a folder without one. The XML of the service escapes `& < > " '` anyway, so a value that came from anywhere else would still leave the file well-formed. The Linux installer takes the same names for the path of the Java (without a space).
+The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services (an XML file, YAML settings, a command line), so they are held to a list of characters: a drive letter, then names made of letters of any script (a folder of Korean letters, `café`), combining marks, digits, parentheses and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files (x86)`). So the names of `C:\Program Files (x86)\Java\jdk-25\bin\java.exe` and `C:\Program Files\자바\jdk-25\bin\java.exe` are accepted (the accounts that may change the file are checked as well, see above). Every other character is refused, and none of them is escaped to make it pass: a quote, `'`, `%`, `&`, `|`, `^`, `$`, `!`, `;`, `<`, `>`, a backtick, `=`, `,`, `#`, braces and brackets, a backslash inside a name, a line end and the invisible characters of Unicode (a zero width space, the right-to-left override) would each need a different escape in the XML of the service, in the YAML, in the command line of the service, in `cmd.exe` and in PowerShell, or are read there as syntax (`%` is expanded by `cmd.exe`, `&` and `|` end a command, `$` and the backtick are read by PowerShell). A path with such a character is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed; `install.cmd` checks `--java` with the same list before anything else. The home of an installation has no space (the service gets its arguments as one command line); use a folder without one. The XML of the service escapes `& < > " '` anyway, so a value that came from anywhere else would still leave the file well-formed. The Linux installer takes the same names for the path of the Java (without a space).
 
 #### Automatic PostgreSQL schema updates
 

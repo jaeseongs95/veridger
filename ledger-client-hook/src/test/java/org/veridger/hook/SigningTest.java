@@ -268,7 +268,7 @@ class SigningTest {
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), input));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.OPERATION_KEY_INVALID));
         assertThat(run.out()).contains("operationKey").doesNotContain("updatedInput").doesNotContain("overwrite")
-                .doesNotContain("ala4");
+                .doesNotContain("ala5");
         assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
     }
 

@@ -2,6 +2,8 @@
 
 package org.veridger.cli;
 
+import java.util.List;
+
 import org.veridger.cli.deploy.HostDatabaseUpdate;
 import org.veridger.database.time.JvmZone;
 import org.springframework.boot.SpringApplication;
@@ -14,7 +16,8 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
  * {@code org.veridger.cli.database}); {@code secret-set} and {@code driver-register} run without it.
  *
  * <p>Spring Boot's {@code DataSourceAutoConfiguration} is excluded because the DataSource of the product comes from the
- * registered driver and must not be guessed when there is none.
+ * registered driver and must not be guessed when there is none. A request for help or for the version is answered before the
+ * application starts ({@link CliHelp}).
  */
 @SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
 @ConfigurationPropertiesScan
@@ -25,6 +28,15 @@ public class LedgerCliApplication {
         if (args.length > 0 && "host-update".equals(args[0])) {
             System.exit(HostDatabaseUpdate.run(args));
         }
+        if (CliHelp.answer(args, program(), StreamCliOutput::help)) {
+            return; // nothing has started a thread: the JVM ends with exit code 0
+        }
         System.exit(SpringApplication.exit(SpringApplication.run(LedgerCliApplication.class, args)));
+    }
+
+    /** This program for its help: its commands and the base names of {@code spring.messages.basename}. */
+    static CliHelp.Program program() {
+        return new CliHelp.Program("ledger-cli", LedgerCliApplication.class.getPackage().getImplementationVersion(),
+                List.of(CliCommand.values()), List.of("messages"));
     }
 }

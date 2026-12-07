@@ -44,10 +44,25 @@ class BatchAndErrorsTest {
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
-                "record_case", "link", "correct", "milestone");
+                "record_case", "link", "correct", "milestone", "record_verification");
+        // S-0023: the verification record of a batch takes the arguments of ledger_record_verification, and both completion
+        // operations take the waiver reason of a completion without a passing record
+        assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",
+                "method_summary", "items", "result", "reason");
+        assertThat(BatchOpKind.RECORD_VERIFICATION.allowedKeys()).containsExactlyInAnyOrder("project_id", "targets",
+                "method_summary", "items", "result", "reason", "performed_at", "environment", "attachment_ids", "op");
+        assertThat(List.of(BatchOpKind.TRANSITION, BatchOpKind.RECORD_DELIVERABLE)).allSatisfy(kind -> {
+            assertThat(kind.allowedKeys()).contains("verification_waived_reason");
+            assertThat(kind.requiredKeys()).doesNotContain("verification_waived_reason");
+        });
         assertThat(BatchOpKind.SAVE.requiredKeys()).containsExactlyInAnyOrder("entity", "fields", "reason");
         assertThat(BatchOpKind.SAVE.allowedKeys()).containsExactlyInAnyOrder("entity", "fields", "reason", "id",
-                "expected_version", "milestone", "op");
+                "expected_version", "milestone", "milestone_id", "op");
+        // a milestone operation names its milestone by milestone_id or by name, so neither is required; it moves one with
+        // exactly one of the move keys
+        assertThat(BatchOpKind.MILESTONE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
+        assertThat(BatchOpKind.MILESTONE.allowedKeys()).contains("name", "milestone_id", "move_before_id",
+                "move_after_id", "move_to").doesNotContain("original_name");
         // OPK-005: an operation of a batch carries no key of its own; its key is derived from the batch key
         for (BatchOpKind kind : BatchOpKind.values()) {
             assertThat(kind.allowedKeys()).doesNotContain("request_id", "operationKey", "operation_key");
@@ -132,12 +147,19 @@ class BatchAndErrorsTest {
         // 13.1.0: MILESTONE_NOT_READY (unforced close/archive of empty or blocked milestones) is one more: 93
         // SCHEMA_DATA_CONFLICT (a schema file whose data checks find rows it would drop or orphan is not applied) is one more: 94
         // the OAuth signing keys have their own three codes (no usable key, an unusable key directory, a disk failure): 97
-        assertThat(codes).hasSize(97);
+        // the start check names a table that an upgrade made again and the account cannot read (SCHEMA_TABLE_NOT_GRANTED): 98
+        // 15.0.0: ADR_DECIDED (the text of a decided decision record never changes) and ADR_NOT_ACCEPTED (only an accepted
+        // record supersedes or is superseded) are two more: 100
+        // S-0023: VERIFICATION_REQUIRED (a completion without a passing verification record) is one more: 101
+        // 15.0.0: SCHEMA_NOT_USABLE (the start check finds the configured schema refused to the account) is one more: 102
+        // 15.0.0: CLIENT_VERSION_UNSUPPORTED (a client hook of another major version than the server) is one more: 103
+        // 15.0.0: SCHEMA_UPGRADE_PATH (migrate refuses a database below the last release of the previous major) is one more: 104
+        assertThat(codes).hasSize(104);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
                 "ID_NUMBER_AHEAD", "CODE_REQUIRED",
-                "CODE_INVALID", "ATTESTATION_UNSIGNED", "ATTESTATION_MALFORMED",
+                "CODE_INVALID", "ATTESTATION_UNSIGNED", "CLIENT_VERSION_UNSUPPORTED", "ATTESTATION_MALFORMED",
                 "ATTESTATION_SIGNATURE_INVALID", "ATTESTATION_BINDING_MISMATCH",
                 "ATTESTATION_TIME_WINDOW", "KEY_REPLACEMENT_NOT_CONFIRMED", "SESSION_KEY_REQUIRED", "ARTIFACT_UNSUPPORTED_PURPOSE", "ARTIFACT_CHUNK_CONFLICT",
                 "ARTIFACT_BUSY", "ARTIFACT_INCOMPLETE", "ARTIFACT_OPERATION_CONFLICT", "ARTIFACT_LIMIT",
@@ -293,18 +315,19 @@ class BatchAndErrorsTest {
         }
     }
 
-    @DisplayName("DOM-049: the 18 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
+    @DisplayName("DOM-049: the 21 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
     @Test
     void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
         List<String> schema = List.of("SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
                 "SCHEMA_FILES_UNREADABLE", "SCHEMA_DATABASE_UNREACHABLE", "SCHEMA_HISTORY_MISSING",
                 "SCHEMA_HISTORY_NOT_CREATED", "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH",
                 "SCHEMA_RECORDED_FAILED", "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED",
-                "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "JVM_ZONE_NOT_UTC", "SESSION_ZONE_NOT_UTC",
-                "SESSION_CLOCK_UNREADABLE");
+                "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "SCHEMA_TABLE_NOT_GRANTED", "SCHEMA_NOT_USABLE",
+                "SCHEMA_UPGRADE_PATH", "JVM_ZONE_NOT_UTC",
+                "SESSION_ZONE_NOT_UTC", "SESSION_CLOCK_UNREADABLE");
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
-        assertThat(schema).hasSize(18);
+        assertThat(schema).hasSize(21);
         Object[] marked = {"<0>", "<1>", "<2>", "<3>"};
         for (String token : schema) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);

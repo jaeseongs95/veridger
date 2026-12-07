@@ -4,25 +4,26 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.PageModel;
 import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthScreens.CreatedManualClient;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Administration console page ({@code /oauth}) for managing registered OAuth 2.1 clients and active token families.
- * It exists only when {@code ledger.admin.oauth.enabled} is {@code true}.
+ * Administration console page ({@code /oauth}) for the registered OAuth 2.1 clients and the token families (connections).
+ * It exists in every console, whether {@code ledger.admin.oauth.enabled} is on or not: the page says whether the OAuth surface
+ * is on and how to switch it on, and clients can be registered before it is. Only the owner reaches it; the authorization
+ * and consent routes ({@link OAuthAuthorizeController}) still exist only when the switch is on.
  */
 @Controller
-@ConditionalOnBooleanProperty(prefix = OAuthUiProperties.PREFIX, name = OAuthUiProperties.ENABLED_PROPERTY)
 public class OAuthClientsController {
 
     private static final Map<String, String> CLIENT_INPUTS = Map.of(
@@ -32,45 +33,81 @@ public class OAuthClientsController {
             "redirect_uris", "redirectUrisText",
             "authMethod", "authMethod");
 
+    private static final Map<String, String> CONFIRM_INPUTS = Map.of("confirmName", "confirmName");
+
+    /** A manual client registration form and the console page it was sent from. */
+    public record ClientForm(String clientName, String redirectUrisText, String authMethod, String returnTo) {
+
+        ManualClientInput input() {
+            return new ManualClientInput(clientName, redirectUrisText, authMethod);
+        }
+    }
+
+    /** The revocation of a client once {@code confirmName} is its name. */
+    public record RevokeClientForm(String clientId, String confirmName, String returnTo) {
+    }
+
+    /** The revocation of one token family (connection). */
+    public record RevokeFamilyForm(String familyId, String returnTo) {
+    }
+
     private final OAuthScreens screens;
     private final OAuthUiProperties oauthProperties;
+    private final OAuthPages oauthPages;
     private final Pages pages;
 
-    public OAuthClientsController(OAuthScreens screens, OAuthUiProperties oauthProperties, Pages pages) {
+    public OAuthClientsController(OAuthScreens screens, OAuthUiProperties oauthProperties, OAuthPages oauthPages,
+            Pages pages) {
         this.screens = screens;
         this.oauthProperties = oauthProperties;
+        this.oauthPages = oauthPages;
         this.pages = pages;
     }
 
     @GetMapping("/oauth")
-    String page(Model model) {
-        pages.fill(model, screens.consolePage(oauthProperties.mcpResourceUrl()));
+    String page(@ModelAttribute("filter") OAuthConsoleFilter filter, Model model) {
+        pages.fill(model, oauthPages.page(filter, screens.consolePage(oauthProperties.mcpResourceUrl(), filter.query())));
         return "oauth";
     }
 
     @PostMapping("/oauth/clients")
-    String createClient(@ModelAttribute ManualClientInput form, OwnerIdentity actor, HttpServletRequest request,
+    String createClient(@ModelAttribute ClientForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        CreatedManualClient created = screens.createManualClient(form, oauthProperties.mcpResourceUrl(), actor,
-                pages.failure(request, "oauth", CLIENT_INPUTS));
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        CreatedManualClient created = screens.createManualClient(form.input(), oauthProperties.mcpResourceUrl(),
+                shown.query(), actor, failure(request, shown, CLIENT_INPUTS, "registerForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthClientAdded");
         flash.addFlashAttribute("createdOAuthClient", created);
-        return "redirect:/oauth";
+        return redirect(shown);
     }
 
     @PostMapping("/oauth/clients/revoke")
-    String revokeClient(@RequestParam(name = "clientId", required = false) String clientId, OwnerIdentity actor,
-            HttpServletRequest request, RedirectAttributes flash) {
-        screens.revokeClient(clientId, oauthProperties.mcpResourceUrl(), actor, pages.failure(request, "oauth"));
+    String revokeClient(@ModelAttribute RevokeClientForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.revokeClient(form.clientId(), form.confirmName(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                failure(request, shown, CONFIRM_INPUTS, "revokeClientForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthClientRevoked");
-        return "redirect:/oauth";
+        return redirect(shown);
     }
 
     @PostMapping("/oauth/grants/revoke")
-    String revokeFamily(@RequestParam(name = "familyId", required = false) String familyId, OwnerIdentity actor,
-            HttpServletRequest request, RedirectAttributes flash) {
-        screens.revokeFamily(familyId, oauthProperties.mcpResourceUrl(), actor, pages.failure(request, "oauth"));
+    String revokeFamily(@ModelAttribute RevokeFamilyForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.revokeFamily(form.familyId(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                failure(request, shown, null, "revokeFamilyForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthFamilyRevoked");
-        return "redirect:/oauth";
+        return redirect(shown);
+    }
+
+    private static String redirect(OAuthConsoleFilter shown) {
+        return "redirect:" + shown.href();
+    }
+
+    /** The console page a refusal shows again: the page the form was sent from, with the form under {@code formKey}. */
+    private FailurePage<PageModel> failure(HttpServletRequest request, OAuthConsoleFilter shown, Map<String, String> inputs,
+            String formKey, Object form) {
+        return pages.failure(request, "oauth", inputs, screen -> oauthPages.recovery(shown, screen, formKey, form));
     }
 }

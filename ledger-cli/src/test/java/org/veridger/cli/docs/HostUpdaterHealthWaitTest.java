@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * I-0127: the host updater ({@code deploy/veridger-updater.sh}) waited a fixed 30 seconds for {@code /healthz} after it restarted
+ * UPD-WAIT-01: the host updater ({@code deploy/veridger-updater.sh}) waited a fixed 30 seconds for {@code /healthz} after it restarted
  * the services, and rolled back a correct update because the MCP server needed 31 seconds to start. It now waits as long as
  * systemd says the unit is starting or running and gives up at once when the unit is not.
  *
@@ -73,7 +73,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a start that needs 45 seconds is waited for: the updater no longer gives up after 30 tries")
+    @DisplayName("UPD-WAIT-01 a start that needs 45 seconds is waited for: the updater no longer gives up after 30 tries")
     void aLateStartIsWaitedFor(@TempDir Path tmp) throws Exception {
         Map<String, String> scenario = Map.of("UP_AT", "46");
 
@@ -88,7 +88,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a start under way (activating) is waited for as well as a running one")
+    @DisplayName("UPD-WAIT-01 a start under way (activating) is waited for as well as a running one")
     void anActivatingUnitIsWaitedFor(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "40", "ACTIVATING_UNTIL", "35"));
         assertThat(outcome.result()).as(outcome.failure()).isZero();
@@ -96,7 +96,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a service that is up at the first look is accepted without waiting")
+    @DisplayName("UPD-WAIT-01 a service that is up at the first look is accepted without waiting")
     void anAnsweringServiceIsNotHeldBack(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "1"));
         assertThat(outcome.result()).isZero();
@@ -104,7 +104,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a unit that failed is given up on at once, with the state of the unit as the reason, not after the ceiling")
+    @DisplayName("UPD-WAIT-01 a unit that failed is given up on at once, with the state of the unit as the reason, not after the ceiling")
     void aFailedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "FAILED_AT", "4"));
         assertThat(outcome.result()).isEqualTo(1);
@@ -115,7 +115,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a unit that stopped (inactive) is given up on at once")
+    @DisplayName("UPD-WAIT-01 a unit that stopped (inactive) is given up on at once")
     void aStoppedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "INACTIVE_AT", "2"));
         assertThat(outcome.result()).isEqualTo(1);
@@ -124,7 +124,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a unit that crashed and waits for its restart (auto-restart) is given up on at once")
+    @DisplayName("UPD-WAIT-01 a unit that crashed and waits for its restart (auto-restart) is given up on at once")
     void aCrashedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "AUTO_RESTART_AT", "3"));
         assertThat(outcome.result()).isEqualTo(1);
@@ -133,7 +133,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a unit that systemd restarted (NRestarts grew) is given up on at once")
+    @DisplayName("UPD-WAIT-01 a unit that systemd restarted (NRestarts grew) is given up on at once")
     void aRestartedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "RESTARTS_GREW_AT", "5"));
         assertThat(outcome.result()).isEqualTo(1);
@@ -142,7 +142,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 a service that runs but never answers is given up on at the safety ceiling, and the reason says so")
+    @DisplayName("UPD-WAIT-01 a service that runs but never answers is given up on at the safety ceiling, and the reason says so")
     void aSilentServiceIsGivenUpOnAtTheCeiling(@TempDir Path tmp) throws Exception {
         Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "CEILING", "12"));
         assertThat(outcome.result()).isEqualTo(1);
@@ -152,7 +152,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 the updater waits for MCP and then Admin, rolls back with the reason of the wait, and the ceiling is a number below the unit timeout")
+    @DisplayName("UPD-WAIT-01 the updater waits for MCP and then Admin, rolls back with the reason of the wait, and the ceiling is a number below the unit timeout")
     void theUpdaterUsesTheWaitAndKeepsTheCeilingBelowTheUnitTimeout() {
         String script = Repository.read(UPDATER);
         assertThat(script).contains("wait_for_health \"$SVC\" \"$MCP_PORT\" MCP || rollback \"$HEALTH_FAILURE\"",
@@ -170,7 +170,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("I-0127 --health-ceiling takes a number of seconds and nothing else (refused before anything is touched)")
+    @DisplayName("UPD-WAIT-01 --health-ceiling takes a number of seconds and nothing else (refused before anything is touched)")
     void theCeilingOptionIsValidated() throws Exception {
         Path script = Repository.resolve(UPDATER);
         Process process = new ProcessBuilder("sh", slash(script), "--health-ceiling=soon").redirectErrorStream(true).start();

@@ -18,9 +18,11 @@ import java.io.InputStream;
 import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -96,6 +98,7 @@ class ToolDescriptionFingerprintsTest {
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
         List<String> declared = bundle("/messages/mcp.properties").keySet().stream()
                 .filter(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
+                .filter(key -> !key.equals(DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY))
                 .map(key -> key.substring(0, key.length() - DescriptionVersions.SHA256_KEY_SUFFIX.length()))
                 .toList();
 
@@ -435,5 +438,101 @@ class ToolDescriptionFingerprintsTest {
                     .contains(JsonDeserialize.class.getName(), annotation.using().getName());
         }
         assertThat(deserialized).as("the fields of SaveFields that name a deserializer").isPositive();
+    }
+
+    // ------------------------------------------------------------------ the central processing of the served schema
+
+    @Test
+    @DisplayName("I0220-01: the central processing of the served schema matches its recorded SHA-256 in mcp.properties, which only the English bundle declares")
+    void theSchemaProcessingMatchesItsRecordedSha256() throws IOException {
+        String key = DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY;
+        ResourceBundle english = bundle("/messages/mcp.properties");
+        assertThat(english.containsKey(key)).as("%s is declared", key).isTrue();
+        assertThat(bundle("/messages/mcp_ko.properties").containsKey(key)).as("%s only in English", key).isFalse();
+        String recorded = english.getString(key);
+        assertThat(recorded).as("format of %s", key).matches(SHA256_HEX);
+
+        String actual = ToolDescriptionFingerprints.computeSchemaProcessing(ToolDescriptionFingerprints.MAIN_JAVA,
+                ToolDescriptionFingerprints.VERSION_CATALOG);
+        assertThat(Objects.equals(recorded, actual)).as("%s", ToolDescriptionFingerprints.schemaProcessingMismatchMessage(key))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("I0220-02: the fingerprint covers every class of the catalog and the reflection that shapes a served schema, and the versions of the schema libraries")
+    void theSchemaProcessingCoversTheCatalogAndTheReflection() throws IOException {
+        List<String> sources = ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)
+                .stream().map(file -> ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'))
+                .toList();
+
+        assertThat(sources).contains("org/veridger/mcp/catalog/ToolCatalog.java", "org/veridger/mcp/catalog/SchemaDocument.java",
+                "org/veridger/mcp/catalog/ResultOptions.java", "org/veridger/mcp/catalog/LiveSchema.java",
+                "org/veridger/mcp/catalog/DescriptionVersions.java", "org/veridger/mcp/reflection/ToolBindings.java",
+                "org/veridger/mcp/reflection/ChoiceSlot.java", "org/veridger/mcp/reflection/CodeSlot.java")
+                .doesNotContain("org/veridger/mcp/catalog/CodeRevisionPoller.java")
+                .isSorted();
+        for (String excluded : ToolDescriptionFingerprints.NOT_SCHEMA_PROCESSING) {
+            Path file = ToolDescriptionFingerprints.MAIN_JAVA.resolve(excluded.replace('.', '/') + ".java");
+            assertThat(file).as("an excluded class exists").isRegularFile();
+        }
+        String catalog = Files.readString(ToolDescriptionFingerprints.VERSION_CATALOG, StandardCharsets.UTF_8);
+        for (String library : ToolDescriptionFingerprints.SCHEMA_LIBRARIES) {
+            assertThat(catalog).as("version %s", library).containsPattern("(?m)^" + library + " = \"[^\"]+\"");
+        }
+    }
+
+    @Test
+    @DisplayName("I0220-03: removing the enumeration of the choices or the closing of the objects, any other edit of the processing and another schema library version change the fingerprint; line endings and the code poller do not")
+    void centralSchemaMutationsChangeTheFingerprint() throws IOException {
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (Path file : ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)) {
+            sources.put(ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'),
+                    Files.readString(file, StandardCharsets.UTF_8));
+        }
+        String catalog = Files.readString(ToolDescriptionFingerprints.VERSION_CATALOG, StandardCharsets.UTF_8);
+        String before = ToolDescriptionFingerprints.computeSchemaProcessing(sources, catalog);
+        assertThat(before).isEqualTo(ToolDescriptionFingerprints.computeSchemaProcessing(
+                ToolDescriptionFingerprints.MAIN_JAVA, ToolDescriptionFingerprints.VERSION_CATALOG));
+
+        String toolCatalog = "org/veridger/mcp/catalog/ToolCatalog.java";
+        String restrict = "        binding.choiceSlots().forEach(slot -> input.restrict(slot.path(), slot.values()));\n";
+        String close = "        input.closeObjects();\n";
+        assertThat(sources.get(toolCatalog)).contains(restrict, close);
+        for (String removed : List.of(restrict, close)) {
+            Map<String, String> mutated = new LinkedHashMap<>(sources);
+            mutated.put(toolCatalog, sources.get(toolCatalog).replace(removed, ""));
+            assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(mutated, catalog)).as("without %s", removed.strip())
+                    .isNotEqualTo(before);
+        }
+        Map<String, String> edited = new LinkedHashMap<>(sources);
+        edited.put("org/veridger/mcp/catalog/SchemaDocument.java", sources.get("org/veridger/mcp/catalog/SchemaDocument.java") + " ");
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(edited, catalog)).isNotEqualTo(before);
+        Map<String, String> added = new LinkedHashMap<>(sources);
+        added.put("org/veridger/mcp/catalog/Extra.java", "class Extra {}");
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(added, catalog)).isNotEqualTo(before);
+        for (String library : ToolDescriptionFingerprints.SCHEMA_LIBRARIES) {
+            String other = catalog.replaceFirst("(?m)^" + library + " = \"", library + " = \"9");
+            assertThat(other).isNotEqualTo(catalog);
+            assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(sources, other)).as(library).isNotEqualTo(before);
+        }
+
+        Map<String, String> crlf = new LinkedHashMap<>();
+        sources.forEach((path, text) -> crlf.put(path, text.replace("\n", "\r\n")));
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(crlf, catalog.replace("\n", "\r\n"))).isEqualTo(before);
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(sources,
+                catalog.replace("[versions]", "[versions]\nunrelated = \"1.0\"") + "\n[libraries]\nspringAi = \"0\"\n"))
+                .as("only the versions table counts").isEqualTo(before);
+        assertThatThrownBy(() -> ToolDescriptionFingerprints.computeSchemaProcessing(sources,
+                catalog.replaceFirst("(?m)^mcpSdk = .*$", "")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("mcpSdk");
+    }
+
+    @Test
+    @DisplayName("I0220-04: the diagnostic of the central processing names the packages, the libraries and the key and never prints a hash")
+    void theSchemaProcessingDiagnosticNeverPrintsAHash() {
+        String message = ToolDescriptionFingerprints.schemaProcessingMismatchMessage(DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY);
+        assertThat(message).contains("org.veridger.mcp.catalog", "org.veridger.mcp.reflection", "springAi",
+                "catalog.schemaProcessing.descriptionSha256", "inspectToolDescription", "every tool")
+                .doesNotContainPattern("[0-9a-f]{64}");
     }
 }

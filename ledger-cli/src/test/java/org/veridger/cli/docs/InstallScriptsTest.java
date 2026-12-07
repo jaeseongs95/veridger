@@ -42,6 +42,9 @@ class InstallScriptsTest {
     private static final String CMD = "deploy/install.cmd";
     private static final String HOOK_SH = "deploy/install-hook.sh";
     private static final String HOOK_CMD = "deploy/install-hook.cmd";
+    /** A program of Windows that a batch part starts from the system folder it took from cmd.exe (VI_SYS32, VH_SYS32), quoted. */
+    private static final java.util.regex.Pattern SYSTEM_PROGRAM = java.util.regex.Pattern.compile(
+            "\"%V[IH]_SYS32%\\\\(?:WindowsPowerShell\\\\v1\\.0\\\\powershell|sc|schtasks)\\.exe\"");
     private static final String UPD_SH = "deploy/veridger-updater.sh";
     private static final String UPD_CMD = "deploy/veridger-updater.cmd";
 
@@ -182,12 +185,12 @@ class InstallScriptsTest {
                 "set \"ACCOUNT=" + DeployLayout.WINDOWS_SERVICE_ACCOUNT + "\"",
                 "--platform=" + Platform.WINDOWS.name().toLowerCase(Locale.ROOT),
                 "SHA256SUMS", "Get-FileHash",
-                "prepare-host", "driver-register", "setup ", "\"%SystemRoot%\\System32\\sc.exe\" config %%S obj= \"%ACCOUNT%\"",
+                "prepare-host", "driver-register", "setup ", "\"%VI_SYS32%\\sc.exe\" config %%S obj= \"%ACCOUNT%\"",
                 "veridger-updater.cmd", "VeridgerUpdater-%NAME%",
                 "mcp-check --url=http://127.0.0.1:%MCPPORT%/mcp");
         assertThat(firstIndex(code, "render-deploy --check")).isLessThan(firstIndex(code, "stop /stopwait"));
         assertThat(firstIndex(code, "driver-register")).isLessThan(firstIndex(code, "setup "));
-        assertThat(firstIndex(code, "setup ")).isLessThan(firstIndex(code, "\"%SystemRoot%\\System32\\sc.exe\" config"));
+        assertThat(firstIndex(code, "setup ")).isLessThan(firstIndex(code, "\"%VI_SYS32%\\sc.exe\" config"));
     }
 
     @Test
@@ -205,10 +208,7 @@ class InstallScriptsTest {
                             && !"@echo off".equalsIgnoreCase(line.strip()))
                     .toList();
             for (String line : batchCode) {
-                String withoutSystem32 = line
-                        .replace("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"", "")
-                        .replace("\"%SystemRoot%\\System32\\sc.exe\"", "")
-                        .replace("\"%SystemRoot%\\System32\\schtasks.exe\"", "");
+                String withoutSystem32 = SYSTEM_PROGRAM.matcher(line).replaceAll("");
                 assertThat(withoutSystem32)
                         .as("no bare System32 binary invocation in %s: %s", entry.getKey(), line)
                         .doesNotContainPattern("(?i)(?<![A-Za-z0-9_.-])(powershell(\\.exe)?|sc\\.exe|schtasks(\\.exe)?)(?![A-Za-z0-9_.-])");
@@ -216,7 +216,7 @@ class InstallScriptsTest {
         }
         String hookPs = text(HOOK_CMD).substring(text(HOOK_CMD).indexOf("#__VERIDGER_HOOK_PS__"));
         assertThat(hookPs)
-                .contains("$schtasksExe = Join-Path $env:SystemRoot 'System32\\schtasks.exe'")
+                .contains("$schtasksExe = Join-Path ([Environment]::SystemDirectory) 'schtasks.exe'")
                 .contains("& $schtasksExe @schtasksArguments")
                 .doesNotContain("& schtasks @schtasksArguments");
     }
@@ -277,11 +277,11 @@ class InstallScriptsTest {
         assertThat(lines(HOOK_SH).getFirst()).isEqualTo("#!/bin/sh");
         assertThat(sh).contains("set -eu", "SHA256SUMS", "verify_sha256_entry", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "/hooks", "unknown host", "ala4.", "host-key-register")
+                "mcp__veridger__ledger_ledger_whoami", "/hooks", "unknown host", "ala5.", "host-key-register")
                 .doesNotContain("--ignore-missing");
         assertThat(cmd).contains("SHA256SUMS", "Get-FileHash", "UTF8Encoding", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala4.", "host-key-register")
+                "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala5.", "host-key-register")
                 .doesNotContain("-AsHashtable");
         // I-0122: the resident program is a server; the installation starts it (a failed start stops the installation) after the
         // old one is stopped and before the smoke test of the first host
@@ -307,7 +307,7 @@ class InstallScriptsTest {
         assertThat(String.join("\n", shCodeLines(UPD_SH))).doesNotContain("chown", "--ignore-missing");
         assertThat(cmd).contains("ReparsePoint", "Get-FileHash", "SHA256SUMS", "UTF8Encoding", "backup-",
                 "https://github.com/", "/healthz", "ROLLED_BACK", "SUCCEEDED",
-                "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"",
+                "\"%VU_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\"",
                 "Missing pinned Java configuration (.updater-java)", "IsPathRooted($java)")
                 .doesNotContain("'java.exe'");
     }
@@ -345,13 +345,14 @@ class InstallScriptsTest {
         java.nio.file.Files.writeString(fakeJava,
                 "@echo off\r\nset \"client=\"\r\nfor %%A in (%*) do set \"client=%%~A\"\r\n"
                 + "if /I \"%client%\"==\"antigravity\" set \"client=gemini\"\r\n"
-                // the hook signs: the token is ala4.<author as unpadded base64url>.<tool>...; the author of the smoke test is
-                // <vendor>:install-smoke, and the three vendors give three second parts
+                // the hook signs: the token is ala5.<version>.<author as unpadded base64url>.<tool>...; the author of the smoke test is
+                // <vendor>:install-smoke, and the three vendors give three third parts
                 + "if /I \"%client%\"==\"gemini\" (set \"part=Z2VtaW5pOmluc3RhbGwtc21va2U\") else if /I \"%client%\"==\"codex\" (set \"part=Y29kZXg6aW5zdGFsbC1zbW9rZQ\") else set \"part=Y2xhdWRlOmluc3RhbGwtc21va2U\"\r\n"
-                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala4.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
+                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala5.MTUuMC4w.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
                 StandardCharsets.US_ASCII);
 
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        script = sandbox.hookInstaller(script);
 
         // Case 1: unquoted --flag=value and comma-separated --hosts=codex,claude,antigravity with spaces/&/() in --jars
         java.nio.file.Path runner1 = tmp.resolve("run1.cmd");
@@ -392,7 +393,7 @@ class InstallScriptsTest {
         assertThat(installedHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String hookResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(installedHook.exitValue()).as(hookResult).isZero();
-        assertThat(hookResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+        assertThat(hookResult).contains("\"_hostAttestation\":\"ala5.MTUuMC4w.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         Process powershellHook = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
                 "-EncodedCommand", java.util.Base64.getEncoder().encodeToString(
                         installedCommand.getBytes(StandardCharsets.UTF_16LE)))
@@ -401,7 +402,7 @@ class InstallScriptsTest {
         assertThat(powershellHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String powershellResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(powershellHook.exitValue()).as(powershellResult).isZero();
-        assertThat(powershellResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+        assertThat(powershellResult).contains("\"_hostAttestation\":\"ala5.MTUuMC4w.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         String systemPowerShellPrefix = java.nio.file.Path.of(System.getenv("SystemRoot"),
                 "System32", "WindowsPowerShell", "v1.0", "powershell.exe") + " -NoProfile -NonInteractive -EncodedCommand ";
         String claude = java.nio.file.Files.readString(homeDir.resolve(".claude/settings.json"), StandardCharsets.UTF_8);
@@ -466,7 +467,7 @@ class InstallScriptsTest {
             assertThat(odd.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             String oddResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
             assertThat(odd.exitValue()).as(shell.getFirst() + ": " + oddResult).isZero();
-            assertThat(oddResult).as(shell.getFirst()).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+            assertThat(oddResult).as(shell.getFirst()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         }
 
         // Case 4: a host that is no client of the product is refused before anything is installed

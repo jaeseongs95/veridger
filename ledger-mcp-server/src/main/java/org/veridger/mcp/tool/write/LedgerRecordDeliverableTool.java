@@ -47,10 +47,13 @@ public class LedgerRecordDeliverableTool implements ToolAdapter {
             @McpToolParam(description = "param.checked_at", required = false) String checked_at,
             @McpToolParam(description = "param.mark_done", required = false) Boolean mark_done,
             @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
+            @McpToolParam(description = "param.verification_waived_reason", required = false)
+            String verification_waived_reason,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.deliverableRecorded(recordDeliverable.recordDeliverable(_hostAttestation,
                 new RecordDeliverableCommand(operationKey, target_entity, target_id, kind, deliverable_ref, reason,
-                        location, summary, check_ref, check_result, checked_at, mark_done, attachment_id)));
+                        location, summary, check_ref, check_result, checked_at, mark_done, attachment_id,
+                        verification_waived_reason)));
     }
 }

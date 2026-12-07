@@ -77,6 +77,18 @@
                       th:text="${p.active()} ? #{projects.active} : #{projects.inactive}">Active</span>
               </button>
             </form>
+            <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
+                  th:with="required=${!verificationOff.contains(p.id())}">
+              <input type="hidden" name="id" th:value="${p.id()}">
+              <input type="hidden" name="required" th:value="${!required}">
+              <button type="submit" class="ghost btn-sm project-toggle-btn"
+                      th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint},aria-label=${p.displayName()} + ' ' + #{projects.verifyRequired}">
+                <span th:class="'toggle-track toggle-track-sm' + (${required} ? ' is-on' : '')" aria-hidden="true">
+                  <span class="toggle-thumb"></span>
+                </span>
+                <span class="hint" th:text="#{projects.verifyRequired}">Require a verification record</span>
+              </button>
+            </form>
           </td>
           <td class="project-description" th:text="${p.title()}">Title</td>
           <td class="cell-actions">

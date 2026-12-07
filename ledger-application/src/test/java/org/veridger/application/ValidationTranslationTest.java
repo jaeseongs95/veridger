@@ -77,7 +77,9 @@ class ValidationTranslationTest {
             case RECORD_CASE -> new BatchOpInput.RecordCase(null, null, null, null, null, null, null);
             case LINK -> new BatchOpInput.Link(null, null, null, null, null);
             case CORRECT -> new BatchOpInput.Correct(null, null, null);
-            case MILESTONE -> new BatchOpInput.Milestone(null, null, null, null, null, null, null, null);
+            case MILESTONE -> new BatchOpInput.Milestone(null, null, null, null, null, null, null);
+            case RECORD_VERIFICATION -> new BatchOpInput.RecordVerification(null, null, null, null, null, null, null, null,
+                    null);
         };
 
         ValidationException failure = new ViolationTranslator("ops[0]").translate(VALIDATOR.validate(empty));

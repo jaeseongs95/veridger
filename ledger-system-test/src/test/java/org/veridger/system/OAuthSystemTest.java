@@ -236,7 +236,7 @@ class OAuthSystemTest {
         String code1 = authorizeInOwnerBrowser(ownerBrowser, asm.path("authorization_endpoint").asString(),
                 client1Id, callbackUri, "state-dev", pkceS256(verifier1), mcpResource,
                 "oauth:sys-dev", List.of("oauthproj:issue_create", "oauthproj:issue_update",
-                        "oauthproj:deliverable_create"), true);
+                        "oauthproj:deliverable_create", "oauthproj:verification_record"), true);
 
         String verifier2 = "verifier-two-" + UUID.randomUUID() + "-0123456789abcdef";
         String code2 = authorizeInOwnerBrowser(ownerBrowser, asm.path("authorization_endpoint").asString(),
@@ -303,6 +303,16 @@ class OAuthSystemTest {
                     "data", Base64.getEncoder().encodeToString(payload),
                     "chunkSha256", sha));
             callOk(agent1, "artifact_finish", Map.of("attachmentId", attachmentId));
+
+            // the project requires a passing verification record before the deliverable resolves the issue
+            callOk(agent1, "ledger_record_verification", Map.of(
+                    "operationKey", UUID.randomUUID().toString(),
+                    "project_id", "oauthproj",
+                    "targets", List.of(Map.of("entity", "issue", "id", issueId)),
+                    "method_summary", "Opened the archived evidence and compared it with the report.",
+                    "items", List.of(Map.of("what", "evidence archived", "outcome", "PASS")),
+                    "result", "PASS",
+                    "reason", "Checked the remote evidence before resolving"));
 
             callOk(agent1, "ledger_record_deliverable", Map.of(
                     "operationKey", UUID.randomUUID().toString(),

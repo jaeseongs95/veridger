@@ -35,8 +35,16 @@ public class Ui {
         return mode == AdminMode.SETUP;
     }
 
-    /** Whether the OAuth screens exist ({@code ledger.admin.oauth.enabled}, console mode only): the menu shows them only then. */
+    /**
+     * Whether the menu has the OAuth console: in every console, whether the OAuth surface is on or not, so the owner can find
+     * it and read how to switch it on (setup mode has no console at all).
+     */
     public boolean oauth() {
+        return console();
+    }
+
+    /** Whether the OAuth surface of the admin web is on ({@code ledger.admin.oauth.enabled}, console mode only). */
+    public boolean oauthEnabled() {
         return console() && oauth.enabled();
     }
 

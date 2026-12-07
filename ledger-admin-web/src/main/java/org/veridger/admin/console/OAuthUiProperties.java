@@ -11,10 +11,10 @@ import org.veridger.application.oauth.OAuthUriPolicy;
 /**
  * Settings for the Admin Web OAuth 2.1 consent and management screens ({@code ledger.admin.oauth.*}).
  *
- * @param enabled        whether the admin web serves the OAuth surface at all: the public authorization entry
- *                       ({@code /oauth/authorize}), the consent and completion flow, the {@code /oauth} console and its menu
- *                       entry. Off by default: an installation that does not use OAuth has none of these routes (they answer
- *                       {@code 404} to the owner, and nothing about them is open to an anonymous browser).
+ * @param enabled        whether the admin web serves the OAuth authorization surface: the public authorization entry
+ *                       ({@code /oauth/authorize}) and the consent and completion flow. Off by default: those routes answer
+ *                       {@code 404} and nothing about them is open to an anonymous browser. The {@code /oauth} console of the
+ *                       owner exists either way; it says whether this switch is on and registers clients beforehand.
  * @param mcpResourceUrl canonical public URL of the MCP resource endpoint (RFC 8707 {@code resource} target, e.g.
  *                       {@code http://127.0.0.1:8765/mcp} or {@code https://mcp.example.com/mcp})
  */

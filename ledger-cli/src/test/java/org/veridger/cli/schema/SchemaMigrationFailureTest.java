@@ -21,14 +21,13 @@ import org.veridger.cli.database.CliActor;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.cli.driver.PendingDriverAudit;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 
 /**
- * The paths of {@link SchemaMigration#migrate(Decision)} around the schema files that a real database does not reach on demand: a
- * database failure of the migrator, a pending driver audit that fails, and a context without the name repair. Each ends as a named
- * failure of the CLI or goes on; the decision reaches the migrator as it was given.
+ * The paths of {@link SchemaMigration#migrate()} around the schema files that a real database does not reach on demand: a
+ * database failure of the migrator, a pending driver audit that fails, and a context without the name repair and the milestone
+ * order. Each ends as a named failure of the CLI or goes on.
  */
 class SchemaMigrationFailureTest {
 
@@ -59,19 +58,19 @@ class SchemaMigrationFailureTest {
     private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
             MilestoneNameRepairService repair, RecordingOutput output) {
         return new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)), provider(pending), provider(repair),
-                mock(CliActor.class), new LedgerRefusals(), output, mock(CliMessages.class));
+                provider(null), mock(CliActor.class), new LedgerRefusals(), output, mock(CliMessages.class));
     }
 
     @Test
-    @DisplayName("I0221-10: a database failure of the migrator ends migrate as DATABASE_FAILED with that failure as its cause and no hint")
+    @DisplayName("I0221-10: a database failure of the migrator ends migrate as DATABASE_FAILED with that failure as its cause and no warning")
     void aDatabaseFailureOfTheMigratorIsDatabaseFailed() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("connection lost");
-        when(migrator.migrate(Decision.DISCARD)).thenThrow(failure);
+        when(migrator.migrate()).thenThrow(failure);
         RecordingOutput output = new RecordingOutput();
 
         FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> migration(migrator, null, null, output).migrate(Decision.DISCARD));
+                () -> migration(migrator, null, null, output).migrate());
 
         assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
         assertThat(failed.getCause()).isSameAs(failure);
@@ -82,28 +81,28 @@ class SchemaMigrationFailureTest {
     @DisplayName("I0221-10: a pending driver audit that fails with a database error ends migrate as DATABASE_FAILED after the schema files")
     void aFailingDriverAuditIsDatabaseFailed() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
-        when(migrator.migrate(Decision.KEEP)).thenReturn(List.of(32, 33));
+        when(migrator.migrate()).thenReturn(List.of(32, 33));
         PendingDriverAudit pending = mock(PendingDriverAudit.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("audit lost");
         when(pending.recordIfMissing()).thenThrow(failure);
 
         FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> migration(migrator, pending, null, new RecordingOutput()).migrate(Decision.KEEP));
+                () -> migration(migrator, pending, null, new RecordingOutput()).migrate());
 
         assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
         assertThat(failed.getCause()).isSameAs(failure);
     }
 
     @Test
-    @DisplayName("I0221-10: without a driver audit and without the name repair in the context, migrate hands the decision to the migrator and prints what it applied")
+    @DisplayName("I0221-10: without a driver audit, the name repair and the milestone order in the context, migrate runs the migrator and prints what it applied")
     void withoutTheOptionalStepsMigrateGoesOn() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
-        when(migrator.migrate(Decision.KEEP)).thenReturn(List.of(32));
+        when(migrator.migrate()).thenReturn(List.of(32));
         RecordingOutput output = new RecordingOutput();
 
-        migration(migrator, null, null, output).migrate(Decision.KEEP);
+        migration(migrator, null, null, output).migrate();
 
-        verify(migrator).migrate(Decision.KEEP);
+        verify(migrator).migrate();
         assertThat(output.info()).isNotBlank();
         assertThat(output.warnings()).isEmpty();
     }

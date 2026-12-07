@@ -175,7 +175,8 @@ class AttachmentsUploadCommandsTest {
             assertThat(posts).hasSize(2);
             assertThat(posts.get(0).field("sequence")).isEqualTo("1");
             assertThat(posts.get(0).file()).isEqualTo(Arrays.copyOfRange(first, 4, first.length));
-            assertThat(posts.get(0).headers()).containsEntry("x-veridger-upload", TICKET_A);
+            assertThat(posts.get(0).headers()).containsEntry("x-veridger-upload", TICKET_A)
+                    .containsEntry("x-veridger-client-version", org.veridger.attestation.ProductVersion.current().text());
             assertThat(posts.get(1).headers()).containsEntry("x-veridger-upload", TICKET_B);
             assertThat(server.requests()).allSatisfy(request -> assertThat(request.headers())
                     .doesNotContainKey("authorization").doesNotContainKey("cookie"));

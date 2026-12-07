@@ -261,8 +261,7 @@ class PackagedProductSystemTest {
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         schemaHistoryAfterMigrate = schemaHistory(schema);
-        assertThat(schemaHistoryAfterMigrate).as("one attempt per file and the mark of the release line")
-                .hasSize(ShippedMigrations.count() + 1).allSatisfy(row -> assertThat(row.get("outcome"))
+        assertThat(schemaHistoryAfterMigrate).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
                 .isEqualTo("SUCCEEDED"));
         assertThat(privileges("history")).containsExactlyInAnyOrder("SELECT", "INSERT");
         assertThat(privileges("issue")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
@@ -534,8 +533,12 @@ class PackagedProductSystemTest {
             HttpResponse<String> bearerOnly = http.send(request.header("Authorization", "Bearer " + token).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(bearerOnly.statusCode()).isEqualTo(403);
-            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
+            HttpResponse<String> unversioned = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
                     HttpResponse.BodyHandlers.ofString());
+            assertThat(unversioned.statusCode()).isEqualTo(400);
+            assertThat(mapper.readTree(unversioned.body()).path("code").asString()).isEqualTo("CLIENT_VERSION_UNSUPPORTED");
+            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Client-Version",
+                    System.getProperty("ledger.test.project-version")).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(wrongHash.statusCode()).isEqualTo(409);
             assertThat(mapper.readTree(wrongHash.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
         }
@@ -1307,13 +1310,16 @@ class PackagedProductSystemTest {
         assertThat(updated.isObject()).as("the hook answered %s", run.out()).isTrue();
         Map<String, Object> sent = new LinkedHashMap<>();
         updated.properties().forEach(entry -> sent.put(entry.getKey(), mapper.convertValue(entry.getValue(), Object.class)));
-        // the hook signs: the token is ala4.<author>.<tool>... with the author as unpadded base64url in its second part
+        // the hook signs: the token is ala5.<version>.<author>.<tool>... with the version of the hook build and the author as
+        // unpadded base64url in its second and third parts
         String token = String.valueOf(sent.get("_hostAttestation"));
         String[] parts = token.split("[.]", -1);
-        assertThat(parts).hasSize(8);
-        assertThat(parts[0]).isEqualTo("ala4");
-        assertThat(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)).isEqualTo(expectedAuthor);
-        assertThat(new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8)).isEqualTo(tool);
+        assertThat(parts).hasSize(9);
+        assertThat(parts[0]).isEqualTo("ala5");
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8))
+                .isEqualTo(System.getProperty("ledger.test.project-version"));
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8)).isEqualTo(expectedAuthor);
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[3]), StandardCharsets.UTF_8)).isEqualTo(tool);
         return sent;
     }
 

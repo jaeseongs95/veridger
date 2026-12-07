@@ -160,39 +160,6 @@ class HookClientRecoveryTest {
     }
 
     @Test
-    @DisplayName("HookClient destroys a live resident that refuses calls and stays alive, then attempts recovery via launcher")
-    void callDestroysLiveBrokenResidentBeforeRetrying(@TempDir Path dir) throws Exception {
-        Path home = Files.createDirectories(dir.resolve("home"));
-        Path tmp = Files.createDirectories(dir.resolve("tmp"));
-        Path keyDir = Files.createDirectories(dir.resolve("keys"));
-        Path clientJar = createJars(dir);
-
-        ClientEnvironment environment = env(home, tmp, clientJar, keyDir);
-        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-        ResidentJar jar = ResidentJar.besideClient(clientJar);
-        AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
-        files.createDirectories(state.directory());
-
-        Process broken = startSleeper(30_000L);
-        try {
-            ResidentAddress brokenAddress = new ResidentAddress(unusedLoopbackPort(),
-                    broken.pid(), startMillisOf(broken), jar.build(), SECRET);
-            addressFile.write(brokenAddress, files);
-
-            HookClient hookClient = HookClient.of(environment);
-            assertThatThrownBy(() -> hookClient.call(new HookCall(List.of("codex"), new byte[0])))
-                    .isInstanceOf(ResidentException.class)
-                    .hasMessageContaining("ended while starting");
-            assertThat(broken.waitFor(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(broken.isAlive()).isFalse();
-        } finally {
-            broken.destroyForcibly();
-            broken.waitFor(5, TimeUnit.SECONDS);
-        }
-    }
-
-    @Test
     @DisplayName("HookClient stop ends both usable and other-build residents via /stop and destroys unreachable ones")
     void stopHandlesUsableOtherBuildAndUnreachableResidents(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));

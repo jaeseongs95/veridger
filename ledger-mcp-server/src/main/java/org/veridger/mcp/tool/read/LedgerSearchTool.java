@@ -32,7 +32,7 @@ public class LedgerSearchTool implements ToolAdapter {
     public ReadOutputs.Items<ReadOutputs.Hit> search(
             @McpToolParam(description = "param.project", required = false) String project,
             @McpToolParam(description = "param.search_kinds", required = false)
-            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) List<String> kinds,
+            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION", "ADR"}) List<String> kinds,
             @McpToolParam(description = "param.keywords", required = false) List<String> keywords,
             @McpToolParam(description = "param.match", required = false)
             @Choice(from = SearchMatch.class) String match,
@@ -40,9 +40,11 @@ public class LedgerSearchTool implements ToolAdapter {
             @McpToolParam(description = "param.created_from", required = false) String created_from,
             @McpToolParam(description = "param.created_to", required = false) String created_to,
             @McpToolParam(description = "param.milestone", required = false) String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
         return ReadOutputs.page(search.search(new SearchService.SearchQuery(project, kinds, keywords, match,
-                exclude_status, created_from, created_to, max_rows, cursor, milestone)), ReadOutputs::hit);
+                exclude_status, created_from, created_to, max_rows, cursor, milestone, milestone_id)),
+                ReadOutputs::hit);
     }
 }

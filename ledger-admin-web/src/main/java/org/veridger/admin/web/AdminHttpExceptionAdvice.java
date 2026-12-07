@@ -45,13 +45,15 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * status — or, when a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is
  * a 4xx client error, re-renders that form page with the inline error banner and preserved user input. Everything else
  * gets the problem detail. The page can only be rendered inside the dispatcher: a failure that a filter hands over
- * before the dispatcher runs is always a problem detail.
+ * before the dispatcher runs is always a problem detail. A standard exception of Spring that a navigation meets gets the
+ * page before it reaches this class ({@link NavigationErrorPages}).
  */
 @RestControllerAdvice
 public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(AdminHttpExceptionAdvice.class);
     private static final String RECOVERY_ATTRIBUTE = AdminHttpExceptionAdvice.class.getName() + ".htmlFormRecovery";
+    static final String ERROR_VIEW = "error";
 
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
     private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, Map<String, String> inputs) {
@@ -139,11 +141,12 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     private Object render(ProblemDetail problem, HttpServletRequest request, LedgerException failure) {
-        if (request.getAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null && navigates(request)) {
+        if (inDispatcher(request) && navigates(request)) {
             int status = problem.getStatus();
-            Object code = problem.getProperties() == null ? "" : problem.getProperties().get("code");
-            if (status >= 400 && status < 500
-                    && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery recovery) {
+            // the problem of a ledger failure always has its code, and its status is a client or a server error
+            // (AdminProblems.problem)
+            Object code = problem.getProperties().get("code");
+            if (status < 500 && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery recovery) {
                 Map<String, Object> model = new LinkedHashMap<>(recovery.model().get());
                 model.put("formErrorDetail", problem.getDetail());
                 model.put("formErrorCode", code);
@@ -152,12 +155,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 }
                 return new ModelAndView(recovery.view(), model, HttpStatus.valueOf(status));
             }
-            Map<String, Object> model = new LinkedHashMap<>();
-            model.put("status", status);
-            model.put("code", code);
-            model.put("detail", problem.getDetail());
-            model.put("traceId", problem.getProperties() == null ? null : problem.getProperties().get("traceId"));
-            return new ModelAndView("error", model, HttpStatus.valueOf(status));
+            return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(),
+                    problem.getProperties().get("traceId")), HttpStatus.valueOf(status));
         }
         return ResponseEntity.status(problem.getStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
@@ -177,8 +176,23 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         model.put("formErrorDetail", problems.formSummary(locale));
     }
 
+    /** The model of the {@code error} page. */
+    static Map<String, Object> errorModel(int status, Object code, String detail, Object traceId) {
+        Map<String, Object> model = new LinkedHashMap<>();
+        model.put("status", status);
+        model.put("code", code);
+        model.put("detail", detail);
+        model.put("traceId", traceId);
+        return model;
+    }
+
+    /** A page can be rendered only inside the dispatcher, not for a failure that a filter hands over before it runs. */
+    static boolean inDispatcher(HttpServletRequest request) {
+        return request.getAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null;
+    }
+
     /** A browser navigation names {@code text/html} in its Accept header; an API client does not. */
-    private static boolean navigates(HttpServletRequest request) {
+    static boolean navigates(HttpServletRequest request) {
         try {
             return new ServletServerHttpRequest(request).getHeaders().getAccept().stream()
                     .anyMatch(MediaType.TEXT_HTML::equalsTypeAndSubtype);

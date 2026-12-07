@@ -41,7 +41,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 
 /**
- * VRF-002 .. VRF-050, F6, D-0023, D-0029: verified items (issue, spec, task, criterion) refuse edits, deliverables,
+ * VRF-002 .. VRF-050, VRF-052, F6, D-0023: verified items (issue, spec, task, criterion) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
 @LedgerServiceTest
@@ -231,7 +231,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("VRF-012 / D-0029: an issue registrant can verify work done by others, while contributors cannot")
+    @DisplayName("VRF-012: an issue registrant can verify work done by others, while contributors cannot")
     void vrf012_issueRegistrantCanVerifyOthersWork(Scenario s) {
         String owner = s.actorWith("issue", "verify");
         String recorder = s.actorWith("deliverable", "verify");
@@ -259,7 +259,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("D-0029: spec and task deliverable amenders and owners cannot self-verify")
+    @DisplayName("VRF-052: spec and task deliverable amenders and owners cannot self-verify")
     void d0029_specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
         String owner = s.actorWith("spec", "task", "verify");
         String recorder = s.actorWith("deliverable", "verify");

@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import org.veridger.database.repository.VerificationRepository;
 import java.util.List;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -34,9 +35,16 @@ public final class Scenario {
         this.code = "E2E" + number;
         context.getBean(ProjectService.class).add(new ProjectCommand(projectId, code, "Project " + number),
                 TestOwners.OWNER);
+        // the tests of other features complete items without verification records; the ones of the rule turn it on again
+        context.getBean(VerificationRepository.class).setVerifyRequired(projectId, false);
         grant(AUTHOR, "issue", "spec", "task", "deliverable", "verify");
         grant(REVIEWER, "deliverable", "verify");
         grant(ISSUE_ONLY, "issue");
+    }
+
+    /** Turns on the rule that completions need a passing verification record (the default of a new project). */
+    public void requireVerification() {
+        context.getBean(VerificationRepository.class).setVerifyRequired(projectId, true);
     }
 
     public void grant(String author, String... scopes) {

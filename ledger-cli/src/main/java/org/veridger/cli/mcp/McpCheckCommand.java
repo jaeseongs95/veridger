@@ -7,6 +7,7 @@ import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizationException;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import io.modelcontextprotocol.spec.McpSchema.ListToolsResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.io.IOException;
@@ -15,9 +16,11 @@ import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -111,10 +114,34 @@ public class McpCheckCommand implements Command {
         String shown = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri);
         McpToolNamespace namespace;
         try (McpSyncClient client = openClient(uri, token, TIMEOUT)) {
+            requireSameMajor(versionOf(client.getServerInfo()), shown);
             namespace = requireTools(client, shown, ToolContract.all());
         }
         output.info(messages.get("mcp-check.ok", shown, String.valueOf(namespace.listed().size()),
                 String.valueOf(ToolContract.all().size())));
+    }
+
+    /** The version that the server named when the connection started, or {@code null} when it named none. */
+    static String versionOf(Implementation serverInfo) {
+        return serverInfo == null ? null : serverInfo.version();
+    }
+
+    /**
+     * This program works with a server of its own major version only, whatever the minor and patch versions
+     * (docs/compatibility.md): the version the server names when the connection starts ({@code serverInfo}) is compared before
+     * anything else is checked, so a server of another major version is told as such instead of as missing tools.
+     *
+     * @param serverVersion the version in the {@code serverInfo} of the server, or {@code null} when it named none
+     * @throws FailureException {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED} with the major version of the server, or a dash
+     *         when it named no version
+     */
+    static void requireSameMajor(String serverVersion, String shown) {
+        ProductVersion cli = ProductVersion.current();
+        Optional<ProductVersion> server = ProductVersion.parse(serverVersion);
+        if (!server.map(version -> version.compatibleWith(cli)).orElse(false)) {
+            throw new FailureException(ErrorCode.CLIENT_VERSION_UNSUPPORTED, shown, cli.text(),
+                    server.map(version -> Integer.toString(version.major())).orElse("-"));
+        }
     }
 
     /**

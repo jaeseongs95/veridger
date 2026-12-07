@@ -71,20 +71,20 @@ class McpCheckTest {
 
             assertThat(result.exitCode()).isZero();
             assertThat(result.failure()).isNull();
-            assertThat(output.info()).contains("34 tools listed").contains("all 34 expected tools").contains(server.url());
+            assertThat(output.info()).contains("40 tools listed").contains("all 40 expected tools").contains(server.url());
         }
         assertNoSecret(captured, output);
     }
 
     @Test
-    @DisplayName("CLI-010 the list the command expects is the 34 names of the contract")
+    @DisplayName("CLI-010 the list the command expects is the 40 names of the contract")
     void theExpectedListIsTheContract() {
-        assertThat(ToolContract.all()).hasSize(34).doesNotHaveDuplicates();
-        assertThat(ToolContract.WRITE).hasSize(13);
+        assertThat(ToolContract.all()).hasSize(40).doesNotHaveDuplicates();
+        assertThat(ToolContract.WRITE).hasSize(15);
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read");
         assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
-        assertThat(ToolContract.READ).hasSize(15);
+        assertThat(ToolContract.READ).hasSize(19);
     }
 
     @Test
@@ -97,7 +97,7 @@ class McpCheckTest {
             Outcome result = run(withToken(cli, TOKEN), output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("35 tools listed").contains("all 34 expected tools");
+            assertThat(output.info()).contains("41 tools listed").contains("all 40 expected tools");
         }
     }
 
@@ -111,7 +111,7 @@ class McpCheckTest {
                     "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("34 tools listed").contains("all 34 expected tools");
+            assertThat(output.info()).contains("40 tools listed").contains("all 40 expected tools");
         }
     }
 
@@ -140,7 +140,7 @@ class McpCheckTest {
             Outcome result = run(cli, output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("34 tools listed");
+            assertThat(output.info()).contains("40 tools listed");
         }
         assertNoSecret(captured, output);
     }

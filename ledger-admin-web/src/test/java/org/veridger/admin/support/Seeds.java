@@ -23,6 +23,7 @@ import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.AttachmentRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
@@ -66,10 +67,12 @@ public class Seeds {
     private final MutableClock clock;
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
+    private final VerificationRepository verifications;
 
     public Seeds(ProjectService projects, GrantService grants, MilestoneService milestones, SaveService saves,
             TransitionService transitions, RecordCaseService cases, MutableClock clock,
-            ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived) {
+            ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived, VerificationRepository verifications) {
+        this.verifications = verifications;
         this.uploads = uploads;
         this.projects = projects;
         this.grants = grants;
@@ -86,14 +89,26 @@ public class Seeds {
         clock.advance(java.time.Duration.ofSeconds(1));
     }
 
+    /** Moves the clock of the application forward by the given time. */
+    public void advance(java.time.Duration time) {
+        clock.advance(time);
+    }
+
     /** A new project of its own where the author may write issues, specifications, tasks, and deliverables. */
     public Seeded project() {
         int number = numbers.incrementAndGet();
         Seeded seeded = new Seeded("adm" + number, "ADM" + number);
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
+        // the tests of other features complete items without verification records; the ones of the rule turn it on again
+        verifications.setVerifyRequired(seeded.project(), false);
         grants.grant(new GrantCommand(AUTHOR, seeded.project(), List.of("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
+    }
+
+    /** Turns on the rule that completions of the project need a passing verification record (the default of a new project). */
+    public void requireVerification(Seeded seeded) {
+        verifications.setVerifyRequired(seeded.project(), true);
     }
 
     public String issue(Seeded seeded, String title) {
@@ -152,6 +167,12 @@ public class Seeds {
         fields.put("success_condition", "success of " + title);
         return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L,
                 fieldsOf(fields), REASON)).id();
+    }
+
+    /** The id of the milestone of {@code name} in the project. */
+    public String milestoneId(Seeded seeded, String name) {
+        return milestones.list(seeded.project(), true).stream().filter(m -> java.util.Objects.equals(name, m.name()))
+                .findFirst().orElseThrow().id();
     }
 
     public void milestone(Seeded seeded, String name) {

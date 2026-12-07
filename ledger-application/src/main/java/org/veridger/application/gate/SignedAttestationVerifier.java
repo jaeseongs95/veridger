@@ -13,6 +13,7 @@ import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.AttestationToken;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.database.repository.HostKeyStateRepository;
 import org.veridger.domain.error.TrustCode;
@@ -21,12 +22,16 @@ import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.AuthorId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * The Ed25519 check of the host attestation. The checks run in a fixed order and the first one that fails is the
- * answer, so a caller that cannot prove who it is learns nothing about the later checks: the form of the text, the parse and
- * the author format, the signature under the live registered host key that the token names (a missing key, a revoked key and a
+ * answer, so a caller that cannot prove who it is learns nothing about the later checks: the form of the text, the major
+ * version of the hook that made it (a token of another format generation, or of a hook of another major version than this
+ * server, is {@link TrustCode#CLIENT_VERSION_UNSUPPORTED} with the version of the hook and the major version of the server,
+ * so the hook is updated instead of looking malformed; nothing else of the token is read for it), the parse and the author
+ * format, the signature under the live registered host key that the token names (a missing key, a revoked key and a
  * wrong signature are one and the same answer, {@link TrustCode#ATTESTATION_SIGNATURE_INVALID} without any argument, so a
  * caller that cannot sign cannot find out which host keys are registered; the precise reason is logged here and nowhere
  * else), the binding to the tool, the operation key and the arguments of the call, the time window. The time is the injected
@@ -51,13 +56,24 @@ public class SignedAttestationVerifier implements AttestationVerifier {
     private final AttestationProperties properties;
     private final Clock clock;
 
+    @Autowired
     public SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock) {
+        this(keys, properties, clock, newDummyKey());
+    }
+
+    /** @param dummyPublicKey the key that a token naming no live key is checked against ({@link #dummyPublicKey}) */
+    SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock,
+            String dummyPublicKey) {
         this.keys = keys;
         this.properties = properties;
         this.clock = clock;
+        this.dummyPublicKey = dummyPublicKey;
+    }
+
+    private static String newDummyKey() {
         try {
             // the private key of the pair is not kept: only its public half is needed, and nobody can sign for it
-            this.dummyPublicKey = PublicKeys.encode(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic());
+            return PublicKeys.encode(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic());
         } catch (NoSuchAlgorithmException failure) {
             throw new IllegalStateException("This JDK has no Ed25519 key pair generator", failure);
         }
@@ -87,8 +103,12 @@ public class SignedAttestationVerifier implements AttestationVerifier {
             // not a token and not a bare author (requireTokenForm refused that): a malformed author
             return new Proof.MalformedAuthor(presented);
         }
+        AttestationToken.otherGenerationClient(presented).ifPresent(client -> {
+            throw clientVersionUnsupported(client);
+        });
         AttestationToken token = parse(presented);
         AttestationClaims claims = token.claims();
+        requireSameMajor(claims.clientVersion());
         // the client oauth is reserved for the authors of OAuth connections, which only a verified access token acts as
         if (!AuthorId.isSessionId(claims.author()) || AuthorId.isOAuthSessionId(claims.author())) {
             return new Proof.MalformedAuthor(claims.author());
@@ -116,13 +136,32 @@ public class SignedAttestationVerifier implements AttestationVerifier {
 
     /**
      * Whether the text is meant as a token: its first part, up to the first dot, is a version prefix, and no colon comes
-     * before that dot (an author holds dots in its session id, after its colon). The older {@code ala3} form and any other
-     * prefix are meant as tokens too, and refused as {@link TrustCode#ATTESTATION_MALFORMED} by the parse.
+     * before that dot (an author holds dots in its session id, after its colon). A token of another format generation
+     * ({@code ala4} and older) is refused as {@link TrustCode#CLIENT_VERSION_UNSUPPORTED}; any other prefix is meant as a
+     * token too, and refused as {@link TrustCode#ATTESTATION_MALFORMED} by the parse.
      */
     private static boolean looksLikeToken(String presented) {
         int dot = presented.indexOf('.');
         int colon = presented.indexOf(':');
         return dot > 0 && (colon < 0 || dot < colon);
+    }
+
+    /**
+     * The hook works with this server only when the two are of the same major version; the minor and patch versions do not
+     * matter (docs/compatibility.md). The version is a canonical one: the parse refused every other text.
+     */
+    private static void requireSameMajor(String clientVersion) {
+        ProductVersion client = ProductVersion.parse(clientVersion).orElseThrow();
+        if (!client.compatibleWith(ProductVersion.current())) {
+            throw clientVersionUnsupported(clientVersion);
+        }
+    }
+
+    /** The refusal names the version of the client and the major version of this server: the hook is to be updated to it. */
+    static TrustException clientVersionUnsupported(String clientVersion) {
+        String serverMajor = Integer.toString(ProductVersion.current().major());
+        return new TrustException(TrustCode.CLIENT_VERSION_UNSUPPORTED, List.of(clientVersion, serverMajor),
+                Map.of("client_version", List.of(clientVersion), "server_major", List.of(serverMajor)));
     }
 
     private static AttestationToken parse(String presented) {

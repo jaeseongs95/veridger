@@ -13,16 +13,16 @@ import org.veridger.domain.value.TextRule;
 import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Version;
-import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
 
 /**
- * A milestone criterion (goal/gate verified as MET or NOT_MET). Table {@code milestone_criterion}.
+ * A milestone criterion (goal/gate verified as MET or NOT_MET). Table {@code milestone_criterion}. The criterion refers to its
+ * milestone by the milestone id only; the name is read from the milestone, so a rename changes one milestone row.
  */
 @Table("milestone_criterion")
-public record Criterion(@Id CriterionId id, ProjectId projectId, String milestoneId,
-        @Column("milestone_name") String milestone, String goalLabel, String code, String criterionText,
+public record Criterion(@Id CriterionId id, ProjectId projectId, String milestoneId, String goalLabel, String code,
+        String criterionText,
         CriterionState state, @Version long version, @CreatedBy @InsertOnlyProperty ActorId createdBy,
         @InsertOnlyProperty String idKey) {
 
@@ -39,31 +39,25 @@ public record Criterion(@Id CriterionId id, ProjectId projectId, String mileston
         }
     }
 
-    /** A new UNKNOWN criterion from complete fields without resolved milestone ID (for pure domain checks). */
-    public static Criterion open(CriterionId id, CriterionFields fields) {
-        return open(id, fields, null);
-    }
-
     /** A new UNKNOWN criterion from complete fields linked to {@code milestoneId}. */
     public static Criterion open(CriterionId id, CriterionFields fields, String milestoneId) {
         CriterionFields f = fields.requireCreatable();
-        return new Criterion(id, f.projectId().orNull(), milestoneId, f.milestone().orNull(), f.goalLabel().orNull(),
-                f.code().orNull(), f.criterionText().orNull(), CriterionState.UNKNOWN, 0, null, null);
+        return new Criterion(id, f.projectId().orNull(), milestoneId, f.goalLabel().orNull(), f.code().orNull(),
+                f.criterionText().orNull(), CriterionState.UNKNOWN, 0, null, null);
     }
 
+    /** The criterion with the edited fields; the milestone stays until {@link #withMilestone} names the resolved one. */
     public Criterion edited(CriterionFields f) {
-        return new Criterion(id, f.projectId().orElse(projectId), milestoneId, f.milestone().orElse(milestone),
-                f.goalLabel().orElse(goalLabel), f.code().orElse(code), f.criterionText().orElse(criterionText),
-                state, version, createdBy, idKey);
+        return new Criterion(id, f.projectId().orElse(projectId), milestoneId, f.goalLabel().orElse(goalLabel),
+                f.code().orElse(code), f.criterionText().orElse(criterionText), state, version, createdBy, idKey);
     }
 
-    public Criterion withMilestone(String resolvedMilestoneId, String canonicalMilestoneName) {
-        return new Criterion(id, projectId, resolvedMilestoneId, canonicalMilestoneName, goalLabel, code,
-                criterionText, state, version, createdBy, idKey);
+    public Criterion withMilestone(String resolvedMilestoneId) {
+        return new Criterion(id, projectId, resolvedMilestoneId, goalLabel, code, criterionText, state, version,
+                createdBy, idKey);
     }
 
     public Criterion transitioned(CriterionState to) {
-        return new Criterion(id, projectId, milestoneId, milestone, goalLabel, code, criterionText, to, version,
-                createdBy, idKey);
+        return new Criterion(id, projectId, milestoneId, goalLabel, code, criterionText, to, version, createdBy, idKey);
     }
 }

@@ -24,6 +24,7 @@ import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
+import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DeliverableService;
 import org.veridger.application.read.DeliverableService.DeliverableDetail;
 import org.veridger.application.read.DeliverableService.DeliverableItem;
@@ -36,7 +37,6 @@ import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.domain.error.LedgerException;
@@ -60,7 +60,7 @@ import org.veridger.testing.TestOwners;
 @LedgerServiceTest
 class DeliverableScreensTest {
 
-    private static final DateQuery NO_DATES = DateQuery.NONE;
+    private static final DateRange NO_DATES = DateRange.NONE;
 
     /** A deliverable kind that the owner retired: old rows keep it, so the filter accepts it. */
     private static final String RETIRED_KIND = "dlm_retired_kind";
@@ -342,12 +342,12 @@ class DeliverableScreensTest {
         Scenario s = shared;
         Recorded r = recorded;
         DeliverableService service = s.bean(DeliverableService.class);
-        DateQuery range = new DateQuery(DateQuery.Column.OCCURRED, Instant.parse("2026-11-07T00:00:00Z"),
+        DateRange range = new DateRange(DateRange.Column.OCCURRED, Instant.parse("2026-11-07T00:00:00Z"),
                 Instant.parse("2026-11-08T00:00:00Z"), null, false);
 
         assertThat(ids(service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 50, null),
                 range))).containsExactly(r.specRow());
-        DateQuery from = new DateQuery(DateQuery.Column.OCCURRED, Instant.parse("2026-11-07T10:00:00Z"), null, null, false);
+        DateRange from = new DateRange(DateRange.Column.OCCURRED, Instant.parse("2026-11-07T10:00:00Z"), null, null, false);
         assertThat(ids(service.deliverables(new DeliverablesQuery(s.projectId(), null, null, null, null, null, null, 50, null),
                 from))).containsExactly(r.taskRow(), r.specRow());
     }

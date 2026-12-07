@@ -36,9 +36,11 @@ public class LedgerIssuesTool implements ToolAdapter {
             @McpToolParam(description = "param.attention_kind", required = false) String attention,
             @McpToolParam(description = "param.owner", required = false) String owner,
             @McpToolParam(description = "param.milestone", required = false) String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
         return ReadOutputs.page(lists.issues(new ListService.IssuesQuery(project, status, severity, category,
-                null, null, owner, attention, null, null, max_rows, cursor, milestone)), ReadOutputs::issueRow);
+                null, null, owner, attention, null, null, max_rows, cursor, milestone, milestone_id)),
+                ReadOutputs::issueRow);
     }
 }

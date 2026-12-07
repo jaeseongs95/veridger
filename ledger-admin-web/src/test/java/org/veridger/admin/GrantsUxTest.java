@@ -68,15 +68,64 @@ class GrantsUxTest {
 
         String enHtml = browser.perform(browser.get("/grants").param("q", stem).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("data-session-card", "/grants/sync", "/grants/author")
+        assertThat(enHtml).contains("data-session-id", "/grants/sync", "/grants/author")
                 .contains(firstAuthor, secondAuthor)
                 .contains("aria-label=\"Help for Verify\"", "completed specification, task, or criterion to Active")
                 .doesNotContain("/grants/preview", "/grants/tokens", "/grants/keys/revoke");
 
         String koHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("세션 권한 관리", "권한이 부여된 세션 목록", "변경 저장",
+        assertThat(koHtml).contains("세션 권한 관리", "세션 목록", "변경 저장",
                 "aria-label=\"검증 권한 도움말\"", "완료 보고된 명세·작업·출시 기준을 진행 중으로");
+    }
+
+    @Test
+    @DisplayName("GRX-17: the detail of a session shows the decision record permissions as a group of its own, in the table of"
+            + " each project and in the editor, in English and Korean")
+    void grx17_decisionRecordPermissionsAreAGroupOfTheDetail() throws Exception {
+        Seeded project = seeds.project();
+        String session = author("grx17");
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+                project.project(), "scopes", "issue", "scopes", "adr_create"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+
+        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(enHtml).containsSubsequence(">Milestones</th>", ">Decisions</th>", ">Verify</th>")
+                .containsSubsequence("Milestones: </span>", "Decisions: </span>", ">1 of 2<")
+                .contains("data-scope-group=\"adr\"", "All decision record permissions");
+
+        String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(koHtml).containsSubsequence(">마일스톤</th>", ">결정 기록</th>").contains("data-scope-group=\"adr\"");
+    }
+
+    @Test
+    @DisplayName("GRX-18: the detail of a session shows the verification record permission as a group of its own, in the table"
+            + " of each project and in the editor, in English and Korean")
+    void grx18_verificationRecordPermissionIsAGroupOfTheDetail() throws Exception {
+        Seeded project = seeds.project();
+        String session = author("grx18");
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+                project.project(), "scopes", "issue", "scopes", "verification_record"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+
+        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(enHtml).containsSubsequence(">Decisions</th>", ">Verification records</th>", ">Verify</th>")
+                .containsSubsequence("Verification records: </span>", ">All<")
+                .contains("data-scope-group=\"verification\"", "All verification record permissions");
+
+        String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(koHtml).containsSubsequence(">결정 기록</th>", ">검증 기록</th>")
+                .contains("data-scope-group=\"verification\"");
     }
 
     @Test
@@ -207,7 +256,7 @@ class GrantsUxTest {
     }
 
     @Test
-    @DisplayName("GUX-06: /grants renders split host and sessionId inputs, grants/revokes via split fields, strips duplicate host prefix, and preserves custom host on 4xx")
+    @DisplayName("GUX-06: /grants renders split host and sessionId inputs for a grant, strips duplicate host prefix, revokes only a named session, and preserves custom host on 4xx")
     void gux06_splitHostAndSessionIdInputs() throws Exception {
         Seeded project = seeds.project();
         String sid = "split-" + SEQUENCE.incrementAndGet();
@@ -216,8 +265,9 @@ class GrantsUxTest {
 
         String page = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("id=\"enrolled-host\"", "id=\"enrolled-session-id\"",
-                "id=\"revoke-host\"", "id=\"revoke-session-id\"");
+        assertThat(page).contains("id=\"enrolled-host\"", "id=\"enrolled-session-id\"")
+                .as("a revocation starts from the session of the list, not from a typed ID")
+                .doesNotContain("id=\"revoke-host\"", "id=\"revoke-session-id\"");
 
         // Grant using split host + sessionId (with redundant host prefix pasted in sessionId)
         browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "codex", "sessionId", "codex:" + sid,
@@ -237,8 +287,12 @@ class GrantsUxTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(withCards).contains("badge-host", "codex", sid, "data-author=\"codex:" + sid + "\"");
 
-        // Revoke using split host + sessionId
+        // A revocation names the session: split host and session fields name none and revoke nothing
         browser.perform(browser.form("/grants/revoke", Form.of("host", "codex", "sessionId", sid,
+                "project", project.project()), browser.csrfOf("/grants")))
+                .andExpect(status().is4xxClientError());
+        assertThat(grants.live("codex:" + sid)).hasSize(2);
+        browser.perform(browser.form("/grants/revoke", Form.of("author", "codex:" + sid,
                 "project", project.project()), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live("codex:" + sid)).isEmpty();

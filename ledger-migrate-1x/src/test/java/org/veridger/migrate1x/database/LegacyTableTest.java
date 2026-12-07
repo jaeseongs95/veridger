@@ -38,15 +38,15 @@ class LegacyTableTest {
      * {@code history.owner_key} (V28, nullable: derived data that the import does not copy; it sets it after the copy with the
      * statements of the schema file, {@code LegacyTargetRepository.fillHistoryOwners}, so it is no part of a digest either), and
      * {@code history.project_id} (V30, nullable: derived data set after {@code owner_key} by
-     * {@code LegacyTargetRepository.fillHistoryProjects}), and
-     * {@code milestone_criterion.milestone_id} (V32, nullable: derived milestone foreign key materialized after copy by
-     * {@code LegacyTargetRepository.fillImportedMilestones}).
+     * {@code LegacyTargetRepository.fillHistoryProjects}), {@code project.next_adr_no} (V37, default 0: 1.x had no
+     * decision records, so an imported project numbers its first record 1), and
+     * {@code project.verify_required} (V38, default 1: an imported project requires a verification record for a completion,
+     * like every project after the upgrade) and {@code project.next_ver_no} (V38, default 0: 1.x had no verification records).
      */
     private static final Map<LegacyTable, List<String>> SCHEMA_ONLY = Map.of(
-            LegacyTable.PROJECT, List.of("active"),
+            LegacyTable.PROJECT, List.of("active", "next_adr_no", "verify_required", "next_ver_no"),
             LegacyTable.HISTORY, List.of("attachment_id", "owner_key", "project_id"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
-            LegacyTable.RELEASE_CONDITION, List.of("milestone_id"),
             LegacyTable.SESSION_GRANT, List.of("session_no"),
             LegacyTable.COMMON_CODE, List.of("direction", "version"));
 
@@ -81,7 +81,8 @@ class LegacyTableTest {
         assertThat(task.get("id_key").maxChars()).isEqualTo(360);
         assertThat(task.get("id").maxChars()).isEqualTo(120);
         assertThat(target.columnRules(LegacyTable.RELEASE_CONDITION).get("code").maxChars()).isEqualTo(200);
-        assertThat(target.columnRules(LegacyTable.RELEASE_CONDITION).get("milestone_name").nullable()).isFalse();
+        assertThat(target.columnRules(LegacyTable.RELEASE_CONDITION).get("milestone_id").nullable()).isFalse();
+        assertThat(target.columnRules(LegacyTable.RELEASE_CONDITION)).doesNotContainKey("milestone_name");
         assertThat(target.columnRules(LegacyTable.DEFECT_FIX).get("check_ref").maxChars()).isEqualTo(2000);
         assertThat(task.get("owner_actor_id").nullable()).isTrue();
         assertThat(task.get("title").maxChars()).isEqualTo(300);

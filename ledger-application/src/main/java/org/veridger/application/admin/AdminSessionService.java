@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
-import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -88,6 +87,15 @@ public class AdminSessionService {
     private static final String SIGN_IN_CHANGED = "SIGN_IN_CHANGED";
 
     public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    }
+
+    /**
+     * What one batch of the pruning deleted.
+     *
+     * @param deletedFamilies the session families the batch deleted
+     * @param deletedTokens the tokens deleted with them
+     */
+    public record PrunedBatch(int deletedFamilies, int deletedTokens) {
     }
 
     /**
@@ -449,14 +457,15 @@ public class AdminSessionService {
      * @param cutoff the instant before which an expiry or a revocation makes a family prunable ({@code now - retention})
      * @param batchSize the most families this transaction deletes (at least 1)
      */
-    public PruneResult pruneBatch(Instant cutoff, int batchSize) {
+    public PrunedBatch pruneBatch(Instant cutoff, int batchSize) {
         if (cutoff == null) {
             throw new IllegalArgumentException("cutoff is required");
         }
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be at least 1");
         }
-        return repository.pruneExpiredAndRevoked(cutoff, batchSize);
+        AdminSessionRepository.PruneResult pruned = repository.pruneExpiredAndRevoked(cutoff, batchSize);
+        return new PrunedBatch(pruned.deletedFamilies(), pruned.deletedTokens());
     }
 
     private RestoreResult handleAlreadyRotated(TokenRow token, FamilyRow family, Instant now, Instant effectiveExpires) {

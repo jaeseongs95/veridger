@@ -15,13 +15,13 @@
 # that its host cannot run fails the installation here.
 #
 # Usage:
-#   sh install-hook.sh [--version=latest|v14.2.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
+#   sh install-hook.sh [--version=latest|v15.0.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger] [--no-autostart] [--cli-bin=<dir>]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
 umask 077
 
-VERSION=v14.2.2
+VERSION=v15.0.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
@@ -45,7 +45,7 @@ for arg in "$@"; do
     --no-autostart) AUTOSTART=0 ;;
     --cli-bin=*) CLI_BIN=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v14.2.2] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
+      echo "Usage: sh install-hook.sh [--version=latest|v15.0.0] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac
@@ -207,8 +207,8 @@ java_bin, jar_path, hosts_csv = sys.argv[1], sys.argv[2], sys.argv[3]
 hosts = [h.strip().lower() for h in hosts_csv.split(",") if h.strip()]
 home = pathlib.Path.home()
 jvm = "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable"
-flat_matcher = "^mcp__[A-Za-z0-9_-]+__(?:[A-Za-z0-9_-]+_)?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|link|correct|batch|review|review_correct|whoami)|artifact_(begin|chunk|finish|status|read))$"
-agy_matcher = "^(call_mcp_tool|mcp:[A-Za-z0-9._-]+[:/_](?:[A-Za-z0-9._-]+[:/_])?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|link|correct|batch|review|review_correct|whoami)|artifact_(begin|chunk|finish|status|read)))$"
+flat_matcher = "^mcp__[A-Za-z0-9_-]+__(?:[A-Za-z0-9_-]+_)?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|correct|batch|review|review_correct|whoami|adr_save)|artifact_(begin|chunk|finish|status|read))$"
+agy_matcher = "^(call_mcp_tool|mcp:[A-Za-z0-9._-]+[:/_](?:[A-Za-z0-9._-]+[:/_])?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|correct|batch|review|review_correct|whoami|adr_save)|artifact_(begin|chunk|finish|status|read)))$"
 
 def hook_command(client: str) -> str:
     # the paths are words of a shell command: shlex.quote leaves a plain path as it is and quotes one with a space, a quote or a $
@@ -484,8 +484,8 @@ smoke_hook() {
   config=$2
   event=$3
   expected=$4
-  # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the
-  # author is the second part in unpadded base64url
+  # the hook signs with the host key of this PC (created by this first call): the token is
+  # ala5.<version>.<author>.<tool>... and the author is the third part in unpadded base64url
   expected_part=$(printf '%s' "$expected" | base64 | tr -d '\n=' | tr '+/' '-_')
   stored=$(stored_command "$config" "$client") || die "$client: the configuration $config holds no command of the Veridger hook after the installation"
   host_shell=sh
@@ -493,7 +493,7 @@ smoke_hook() {
   smoke=$(printf '%s' "$event" | "$host_shell" -c "$stored") \
     || die "$client smoke test failed: the command stored in $config did not run in $host_shell -c (the command: $stored)"
   case $smoke in
-    *'"_hostAttestation":"ala4.'"$expected_part"'.'*) ;;
+    *'"_hostAttestation":"ala5.'*'.'"$expected_part"'.'*) ;;
     *) die "$client smoke test did not sign _hostAttestation (the command stored in $config, run in $host_shell -c: $stored): $smoke" ;;
   esac
 }

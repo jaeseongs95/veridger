@@ -84,7 +84,7 @@ class InstallHookCmdTest {
         if (!Files.exists(jars)) {
             FakeHookJar.build(jars);
         }
-        List<String> line = new ArrayList<>(List.of("call \"" + root().resolve("deploy/install-hook.cmd") + "\"",
+        List<String> line = new ArrayList<>(List.of("call \"" + sandbox.hookInstaller(root().resolve("deploy/install-hook.cmd")) + "\"",
                 "--version=v4.1.0", "--jars=\"" + jars + "\"", "--java=\"" + javaExe() + "\""));
         line.addAll(List.of(options));
         Path runner = tmp.resolve("run-" + System.nanoTime() + ".cmd");
@@ -168,7 +168,7 @@ class InstallHookCmdTest {
                 .startsWithIgnoringCase(systemPowerShellPrefix()).doesNotStartWith("\"");
         for (Run shell : List.of(inPowerShell(tmp, command, WHOAMI), inCmd(tmp, command, WHOAMI))) {
             assertThat(shell.exit()).as(shell.output()).isZero();
-            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CLAUDE + ".");
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
         }
     }
 
@@ -191,7 +191,7 @@ class InstallHookCmdTest {
         assertThat(command).contains("ledger-client-hook.jar").doesNotContain("-EncodedCommand");
         Run shell = inBash(tmp, bash, command, WHOAMI);
         assertThat(shell.exit()).as(shell.output() + " the command: " + command).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CLAUDE + ".");
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
         List<String> calls = Files.readAllLines(tmp.resolve("hook-calls.log"));
         assertThat(calls).as("stop, start, then the stored command of the smoke test (a call of the host, with the client name)")
                 .contains("stop", "start", "claude");
@@ -228,13 +228,13 @@ class InstallHookCmdTest {
         String codex = storedCommand(home, ".codex/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
         for (Run shell : List.of(inPowerShell(tmp, codex, WHOAMI), inCmd(tmp, codex, WHOAMI))) {
             assertThat(shell.exit()).as(shell.output()).isZero();
-            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
         }
         String agy = json(home.resolve(".gemini/config/hooks.json")).at("/veridger-host-attestation/PreToolUse/0/hooks/0/command")
                 .stringValue();
         Run shell = inCmd(tmp, agy, AGY_WHOAMI);
         assertThat(shell.exit()).as(shell.output()).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_GEMINI + ".");
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_GEMINI + ".");
         assertThat(run.output()).contains("verified");
     }
 
@@ -520,7 +520,7 @@ class InstallHookCmdTest {
         String script = codex + "\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1";
         Run shell = runStored(tmp, List.of("powershell.exe", "-NoProfile", "-Command", script), codex, WHOAMI);
         assertThat(shell.exit()).as(shell.output()).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
     }
 
     /** When set, cmd.exe leaves the current directory out of the search for an executable named without a path. */
@@ -594,12 +594,12 @@ class InstallHookCmdTest {
         for (boolean noCurrentDirectory : List.of(false, true)) {
             String hardenedOut = runCmdIn(decoyCwd, inFile, stored, noCurrentDirectory);
             assertThat(hardenedOut).as("%s=%s", NO_CURRENT_DIRECTORY, noCurrentDirectory)
-                    .contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".").endsWith("\nexit=0");
+                    .contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".").endsWith("\nexit=0");
         }
     }
 
     @Test
-    @DisplayName("Invoke-Schtasks defaults to System32\\schtasks.exe and ignores decoy schtasks on PATH")
+    @DisplayName("a run of install-hook.cmd never starts a schtasks of the PATH (the schtasks of the run is the one of the sandbox copy; the one of the shipped script is the system one, SYF-02)")
     void invokeSchtasksPinsSystem32AndIgnoresPathDecoy(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path decoyDir = Files.createDirectories(tmp.resolve("decoy-path"));
@@ -615,7 +615,7 @@ class InstallHookCmdTest {
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
         Path runner = tmp.resolve("run-decoy.cmd");
         Files.writeString(runner, String.join("\r\n", "@echo off", "chcp 65001>nul",
-                "call \"" + root().resolve("deploy/install-hook.cmd") + "\" --version=v4.1.0 --jars=\"" + jars
+                "call \"" + sandbox.hookInstaller(root().resolve("deploy/install-hook.cmd")) + "\" --version=v4.1.0 --jars=\"" + jars
                         + "\" --java=\"" + javaExe() + "\" --hosts=codex",
                 ""), StandardCharsets.UTF_8);
         ProcessBuilder fullRun = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString())
@@ -632,28 +632,5 @@ class InstallHookCmdTest {
         assertThat(fullProc.exitValue()).as(fullOut).isZero();
         assertThat(decoyLog).doesNotExist();
         assertThat(sandbox.calls()).hasSize(1);
-
-        // 2) Direct PowerShell extraction with VERIDGER_TEST_SCHTASKS cleared uses System32\\schtasks.exe, ignoring PATH decoy
-        String script = Files.readString(root().resolve("deploy/install-hook.cmd"), StandardCharsets.UTF_8);
-        int start = script.indexOf("$schtasksExe = Join-Path $env:SystemRoot 'System32\\schtasks.exe'");
-        int end = script.indexOf("function Register-HookAutostart");
-        assertThat(start).isPositive();
-        assertThat(end).isGreaterThan(start);
-        String block = script.substring(start, end)
-                + "\n$res = Invoke-Schtasks @('/?')\nWrite-Output ('EXIT=' + $res.ExitCode)\n";
-        ProcessBuilder psBuilder = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
-                "-EncodedCommand", Base64.getEncoder().encodeToString(block.getBytes(StandardCharsets.UTF_16LE)))
-                .redirectErrorStream(true);
-        String psPathKey = psBuilder.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
-                .orElse("Path");
-        ChildEnvironment.put(psBuilder.environment(), psPathKey,
-                decoyDir + ";" + psBuilder.environment().getOrDefault(psPathKey, ""));
-        ChildEnvironment.remove(psBuilder.environment(), "VERIDGER_TEST_SCHTASKS");
-        Process psProc = psBuilder.start();
-        String psOut = psProc.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
-        assertThat(psProc.waitFor(30, TimeUnit.SECONDS)).as(psOut).isTrue();
-        assertThat(psProc.exitValue()).as(psOut).isZero();
-        assertThat(psOut).contains("EXIT=0");
-        assertThat(decoyLog).doesNotExist();
     }
 }

@@ -5,13 +5,23 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.config.McpTransportConfiguration;
 import org.veridger.mcp.support.McpServerTest;
@@ -31,16 +41,61 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.max-sessions=3",
     "ledger.mcp.keep-alive-interval=100ms"
 })
+@Import(SessionEvictionTest.StoppedClock.class)
 class SessionEvictionTest {
+
+    /**
+     * The clock of the context: it stands still until a test moves it. How long a session was idle is then what the test
+     * says, not what a loaded machine took between two requests, and the sweep of the transport evicts nothing by itself.
+     */
+    static final class FrozenClock extends Clock {
+
+        private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-08T10:00:00Z"));
+
+        void advance(Duration by) {
+            now.updateAndGet(instant -> instant.plus(by));
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class StoppedClock {
+
+        @Bean
+        @Primary
+        FrozenClock frozenClock() {
+            return new FrozenClock();
+        }
+    }
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
 
     @Autowired
     private LedgerMcpProperties properties;
 
+    @Autowired
+    private FrozenClock clock;
+
+    @Autowired
+    private BoundedStreamableServerTransportProvider transport;
+
     @Test
-    @DisplayName("PERF-MCP-01: abandoned Streamable HTTP sessions are evicted automatically after sessionIdleTimeout")
-    void idleSessionIsEvictedAutomatically(RawHttp http) throws InterruptedException {
+    @DisplayName("PERF-MCP-01 / WCL-08: abandoned Streamable HTTP sessions are evicted by the sweep once they were idle longer than sessionIdleTimeout, and not before")
+    void idleSessionIsEvictedAutomatically(RawHttp http) {
         assertThat(properties.sessionIdleTimeout()).isEqualTo(Duration.ofMillis(400));
         assertThat(properties.maxSessions()).isEqualTo(3L);
         assertThat(properties.keepAliveInterval()).isEqualTo(Duration.ofMillis(100));
@@ -48,8 +103,14 @@ class SessionEvictionTest {
         String session = http.openSession(BEARER);
         assertThat(http.listTools(session, BEARER).status()).isEqualTo(200);
 
-        // Do not touch the session while waiting for eviction (each request refreshes lastAccessTime).
-        Thread.sleep(1500L);
+        // idle for exactly the timeout: kept (each request refreshes the time of the last activity)
+        clock.advance(Duration.ofMillis(400));
+        transport.evictIdleSessions();
+        assertThat(http.listTools(session, BEARER).status()).as("a session idle for the timeout, no longer, is kept")
+                .isEqualTo(200);
+
+        clock.advance(Duration.ofMillis(401));
+        transport.evictIdleSessions();
         Reply after = http.listTools(session, BEARER);
         assertThat(after.status()).as("idle MCP session must be evicted and return 404").isEqualTo(404);
     }
@@ -87,8 +148,8 @@ class SessionEvictionTest {
     }
 
     @Test
-    @DisplayName("PERF-MCP-03: maxSessions cap rejects sessions above the limit with 503 and recovers after idle eviction")
-    void maxSessionsRejectsOverflowAndRecoversAfterEviction(RawHttp http) throws InterruptedException {
+    @DisplayName("PERF-MCP-03 / WCL-09: maxSessions cap rejects sessions above the limit with 503, however long the requests took, and recovers after idle eviction")
+    void maxSessionsRejectsOverflowAndRecoversAfterEviction(RawHttp http) {
         String s1 = http.openSession(BEARER);
         String s2 = http.openSession(BEARER);
         String s3 = http.openSession(BEARER);
@@ -97,8 +158,9 @@ class SessionEvictionTest {
         Reply overflow = http.initialize(BEARER);
         assertThat(overflow.status()).as("4th session above max-sessions=3 must be rejected with 503").isEqualTo(503);
 
-        // Wait for the 3 idle sessions to be evicted and confirm capacity recovers cleanly.
-        Thread.sleep(1500L);
+        // the 3 sessions go idle past the timeout and are evicted: capacity recovers cleanly
+        clock.advance(Duration.ofMillis(401));
+        transport.evictIdleSessions();
         String recovered = http.openSession(BEARER);
         try {
             assertThat(http.listTools(recovered, BEARER).status()).isEqualTo(200);

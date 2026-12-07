@@ -78,9 +78,11 @@ public class TasksController {
     @PostMapping("/tasks/status")
     String taskStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
-            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String operationKey,
+            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeTaskStatus(owner, new StatusForm("task", id, version, to, reason, operationKey),
+        details.changeTaskStatus(owner, new StatusForm("task", id, version, to, reason, operationKey,
+                verificationWaivedReason),
                 pages.failure(request, "task"));
         flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);

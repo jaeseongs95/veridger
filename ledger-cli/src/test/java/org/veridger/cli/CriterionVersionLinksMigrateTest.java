@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -17,8 +18,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -26,20 +25,24 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * {@code migrate --criterion-version-links=discard|keep} on a 12.x database (schema V31) with a release criterion linked to a
- * version other than its own milestone: the option is checked before anything is changed, the run without it stops and names the
- * option, and each value records what it decided in the history of the criterion. The database is a schema of its own in the
- * PostgreSQL of the test PC, brought to V31 with the shipped files.
+ * The decision of 14.2.2 on the links of 12.x release criteria to a version other than their own milestone
+ * ({@code migrate --criterion-version-links=discard|keep} of 14.2.2) is not an option of this release: a database that still
+ * needs it is below the schema version this release upgrades from and holds ledger data, so the upgrade path refuses it before
+ * anything is changed, and the operator runs the migrate of 14.2.2 first, where the decision is made. The database is a schema
+ * of its own in the PostgreSQL of the test PC, brought to V31 with the shipped files.
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class CriterionVersionLinksMigrateTest {
 
     private static final String OPTION = "--criterion-version-links";
+    /** The first line of standard input with {@code --stdin}: the owner password, which the pool of the tests does not use. */
+    private static final String OWNER_LINE = "owner-line-not-used-by-the-test-pool\n";
 
     @TempDir
     Path tmp;
@@ -62,6 +65,15 @@ class CriterionVersionLinksMigrateTest {
 
     /** The shipped schema files up to {@code last}, applied by the migrator of the tests. */
     private void migrateUpTo(int last) throws IOException {
+        migrateUpTo(last, Decision.NONE);
+    }
+
+    /**
+     * The same with the decision on the criterion links, as the {@code migrate} of 14.2.2 makes it: files up to {@code V35}
+     * are what that release applies, and the migrator carries out the decision in the attempt of {@code V32} with the writer of
+     * that release ({@code CriterionVersionLinkRepository}).
+     */
+    private void migrateUpTo(int last, Decision decision) throws IOException {
         Path dir = Files.createDirectories(tmp.resolve("v" + last));
         for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
             if (file.version() <= last) {
@@ -69,7 +81,7 @@ class CriterionVersionLinksMigrateTest {
             }
         }
         TestSchemaServices.migrator(database.dataSource(),
-                new SchemaProperties(dir.toUri().toString(), true, database.schemaName()), Clock.systemUTC()).migrate();
+                new SchemaProperties(dir.toUri().toString(), true, database.schemaName()), Clock.systemUTC()).migrate(decision);
     }
 
     /** A 12.x project with two versions and a criterion of the second linked to the first. */
@@ -93,21 +105,21 @@ class CriterionVersionLinksMigrateTest {
         return (Long) database.rows("SELECT COUNT(*) AS n FROM schema_history WHERE outcome = 'SUCCEEDED'").getFirst().get("n");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "=archive", "=Discard", "=discard,keep" })
-    @DisplayName("I0221-07: a value of --criterion-version-links other than discard or keep is INVALID_OPTION_VALUE (exit 2), and no value at all MISSING_OPTION_VALUE, before anything is changed: the database gets no table")
-    void anotherValueIsRefusedBeforeAnythingChanges(String value, Cli cli) {
-        Outcome result = run(cli, new RecordingOutput(), "migrate", OPTION + value);
+    @Test
+    @DisplayName("I0221-07: the migrate of 15.x does not take --criterion-version-links (UNKNOWN_OPTION, exit 2), whatever the value, before anything is changed: the database gets no table")
+    void migrateOfThisReleaseDoesNotTakeTheOption(Cli cli) {
+        for (String value : List.of("=discard", "=keep", "")) {
+            Outcome result = run(cli, new RecordingOutput(), "migrate", OPTION + value);
 
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
-        assertThat(run(cli, new RecordingOutput(), "migrate", OPTION).code()).contains(ErrorCode.MISSING_OPTION_VALUE);
+            assertThat(result.exitCode()).as(value).isEqualTo(ExitStatus.USAGE.code());
+            assertThat(result.code()).as(value).contains(ErrorCode.UNKNOWN_OPTION);
+        }
         assertThat(database.rows("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ?",
                 database.schemaName()).getFirst().get("n")).isEqualTo(0L);
     }
 
     @Test
-    @DisplayName("I0221-07: setup does not take --criterion-version-links (UNKNOWN_OPTION, exit 2): the decision belongs to an upgrade")
+    @DisplayName("I0221-07: setup does not take --criterion-version-links either (UNKNOWN_OPTION, exit 2)")
     void setupDoesNotTakeTheOption(Cli cli) {
         Outcome result = run(cli, new RecordingOutput(), "setup", OPTION + "=discard");
 
@@ -116,76 +128,68 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("I0221-08: migrate without the option stops before V32 (MIGRATION_FAILED, exit 1) and names --criterion-version-links=discard and keep on standard error; nothing is changed")
-    void withoutTheOptionTheRunStopsAndNamesIt(Cli cli) throws IOException {
+    @DisplayName("I0221-08: a 12.x database (V31) with a criterion linked to another version is refused by the upgrade path before V32 (UPGRADE_PATH_REFUSED, exit 1, naming V31 and 14.2.2): the decision on such links belongs to the migrate of 14.2.2; nothing is changed, no history row is written and no hint is printed")
+    void aDatabaseThatNeedsTheDecisionIsRefusedByTheUpgradePath(Cli cli) throws IOException {
         criterionLinkedToAnotherVersion();
         RecordingOutput output = new RecordingOutput();
 
         Outcome result = run(cli, output, "migrate");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(result.code()).contains(ErrorCode.MIGRATION_FAILED);
-        assertThat(output.warnings()).singleElement().asString().contains("V32").contains(OPTION + "=discard")
-                .contains(OPTION + "=keep");
+        assertThat(result.code()).contains(ErrorCode.UPGRADE_PATH_REFUSED);
+        assertThat(result.refusal().orElseThrow().arguments()).containsExactly("31", "14.2.2", "35");
+        assertThat(output.warnings()).isEmpty();
         assertThat(appliedVersions()).isEqualTo(31);
         assertThat(history()).isEmpty();
+        assertThat(database.rows("SELECT COUNT(*) AS n FROM project_version_item").getFirst().get("n")).isEqualTo(1L);
+    }
+
+    /**
+     * The path of an operator with a 12.x ledger: the {@code migrate} of 14.2.2 with a decision on the links (the real writer of
+     * its history rows), the mark that release leaves, then the {@code migrate} of this release, which passes the upgrade path.
+     */
+    private Outcome upgradeThrough1422(Cli cli, Decision decision) throws IOException {
+        criterionLinkedToAnotherVersion();
+        migrateUpTo(35, decision);
+        TestSchemaServices.markAs1422(database.dataSource(), Instant.parse("2026-12-07T09:00:00Z"));
+        return run(cli, new RecordingOutput(), "migrate");
     }
 
     @Test
-    @DisplayName("I0221-08: migrate --criterion-version-links=discard upgrades the database and records the removed link in one UNLINK history row of the criterion, written as the owner through the admin channel")
-    void discardUpgradesAndRecordsTheRemoval(Cli cli) throws IOException {
-        criterionLinkedToAnotherVersion();
+    @DisplayName("I0221-11: a link that the migrate of 14.2.2 kept (the LINK row its writer leaves) survives the upgrade to this release and is restored from the history: one archive row with the version id and name of 12.x, the milestone that version became, the source HISTORY_KEEP and the id of that history row, and one CRIT_LINK_RESTORED audit row")
+    void aLinkKeptBy1422IsRestoredFromTheHistory(Cli cli) throws IOException {
+        assertThat(upgradeThrough1422(cli, Decision.KEEP).exitCode()).isZero();
+        Object kept = database.rows("SELECT id FROM history WHERE entity = 'CRITERION' AND op = 'LINK'").getFirst().get("id");
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, "migrate", OPTION + "=discard");
+        Outcome result = run(cli.withStandardInput(OWNER_LINE), output,
+                "criterion-version-links", "restore", "--owner-account=ledger_owner", "--stdin");
 
-        assertThat(result.exitCode()).isZero();
-        assertThat(output.warnings()).isEmpty();
-        assertThat(history()).containsExactly("[user:owner, ledger_admin, CRITERION, P1-C-1, UNLINK, "
-                + "{\"project_version\":[\"1.0\",null],\"project_version_id\":[\"v-1\",null],"
-                + "\"criterion_version_link\":[null,\"discard\"]}, p1]");
-        assertThat(database.rows("SELECT milestone_id FROM milestone_criterion").getFirst().get("milestone_id")).isEqualTo("v-2");
+        assertThat(result.failure()).isNull();
+        assertThat(output.info()).contains(
+                "restored: project p1, criterion P1-C-1, version \"1.0\" (v-1) -> milestone \"1.0\" (v-1",
+                "source history (kept at the upgrade)", "Restored 1 link(s)");
+        assertThat(database.rows("SELECT project_id, criterion_id, version_name, version_id, milestone_id, source_kind, "
+                + "history_id FROM criterion_version_link"))
+                .extracting(row -> row.values().stream().map(String::valueOf).toList())
+                .containsExactly(List.of("p1", "P1-C-1", "1.0", "v-1", "v-1", "HISTORY_KEEP", String.valueOf(kept)));
+        assertThat(database.rows("SELECT subject FROM owner_audit WHERE operation = 'CRIT_LINK_RESTORED'"))
+                .extracting(row -> row.get("subject")).containsExactly("P1-C-1|1.0");
     }
 
     @Test
-    @DisplayName("I0221-08: migrate --criterion-version-links=keep upgrades the database and records the link in one LINK history row of the criterion with criterion_version_link=keep")
-    void keepUpgradesAndRecordsTheLink(Cli cli) throws IOException {
-        criterionLinkedToAnotherVersion();
+    @DisplayName("I0221-11: a link that the migrate of 14.2.2 discarded (the UNLINK row its writer leaves) is no link to restore after the upgrade to this release: the history source lists none and restore writes nothing")
+    void aLinkDiscardedBy1422IsNotRestored(Cli cli) throws IOException {
+        assertThat(upgradeThrough1422(cli, Decision.DISCARD).exitCode()).isZero();
+        assertThat(database.rows("SELECT op FROM history WHERE entity = 'CRITERION'")).extracting(row -> row.get("op"))
+                .containsExactly("UNLINK");
+        RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, new RecordingOutput(), "migrate", OPTION + "=keep");
+        Outcome result = run(cli.withStandardInput(OWNER_LINE), output,
+                "criterion-version-links", "restore", "--owner-account=ledger_owner", "--stdin");
 
-        assertThat(result.exitCode()).isZero();
-        assertThat(history()).containsExactly("[user:owner, ledger_admin, CRITERION, P1-C-1, LINK, "
-                + "{\"project_version\":[null,\"1.0\"],\"project_version_id\":[null,\"v-1\"],"
-                + "\"criterion_version_link\":[null,\"keep\"]}, p1]");
-    }
-
-    @Test
-    @DisplayName("I0221-08: a run with the option that another check of V32 stops does not repeat the hint (the option was given); a stop of another schema version names no option")
-    void noHintWhenTheOptionWasGivenOrAnotherVersionStops(Cli cli) throws IOException {
-        criterionLinkedToAnotherVersion();
-        database.update("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
-                + "VALUES ('p1', 'v-missing', 'issue', 'P1-I-0001')");
-        RecordingOutput given = new RecordingOutput();
-
-        Outcome withOption = run(cli, given, "migrate", OPTION + "=discard");
-
-        assertThat(withOption.code()).contains(ErrorCode.MIGRATION_FAILED);
-        assertThat(given.warnings()).isEmpty();
-        assertThat(history()).isEmpty();
-
-        database.update("DELETE FROM project_version_item");
-        migrateUpTo(32);
-        database.update("INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by) "
-                + "VALUES ('p2', 'P2', 'p2', 'p2', 0, 1, 'user:owner')");
-        database.update("INSERT INTO milestone (id, project_id, name, status) VALUES ('m-other', 'p2', '9.0', 'ACTIVE')");
-        database.update("INSERT INTO milestone_item (project_id, milestone_id, item_kind, item_id) "
-                + "VALUES ('p1', 'm-other', 'issue', 'P1-I-0001')");
-        RecordingOutput v33 = new RecordingOutput();
-
-        Outcome stopped = run(cli, v33, "migrate");
-
-        assertThat(stopped.code()).contains(ErrorCode.MIGRATION_FAILED);
-        assertThat(v33.warnings()).isEmpty();
+        assertThat(result.failure()).isNull();
+        assertThat(output.info()).contains("Links: 0", "Restored 0 link(s)");
+        assertThat(database.rows("SELECT COUNT(*) AS n FROM criterion_version_link").getFirst().get("n")).isEqualTo(0L);
     }
 }

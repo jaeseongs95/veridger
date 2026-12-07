@@ -172,6 +172,16 @@ public class ConsoleTransitionService {
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
             String to, String reason) {
+        return change(owner, operationKey, entity, id, version, to, reason, null);
+    }
+
+    /**
+     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String)}, with the waiver reason of a completion that
+     * has no passing verification record in a project that requires one ({@link VerificationGate}): the same rule as for an
+     * agent, so the console refuses such a completion without it and records it with it.
+     */
+    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
+            String to, String reason, String verificationWaivedReason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
@@ -180,7 +190,7 @@ public class ConsoleTransitionService {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
         return operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to, reason,
-                EVIDENCE_PREFIX + owner.value(), null, null, null));
+                EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason));
     }
 
     private static LookupException notFound(HistoryEntity kind, String id) {

@@ -45,16 +45,19 @@ class SchemaCatalogTest {
 
     static final Set<String> TABLES = Set.of("project", "task", "spec", "issue", "deliverable", "issue_case",
             "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
-            "ledger_session", "session_grant", "session_key", "session_token", "host_key", "owner_audit", "history", "request_receipt", "common_code",
+            "adr", "adr_link", "ledger_session", "session_grant", "session_key", "session_token", "host_key", "owner_audit", "history", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
             "milestone", "milestone_item",
             "admin_session_policy", "admin_session_family", "admin_session_token",
-            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token");
+            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token",
+            "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
+            "verification_waiver", "criterion_version_link");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
+            "adr.decided_at", "adr.created_at", "adr.updated_at",
             "spec.updated_at", "task.created_at", "task.updated_at", "deliverable.checked_at",
             "deliverable.recorded_at", "issue_case.observed_at", "issue_case.recorded_at",
             "ledger_session.opened_at", "session_grant.granted_at", "session_grant.expires_at", "session_grant.revoked_at",
@@ -75,7 +78,9 @@ class SchemaCatalogTest {
             "oauth_auth_code.issued_at", "oauth_auth_code.handoff_expires_at", "oauth_auth_code.handed_off_at",
             "oauth_auth_code.expires_at", "oauth_auth_code.consumed_at",
             "oauth_token_family.created_at", "oauth_token_family.refreshed_at", "oauth_token_family.expires_at",
-            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at");
+            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at",
+            "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
+            "verification_waiver.waived_at", "criterion_version_link.restored_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;

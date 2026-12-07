@@ -70,6 +70,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SessionKey;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
 
@@ -80,6 +81,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class TransitionOperation extends WriteOperation<TransitionCommand, TransitionResult> {
+
+    /** The key of the change that a completion without a passing verification record carries: the waiver reason. */
+    static final String VERIFICATION_WAIVED = "verification_waived";
 
     private static final HistoryEntity[] STATEFUL = {
         HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.CRITERION
@@ -102,12 +106,13 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final LedgerJson json;
     private final AttachmentLinks attachments;
     private final ReviewReversals reversals;
+    private final VerificationGate verificationGate;
     private final Clock clock;
 
     public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
             MilestoneRepository milestones, HistoryRepository historyRows, HistoryWriter history, LedgerJson json,
-            AttachmentLinks attachments, ReviewReversals reversals, Clock clock) {
+            AttachmentLinks attachments, ReviewReversals reversals, VerificationGate verificationGate, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -120,6 +125,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         this.json = json;
         this.attachments = attachments;
         this.reversals = reversals;
+        this.verificationGate = verificationGate;
         this.clock = clock;
     }
 
@@ -147,7 +153,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                     .map(row -> target(entity, row.projectId(), row.state(), c, CriterionState.values(), channel))
                     .orElseGet(() -> Resolution.unresolved(Rows.notFound("criterion", id.value()))))
                     .orElseGet(() -> Resolution.unresolved(CriterionId.malformed()));
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+                    ADR, ADR_LINK,
+                    VERIFICATION ->
                 throw new IllegalStateException("STATEFUL has no such entity");
         }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("entity", c.entity(), STATEFUL))));
     }
@@ -208,6 +216,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         }
         EntityId.of(c.id());
         Evidence evidence = Evidence.of(c.evidenceUri(), c.evidenceSha256(), c.attachmentId());
+        String waiver = TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason());
         IssueId mergedInto = c.mergedInto() == null || c.mergedInto().isBlank() ? null
                 : IssueId.of(c.mergedInto());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
@@ -215,21 +224,23 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 .text("evidence_uri", evidence.uri())
                 .text("evidence_sha256", evidence.sha256() == null ? null : evidence.sha256().hex())
                 .text("merged_into", mergedInto == null ? null : mergedInto.value())
-                .text("attachment_id", c.attachmentId());
+                .text("attachment_id", c.attachmentId())
+                .text("verification_waived_reason", waiver);
         long version = c.expectedVersion();
         String attachment = c.attachmentId();
         return new Prepared<>(payload, ctx -> {
             attachments.requireOwnedBy(attachment, ctx.author());
             return switch (entity) {
                 case ISSUE -> issue(ctx, IssueId.of(c.id()), version,
-                        Tokens.parse("to", c.to(), IssueStatus.values()), evidence, mergedInto, attachment);
+                        Tokens.parse("to", c.to(), IssueStatus.values()), evidence, mergedInto, attachment, waiver);
                 case SPEC -> spec(ctx, SpecId.of(c.id()), version,
                         Tokens.parse("to", c.to(), SpecStatus.values()), evidence, attachment);
                 case TASK -> task(ctx, TaskId.of(c.id()), version,
-                        Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment);
+                        Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment, waiver);
                 case CRITERION -> criterion(ctx, CriterionId.of(c.id()), version,
                         Tokens.parse("to", c.to(), CriterionState.values()), evidence, attachment);
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
+                        MILESTONE, ADR, ADR_LINK, VERIFICATION ->
                     throw new IllegalStateException("Tokens.parse refused it");
             };
         });
@@ -305,7 +316,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult issue(WriteContext ctx, IssueId id, long expected, IssueStatus to, Evidence evidence,
-            IssueId mergedInto, String attachment) {
+            IssueId mergedInto, String attachment, String waiver) {
         Instant now = clock.instant();
         ctx.requirePinnedIssue(id);
         if (to == IssueStatus.MERGED && mergedInto != null) {
@@ -334,6 +345,10 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             // a reviewer undoing its return: the issue is OPEN and is pinned as the verification pins a RESOLVED one
             verifyReady = true;
             locked = true;
+        }
+        if (to == IssueStatus.RESOLVED && !locked && !ctx.isBatched()) {
+            // a completion is decided on the verification records of the issue, which their writers write holding its row
+            rows.pinIssue(id);
         }
         Issue row = rows.issueForWrite(id, expected);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.status(), to);
@@ -364,16 +379,23 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 : row.status();
         rulesFrom.requireTransitionTo(to, evidence, delivHistory, actor, id, target);
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewScoped);
+        Optional<String> waived = reversal ? Optional.empty()
+                : verificationGate.requireForCompletion(HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver);
         Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
         if (!locked) {
             authorize(ctx, authTargets);
         }
         ChangeSet changes = to == IssueStatus.MERGED
                 ? ChangeSet.empty().with("merged_into", null, mergedInto.value()) : ChangeSet.empty();
+        if (waived.isPresent()) {
+            changes = changes.with(VERIFICATION_WAIVED, null, waived.orElseThrow());
+        }
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ISSUE, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.status().name(), to.name()).withEvidence(evidence)
                 .withBefore(Snapshot.IssueRow.of(row)).withAttachment(attachment)
                 .withProject(row.projectId().value()));
+        waived.ifPresent(reason -> verificationGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(),
+                row.projectId(), to.name(), reason));
         return result(ctx, HistoryEntity.ISSUE, id.value(), row.status().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
@@ -488,7 +510,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult task(WriteContext ctx, TaskId id, long expected, TaskState to, Evidence evidence,
-            String attachment) {
+            String attachment, String waiver) {
         Instant now = clock.instant();
         ProjectId pinnedProject = ctx.pinTask(rows, id);
         Task row = rows.task(id);
@@ -516,11 +538,17 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         TaskState rulesFrom = to == TaskState.VERIFIED && reversal ? TaskState.valueOf(reported.orElseThrow()) : row.state();
         rulesFrom.requireTransitionTo(to, evidence, actor, registrants, reports);
         requireEvidenceAttachment(ctx, evidence, row.state(), to, reviewReturn || reversal);
+        Optional<String> waived = reversal ? Optional.empty()
+                : verificationGate.requireForCompletion(HistoryEntity.TASK, id.value(), pinnedProject, to, waiver);
         Task saved = rows.saveTask(row.transitioned(to, now));
+        ChangeSet changes = waived.map(reason -> ChangeSet.empty().with(VERIFICATION_WAIVED, null, reason))
+                .orElse(ChangeSet.empty());
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
-                HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
+                HistoryOp.TRANSITION, changes).withStates(row.state().name(), to.name())
                 .withEvidence(evidence).withBefore(Snapshot.TaskRow.of(row)).withAttachment(attachment)
                 .withProject(row.projectId().value()));
+        waived.ifPresent(reason -> verificationGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(),
+                pinnedProject, to.name(), reason));
         return result(ctx, HistoryEntity.TASK, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
@@ -544,12 +572,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.CRITERION, pinnedProject, row.state(), to, reversal);
         Rows.requireVersion(HistoryEntity.CRITERION.token(), id.value(), expected, row.version());
+        MilestoneRepository.Stored stored = milestones.findById(row.projectId().value(), row.milestoneId())
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestoneId())));
         if (ctx.session().channel() == Channel.AUTHOR) {
-            MilestoneRepository.Stored stored = (row.milestoneId() != null
-                    ? milestones.findById(row.projectId().value(), row.milestoneId())
-                    : milestones.find(row.projectId().value(), row.milestone()))
-                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                            List.of("milestone", row.milestone())));
             if (!stored.status().acceptsWork()) {
                 throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
                         List.of(stored.name(), stored.status().name()));
@@ -575,7 +600,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         Criterion saved = rows.saveCriterion(row.transitioned(to));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.CRITERION, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
-                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row)).withAttachment(attachment)
+                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row, stored.name())).withAttachment(attachment)
                 .withProject(row.projectId().value()));
         return result(ctx, HistoryEntity.CRITERION, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);

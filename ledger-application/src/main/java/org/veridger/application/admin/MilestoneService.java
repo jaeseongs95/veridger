@@ -3,6 +3,8 @@
 package org.veridger.application.admin;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +16,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.history.ChangeSet;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.SaveCommand;
@@ -29,11 +32,13 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.EntityId;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
@@ -65,7 +70,8 @@ public class MilestoneService {
     private static final int MAX_MILESTONE_ID_LENGTH = 200;
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
-    public record Milestone(String id, String name, String description, MilestoneStatus status) {}
+    /** A milestone; {@code sortOrder} is its place in the order of its project (a larger value is a later milestone). */
+    public record Milestone(String id, String name, String description, MilestoneStatus status, long sortOrder) {}
 
     /** One issue, specification, task or criterion of a milestone workspace page. */
     public record Item(String id, String title, String state) {}
@@ -80,13 +86,13 @@ public class MilestoneService {
     public record Readiness(String id, String name, String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long criteriaRemaining, MilestoneReadinessState readinessState) {
+            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
 
         static Readiness of(MilestoneRepository.Readiness row) {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
-                    row.criteriaRemaining(), row.readinessState());
+                    row.criteriaRemaining(), row.readinessState(), row.sortOrder());
         }
     }
 
@@ -107,10 +113,66 @@ public class MilestoneService {
 
     public record ItemRef(HistoryEntity entity, String id) {}
 
-    public record Change(String projectId, String name, boolean create, String originalName, String description,
-            Set<ItemRef> linked, Set<ItemRef> unlinked) {}
+    /**
+     * A change of one milestone by an author. {@code milestoneId} names an existing milestone (then {@code name} is its new
+     * name, if any); without it {@code name} is the current name, or the name of the milestone to create. {@code move} moves
+     * the milestone in the order of its project, or is null.
+     */
+    public record Change(String projectId, String milestoneId, String name, boolean create, String description,
+            Move move, Set<ItemRef> linked, Set<ItemRef> unlinked) {}
 
-    public record Outcome(String id, String name, boolean created, List<ItemRef> linked, List<ItemRef> unlinked) {}
+    /**
+     * A move in the order of a project (ascending: the first milestone has sort order 1): directly before or after another
+     * milestone of the project, by its id, or to the first or the last place.
+     */
+    public record Move(String beforeId, String afterId, String to) {
+
+        public static final String FIRST = "first";
+        public static final String LAST = "last";
+
+        /**
+         * The move given by at most one of the three fields, or null when none is given.
+         *
+         * @throws ValidationException when more than one is given, when an id breaks the rule of a milestone id or when
+         *         {@code to} is neither {@code first} nor {@code last}
+         */
+        public static Move of(String beforeId, String afterId, String to) {
+            int given = (beforeId == null ? 0 : 1) + (afterId == null ? 0 : 1) + (to == null ? 0 : 1);
+            if (given == 0) {
+                return null;
+            }
+            if (given > 1) {
+                throw ValidationException.invalid("move_to", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
+                        "move_before_id, move_after_id", "move_to");
+            }
+            if (to != null && !FIRST.equals(to) && !LAST.equals(to)) {
+                throw ValidationException.invalid("move_to", ValidationReason.UNKNOWN_VALUE, List.of(FIRST, LAST), to);
+            }
+            return new Move(beforeId == null ? null : MilestoneIds.required("move_before_id", beforeId),
+                    afterId == null ? null : MilestoneIds.required("move_after_id", afterId), to);
+        }
+
+        /** The field that names the other milestone, or null for a move to the first or the last place. */
+        String anchorField() {
+            return beforeId != null ? "move_before_id" : afterId != null ? "move_after_id" : null;
+        }
+
+        String anchorId() {
+            return beforeId != null ? beforeId : afterId;
+        }
+
+        /** The move as the history states it: {@code before <id>}, {@code after <id>}, {@code first} or {@code last}. */
+        String position() {
+            return beforeId != null ? "before " + beforeId : afterId != null ? "after " + afterId : to;
+        }
+    }
+
+    /**
+     * What a change did: the milestone, its place in the order of its project afterwards, the links it changed, and the
+     * changes of the milestone itself for its history row (empty when the milestone itself did not change).
+     */
+    public record Outcome(String id, String name, boolean created, long sortOrder, List<ItemRef> linked,
+            List<ItemRef> unlinked, ChangeSet changes) {}
 
     private final ProjectPinner projectPinner;
     private final MilestoneRepository milestones;
@@ -137,7 +199,8 @@ public class MilestoneService {
     @Transactional(readOnly = true)
     public List<Milestone> list(String project, boolean includeInactive) {
         return milestones.list(List.of(ProjectId.of(project).value()), includeInactive).stream()
-                .map(row -> new Milestone(row.id(), row.name(), row.description(), row.status())).toList();
+                .map(row -> new Milestone(row.id(), row.name(), row.description(), row.status(), row.sortOrder()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -153,7 +216,8 @@ public class MilestoneService {
                 .map(row -> new Item(row.id(), row.title(), row.state())).toList();
         var page = found.size() > limit ? found.subList(0, limit) : found;
         return new MilestoneItems(
-                new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status()),
+                new Milestone(milestone.id(), milestone.name(), milestone.description(), milestone.status(),
+                        milestone.sortOrder()),
                 page, found.size() > limit ? page.getLast().id() : null);
     }
 
@@ -217,26 +281,39 @@ public class MilestoneService {
                 form.fields(project, null), form.reason(), milestone.name()), milestone.name());
     }
 
+    /** Adds a milestone from the owner console, last in the order of the project, with a history row of the milestone. */
     public void add(String rawProject, String rawName, String rawDescription) {
         ProjectId project = ProjectId.of(rawProject);
         String name = TextRule.MILESTONE_NAME.required(rawName);
         String description = TextRule.MILESTONE_DESCRIPTION.optional(rawDescription);
         projectPinner.pin(project);
         requireAvailableName(project, name);
-        milestones.insert(project.value(), UUID.randomUUID().toString(), name, description);
+        String id = UUID.randomUUID().toString();
+        long sortOrder = milestones.insert(project.value(), id, name, description);
+        linkHistory.recordMilestone(project.value(), id, HistoryOp.CREATE, ChangeSet.empty().with("name", null, name)
+                .withIfChanged("description", null, description).with("sort_order", null, Long.toString(sortOrder)));
     }
 
-    public void update(String rawProject, String rawOriginalName, String rawName, String rawDescription) {
+    /**
+     * Renames the milestone of {@code milestoneId} or changes its description from the owner console; a change is a history
+     * row of the milestone.
+     */
+    public void update(String rawProject, String rawMilestoneId, String rawName, String rawDescription) {
         ProjectId project = ProjectId.of(rawProject);
-        String originalName = TextRule.MILESTONE_NAME.required(rawOriginalName);
+        String milestoneId = MilestoneIds.required(rawMilestoneId);
         String name = TextRule.MILESTONE_NAME.required(rawName);
         String description = TextRule.MILESTONE_DESCRIPTION.optional(rawDescription);
         projectPinner.pin(project);
-        String milestoneId = requireMilestone(project, originalName).id();
-        if (!Objects.equals(name, originalName)) {
+        MilestoneRepository.Stored current = requireMilestoneId(project, milestoneId);
+        if (!Objects.equals(name, current.name())) {
             requireAvailableName(project, name);
         }
-        milestones.update(project.value(), milestoneId, name, description);
+        ChangeSet changes = ChangeSet.empty().withIfChanged("name", current.name(), name)
+                .withIfChanged("description", current.description(), description);
+        if (!changes.isEmpty()) {
+            milestones.update(project.value(), milestoneId, name, description);
+            linkHistory.recordMilestone(project.value(), milestoneId, HistoryOp.EDIT, changes);
+        }
     }
 
     /**
@@ -305,40 +382,109 @@ public class MilestoneService {
     /** The author batch pins and authorizes this project before invoking the shared milestone mutation. */
     public Outcome applyAuthorizedChange(Change change) {
         ProjectId project = ProjectId.of(change.projectId());
-        String name = TextRule.MILESTONE_NAME.required(change.name());
+        String name = TextRule.MILESTONE_NAME.optional(change.name());
         String description = TextRule.MILESTONE_DESCRIPTION.optional(change.description());
+        String milestoneId = MilestoneIds.optional(change.milestoneId());
         validateSelection(project, change.linked(), change.unlinked());
-        String milestoneId;
+        MilestoneRepository.Stored current;
+        ChangeSet changes = ChangeSet.empty();
         if (change.create()) {
-            if (change.originalName() != null) {
-                throw ValidationException.invalid("original_name", ValidationReason.EXISTS_ONLY_FOR, "edit");
+            if (milestoneId != null) {
+                throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR, "edit");
+            }
+            if (change.move() != null) {
+                throw ValidationException.invalid(change.move().anchorField() == null ? "move_to"
+                        : change.move().anchorField(), ValidationReason.EXISTS_ONLY_FOR, "edit");
+            }
+            if (name == null) {
+                throw ValidationException.invalid("name", ValidationReason.REQUIRED);
             }
             requireAvailableName(project, name);
-            milestoneId = UUID.randomUUID().toString();
-            milestones.insert(project.value(), milestoneId, name, description);
+            String id = UUID.randomUUID().toString();
+            long sortOrder = milestones.insert(project.value(), id, name, description);
+            current = new MilestoneRepository.Stored(id, name, description, MilestoneStatus.ACTIVE, sortOrder);
+            changes = changes.with("name", null, name).withIfChanged("description", null, description)
+                    .with("sort_order", null, Long.toString(sortOrder));
         } else {
-            var current = requireMilestone(project, change.originalName() == null ? name
-                    : TextRule.MILESTONE_NAME.required(change.originalName()));
-            boolean metadataChanged = !Objects.equals(current.name(), name) || change.description() != null;
+            if (milestoneId == null && name == null) {
+                throw ValidationException.invalid("name", ValidationReason.REQUIRED);
+            }
+            current = milestoneId != null ? requireMilestoneId(project, milestoneId) : requireMilestone(project, name);
+            String newName = name == null ? current.name() : name;
+            boolean metadataChanged = !Objects.equals(current.name(), newName) || change.description() != null;
             if (!change.linked().isEmpty() || metadataChanged) {
                 requireActiveForWork(current);
             }
-            milestoneId = current.id();
-            if (!Objects.equals(current.name(), name)) {
-                requireAvailableName(project, name);
+            if (!Objects.equals(current.name(), newName)) {
+                requireAvailableName(project, newName);
             }
             if (metadataChanged) {
-                milestones.update(project.value(), milestoneId, name,
-                        change.description() == null ? current.description() : description);
+                String newDescription = change.description() == null ? current.description() : description;
+                milestones.update(project.value(), current.id(), newName, newDescription);
+                changes = changes.withIfChanged("name", current.name(), newName)
+                        .withIfChanged("description", current.description(), newDescription);
+                current = new MilestoneRepository.Stored(current.id(), newName, newDescription, current.status(),
+                        current.sortOrder());
+            }
+            if (change.move() != null) {
+                long placed = move(project, current, change.move());
+                if (placed != current.sortOrder()) {
+                    changes = changes.with("sort_order", Long.toString(current.sortOrder()), Long.toString(placed))
+                            .with("position", null, change.move().position());
+                    current = new MilestoneRepository.Stored(current.id(), current.name(), current.description(),
+                            current.status(), placed);
+                }
             }
         }
-        return new Outcome(milestoneId, name, change.create(),
+        String id = current.id();
+        return new Outcome(id, current.name(), change.create(), current.sortOrder(),
                 change.linked().stream()
-                        .filter(item -> milestones.linkItem(project.value(), item.entity(), item.id(), milestoneId))
+                        .filter(item -> milestones.linkItem(project.value(), item.entity(), item.id(), id))
                         .toList(),
                 change.unlinked().stream()
-                        .filter(item -> milestones.unlinkItem(project.value(), item.entity(), item.id(), milestoneId))
-                        .toList());
+                        .filter(item -> milestones.unlinkItem(project.value(), item.entity(), item.id(), id))
+                        .toList(),
+                changes);
+    }
+
+    /**
+     * Moves {@code milestone} as {@code move} says and numbers the milestones of the project 1..n again (the caller holds the
+     * pin of the project). Only the values that change are written. A milestone of any status can be moved: the order is no
+     * work on the milestone.
+     *
+     * @return the place of the milestone afterwards
+     * @throws ValidationException when the move names the milestone itself
+     * @throws LookupException NOT_FOUND when the other milestone is not a milestone of the project
+     */
+    private long move(ProjectId project, MilestoneRepository.Stored milestone, Move move) {
+        if (Objects.equals(move.anchorId(), milestone.id())) {
+            throw ValidationException.invalid(move.anchorField(), ValidationReason.MUST_DIFFER_FROM, MilestoneIds.FIELD);
+        }
+        List<MilestoneRepository.Placement> placed = milestones.placements(project.value());
+        List<String> order = new ArrayList<>(placed.stream().map(MilestoneRepository.Placement::id).toList());
+        order.remove(milestone.id());
+        int at;
+        if (move.anchorId() == null) {
+            at = Move.FIRST.equals(move.to()) ? 0 : order.size();
+        } else {
+            int anchor = order.indexOf(move.anchorId());
+            if (anchor < 0) {
+                throw new LookupException(LookupCode.NOT_FOUND, List.of("milestone", move.anchorId()));
+            }
+            at = move.beforeId() != null ? anchor : anchor + 1;
+        }
+        order.add(at, milestone.id());
+        Map<String, Long> current = new HashMap<>();
+        placed.forEach(row -> current.put(row.id(), row.sortOrder()));
+        Map<String, Long> changed = new LinkedHashMap<>();
+        for (int i = 0; i < order.size(); i++) {
+            long value = i + 1L;
+            if (current.get(order.get(i)) != value) {
+                changed.put(order.get(i), value);
+            }
+        }
+        milestones.renumber(project.value(), changed);
+        return at + 1L;
     }
 
     private void validateSelection(ProjectId project, Set<ItemRef> linked, Set<ItemRef> unlinked) {

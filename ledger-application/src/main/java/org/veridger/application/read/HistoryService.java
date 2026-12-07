@@ -21,6 +21,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
@@ -45,7 +46,14 @@ public class HistoryService {
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
     public record HistoryQuery(@Size(max = MAX_IDS, message = "{reason.MUST_HOLD_ITEMS}") List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
             String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
-            Number maxRows, String cursor, String milestone) {
+            Number maxRows, String cursor, String milestone, String milestoneId) {
+
+        public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
+                String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
+                Number maxRows, String cursor, String milestone) {
+            this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
+                    cursor, milestone, null);
+        }
 
         public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
                 String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
@@ -63,6 +71,7 @@ public class HistoryService {
             atFrom = Texts.nullIfBlank(atFrom);
             atTo = Texts.nullIfBlank(atTo);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
+            milestoneId = MilestoneIds.optional(milestoneId);
         }
     }
 
@@ -76,6 +85,13 @@ public class HistoryService {
             String actorAssurance, String entity, String entityId, String op, String fromState, String toState,
             JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Long correctsId,
             String operationKey, String sourceRef, String attachmentId) {
+    }
+
+    /**
+     * What a page of history rows shows beside the rows: the ID of the project that owns the target of each row and the
+     * current milestones of each target, both by history id (a row without one is absent).
+     */
+    public record PageMeta(Map<Long, String> projects, Map<Long, List<String>> milestones) {
     }
 
     private final HistoryQueryRepository queries;
@@ -92,14 +108,15 @@ public class HistoryService {
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q) {
-        return history(q, DateQuery.NONE);
+        return history(q, DateRange.NONE);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateQuery dates) {
-        return history(q, dates, false, null);
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range) {
+        return history(q, range, false, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateQuery dates, boolean countMatches, String milestoneOverride) {
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches, String milestoneOverride) {
+        DateQuery dates = range.query();
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
         if (q.ids() != null && q.ids().stream().anyMatch(Objects::isNull)) {
@@ -116,19 +133,14 @@ public class HistoryService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
         String name = TextRule.MILESTONE_NAME.optional(rawMilestone);
-        if (name != null && filter.project() == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        if (MilestoneFilters.named(q.milestoneId(), name) && filter.project() == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
         }
-        Object criteriaKey = dates.cursorCriteria(name == null ? filter : List.of(filter, name));
+        Object criteriaKey = dates.cursorCriteria(!MilestoneFilters.named(q.milestoneId(), name) ? filter
+                : List.of(filter, MilestoneFilters.cursorKey(q.milestoneId(), name)));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> historyPosition(pos, dates));
-        String milestoneId = null;
-        if (name != null) {
-            var found = milestones.find(filter.project().value(), name);
-            if (found.isEmpty()) {
-                return new Page<>(List.of(), false, null, countMatches ? 0L : null);
-            }
-            milestoneId = found.orElseThrow().id();
-        }
+        String milestoneId = MilestoneFilters.resolve(milestones, filter.project(), q.milestoneId(), name);
         String selectedMilestoneId = milestoneId;
         var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, selectedMilestoneId))
                 .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedMilestoneId));
@@ -159,8 +171,9 @@ public class HistoryService {
     }
 
     /** Resolved owning project IDs and milestone names for a page of history rows. */
-    public HistoryQueryRepository.PageMeta pageMeta(List<HistoryView> page) {
-        return queries.pageMeta(page.stream().map(HistoryView::id).toList());
+    public PageMeta pageMeta(List<HistoryView> page) {
+        HistoryQueryRepository.PageMeta meta = queries.pageMeta(page.stream().map(HistoryView::id).toList());
+        return new PageMeta(meta.projects(), meta.milestones());
     }
 
     private static HistoryQueryRepository.Position historyPosition(Cursors.Position pos, DateQuery dates) {

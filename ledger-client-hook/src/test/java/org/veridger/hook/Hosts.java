@@ -10,10 +10,11 @@ import org.junit.jupiter.params.provider.Arguments;
 /** The three hosts and the case sources built on them; one case is one invocation of a parameterized test. */
 final class Hosts {
 
-    /** The thirteen write tools of the external contract, written out here and not taken from the product. */
+    /** The fifteen write tools of the external contract, written out here and not taken from the product. */
     static final List<String> WRITE_OPS = List.of(
             "issue_save", "spec_save", "task_save", "criterion_save", "transition", "record_deliverable",
-            "record_case", "link", "correct", "batch", "review", "review_correct", "whoami");
+            "record_case", "record_verification", "link", "correct", "batch", "review", "review_correct", "whoami",
+            "adr_save");
 
     /**
      * The five attachment tools (ATA-021), written out here and not taken from the product. Their operation is the whole

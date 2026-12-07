@@ -63,6 +63,7 @@ import org.veridger.database.repository.SpecQueryRepository;
 import org.veridger.database.repository.SpecSummary;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.repository.TaskQueryRepository;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -100,7 +101,7 @@ class ReadServicesBranchTest {
     private static final Instant T2 = Instant.parse("2026-11-05T11:00:00Z");
 
     @Test
-    @DisplayName("AWM-01: a damaged or foreign cursor is refused by the criteria list as by its sibling lists, also when the milestone named does not exist; an unknown milestone with no cursor is still an empty page")
+    @DisplayName("AWM-01: a damaged or foreign cursor is refused by the criteria list as by its sibling lists, also when the milestone named does not exist; an unknown milestone with no cursor is NOT_FOUND")
     void criteriaCheckTheCursorBeforeAnUnknownMilestone() {
         CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
@@ -112,13 +113,15 @@ class ReadServicesBranchTest {
 
         for (String bad : List.of("not-a-cursor", foreign)) {
             ValidationReason sibling = refusalOf(() -> service.issues(new IssuesQuery("p1", null, null, null, null, null,
-                    null, null, null, null, null, bad, "9.9.9"), DateQuery.NONE, true));
+                    null, null, null, null, null, bad, "9.9.9"), DateRange.NONE, true));
             ValidationReason criteria = refusalOf(() -> service.criteria(
-                    new CriteriaQuery("p1", null, "9.9.9", null, bad, false), DateQuery.NONE, true));
+                    new CriteriaQuery("p1", null, "9.9.9", null, bad, false), DateRange.NONE, true));
             assertThat(criteria).as("criteria refusal of cursor " + bad).isEqualTo(sibling).isNotNull();
         }
-        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false), DateQuery.NONE, true)
-                .items()).isEmpty();
+        // with no cursor, the unknown milestone itself is the refusal
+        assertThatThrownBy(() -> service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false),
+                DateRange.NONE, true)).isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.args()).containsExactly("milestone", "9.9.9"));
         verify(criterionRepo, never()).page(any(), any(), any(), any(), any());
     }
 
@@ -130,7 +133,7 @@ class ReadServicesBranchTest {
         ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
                 mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo);
         when(milestoneRepo.find("p1", "old")).thenReturn(
-                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED)));
+                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED, 1L)));
 
         service.milestoneRollups("p1", false, "old");
         service.milestoneRollups("p1", true, "old");
@@ -185,29 +188,24 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
-        // Missing milestone returns empty pages with matchingCount = 0 or null
+        // A milestone the project does not have is NOT_FOUND in every list and in the roll-ups
         when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
-        assertThat(service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
-                null, null, "9.9.9"), DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
-                null, null, "9.9.9"), DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false),
-                DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false),
-                DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.milestoneRollups("p1", false, "9.9.9")).isEmpty();
+        List<org.assertj.core.api.ThrowableAssert.ThrowingCallable> unknown = List.of(
+                () -> service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
+                        null, null, "9.9.9"), DateRange.NONE, true),
+                () -> service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
+                        DateRange.NONE, true),
+                () -> service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"), DateRange.NONE, true),
+                () -> service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false), DateRange.NONE, true),
+                () -> service.milestoneRollups("p1", false, "9.9.9"));
+        for (var call : unknown) {
+            assertThatThrownBy(call).isInstanceOfSatisfying(LookupException.class,
+                    e -> assertThat(e.args()).containsExactly("milestone", "9.9.9"));
+        }
 
         // Resolved milestone with countMatches = true and full filter fields
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         IssueSummary mergedIssue = new IssueSummary(IssueId.of("PRJ-I-0001"), "merged", CodeValue.of("ARC"),
                 CodeValue.of("P1"), IssueStatus.MERGED, IssueId.of("PRJ-I-0002"), "claude:a", 2L, T1, T2);
         when(issueRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(IssueQueryRepository.Order.OLDEST_FIRST),
@@ -219,7 +217,7 @@ class ReadServicesBranchTest {
 
         Page<IssueItem> issuePage = service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
                 "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
-                10, null, "1.0.0"), DateQuery.NONE, true);
+                10, null, "1.0.0"), DateRange.NONE, true);
         assertThat(issuePage.matchingCount()).isEqualTo(1L);
         assertThat(issuePage.items()).singleElement().satisfies(item -> {
             assertThat(item.mergedInto()).isEqualTo("PRJ-I-0002");
@@ -227,7 +225,7 @@ class ReadServicesBranchTest {
         });
         assertThat(service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
                 "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
-                10, null, "1.0.0"), DateQuery.NONE).matchingCount()).isNull();
+                10, null, "1.0.0"), DateRange.NONE).matchingCount()).isNull();
 
         // Specs with versionId and countMatches = true (parentId present vs null)
         SpecSummary specWithParent = new SpecSummary(SpecId.of("PRJ-S-0002"), SpecId.of("PRJ-S-0001"), "child",
@@ -237,12 +235,12 @@ class ReadServicesBranchTest {
         when(specRepo.count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE), eq("ver-1"))).thenReturn(1L);
         Page<SpecItem> specPage = service.specs(
                 new SpecsQuery("p1", "PLANNED", "PRJ-S-0001", "P1", "claude:a", null, 10, null, "1.0.0"),
-                DateQuery.NONE, true);
+                DateRange.NONE, true);
         assertThat(specPage.matchingCount()).isEqualTo(1L);
         assertThat(specPage.items().getFirst().parentId()).isEqualTo("PRJ-S-0001");
         assertThat(service.specs(
                 new SpecsQuery("p1", "PLANNED", "PRJ-S-0001", "P1", "claude:a", null, 10, null, "1.0.0"),
-                DateQuery.NONE).matchingCount()).isNull();
+                DateRange.NONE).matchingCount()).isNull();
 
         // Tasks with versionId and countMatches = true
         TaskQueryRepository.TaskSummary taskRow = new TaskQueryRepository.TaskSummary(TaskId.of("PRJ-T-0001"), "t1",
@@ -251,10 +249,10 @@ class ReadServicesBranchTest {
                 .thenReturn(new KeysetPage<>(List.of(taskRow), false));
         when(taskRepo.count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE), eq("ver-1"))).thenReturn(1L);
         Page<TaskItem> taskPage = service.tasks(new TasksQuery("p1", "ACTIVE", "claude:a", null, 10, null, "1.0.0"),
-                DateQuery.NONE, true);
+                DateRange.NONE, true);
         assertThat(taskPage.matchingCount()).isEqualTo(1L);
         assertThat(service.tasks(new TasksQuery("p1", "ACTIVE", "claude:a", null, 10, null, "1.0.0"),
-                DateQuery.NONE).matchingCount()).isNull();
+                DateRange.NONE).matchingCount()).isNull();
         // Non-truncated page 1 short-circuits count() on issues, specs, and tasks
         verify(issueRepo, never()).count(any(), any(), any(), any());
         verify(specRepo, never()).count(any(), any(), any(), any());
@@ -267,31 +265,32 @@ class ReadServicesBranchTest {
                 .thenReturn(new KeysetPage<>(List.of(mergedIssue), false));
         Page<IssueItem> truncatedIssues = service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
                 "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
-                10, null, "1.0.0"), DateQuery.NONE, true);
+                10, null, "1.0.0"), DateRange.NONE, true);
         assertThat(truncatedIssues.matchingCount()).isEqualTo(1L);
         Page<IssueItem> page2Issues = service.issues(new IssuesQuery("p1", "MERGED", "P1", "ARC",
                 "2026-11-05T00:00:00Z", "2026-11-05T23:59:59Z", "claude:a", null, "PRJ-T-0001", "OLDEST_FIRST",
-                10, truncatedIssues.nextCursor(), "1.0.0"), DateQuery.NONE, true);
+                10, truncatedIssues.nextCursor(), "1.0.0"), DateRange.NONE, true);
         assertThat(page2Issues.matchingCount()).isEqualTo(1L);
         verify(issueRepo, org.mockito.Mockito.times(2)).count(eq(ProjectId.of("p1")), any(), eq(DateQuery.NONE),
                 eq("ver-1"));
 
         // Criteria with DateQuery sort (both non-null createdAt and null createdAt) and cursor positioning
         DateQuery sortedByCreated = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);
+        DateRange createdOrder = new DateRange(null, null, null, DateRange.Column.CREATED, false);
         CriterionQueryRepository.CriterionSummary critDated = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-1"), "m1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
+                CriterionId.of("PRJ-C-1"), "m1", "ver-1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
         CriterionQueryRepository.CriterionSummary critNullDate = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-2"), "m1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
+                CriterionId.of("PRJ-C-2"), "m1", "ver-1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
         when(criterionRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(sortedByCreated), any()))
                 .thenReturn(new KeysetPage<>(List.of(critDated), true))
                 .thenReturn(new KeysetPage<>(List.of(critNullDate), true));
         when(criterionRepo.count(eq(ProjectId.of("p1")), any(), eq(sortedByCreated))).thenReturn(2L);
         Page<CriterionItem> critPage1 = service.criteria(
-                new CriteriaQuery("p1", null, "1.0.0", 1, null, false), sortedByCreated, true);
+                new CriteriaQuery("p1", null, "1.0.0", 1, null, false), createdOrder, true);
         assertThat(critPage1.matchingCount()).isEqualTo(2L);
         assertThat(critPage1.nextCursor()).isNotNull();
         Page<CriterionItem> critPage2 = service.criteria(
-                new CriteriaQuery("p1", null, "1.0.0", 1, critPage1.nextCursor(), false), sortedByCreated);
+                new CriteriaQuery("p1", null, "1.0.0", 1, critPage1.nextCursor(), false), createdOrder);
         assertThat(critPage2.items().getFirst().criterionText()).isEmpty();
         assertThat(critPage2.nextCursor()).isNotNull();
 
@@ -333,15 +332,15 @@ class ReadServicesBranchTest {
         Object critSortedKey = sortedByCreated.cursorCriteria(critNoneKey);
         String badTimeCritCursor = cursors.encode(PageCursor.Kind.CRITERIA, critSortedKey, "bad-time", "PRJ-C-1");
         assertThatThrownBy(() -> service.criteria(
-                new CriteriaQuery("p1", null, null, null, badTimeCritCursor), sortedByCreated))
+                new CriteriaQuery("p1", null, null, null, badTimeCritCursor), createdOrder))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
         // milestoneRollups (with version and without version) and criterionLinkCounts (null, empty, populated)
         when(criterionRepo.milestoneRollups(ProjectId.of("p1"), false, null))
-                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r1", 2, 1, 0, 1, 0, 0, 0)));
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("id-r1", "r1", 2, 1, 0, 1, 0, 0, 0)));
         when(criterionRepo.milestoneRollups(ProjectId.of("p1"), true, "ver-1"))
-                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r2", 1, 1, 0, 0, 0, 0, 0)));
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("id-r2", "r2", 1, 1, 0, 0, 0, 0, 0)));
         assertThat(service.milestoneRollups("p1", false, null)).singleElement()
                 .satisfies(r -> assertThat(r.metPercent()).isEqualTo(50));
         assertThat(service.milestoneRollups("p1", true, "1.0.0")).singleElement()
@@ -396,16 +395,15 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
-        // Milestone-scoped search allows empty/null keywords; unknown milestone returns empty page
+        // Milestone-scoped search allows empty/null keywords; an unknown milestone is NOT_FOUND
         when(milestoneRepo.find("p1", "missing-v")).thenReturn(Optional.empty());
-        Page<Hit> missingVersionPage = service.search(new SearchQuery("p1", List.of("criterion"), null, null,
-                List.of(), null, null, 10, null, "missing-v"));
-        assertThat(missingVersionPage.items()).isEmpty();
-        assertThat(missingVersionPage.truncated()).isFalse();
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", List.of("criterion"), null, null,
+                List.of(), null, null, 10, null, "missing-v"))).isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.args()).containsExactly("milestone", "missing-v"));
 
         // Milestone-scoped search with known milestone and hit having null createdAt encodes EPOCH in cursor
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE, 1L)));
         SearchQueryRepository.Hit nullDateHit = new SearchQueryRepository.Hit(SearchQueryRepository.Kind.CRITERION,
                 "PRJ-C-1", "p1", "title", "MET", null);
         when(searchRepo.page(any(), any(), isNull(), eq("ver-1")))
@@ -546,11 +544,15 @@ class ReadServicesBranchTest {
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         Cursors cursors = new Cursors();
-        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo);
+        org.veridger.database.repository.VerificationRepository verificationRepo =
+                mock(org.veridger.database.repository.VerificationRepository.class);
+        when(verificationRepo.projectsWithoutVerification()).thenReturn(java.util.Set.of());
+        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo);
 
-        // ProjectView 5-arg convenience constructor sets active=true
+        // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);
         assertThat(defaultActiveView.active()).isTrue();
+        assertThat(defaultActiveView.verificationRequired()).isTrue();
         assertThat(defaultActiveView.version()).isEqualTo(3L);
 
         // projectName fallback and display-name filter on projects()
@@ -571,14 +573,14 @@ class ReadServicesBranchTest {
         }
         assertThat(catalog.codes(new CodesQuery("   ", null, 10, null)).items()).isEmpty();
 
-        // HistoryService: milestone without project -> REQUIRED_WHEN_SET; unknown milestone -> empty page with count 0 / null
+        // HistoryService: milestone without project -> REQUIRED_WHEN_SET; unknown milestone -> NOT_FOUND
         HistoryQueryRepository historyQueryRepo = mock(HistoryQueryRepository.class);
         HistoryRepository historyRepo = mock(HistoryRepository.class);
         HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, milestoneRepo);
 
         HistoryQuery noProject = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, null);
-        assertThatThrownBy(() -> history.history(noProject, DateQuery.NONE, false, "1.0.0"))
+        assertThatThrownBy(() -> history.history(noProject, DateRange.NONE, false, "1.0.0"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
                     assertThat(e.issues().getFirst().path()).isEqualTo("project");
@@ -588,35 +590,33 @@ class ReadServicesBranchTest {
         HistoryQuery withProject = new HistoryQuery(null, null, null, null, null, "p1", null, null, null, null,
                 null, 10, null);
         when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
-        Page<HistoryView> emptyCounted = history.history(withProject, DateQuery.NONE, true, "9.9.9");
-        assertThat(emptyCounted.items()).isEmpty();
-        assertThat(emptyCounted.matchingCount()).isZero();
-        Page<HistoryView> emptyUncounted = history.history(withProject, DateQuery.NONE, false, "9.9.9");
-        assertThat(emptyUncounted.items()).isEmpty();
-        assertThat(emptyUncounted.matchingCount()).isNull();
+        assertThatThrownBy(() -> history.history(withProject, DateRange.NONE, true, "9.9.9"))
+                .isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.args()).containsExactly("milestone", "9.9.9"));
 
         // HistoryService historyPosition damaged cursor checks: sortKey mismatch against DateQuery.sort and invalid timestamp
         HistoryQueryRepository.Filter emptyFilter = HistoryQueryRepository.Filter.NONE;
         String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, emptyFilter, T1.toString(), "10");
         HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, unexpectedSortKeyCursor);
-        assertThatThrownBy(() -> history.history(badNoneCursor, DateQuery.NONE))
+        assertThatThrownBy(() -> history.history(badNoneCursor, DateRange.NONE))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
         DateQuery sortedByOccurred = new DateQuery(null, null, null, DateQuery.Column.OCCURRED, false);
+        DateRange occurredOrder = new DateRange(null, null, null, DateRange.Column.OCCURRED, false);
         Object sortedCriteria = sortedByOccurred.cursorCriteria(emptyFilter);
         String missingSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, null, "10");
         HistoryQuery badSortedMissing = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, missingSortKeyCursor);
-        assertThatThrownBy(() -> history.history(badSortedMissing, sortedByOccurred))
+        assertThatThrownBy(() -> history.history(badSortedMissing, occurredOrder))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
         String invalidTimeCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, "bad-instant", "10");
         HistoryQuery badSortedTime = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, invalidTimeCursor);
-        assertThatThrownBy(() -> history.history(badSortedTime, sortedByOccurred))
+        assertThatThrownBy(() -> history.history(badSortedTime, occurredOrder))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
@@ -626,11 +626,11 @@ class ReadServicesBranchTest {
         when(historyQueryRepo.positions(eq(emptyFilter), any(), eq(sortedByOccurred),
                 eq(new HistoryQueryRepository.Position(10L, T1)), isNull()))
                 .thenReturn(new KeysetPage<>(List.of(), false));
-        assertThat(history.history(validSortedQuery, sortedByOccurred).items()).isEmpty();
+        assertThat(history.history(validSortedQuery, occurredOrder).items()).isEmpty();
 
         // pageMeta delegates empty list
         when(historyQueryRepo.pageMeta(List.of())).thenReturn(HistoryQueryRepository.PageMeta.EMPTY);
-        assertThat(history.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
+        assertThat(history.pageMeta(List.of())).isEqualTo(new HistoryService.PageMeta(Map.of(), Map.of()));
 
         // HistoryService short-circuits COUNT(*) on non-truncated page 1 (empty and non-empty), counts on truncated/page 2
         when(historyQueryRepo.positions(eq(emptyFilter), any(), eq(DateQuery.NONE), isNull(), isNull()))
@@ -643,17 +643,17 @@ class ReadServicesBranchTest {
                 null, null, org.veridger.domain.value.OperationKey.parse("k1"), null, null, null, "p1");
         when(historyRepo.findByIdIn(List.of(1L))).thenReturn(List.of(histRow));
 
-        Page<HistoryView> histEmpty = history.history(noProject, DateQuery.NONE, true, null);
+        Page<HistoryView> histEmpty = history.history(noProject, DateRange.NONE, true, null);
         assertThat(histEmpty.matchingCount()).isZero();
-        Page<HistoryView> histSingle = history.history(noProject, DateQuery.NONE, true, null);
+        Page<HistoryView> histSingle = history.history(noProject, DateRange.NONE, true, null);
         assertThat(histSingle.matchingCount()).isEqualTo(1L);
         verify(historyQueryRepo, never()).count(any(), any(), any());
 
         when(historyQueryRepo.count(emptyFilter, DateQuery.NONE, null)).thenReturn(5L);
-        Page<HistoryView> histTruncated = history.history(noProject, DateQuery.NONE, true, null);
+        Page<HistoryView> histTruncated = history.history(noProject, DateRange.NONE, true, null);
         assertThat(histTruncated.matchingCount()).isEqualTo(5L);
         Page<HistoryView> histPage2 = history.history(new HistoryQuery(null, null, null, null, null, null, null, null,
-                null, null, null, 10, histTruncated.nextCursor()), DateQuery.NONE, true, null);
+                null, null, null, 10, histTruncated.nextCursor()), DateRange.NONE, true, null);
         assertThat(histPage2.matchingCount()).isEqualTo(5L);
         verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(emptyFilter, DateQuery.NONE, null);
     }

@@ -92,12 +92,14 @@ public class OAuthTokenService {
     public record AuthenticatedOAuthCaller(AuthorId authorId, String clientId, String familyId, String grantedScopes) {
     }
 
+    /** What the authentication of a client gives: the client, or the error the token endpoint answers. */
     private sealed interface ClientAuthResult {
-        record Authenticated(ClientRow client) implements ClientAuthResult {
-        }
+    }
 
-        record Failed(OAuthProtocolError error) implements ClientAuthResult {
-        }
+    private record Authenticated(ClientRow client) implements ClientAuthResult {
+    }
+
+    private record Failed(OAuthProtocolError error) implements ClientAuthResult {
     }
 
     private record BasicPair(String clientId, String clientSecret) {
@@ -125,10 +127,10 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         ClientAuthResult auth = authenticateClient(request.credentials());
-        if (auth instanceof ClientAuthResult.Failed failed) {
+        if (auth instanceof Failed failed) {
             return new TokenOutcome.Rejected(failed.error());
         }
-        ClientRow client = ((ClientAuthResult.Authenticated) auth).client();
+        ClientRow client = ((Authenticated) auth).client();
 
         if ("authorization_code".equals(request.grantType())) {
             return exchangeAuthorizationCode(client, request);
@@ -145,10 +147,10 @@ public class OAuthTokenService {
             return new RevokeOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         ClientAuthResult auth = authenticateClient(request.credentials());
-        if (auth instanceof ClientAuthResult.Failed failed) {
+        if (auth instanceof Failed failed) {
             return new RevokeOutcome.Rejected(failed.error());
         }
-        ClientRow client = ((ClientAuthResult.Authenticated) auth).client();
+        ClientRow client = ((Authenticated) auth).client();
         String rawToken = request.token().strip();
         Instant now = clock.instant();
         String actor = "client:" + client.clientId();
@@ -447,14 +449,14 @@ public class OAuthTokenService {
 
     private ClientAuthResult authenticateClient(ClientCredentials credentials) {
         if (credentials == null) {
-            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+            return new Failed(OAuthProtocolError.INVALID_CLIENT);
         }
         boolean hasBasic = credentials.basicAuthorizationHeader() != null
                 && !credentials.basicAuthorizationHeader().isBlank();
         boolean hasFormSecret = credentials.formClientSecret() != null && !credentials.formClientSecret().isBlank();
         // RFC 6749 section 2.3: clients MUST NOT use more than one authentication mechanism in each request
         if (hasBasic && hasFormSecret) {
-            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_REQUEST);
+            return new Failed(OAuthProtocolError.INVALID_REQUEST);
         }
 
         String resolvedClientId;
@@ -464,19 +466,19 @@ public class OAuthTokenService {
         if (hasBasic) {
             Optional<BasicPair> basic = parseBasicHeader(credentials.basicAuthorizationHeader());
             if (basic.isEmpty()) {
-                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+                return new Failed(OAuthProtocolError.INVALID_CLIENT);
             }
             BasicPair pair = basic.orElseThrow();
             if (credentials.formClientId() != null && !credentials.formClientId().isBlank()
                     && !Objects.equals(pair.clientId(), credentials.formClientId().strip())) {
-                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_REQUEST);
+                return new Failed(OAuthProtocolError.INVALID_REQUEST);
             }
             resolvedClientId = pair.clientId();
             presentedSecret = pair.clientSecret();
             presentedMethod = OAuthClientAuthMethod.CLIENT_SECRET_BASIC;
         } else {
             if (credentials.formClientId() == null || credentials.formClientId().isBlank()) {
-                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+                return new Failed(OAuthProtocolError.INVALID_CLIENT);
             }
             resolvedClientId = credentials.formClientId().strip();
             if (hasFormSecret) {
@@ -490,21 +492,21 @@ public class OAuthTokenService {
         Optional<ClientRow> clientOpt = clients.findByClientId(resolvedClientId);
         if (clientOpt.isEmpty() || clientOpt.orElseThrow().revokedAt() != null) {
             MessageDigest.isEqual(DUMMY_SECRET_HASH, utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex()));
-            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+            return new Failed(OAuthProtocolError.INVALID_CLIENT);
         }
         ClientRow client = clientOpt.orElseThrow();
         if (client.authMethod() != presentedMethod) {
             MessageDigest.isEqual(DUMMY_SECRET_HASH, utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex()));
-            return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+            return new Failed(OAuthProtocolError.INVALID_CLIENT);
         }
         if (client.authMethod() != OAuthClientAuthMethod.NONE) {
             byte[] expectedHash = utf8(client.secretHash());
             byte[] actualHash = utf8(Sha256.ofText(presentedSecret).hex());
             if (!MessageDigest.isEqual(expectedHash, actualHash)) {
-                return new ClientAuthResult.Failed(OAuthProtocolError.INVALID_CLIENT);
+                return new Failed(OAuthProtocolError.INVALID_CLIENT);
             }
         }
-        return new ClientAuthResult.Authenticated(client);
+        return new Authenticated(client);
     }
 
     private static Optional<BasicPair> parseBasicHeader(String header) {

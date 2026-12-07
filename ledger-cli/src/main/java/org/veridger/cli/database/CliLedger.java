@@ -4,6 +4,7 @@ package org.veridger.cli.database;
 
 import java.util.function.Supplier;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.CriterionVersionLinkService;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.PasskeyService;
@@ -31,13 +32,15 @@ public final class CliLedger {
     private final HostKeyService hostKeys;
     private final OAuthAdminService oauth;
     private final OAuthKeyAdminService oauthKeys;
+    private final CriterionVersionLinkService criterionVersionLinks;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
 
     public CliLedger(ProjectService projects, CommonCodeService codes, GrantService grants, PasskeyService passkeys,
-            HostKeyService hostKeys, OAuthAdminService oauth, OAuthKeyAdminService oauthKeys, CliActor actor,
-            SchemaReadiness readiness, LedgerRefusals refusals) {
+            HostKeyService hostKeys, OAuthAdminService oauth, OAuthKeyAdminService oauthKeys,
+            CriterionVersionLinkService criterionVersionLinks, CliActor actor, SchemaReadiness readiness,
+            LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
         this.grants = grants;
@@ -45,6 +48,7 @@ public final class CliLedger {
         this.hostKeys = hostKeys;
         this.oauth = oauth;
         this.oauthKeys = oauthKeys;
+        this.criterionVersionLinks = criterionVersionLinks;
         this.actor = actor;
         this.readiness = readiness;
         this.refusals = refusals;
@@ -80,6 +84,19 @@ public final class CliLedger {
     /** The OAuth 2.1 signing keys ({@code oauth-key-retire}). */
     public OAuthKeyAdminService oauthKeys() {
         return oauthKeys;
+    }
+
+    /**
+     * The 12.x links of release criteria to other versions: their sources, the read-only archive and the record of the links
+     * given up ({@code criterion-version-links}).
+     */
+    public CriterionVersionLinkService criterionVersionLinks() {
+        return criterionVersionLinks;
+    }
+
+    /** The schema of the ledger as configured ({@code ledger.schema.name}), or {@code null} for the default schema of the account. */
+    public String schemaName() {
+        return readiness.schemaName();
     }
 
     /** The audit actor {@code cli:<process user>}. */

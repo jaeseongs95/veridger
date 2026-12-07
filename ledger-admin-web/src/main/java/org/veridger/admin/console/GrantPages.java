@@ -2,24 +2,80 @@
 
 package org.veridger.admin.console;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.veridger.admin.console.GrantsController.GrantsFilter;
+import java.util.Objects;
+import java.util.Optional;
+import org.springframework.stereotype.Component;
+import org.veridger.admin.console.SessionAccessView.SessionCard;
 import org.veridger.application.admin.GrantScreens.Access;
+import org.veridger.application.admin.ListedSession;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.Scope;
-import org.springframework.stereotype.Component;
 
 /**
- * The model of the access page ({@code /grants}), made from what the access screen answers: the cards of the sessions with
- * their grants, the paging, the lists the filters offer and the counts of the whole list. The page that is shown again after a
- * refusal is the first page without a narrowing, with the form as it was typed. This class calls no service.
+ * The model of the access page ({@code /grants}), made from what the access screen answers: the summary of the whole list, the
+ * rows of the page with the selected one marked, the detail of the selected session, the paging and the choices of the
+ * filters. The page that is shown again after a refusal is the page the form was sent from, with the form as it was typed. This
+ * class calls no service.
  */
 @Component
 public class GrantPages {
+
+    /** The id of the heading of the list, where the keyboard focus goes after a session is deleted. */
+    static final String LIST_HEADING = "sessions-directory-title";
+
+    /** The id of the heading of the detail panel, where the keyboard focus goes after a revocation. */
+    static final String DETAIL_HEADING = "session-detail-title";
+
+    /** The id of the button that renames the selected session, where the keyboard focus goes after a rename. */
+    static final String ALIAS_BUTTON = "session-alias-edit";
+
+    /** The id of the button that edits the permissions of a project of the selected session. */
+    static String editButton(String project) {
+        return "edit-scopes-" + project;
+    }
+
+    /**
+     * One row of the list.
+     *
+     * @param author         the session author
+     * @param alias          its alias, or null
+     * @param lastUsedAt     the latest use of a grant of the session, or null
+     * @param earliestExpiry the earliest end of a live grant, or null
+     * @param card           the live grants of the session
+     * @param selected       whether it is the selected session
+     * @param href           the address of the list with this session selected
+     */
+    public record SessionRow(String author, String alias, Instant lastUsedAt, Instant earliestExpiry, SessionCard card,
+            boolean selected, String href) {
+
+        public String label() {
+            return alias == null ? author : alias;
+        }
+    }
+
+    /**
+     * The selected session.
+     *
+     * @param session        its latest generation
+     * @param lastUsedAt     the latest use of one of its grants, or null
+     * @param earliestExpiry the earliest end of one of its live grants, or null
+     * @param card           its live grants by project
+     */
+    public record SessionDetail(LedgerSession session, Instant lastUsedAt, Instant earliestExpiry, SessionCard card) {
+
+        public String label() {
+            return session.alias() == null ? session.author() : session.alias();
+        }
+    }
 
     private final GrantsUiProperties uiProperties;
 
@@ -32,34 +88,55 @@ public class GrantPages {
         return new PageModel(model(filter, access), access.sessions());
     }
 
-    /** The first page, with the form (under the name {@code formKey} of the template) as it was typed. */
-    PageModel recovery(String formKey, Object form, Access access) {
-        Map<String, Object> model = model(GrantsFilter.NONE, access);
+    /** The page the form was sent from, with the form (under the name {@code formKey} of the template) as it was typed. */
+    PageModel recovery(GrantsFilter shown, String formKey, Object form, Access access) {
+        Map<String, Object> model = model(shown, access);
         model.put(formKey, form);
         return new PageModel(model, access.sessions());
     }
 
     private Map<String, Object> model(GrantsFilter filter, Access access) {
-        List<String> authors = access.page().sessions().stream().map(LedgerSession::author).toList();
+        List<String> authors = new ArrayList<>(access.page().stream().map(row -> row.session().author()).toList());
+        Optional<ListedSession> selected = access.selected();
+        selected.map(row -> row.session().author()).filter(author -> !authors.contains(author)).ifPresent(authors::add);
         List<String> activeProjectIds = access.choice().projects().stream().map(ProjectView::id).toList();
-        List<SessionAccessView.SessionCard> sessions = SessionAccessView.build(access.live(),
-                activeProjectIds, authors);
+        Map<String, SessionCard> cards = new LinkedHashMap<>();
+        SessionAccessView.build(access.live(), activeProjectIds, authors).forEach(card -> cards.put(card.author(), card));
+        List<SessionRow> rows = access.page().stream().map(row -> new SessionRow(row.session().author(),
+                row.session().alias(), row.lastUsedAt(), row.earliestExpiry(), cards.get(row.session().author()),
+                selected.filter(chosen -> Objects.equals(chosen.session().author(), row.session().author())).isPresent(),
+                filter.selecting(row.session().author()).href())).toList();
+        int sessionTotal = access.hostCounts().values().stream().mapToInt(Integer::intValue).sum();
+
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("filter", filter);
-        model.put("paging", Paging.of("/grants", filter.parameters(), filter.limit(), filter.cursor(), filter.back(),
-                access.page().nextCursor()));
-        model.put("sessionTotal", access.hostCounts().values().stream().mapToInt(Integer::intValue).sum());
+        model.put("paging", Paging.of(GrantsFilter.PATH, filter.parameters(), filter.limit(), filter.cursor(),
+                filter.back(), access.nextCursor()));
+        model.put("returnTo", filter.href());
+        model.put("listHref", filter.selecting(null).href());
+        model.put("resetHref", GrantsFilter.NONE.href());
+        model.put("sessionTotal", sessionTotal);
+        model.put("grantedCount", access.grantedCount());
+        model.put("noneCount", sessionTotal - access.grantedCount());
+        model.put("grantedHref", filter.allWithStatus("granted").href());
+        model.put("noneHref", filter.allWithStatus("none").href());
         model.put("matchingCount", access.matchingCount());
-        model.put("activeScopeCount", access.activeScopeCount());
-        model.put("sessions", sessions);
-        model.put("knownAuthors", SessionAccessView.knownAuthors(sessions));
+        model.put("rows", rows);
+        model.put("selectionRequested", filter.selected() != null);
+        // the page shows the detail only when a session is selected and the narrowing lets it through
+        model.put("detail", null);
+        selected.ifPresent(chosen -> model.put("detail", new SessionDetail(chosen.session(), chosen.lastUsedAt(),
+                chosen.earliestExpiry(), cards.get(chosen.session().author()))));
         model.put("knownHosts", uiProperties.knownHosts());
         model.put("filterHosts", List.copyOf(access.hostCounts().keySet()));
         model.put("projectNames", access.projectNames());
         model.put("choice", access.choice());
-        model.put("revokeProjects", access.allProjects());
+        model.put("filterProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
-        model.put("scopeGroups", List.of("issue", "spec", "task", "criterion", "deliverable", "milestone"));
+        model.put("scopeGroups", SessionAccessView.GROUPS);
+        model.put("statuses", List.of(SessionListStatus.values()));
+        model.put("sorts", List.of(SessionListSort.values()));
+        model.put("sizes", Paging.SIZES);
         return model;
     }
 }
