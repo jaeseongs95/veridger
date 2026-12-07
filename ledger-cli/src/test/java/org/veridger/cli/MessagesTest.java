@@ -58,7 +58,7 @@ class MessagesTest {
     }
 
     @Test
-    @DisplayName("I-0109 the OAuth refusals tell the failed server metadata and the failed browser sign-in apart in both languages, and the unusable private storage is a warning that names the folder and the reason ({0}, {1})")
+    @DisplayName("CLI-OAUTH-01 the OAuth refusals tell the failed server metadata and the failed browser sign-in apart in both languages, and the unusable private storage is a warning that names the folder and the reason ({0}, {1})")
     void i0109_oauthFailureKindsAreToldApart() throws IOException {
         for (String bundle : List.of("messages.properties", "messages_ko.properties")) {
             Properties properties = load(bundle);

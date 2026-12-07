@@ -441,7 +441,7 @@ class OwnerCommandsTest {
     }
 
     @Test
-    @DisplayName("PSK-CLI-02 (S-0006) with a live passkey passkey-code without the flag issues no code and says to use --remove-existing (PASSKEY_ALREADY_REGISTERED, nothing written); --remove-existing closes the live passkeys (the count is printed, PASSKEY_RESET is recorded, the credential rows stay) and issues the code, after which the passkey can be registered again; an operand or an unknown option is refused")
+    @DisplayName("PSK-CLI-02 with a live passkey passkey-code without the flag issues no code and says to use --remove-existing (PASSKEY_ALREADY_REGISTERED, nothing written); --remove-existing closes the live passkeys (the count is printed, PASSKEY_RESET is recorded, the credential rows stay) and issues the code, after which the passkey can be registered again; an operand or an unknown option is refused")
     void resettingNeedsTheFlag(Cli cli) {
         database.update("INSERT INTO owner_passkey (credential_id, user_id, public_key, signature_count, uv_initialized, "
                 + "backup_eligible, backup_state, attestation_object, label, fingerprint, registered_by, registered_at) VALUES "

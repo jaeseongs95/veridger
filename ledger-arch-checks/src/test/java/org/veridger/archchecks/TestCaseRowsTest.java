@@ -320,7 +320,7 @@ class TestCaseRowsTest {
                 | MCR-H07 | MCP | given | when | then |
                 | R5-F2 | UNIT | given | when | then |
                 | R9-D0054 | UNIT | given | when | then |
-                | S-0006-RACE | UNIT | given | when | then |
+                | AB-0006-RACE | UNIT | given | when | then |
                 | R9-D0095-C | UNIT | given | when | then |
                 | R9-D0095-D | UNIT | given | when | then |
                 | MCR-ST01 | MCP | given | when | then |
@@ -337,7 +337,7 @@ class TestCaseRowsTest {
                     void two() {
                     }
 
-                    @DisplayName("S-0006-RACE: two registrations")
+                    @DisplayName("AB-0006-RACE: two registrations")
                     void race() {
                     }
 
@@ -361,7 +361,7 @@ class TestCaseRowsTest {
     @DisplayName("I0130-14: an id of the wider form in prose, in a table that is no case table or in a text that is no id is no row")
     void aWiderIdOutsideACaseTableIsNoRow(@TempDir Path directory) throws IOException {
         String catalogue = """
-                Prose names R5-F2 and MCR-H07 and S-0006-RACE.
+                Prose names R5-F2 and MCR-H07 and AB-0006-RACE.
 
                 | ID | Notes |
                 |---|---|
