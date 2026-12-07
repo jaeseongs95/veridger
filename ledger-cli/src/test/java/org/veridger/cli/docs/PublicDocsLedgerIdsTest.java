@@ -74,10 +74,46 @@ class PublicDocsLedgerIdsTest {
             Pattern.compile("\\bfindings? (?:[A-Za-z]\\d+|\\d+)\\b"));
 
     /**
-     * A Markdown file name as a word of its own: not a part of a path (a slash before it), of a pattern ({@code *.ko.md}) or of a
-     * placeholder ({@code <version>.md}).
+     * Finds Markdown file names as standalone words in {@code line}: not part of a path (a slash before it), of a pattern
+     * ({@code *.ko.md}) or of a placeholder ({@code <version>.md}). Linear scan with no regex backtracking.
      */
-    private static final Pattern MARKDOWN_NAME = Pattern.compile("(?<![A-Za-z0-9_./*<>-])[A-Za-z0-9_.-]*[A-Za-z0-9_]\\.md(?![A-Za-z0-9_-])");
+    private static List<String> markdownNamesIn(String line) {
+        List<String> names = new ArrayList<>();
+        for (int dot = line.indexOf(".md"); dot >= 0; dot = line.indexOf(".md", dot + 3)) {
+            int after = dot + 3;
+            if (after < line.length() && isMarkdownTail(line.charAt(after))) {
+                continue;
+            }
+            if (dot == 0 || !isMarkdownWordChar(line.charAt(dot - 1))) {
+                continue;
+            }
+            int start = dot - 1;
+            while (start > 0 && isMarkdownNameChar(line.charAt(start - 1))) {
+                start--;
+            }
+            if (start > 0 && isMarkdownExcludedPrefix(line.charAt(start - 1))) {
+                continue;
+            }
+            names.add(line.substring(start, after));
+        }
+        return names;
+    }
+
+    private static boolean isMarkdownWordChar(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    }
+
+    private static boolean isMarkdownTail(char c) {
+        return isMarkdownWordChar(c) || c == '-';
+    }
+
+    private static boolean isMarkdownNameChar(char c) {
+        return isMarkdownTail(c) || c == '.';
+    }
+
+    private static boolean isMarkdownExcludedPrefix(char c) {
+        return isMarkdownNameChar(c) || c == '/' || c == '*' || c == '<' || c == '>';
+    }
 
     static Stream<String> documents() {
         List<String> documents = new ArrayList<>();
@@ -146,10 +182,9 @@ class PublicDocsLedgerIdsTest {
                     found.add((index + 1) + ": " + matcher.group());
                 }
             }
-            Matcher name = MARKDOWN_NAME.matcher(line);
-            while (name.find()) {
-                if (!markdownNames.contains(name.group())) {
-                    found.add((index + 1) + ": " + name.group());
+            for (String candidate : markdownNamesIn(line)) {
+                if (!markdownNames.contains(candidate)) {
+                    found.add((index + 1) + ": " + candidate);
                 }
             }
         }
