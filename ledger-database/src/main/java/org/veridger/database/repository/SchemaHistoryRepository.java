@@ -159,6 +159,18 @@ public class SchemaHistoryRepository {
         jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE 1 = 0").query(Long.class).single();
     }
 
+    /**
+     * Whether {@code table} (a plain name the caller fixes) holds a row.
+     *
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read
+     */
+    public boolean hasRows(String table) {
+        if (!SIMPLE_NAME.matcher(table).matches()) {
+            throw new IllegalArgumentException("table name must be lower case letters, digits and _ (max 30): " + table);
+        }
+        return jdbc.sql("SELECT COUNT(*) FROM " + table).query(Long.class).single() > 0;
+    }
+
     public boolean tableExists() {
         return tableExists(TABLE);
     }

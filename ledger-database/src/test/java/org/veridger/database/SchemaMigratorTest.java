@@ -415,12 +415,19 @@ class SchemaMigratorTest {
                   (80, 'codex:closed', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, :at, 'revoked:80'),
                   (81, 'codex:active', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, NULL, 'codex:active|upgrade|issue_create')
                 """).param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
+        // the way an installation with a project came here: the releases up to 14.2.2 (V35) first, then this major version
         for (var file : shipped) {
-            if (file.version() > 22) {
+            if (file.version() > 22 && file.version() <= 35) {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38);
+        assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35);
+        for (var file : shipped) {
+            if (file.version() > 35) {
+                Files.writeString(dir.resolve(file.fileName()), file.text());
+            }
+        }
+        assertThat(migrator(dir).migrate()).containsExactly(36, 37, 38);
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")

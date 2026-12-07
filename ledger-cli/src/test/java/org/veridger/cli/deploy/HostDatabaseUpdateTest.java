@@ -16,6 +16,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -287,6 +288,17 @@ class HostDatabaseUpdateTest {
 
             Path jar = Path.of(Objects.requireNonNull(System.getProperty("ledger.test.cli-jar")));
             Files.copy(jar, candidate.resolve(DeployLayout.CLI_JAR));
+            // CMP-17: the candidate refuses a database that skipped the last release of the previous major version (here
+            // the one at V15) before it changes anything, and the updater reports the failure of the child
+            List<String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
+                    .query(String.class).list();
+            assertThat(run("migrate", installed, candidate, backup)).isOne();
+            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("14.2.2");
+            assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
+                    .query(String.class).list()).isEqualTo(historyBefore);
+
+            // the step through 14.2.2 (its files up to V35), then the candidate of this major version
+            stepTo(schema, 35);
             int result = run("migrate", installed, candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
@@ -304,6 +316,18 @@ class HostDatabaseUpdateTest {
                     .param("schema", schema.name()).query(Long.class).single()).isZero();
             assertThat(output.getAll().contains(secret)).isFalse();
         }
+    }
+
+    /** Migrates the schema with the shipped files up to {@code last}, as the release whose schema that is did. */
+    private void stepTo(TestSchema schema, int last) throws IOException {
+        Path migrations = Files.createDirectory(temp.resolve("step-" + last));
+        for (var source : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
+            if (source.version() <= last) {
+                Files.writeString(migrations.resolve(source.fileName()), source.text());
+            }
+        }
+        TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, null),
+                Clock.systemUTC()).migrate();
     }
 
     private void installLegacySchema(TestSchema schema, JdbcClient jdbc) throws IOException {
