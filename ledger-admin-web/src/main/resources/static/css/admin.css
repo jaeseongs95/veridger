@@ -994,9 +994,12 @@ form.list-filters {
 
 .filter-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ==========================================================================
@@ -2504,9 +2507,8 @@ blockquote.origin-quote {
 }
 
 .project-links {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: block;
+  max-width: 100%;
 }
 
 /* ==========================================================================
@@ -3603,14 +3605,22 @@ main h1[tabindex="-1"]:focus {
   overflow-wrap: anywhere;
 }
 
+.disclosure.project-links {
+  padding: var(--space-2);
+}
+
 .project-links > summary { white-space: nowrap; }
 .project-links-list {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-2) 0 0 var(--space-2);
+  padding: var(--space-2) 0 0;
 }
 
-.project-links-list a { display: block; }
+.project-links-list a {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+}
 
 .rollup-card-link {
   display: grid;
@@ -4238,6 +4248,8 @@ main.narrow.oauth-consent-page {
 /* Folded, the filters are one button beside the search, so the list starts high on the screen; open, they take a line. */
 .grants-filter-fold {
   flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
   order: 2;
 }
 
@@ -4264,6 +4276,9 @@ main.narrow.oauth-consent-page {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   order: 3;
 }
 
