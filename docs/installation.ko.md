@@ -252,6 +252,8 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 
 설치 프로그램은 서비스 둘(`<name>`과 `<name>-admin`, 기본값은 `veridger`와 `veridger-admin`)을 활성화하고 재시작하며, 최소 권한 호스트 업데이터(`veridger-updater.sh`, systemd `.path` 유닛으로 트리거)도 함께 설치합니다. `systemctl status veridger veridger-admin`으로 확인합니다. 대화형 터미널에서 `--jars`와 필수 옵션을 생략하면 `deploy/install.sh`가 자신의 버전에 해당하는 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하고 빠진 값을 물어봅니다.
 
+JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보증하지 않으며, 출처는 운영자가 책임집니다. 설치기는 심볼릭 링크이거나 일반 파일이 아닌 드라이버와, 파일 이름에 글자·숫자·`. _ + -` 이외의 문자가 있는 드라이버를 거부합니다. 파일을 root만 열 수 있는 새 폴더로 한 번 복사하고, 그 사본만 설치하며(서비스 사용자만 접근할 수 있는 `/etc/<name>/drivers`와 스키마 업데이트), 그 SHA-256을 출력합니다(`install.sh: the JDBC driver <name> that is installed has SHA-256 <digest>.`). 이 값을 드라이버 배포처가 알려 주는 SHA-256과, 또는 믿을 수 있는 컴퓨터에서 배포처로부터 HTTPS로 내려받은 사본에 `sha256sum <file>`로 구한 값과 비교합니다. 다르면 올바른 파일로 다시 설치합니다.
+
 ### 밖에서 접근하기
 
 두 서버는 `127.0.0.1`에서만 수신하며, 이를 바꾸는 설정은 없습니다. 다른 컴퓨터에서 접근하게 하려면 운영자가 같은 호스트에 역방향 프록시와 TLS 인증서를

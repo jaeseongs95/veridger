@@ -281,6 +281,8 @@ sudo deploy/install.sh --jars=dist --driver-jar=<driver-jar> --driver-class=<dri
 
 The installer enables and restarts the two services (`<name>` and `<name>-admin`, `veridger` and `veridger-admin` by default) and installs the least-privilege host updater (`veridger-updater.sh` triggered by a systemd `.path` unit); check them with `systemctl status veridger veridger-admin`. When `--jars` and required options are omitted in an interactive terminal, `deploy/install.sh` downloads the release of its own version, verifies the signature of `SHA256SUMS` and every digest, and prompts for missing values.
 
+The JDBC driver is yours: no signature of Veridger covers it, and you are responsible for where it comes from. The installer refuses a driver that is a symbolic link or not a regular file, or whose file name has a character other than letters, digits and `. _ + -`; it copies the file once into a new folder that only root can open, installs only that copy (into `/etc/<name>/drivers`, which only the service user can reach, and to the schema updates) and prints its SHA-256 (`install.sh: the JDBC driver <name> that is installed has SHA-256 <digest>.`). Compare that value with the SHA-256 that the publisher of the driver gives, or with the digest that `sha256sum <file>` shows on a computer you trust for a copy you downloaded there over HTTPS from the publisher; if they differ, install again with the right file.
+
 ### Reaching the servers from outside
 
 Both servers listen on `127.0.0.1` only, and no setting changes that. To reach them from another machine, the operator runs a
