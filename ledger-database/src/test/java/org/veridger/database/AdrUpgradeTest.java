@@ -17,8 +17,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -296,20 +299,33 @@ class AdrUpgradeTest {
             migrator(owner, shippedFilesUpTo(36)).migrate();
             String template = new ClassPathResource(GrantApplier.TEMPLATE, AdrUpgradeTest.class.getClassLoader())
                     .getContentAsString(StandardCharsets.UTF_8);
-            template.lines().filter(line -> line.startsWith("GRANT ") && !line.matches(".* ON adr(_link)? .*"))
-                    .map(line -> line.replace("${dml_account}", account).replace(";", ""))
+            // the grants of a 15.0 install before the decision records: the template's lines for the tables of V36
+            Set<String> existing = Set.copyOf(jdbc.sql("SELECT table_name FROM information_schema.tables "
+                    + "WHERE table_schema = current_schema()").query(String.class).list());
+            Pattern onTable = Pattern.compile(" ON (\\w+) TO ");
+            template.lines().filter(line -> line.startsWith("GRANT ")).filter(line -> {
+                Matcher table = onTable.matcher(line);
+                return table.find() && existing.contains(table.group(1));
+            }).map(line -> line.replace("${dml_account}", account).replace(";", ""))
                     .forEach(statement -> jdbc.sql(statement).update());
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");
 
             migrator(owner, shippedFilesUpTo(37)).migrate();
             assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(before);
+            // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
+            // the tables of the later files get their own rights, which their own tests check
+            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
 
             new GrantApplier(owner).apply(account);
             Map<String, TreeSet<String>> expected = new TreeMap<>(before);
             expected.put("adr", new TreeSet<>(List.of("INSERT", "SELECT", "UPDATE")));
             expected.put("adr_link", new TreeSet<>(List.of("DELETE", "INSERT", "SELECT")));
-            assertThat(rights(jdbc, schema.name(), account)).isEqualTo(expected);
+            Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
+            assertThat(after).containsKeys(expected.keySet().toArray(String[]::new));
+            Map<String, TreeSet<String>> earlierAndAdr = new TreeMap<>(after);
+            earlierAndAdr.keySet().retainAll(expected.keySet());
+            assertThat(earlierAndAdr).isEqualTo(expected);
         }
     }
 
