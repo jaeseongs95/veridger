@@ -32,7 +32,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-09 and LKO-10: the cleanup of unused dynamic clients locks each client row before it reads its references. The
+ * LKO-09 .. LKO-11: the cleanup of unused dynamic clients locks each client row before it reads its references. The
  * client rows of this class are dated in 2000, after the rows of the other cleanup test of the shared schema and decades
  * before every other row, and a cleanup of the range runs before each test, so the cutoff here reaches only them.
  */
@@ -125,6 +125,19 @@ class OAuthClientCleanupLockTest {
                 .param("id", client.clientId()).update());
 
         assertThat(deleted).isZero();
+        assertThat(clients.findByClientId(client.clientId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("LKO-11: a revoked unused dynamic client is not live (a second revocation and the lock of a live client change nothing) and the cleanup deletes it without locking it")
+    void cleanupDeletesARevokedClient() {
+        ClientRow client = unusedClient();
+        assertThat(ctx.tx(() -> clients.revoke(client.clientId(), OLD.plusSeconds(10), "passkey:owner"))).isTrue();
+        assertThat(ctx.tx(() -> clients.revoke(client.clientId(), OLD.plusSeconds(20), "passkey:owner"))).isFalse();
+        assertThat(ctx.tx(() -> clients.lockLive(client.clientId()))).isFalse();
+        assertThat(clients.findByClientId(client.clientId()).orElseThrow().revokedAt()).isEqualTo(OLD.plusSeconds(10));
+
+        assertThat(ctx.tx(() -> clients.deleteUnusedDynamic(CUTOFF, 1000))).isEqualTo(1);
         assertThat(clients.findByClientId(client.clientId())).isEmpty();
     }
 }
