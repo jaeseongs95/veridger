@@ -57,7 +57,10 @@ class PowerShellModulePathTest {
     void theWindowsPowerShellOfAScriptLoadsItsOwnModules(String script, String marker, int exit, String arguments,
             @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
-        String text = Repository.read(script);
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox"));
+        // the hook installer of a run is the copy of the sandbox (its schtasks is the one of the test)
+        String text = Repository.read(script.endsWith("install-hook.cmd") ? sandbox.hookInstaller(Repository.resolve(script))
+                : Repository.resolve(script));
         int at = text.indexOf("\r\n" + marker + "\r\n");
         assertThat(at).as(script).isPositive();
         Path copy = Files.writeString(tmp.resolve(Path.of(script).getFileName()),
@@ -74,7 +77,7 @@ class PowerShellModulePathTest {
                 .map(java.util.Map.Entry::getValue).findFirst().orElse("");
         ChildEnvironment.put(builder.environment(), "PSModulePath", modulesOfPowerShell7(tmp) + ";" + inherited);
         ChildEnvironment.put(builder.environment(), "PSM_PROBE", probe.toString());
-        InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
+        sandbox.apply(builder);
 
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));

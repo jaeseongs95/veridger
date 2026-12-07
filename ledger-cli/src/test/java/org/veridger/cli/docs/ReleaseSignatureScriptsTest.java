@@ -745,7 +745,7 @@ class ReleaseSignatureScriptsTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "deploy/install.cmd", "deploy/install-hook.cmd", "deploy/veridger-updater.cmd" })
-    @DisplayName("REL-07 Test-ReleaseSignature and Test-ReleaseVersion of each Windows script (Windows PowerShell with the OpenSSH client) accept the signature of the pinned key and the expected release and refuse no signature, a forged one, the key or namespace of another, a changed manifest, another release, none, and a host without ssh-keygen.exe in System32\\OpenSSH, whatever the PATH has")
+    @DisplayName("REL-07 Test-ReleaseSignature and Test-ReleaseVersion of each Windows script (Windows PowerShell with the OpenSSH client) accept the signature of the pinned key and the expected release and refuse no signature, a forged one, the key or namespace of another, a changed manifest, another release, none, and a host without ssh-keygen.exe in System32\\OpenSSH, whatever the PATH has; SystemRoot of the caller does not choose the ssh-keygen")
     void rel07_powerShellFunctionMatrix(String script, @TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -771,8 +771,8 @@ class ReleaseSignatureScriptsTest {
                 + "$mode = $args[0]\r\n"
                 + "try {\r\n"
                 + "  if ($mode -eq 'version') { $tag = Test-ReleaseVersion $args[1] $args[2]; Write-Output ('PASS:' + $tag); exit 0 }\r\n"
-                // a Windows without the OpenSSH client: SystemRoot is a folder that has none (the PATH of this machine may have one)
-                + "  if ($mode -eq 'nokeygen') { $env:SystemRoot = $args[3] }\r\n"
+                // SystemRoot of the caller names a folder without the OpenSSH client: the function takes the system folder of Windows
+                + "  if ($mode -eq 'rootdecoy') { $env:SystemRoot = $args[3] }\r\n"
                 + "  Test-ReleaseSignature $args[1] $args[2]; Write-Output 'PASS'; exit 0\r\n"
                 + "} catch { Write-Output ('FAIL:' + $_.Exception.Message); exit 1 }\r\n");
 
@@ -786,7 +786,14 @@ class ReleaseSignatureScriptsTest {
         }
         assertThat(powershell(harness, "sig", changed, good)).startsWith("1 FAIL:The signature of SHA256SUMS is not valid");
         Path emptyRoot = Files.createDirectories(tmp.resolve("empty-root"));
-        assertThat(powershell(harness, "nokeygen", sums, good, emptyRoot))
+        assertThat(powershell(harness, "rootdecoy", sums, good, emptyRoot)).as("SystemRoot chooses no ssh-keygen").isEqualTo("0 PASS");
+        // a Windows without the OpenSSH client: the copy of the function looks in a folder that has none (the PATH of this
+        // machine may have one)
+        String system = "Join-Path ([Environment]::SystemDirectory) 'OpenSSH\\ssh-keygen.exe'";
+        assertThat(sig.group()).contains(system);
+        Path noKeygen = Files.writeString(tmp.resolve("harness-nokeygen.ps1"), "$noKeygenFolder = $args[3]\r\n"
+                + Files.readString(harness).replace(system, "Join-Path $noKeygenFolder 'OpenSSH\\ssh-keygen.exe'"));
+        assertThat(powershell(noKeygen, "nokeygen", sums, good, emptyRoot))
                 .startsWith("1 FAIL:ssh-keygen.exe was not found in the System32\\OpenSSH folder of Windows")
                 .contains("OpenSSH Client").contains("The PATH is not searched");
 
@@ -845,7 +852,8 @@ class ReleaseSignatureScriptsTest {
             Path home = Files.createDirectories(tmp.resolve("home-" + state));
             Path local = Files.createDirectories(tmp.resolve("local-" + state));
             InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox-" + state));
-            Path runner = Files.writeString(tmp.resolve("run-" + state + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \"" + script
+            Path runner = Files.writeString(tmp.resolve("run-" + state + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
+                    + sandbox.hookInstaller(script)
                     + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
             ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
             ChildEnvironment.put(builder.environment(), "USERPROFILE", home.toString());
