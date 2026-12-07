@@ -15,12 +15,37 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 
 /**
- * Session-centric view model for the admin {@code /grants} console. Groups active project grants by session author so
- * operators manage permissions per session in one place.
+ * Session-centric view model of the {@code /grants} console: the live grants of a session grouped by project, each project
+ * summed up by permission group (the issue, spec, task, criterion, deliverable and milestone groups and verification) for the
+ * matrix of the detail panel, and the counts the list row shows.
  */
 public final class SessionAccessView {
 
-    /** Active scopes held by one session on one project, ready for the interactive scope matrix. */
+    /** The permission groups of the matrix, in its column order; verification is its own column after them. */
+    public static final List<String> GROUPS = List.of("issue", "spec", "task", "criterion", "deliverable", "milestone");
+
+    /** The token of the verification permission. */
+    public static final String VERIFY = "verify";
+
+    /**
+     * How many permissions of one group a project row holds.
+     *
+     * @param group the group (its tokens start with the group and an underscore)
+     * @param held  the permissions of the group the row holds
+     * @param total the permissions of the group
+     */
+    public record GroupCell(String group, int held, int total) {
+
+        public boolean all() {
+            return held == total;
+        }
+
+        public boolean none() {
+            return held == 0;
+        }
+    }
+
+    /** Active scopes held by one session on one project, ready for the matrix and for the scope editor. */
     public record ProjectGrantRow(String project, Set<String> scopes, Instant expiresAt, boolean mixedExpiry,
             String note) {
 
@@ -39,9 +64,37 @@ public final class SessionAccessView {
         public int scopeCount() {
             return scopes.size();
         }
+
+        /** The cells of the groups of the matrix, in the order of {@link #GROUPS}. */
+        public List<GroupCell> cells() {
+            List<GroupCell> cells = new ArrayList<>(GROUPS.size());
+            for (String group : GROUPS) {
+                int total = 0;
+                int held = 0;
+                for (Scope scope : Scope.assignable()) {
+                    if (scope.token().startsWith(group + "_")) {
+                        total++;
+                        held += scopes.contains(scope.token()) ? 1 : 0;
+                    }
+                }
+                cells.add(new GroupCell(group, held, total));
+            }
+            return cells;
+        }
+
+        public boolean verify() {
+            return scopes.contains(VERIFY);
+        }
     }
 
-    /** Everything an operator needs to inspect and manage for one session author. */
+    /**
+     * Everything the list row and the detail panel show of one session author.
+     *
+     * @param author            the session author
+     * @param projects          the projects it holds live grants on, by project ID
+     * @param availableProjects the active projects it holds none on (the choices of a new grant)
+     * @param totalGrantCount   the permissions it holds over all projects
+     */
     public record SessionCard(String author, List<ProjectGrantRow> projects, List<String> availableProjects,
             int totalGrantCount) {
 
@@ -55,6 +108,15 @@ public final class SessionAccessView {
 
         public String availableProjectsCsv() {
             return String.join(",", availableProjects);
+        }
+
+        public int projectCount() {
+            return projects.size();
+        }
+
+        /** Whether the session may verify on any project. */
+        public boolean verify() {
+            return projects.stream().anyMatch(ProjectGrantRow::verify);
         }
     }
 
@@ -81,8 +143,7 @@ public final class SessionAccessView {
             List<ProjectGrantRow> projectRows = new ArrayList<>(byProject.size());
             int totalGrants = 0;
             for (Map.Entry<String, List<SessionGrant>> entry : byProject.entrySet()) {
-                List<SessionGrant> projectGrants = entry.getValue();
-                ProjectGrantRow projectRow = toProjectRow(entry.getKey(), projectGrants);
+                ProjectGrantRow projectRow = toProjectRow(entry.getKey(), entry.getValue());
                 totalGrants += projectRow.scopeCount();
                 projectRows.add(projectRow);
             }
@@ -96,11 +157,6 @@ public final class SessionAccessView {
             cards.add(new SessionCard(author, List.copyOf(projectRows), List.copyOf(available), totalGrants));
         }
         return List.copyOf(cards);
-    }
-
-    /** Returns every session author that currently holds at least one active grant. */
-    public static List<String> knownAuthors(List<SessionCard> cards) {
-        return cards.stream().map(SessionCard::author).toList();
     }
 
     private static ProjectGrantRow toProjectRow(String project, List<SessionGrant> projectGrants) {

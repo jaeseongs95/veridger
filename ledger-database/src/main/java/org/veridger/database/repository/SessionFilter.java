@@ -7,18 +7,37 @@ import java.util.List;
 /**
  * What the grants list narrows the sessions by. Every field is optional: a {@code null} text or list narrows nothing.
  * A session is listed when its author or its alias contains {@code search} (any case), its author belongs to
- * {@code host}, and it holds a live grant on one of {@code projects} with one of {@code grantScopes} (the stored scope
- * names). An empty list is a narrowing that no session passes.
+ * {@code host}, it holds a live grant on one of {@code projects} with one of {@code grantScopes} (the stored scope
+ * names), its live grants are in the {@code status} asked for, and its author is {@code author} when one is named. An
+ * empty list is a narrowing that no session passes.
  *
  * @param search      text of the session ID or of the alias
  * @param host        the host of the author (the text before the colon)
  * @param projects    the project IDs a live grant must name
  * @param grantScopes the stored names of the scopes a live grant must hold
+ * @param status      what the live grants of the session must be ({@code null}: anything)
+ * @param author      the exact author of the one session asked for ({@code null}: any)
  */
-public record SessionFilter(String search, String host, List<String> projects, List<String> grantScopes) {
+public record SessionFilter(String search, String host, List<String> projects, List<String> grantScopes,
+        SessionStatus status, String author) {
 
     /** No narrowing at all: every listed session. */
     public static final SessionFilter ALL = new SessionFilter(null, null, null, null);
+
+    /** The narrowing by text, host, project and scope, in any status. */
+    public SessionFilter(String search, String host, List<String> projects, List<String> grantScopes) {
+        this(search, host, projects, grantScopes, null, null);
+    }
+
+    /** The same narrowing in {@code wanted} status. */
+    public SessionFilter withStatus(SessionStatus wanted) {
+        return new SessionFilter(search, host, projects, grantScopes, wanted, author);
+    }
+
+    /** The same narrowing for the one session of {@code exact}. */
+    public SessionFilter forAuthor(String exact) {
+        return new SessionFilter(search, host, projects, grantScopes, status, exact);
+    }
 
     boolean matchesNothing() {
         return (projects != null && projects.isEmpty()) || (grantScopes != null && grantScopes.isEmpty());
@@ -26,5 +45,9 @@ public record SessionFilter(String search, String host, List<String> projects, L
 
     boolean needsLiveGrant() {
         return projects != null || grantScopes != null;
+    }
+
+    boolean needsNow() {
+        return needsLiveGrant() || (status != null && status != SessionStatus.ANY);
     }
 }

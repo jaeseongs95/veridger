@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.util.Comparator;
 import java.util.List;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.database.repository.LedgerSessionRepository;
@@ -40,11 +41,25 @@ public class SessionAliasService {
         return sessions.findByAuthors(authors);
     }
 
+    /**
+     * Issues the grants and names the session. A grant to a listed session that has a name already may leave {@code name}
+     * blank and keeps that name; a session that is new, deleted or without a name needs one.
+     */
     public void grant(GrantCommand command, String name, OwnerIdentity owner) {
+        if ((name == null || name.isBlank()) && named(command.author())) {
+            grants.grant(command, owner);
+            return;
+        }
         String alias = TextRule.SESSION_ALIAS.required(name);
         AuthorId author = Authors.of(command.author());
         grants.grant(command, owner);
         save(author, alias, owner);
+    }
+
+    /** Whether the latest generation of the session is listed (not deleted) and has a name. */
+    private boolean named(String author) {
+        return sessions.findByAuthors(List.of(author)).stream().max(Comparator.comparingLong(LedgerSession::number))
+                .filter(latest -> !latest.deleted() && latest.alias() != null).isPresent();
     }
 
     public void rename(String author, String name, OwnerIdentity owner) {

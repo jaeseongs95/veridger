@@ -116,16 +116,19 @@ class ModalCrudUxTest {
                 project.project(), "scopes", "issue", "scopes", "task"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
 
-        String enHtml = browser.perform(browser.get("/grants").param("q", session).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
         assertThat(enHtml)
                 .contains("id=\"session-search\"", "data-session-toolbar")
                 .contains("data-modal-open=\"modal-edit-scopes\"")
                 .contains("data-modal-open=\"modal-add-project\"")
-                .contains("data-modal-open=\"modal-revoke-grant\"")
+                .contains("data-modal-open=\"modal-confirm-revoke\"")
+                .contains("data-modal-open=\"modal-delete-session\"")
                 .contains("<dialog id=\"modal-edit-scopes\"",
                         "<dialog id=\"modal-add-project\"",
-                        "<dialog id=\"modal-revoke-grant\"")
+                        "<dialog id=\"modal-confirm-revoke\"",
+                        "<dialog id=\"modal-delete-session\"")
                 .doesNotContain("modal-connect-session", "modal-key-confirm", "modal-revoke-key", "modal-revoke-token");
 
         String outsideDialogs = stripDialogs(enHtml);

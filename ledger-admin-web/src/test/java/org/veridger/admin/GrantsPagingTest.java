@@ -10,12 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,8 +27,11 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.admin.SessionCursor;
+import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionFilter;
-import org.veridger.domain.model.SessionGrant;
+import org.veridger.database.repository.SessionSort;
+import org.veridger.database.repository.SessionStatus;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -176,7 +175,10 @@ class GrantsPagingTest {
         assertThat(cards(exact)).containsExactly(one, two);
         assertThat(link(exact, "next")).as("two rows and a limit of two: no page after").isNull();
 
-        String past = list(browser, "host", host, "cursor", host + ":zzz");
+        String earlier = list(browser, "host", host, "cursor", host + ":zzz");
+        assertThat(cards(earlier)).as("a cursor of an earlier version starts at the first page").containsExactly(one, two);
+        String past = list(browser, "host", host, "cursor", SessionCursor.encode(SessionSort.ALIAS,
+                new SessionKey("zzz", null, host + ":zzz")));
         assertThat(cards(past)).isEmpty();
         assertThat(link(past, "next")).isNull();
         assertThat(link(past, "prev")).isNotNull();
@@ -297,34 +299,36 @@ class GrantsPagingTest {
         browser.perform(request(browser, "host", host, "limit", "1")).andExpect(status().isOk())
                 .andExpect(model().attribute("sessionTotal", sessions))
                 .andExpect(model().attribute("matchingCount", 2))
-                .andExpect(model().attribute("activeScopeCount", expectedActiveScopes()));
+                .andExpect(model().attribute("grantedCount", grants.countSessions(SessionFilter.ALL.withStatus(
+                        SessionStatus.GRANTED))))
+                .andExpect(model().attribute("noneCount", sessions - grants.countSessions(SessionFilter.ALL.withStatus(
+                        SessionStatus.GRANTED))));
         assertThat(grants.countSessions(SessionFilter.ALL)).isEqualTo(sessions);
     }
 
     @Test
-    @DisplayName("T0022-06: the active scope count is the distinct scopes per session and project, as the cards counted them: a bundle counts its parts, a bundle and one of its parts count the part once")
-    void t0022_06_activeScopeCountEqualsTheDistinctEffectiveScopes() {
+    @DisplayName("T0022-06: the summary counts the listed sessions that hold a live grant and those that hold none, over the whole list; each count links to the list of that status")
+    void t0022_06_summaryCountsSessionsWithAndWithoutLiveGrants() throws Exception {
         Seeded project = seeds.project();
-        Seeded other = seeds.project();
         String host = newHost();
-        int before = grants.activeScopeCount();
-        int expectedBefore = expectedActiveScopes();
-        assertThat(before).isEqualTo(expectedBefore);
+        SessionFilter granted = SessionFilter.ALL.withStatus(SessionStatus.GRANTED);
+        SessionFilter none = SessionFilter.ALL.withStatus(SessionStatus.NONE);
+        int grantedBefore = grants.countSessions(granted);
+        int noneBefore = grants.countSessions(none);
 
-        grant(host + ":bundle", project, "issue");
-        assertThat(grants.activeScopeCount()).as("issue stands for four scopes").isEqualTo(before + 4);
-        grant(host + ":bundle", project, "issue_create");
-        assertThat(grants.activeScopeCount()).as("issue_create is one of them: still four").isEqualTo(before + 4);
-        grant(host + ":bundle", other, "verify", "task");
-        assertThat(grants.activeScopeCount()).as("verify is one scope, task stands for four: 4 + 1 + 4")
-                .isEqualTo(before + 9);
-        grant(host + ":parts", project, "task_create", "task_update", "verify");
-        assertThat(grants.activeScopeCount()).isEqualTo(before + 12);
-        assertThat(grants.activeScopeCount()).isEqualTo(expectedActiveScopes());
+        grant(host + ":holds", project, "issue", "verify");
+        grant(host + ":revoked", project, "issue");
+        grants.revoke(new RevokeCommand(host + ":revoked", project.project(), null), TestOwners.OWNER);
 
-        grants.revoke(new RevokeCommand(host + ":bundle", project.project(), null), TestOwners.OWNER);
-        assertThat(grants.activeScopeCount()).as("a revoked grant is not counted").isEqualTo(before + 8);
-        assertThat(grants.activeScopeCount()).isEqualTo(expectedActiveScopes());
+        assertThat(grants.countSessions(granted)).isEqualTo(grantedBefore + 1);
+        assertThat(grants.countSessions(none)).as("a session whose grants were all revoked holds none")
+                .isEqualTo(noneBefore + 1);
+        Browser browser = Browser.signedIn(mvc);
+        String page = list(browser, "host", host);
+        assertThat(page).as("the counts lead to the whole list of each status")
+                .contains("href=\"/grants?status=granted&amp;limit=50\"", "href=\"/grants?status=none&amp;limit=50\"");
+        assertThat(cards(list(browser, "host", host, "status", "none"))).containsExactly(host + ":revoked");
+        assertThat(cards(list(browser, "host", host, "status", "granted"))).containsExactly(host + ":holds");
     }
 
     @Test
@@ -351,7 +355,7 @@ class GrantsPagingTest {
         String recovery = browser.perform(browser.form("/grants/alias", Form.of("author", last, "alias", " "),
                 browser.csrfOf("/grants"))).andExpect(status().is4xxClientError()).andReturn().getResponse()
                 .getContentAsString();
-        assertThat(recovery).contains("id=\"session-alias-author-label\">Recovered label<");
+        assertThat(recovery).contains("id=\"session-alias-author-label\" class=\"hint\">Recovered label<");
     }
 
     @Test
@@ -372,18 +376,7 @@ class GrantsPagingTest {
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
                 project.project(), "scopes", "issue"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, "/grants"));
+                .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));
         assertThat(cards(list(browser, "q", author))).containsExactly(author);
-    }
-
-    /** What the cards counted before the list was paged: the distinct scopes of the live grants of each session and project. */
-    private int expectedActiveScopes() {
-        Map<String, Set<String>> byPair = new HashMap<>();
-        for (SessionGrant grant : grants.liveAll()) {
-            Set<String> tokens = byPair.computeIfAbsent(grant.authorId().value() + "|" + grant.projectId().value(),
-                    key -> new HashSet<>());
-            grant.scope().effectiveScopes().forEach(scope -> tokens.add(scope.token()));
-        }
-        return byPair.values().stream().mapToInt(Set::size).sum();
     }
 }

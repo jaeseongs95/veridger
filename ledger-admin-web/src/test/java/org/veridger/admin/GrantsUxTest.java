@@ -68,14 +68,14 @@ class GrantsUxTest {
 
         String enHtml = browser.perform(browser.get("/grants").param("q", stem).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(enHtml).contains("data-session-card", "/grants/sync", "/grants/author")
+        assertThat(enHtml).contains("data-session-id", "/grants/sync", "/grants/author")
                 .contains(firstAuthor, secondAuthor)
                 .contains("aria-label=\"Help for Verify\"", "completed specification, task, or criterion to Active")
                 .doesNotContain("/grants/preview", "/grants/tokens", "/grants/keys/revoke");
 
         String koHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("세션 권한 관리", "권한이 부여된 세션 목록", "변경 저장",
+        assertThat(koHtml).contains("세션 권한 관리", "세션 목록", "변경 저장",
                 "aria-label=\"검증 권한 도움말\"", "완료 보고된 명세·작업·출시 기준을 진행 중으로");
     }
 
@@ -207,7 +207,7 @@ class GrantsUxTest {
     }
 
     @Test
-    @DisplayName("GUX-06: /grants renders split host and sessionId inputs, grants/revokes via split fields, strips duplicate host prefix, and preserves custom host on 4xx")
+    @DisplayName("GUX-06: /grants renders split host and sessionId inputs for a grant, strips duplicate host prefix, revokes only a named session, and preserves custom host on 4xx")
     void gux06_splitHostAndSessionIdInputs() throws Exception {
         Seeded project = seeds.project();
         String sid = "split-" + SEQUENCE.incrementAndGet();
@@ -216,8 +216,9 @@ class GrantsUxTest {
 
         String page = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("id=\"enrolled-host\"", "id=\"enrolled-session-id\"",
-                "id=\"revoke-host\"", "id=\"revoke-session-id\"");
+        assertThat(page).contains("id=\"enrolled-host\"", "id=\"enrolled-session-id\"")
+                .as("a revocation starts from the session of the list, not from a typed ID")
+                .doesNotContain("id=\"revoke-host\"", "id=\"revoke-session-id\"");
 
         // Grant using split host + sessionId (with redundant host prefix pasted in sessionId)
         browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "host", "codex", "sessionId", "codex:" + sid,
@@ -237,8 +238,12 @@ class GrantsUxTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(withCards).contains("badge-host", "codex", sid, "data-author=\"codex:" + sid + "\"");
 
-        // Revoke using split host + sessionId
+        // A revocation names the session: split host and session fields name none and revoke nothing
         browser.perform(browser.form("/grants/revoke", Form.of("host", "codex", "sessionId", sid,
+                "project", project.project()), browser.csrfOf("/grants")))
+                .andExpect(status().is4xxClientError());
+        assertThat(grants.live("codex:" + sid)).hasSize(2);
+        browser.perform(browser.form("/grants/revoke", Form.of("author", "codex:" + sid,
                 "project", project.project()), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
         assertThat(grants.live("codex:" + sid)).isEmpty();
