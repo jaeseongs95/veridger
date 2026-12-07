@@ -469,6 +469,15 @@ class ToolDescriptionsTest {
                 .isSubsetOf(ToolNames.all());
     }
 
+    @Test
+    @DisplayName("VER-43: the tool map of the server instructions names every tool of the server, so a tool added by a later "
+            + "feature is not left out of the map")
+    void instructionsNameEveryTool() {
+        List<String> named = TOOL_NAME.matcher(instructions()).results().map(result -> result.group()).distinct().toList();
+
+        assertThat(named).containsAll(ToolNames.all());
+    }
+
     private static String instructions() {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
