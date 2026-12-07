@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import org.veridger.database.repository.CriterionRepository;
+import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -120,11 +121,20 @@ public class DetailService {
             List<MilestoneRef> milestones) {
     }
 
+    /**
+     * A 12.x link of the criterion to a version other than its own milestone, kept in the read-only archive of such links: the
+     * version name and id as the link had them, the milestone the version became (its id and current name), where the link
+     * was restored from, and when. It is shown only; the criterion has no place in that milestone.
+     */
+    public record ArchivedVersionLink(String versionName, String versionId, String milestoneId, String milestone,
+            String source, Instant restoredAt) {
+    }
+
     public record CriterionDetail(String id, String projectId, String milestone, String milestoneId, String goalLabel,
             String code,
             String criterionText, String state, long version, String createdBy, LastChange lastChange,
             List<String> issues, List<String> specs, List<String> tasks, List<ChangeSummary> recentChanges,
-            @JsonIgnore Instant createdAt) {
+            List<ArchivedVersionLink> archivedVersionLinks, @JsonIgnore Instant createdAt) {
     }
 
     private final IssueRepository issues;
@@ -138,11 +148,13 @@ public class DetailService {
     private final HistoryQueryRepository historyQueries;
     private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
+    private final CriterionVersionArchiveRepository versionArchive;
 
     public DetailService(IssueRepository issues, SpecRepository specs, TaskRepository tasks,
             CriterionRepository criteria, DeliverableRepository deliverables, IssueCaseRepository cases,
             LinkRepository links, MergeChainRepository mergeChain, HistoryQueryRepository historyQueries,
-            EntityLookupRepository entityLookup, MilestoneRepository milestones) {
+            EntityLookupRepository entityLookup, MilestoneRepository milestones,
+            CriterionVersionArchiveRepository versionArchive) {
         this.issues = issues;
         this.specs = specs;
         this.tasks = tasks;
@@ -154,6 +166,7 @@ public class DetailService {
         this.historyQueries = historyQueries;
         this.entityLookup = entityLookup;
         this.milestones = milestones;
+        this.versionArchive = versionArchive;
     }
 
     private record HistoryDigest(LastChange lastChange, List<ChangeSummary> recentChanges) {
@@ -340,8 +353,10 @@ public class DetailService {
         Map<String, List<CriterionLink>> linkRows = links.linksOfCriteria(rawIds);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.CRITERION, rawIds);
         Map<String, Instant> createdAt = historyQueries.firstCreationsAt(HistoryEntity.CRITERION, rawIds);
-        Map<String, String> milestoneNames = milestones.names(
-                rows.values().stream().map(Criterion::milestoneId).toList());
+        Map<String, List<CriterionVersionArchiveRepository.Archived>> archived = versionArchive.archivedOf(rawIds);
+        List<String> milestoneIds = new ArrayList<>(rows.values().stream().map(Criterion::milestoneId).toList());
+        archived.values().forEach(list -> list.forEach(row -> milestoneIds.add(row.milestoneId())));
+        Map<String, String> milestoneNames = milestones.names(milestoneIds.stream().distinct().toList());
         Map<String, CriterionDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
             Criterion c = rows.get(rawId);
@@ -357,6 +372,10 @@ public class DetailService {
                     c.milestoneId(), c.goalLabel(), c.code(),
                     Texts.orEmpty(c.criterionText()), c.state().name(), c.version(), c.createdBy().value(),
                     digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
+                    archived.getOrDefault(rawId, List.of()).stream()
+                            .map(row -> new ArchivedVersionLink(row.versionName(), row.versionId(), row.milestoneId(),
+                                    milestoneNames.get(row.milestoneId()), row.source().name(), row.restoredAt()))
+                            .toList(),
                     createdAt.get(rawId)));
         }
         return out;
