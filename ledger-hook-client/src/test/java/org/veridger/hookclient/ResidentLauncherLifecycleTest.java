@@ -108,14 +108,36 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
+    /**
+     * Ends the process of this pid and returns once it has let go of all it held ({@link #awaitLetGo}). A process that is
+     * already seen ended ({@link ProcessHandle#of} no longer finds it) may still hold its files, so its release is waited for
+     * too.
+     */
     static void terminatePid(long pid) {
-        ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::terminateHandle);
+        ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::end);
+        awaitLetGo(pid);
+    }
+
+    private static void end(ProcessHandle handle) {
+        handle.destroyForcibly();
+        handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
     }
 
     /**
-     * On Windows, {@code TerminateProcess} can return before the kernel releases the memory-mapped handle on the copied
-     * {@code ledger-hook-resident.jar}; wait briefly until the staged runtime tree is removable before JUnit tears down
-     * {@code @TempDir}.
+     * Waits up to 10 s until the ended process of this pid has let go of all it held, with the signal that the product uses
+     * before it prunes the copy of a jar ({@link ResidentLauncher#processReleased}): on Windows a process holds its files a
+     * moment after its exit code is set, which is all that {@link ProcessHandle#onExit} waits for, so the copy of the jar of a
+     * stub could not be removed with the temporary folder of the test yet.
+     */
+    private static void awaitLetGo(long pid) {
+        if (!ResidentLauncher.processReleased(pid, 10_000)) {
+            throw new AssertionError("the ended process " + pid + " did not let go of its files within 10 s");
+        }
+    }
+
+    /**
+     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s, after a program that ended on its own: the
+     * test does not know its pid, so the release of its files cannot be waited for ({@link #terminatePid} waits for that).
      */
     static void awaitRuntimeCleanup(Path home) throws InterruptedException {
         Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
@@ -262,9 +284,10 @@ class ResidentLauncherLifecycleTest {
         return info.commandLine().map(line -> line.contains(stateDir)).orElse(false);
     }
 
+    /** {@link #terminatePid} for a process found by its handle. */
     static void terminateHandle(ProcessHandle handle) {
-        handle.destroyForcibly();
-        handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
+        end(handle);
+        awaitLetGo(handle.pid());
     }
 
     @Test
