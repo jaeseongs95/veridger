@@ -127,6 +127,18 @@ public class OAuthTokenRepository {
                 .update() == 1;
     }
 
+    /**
+     * Brings the expiry of the family forward to {@code expiresAt} when it is later, and never extends it: a family that
+     * has no refresh token left ends with its last access token.
+     */
+    public void capFamilyExpiry(String familyId, Instant expiresAt) {
+        jdbc.sql("UPDATE oauth_token_family SET expires_at = :expiresAt "
+                + "WHERE family_id = :id AND expires_at > :expiresAt")
+                .param("expiresAt", UtcTime.toDb(expiresAt))
+                .param("id", familyId)
+                .update();
+    }
+
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, OAuthRevocationReason reason) {
         return jdbc.sql("UPDATE oauth_token_family SET revoked_at = :at, revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")

@@ -5,6 +5,7 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -161,5 +162,74 @@ class OAuthRepositoryTest {
         assertThat(prunedCodes).isGreaterThanOrEqualTo(1);
         assertThat(prunedTokens.deletedFamilies()).isGreaterThanOrEqualTo(1);
         assertThat(prunedTokens.deletedTokens()).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("MSC-05: capFamilyExpiry brings the expiry of a family forward to an earlier instant, never extends it, and leaves other families as they are")
+    void capFamilyExpiryOnlyShortens() {
+        String clientId = "cid-" + UUID.randomUUID();
+        AuthorId author = AuthorId.of("oauth:c-" + UUID.randomUUID().toString().substring(0, 8));
+        String capped = UUID.randomUUID().toString();
+        String other = UUID.randomUUID().toString();
+        ctx.tx(() -> {
+            clients.insert(new ClientRow(clientId, null, "Capped", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                    OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
+            for (String familyId : List.of(capped, other)) {
+                tokens.insertFamily(new OAuthTokenFamily(familyId, clientId, author, "https://mcp.example.test/mcp",
+                        "mcp:tools offline_access", "passkey:owner", START, START, START.plusSeconds(3600), null, null,
+                        null));
+            }
+            return null;
+        });
+
+        ctx.tx(() -> {
+            tokens.capFamilyExpiry(capped, START.plusSeconds(900));
+            return null;
+        });
+        assertThat(tokens.findFamily(capped).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(900));
+        assertThat(tokens.findFamily(other).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(3600));
+
+        ctx.tx(() -> {
+            tokens.capFamilyExpiry(capped, START.plusSeconds(1800));
+            return null;
+        });
+        assertThat(tokens.findFamily(capped).orElseThrow().expiresAt()).as("a later instant does not extend it")
+                .isEqualTo(START.plusSeconds(900));
+    }
+
+    @Test
+    @DisplayName("MSC-06: a revoked family reads back with its reason and is neither touched nor revoked again; a refresh token reads back by its hash, an unknown hash finds nothing; the ordered list holds the family; a prune with no batch or with nothing before its cut-off removes nothing")
+    void familyAndRefreshTokenReadsAndRefusals() {
+        String clientId = "cid-" + UUID.randomUUID();
+        AuthorId author = AuthorId.of("oauth:r-" + UUID.randomUUID().toString().substring(0, 8));
+        String familyId = UUID.randomUUID().toString();
+        String tokenHash = Sha256.ofText("rt-read-" + UUID.randomUUID()).hex();
+        OAuthTokenFamily revoked = new OAuthTokenFamily(familyId, clientId, author, "https://mcp.example.test/mcp",
+                "mcp:tools offline_access", "passkey:owner", START, START, START.plusSeconds(3600),
+                START.plusSeconds(60), "passkey:owner", OAuthRevocationReason.TOKEN_REVOKED);
+        OAuthRefreshToken token = new OAuthRefreshToken(tokenHash, familyId, START, START.plusSeconds(30));
+        ctx.tx(() -> {
+            clients.insert(new ClientRow(clientId, null, "Reads", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                    OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
+            tokens.insertFamily(revoked);
+            tokens.insertRefreshToken(token);
+            return null;
+        });
+
+        assertThat(tokens.findFamily(familyId)).contains(revoked);
+        assertThat(tokens.findRefreshToken(tokenHash)).contains(token);
+        assertThat(tokens.findRefreshToken(Sha256.ofText("rt-unknown-" + UUID.randomUUID()).hex())).isEmpty();
+        assertThat(tokens.findAllFamiliesOrdered()).extracting(OAuthTokenFamily::familyId).contains(familyId);
+        assertThat(ctx.tx(() -> tokens.touchRefreshedFamily(familyId, START.plusSeconds(120))))
+                .as("a revoked family is not touched").isFalse();
+        assertThat(ctx.tx(() -> tokens.revokeFamily(familyId, START.plusSeconds(120), "passkey:owner",
+                OAuthRevocationReason.CLIENT_REVOKED))).as("a revoked family is not revoked again").isFalse();
+        assertThat(tokens.findFamily(familyId)).contains(revoked);
+
+        assertThat(ctx.tx(() -> tokens.pruneExpiredAndRevoked(START.plusSeconds(7200), 0)))
+                .isEqualTo(new PruneResult(0, 0));
+        assertThat(ctx.tx(() -> tokens.pruneExpiredAndRevoked(Instant.parse("1970-01-02T00:00:00Z"), 50)))
+                .isEqualTo(new PruneResult(0, 0));
+        assertThat(tokens.findRefreshToken(tokenHash)).contains(token);
     }
 }
