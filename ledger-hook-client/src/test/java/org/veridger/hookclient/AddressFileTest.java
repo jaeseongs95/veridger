@@ -14,6 +14,8 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -80,8 +82,12 @@ class AddressFileTest {
             "port=80\npid=x\nprocessStart=0\nbuild=b\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             "port=80\npid=1\nprocessStart=0\nbuild=\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             "port=80\npid=1\nprocessStart=0\nbuild=b\nsecret=short",
-            "port=80\npid=1\nprocessStart=0\nbuild=b\nsecret=not base64 at all!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"})
-    @DisplayName("R9-D0096-F a file that is not an address (empty, cut, a port or pid that is no number, a port out of range, no build, a secret of the wrong size or not base64) is no address and never an error: it is a stale file")
+            "port=80\npid=1\nprocessStart=0\nbuild=b\nsecret=not base64 at all!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+            "port=80\npid=1\nbuild=b\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "port=80\npid=1\nprocessStart=0\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "port=80\npid=1\nprocessStart=0\nbuild=b\n",
+            "port\npid=1\nprocessStart=0\nbuild=b\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+    @DisplayName("R9-D0096-F a file that is not an address (empty, cut, a port or pid that is no number, a port out of range, no build, a secret of the wrong size or not base64, no start time, no secret, a name without a value) is no address and never an error: it is a stale file")
     void aFileThatIsNotAnAddressIsStale(String content) throws IOException {
         Path path = folder.resolve("address");
         Files.write(path, content.getBytes(StandardCharsets.UTF_8));
@@ -207,22 +213,25 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-03 a refusal that lasts beyond the wait limit is the error of the write after about the limit, with the temporary file removed and the old file untouched")
+    @DisplayName("I0116-03 a refusal that lasts beyond the wait limit is the error of the write after the limit (pauses of 5, 10, 20, 40 and 25 ms on the clock of the test: 100 ms), with the temporary file removed and the old file untouched")
     void aRefusalThatLastsFailsAfterTheLimit() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger attempts = new AtomicInteger();
+        FakeTicker ticker = new FakeTicker();
+        List<Long> pauses = new ArrayList<>();
+        ticker.beforePause(() -> pauses.add(ticker.elapsedMillis()));
         AddressFile file = new AddressFile(target, 100, (temporary, to) -> {
             attempts.incrementAndGet();
             throw new AccessDeniedException(temporary.toString(), to.toString(), "held by a reader");
-        });
+        }, ticker);
         Files.writeString(target, "old");
-        long start = System.nanoTime();
 
         assertThatThrownBy(() -> file.write(anAddress(5002), files())).isInstanceOf(AccessDeniedException.class);
 
-        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
-        assertThat(elapsedMillis).as("it waited the limit, and not much more").isBetween(90L, 2_000L);
-        assertThat(attempts.get()).as("pauses of 5, 10, 20, 40 and 25 ms (the rest of the limit): six tries").isEqualTo(6);
+        assertThat(ticker.elapsedMillis()).as("it waited the limit, and no more").isEqualTo(100);
+        assertThat(pauses).as("pauses of 5, 10, 20, 40 and 25 ms (the rest of the limit), begun at").containsExactly(0L, 5L, 15L,
+                35L, 75L);
+        assertThat(attempts.get()).as("six tries").isEqualTo(6);
         assertThat(target).hasContent("old");
         assertOnlyTheAddressFileIsLeft(target);
     }

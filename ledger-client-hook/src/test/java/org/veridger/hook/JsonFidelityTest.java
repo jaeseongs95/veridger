@@ -79,19 +79,16 @@ class JsonFidelityTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-014 a 1 MB body is handled in process well inside the time budget")
+    @DisplayName("HK-014 a 1 MB body is signed in process and comes back unchanged (changed in 15.0.0: the budget of a host call is HTD-06 on the clock of the test, not a wall time here)")
     void oneMegabyteBody(HostScenario host, HookFixture fixture) {
         String text = "한글abc".repeat(120_000); // 9 bytes per unit: about 1.08 MB of UTF-8
         JsonNode input = Json.tree(Map.of("body", text, "n", 9007199254740991L));
         byte[] event = host.echoEvent("issue_save", input);
         assertThat(event.length).isGreaterThan(1_000_000);
-        long start = System.nanoTime();
         Run run = fixture.runClean(host, event);
-        long millis = (System.nanoTime() - start) / 1_000_000;
         JsonNode args = host.echoed(run);
         Attestations.Stamp stamp = fixture.stampCarrier(host.server(), host.author(HookFixture.HOST_ID), "issue_save", input, args);
         assertThat(args).isEqualTo(Json.stamped(input, stamp.token()));
-        assertThat(millis).as("in-process milliseconds").isLessThan(3_000);
     }
 
     @Test

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -40,7 +39,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -195,11 +193,10 @@ class ResidentProgramTest {
     }
 
     @Test
-    @Tag(JarProcessTest.HOST_TIMING)
-    @DisplayName("R9-D0096-I when an enclosing caller invokes the light client via pipes, the started resident program does not inherit and hold the enclosing caller's stdout/stderr pipes open")
+    @DisplayName("R9-D0096-I when an enclosing caller (PowerShell on a host with ACLs, a Java relay elsewhere) invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");
-        ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "codex");
+        ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
         List<String> command = enclosingCommand(target.command());
         ProcessBuilder relayBuilder = new ProcessBuilder(command).directory(cwd.toFile());
         relayBuilder.environment().clear();
@@ -220,26 +217,14 @@ class ResidentProgramTest {
                     return stderr.readAllBytes();
                 }
             });
-            try (OutputStream toRelay = relay.getOutputStream()) {
-                toRelay.write(stdin);
-            }
+            relay.getOutputStream().close();
 
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            long remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
-            assertThat(relay.waitFor(remainingMs, TimeUnit.MILLISECONDS))
-                    .as("relay hook exited within 10s").isTrue();
-            assertThat(relay.exitValue()).as("relay hook exit code").isZero();
-
-            remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
-            byte[] out = stdoutFuture.get(remainingMs, TimeUnit.MILLISECONDS);
-            remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
-            byte[] err = stderrFuture.get(remainingMs, TimeUnit.MILLISECONDS);
-
-            assertThat(err).as("relay stderr").isEmpty();
-            JsonNode updated = Json.MAPPER.readTree(out).path("hookSpecificOutput").path("updatedInput");
-            assertThat(updated.path(Json.RESERVED_KEY).isString()).as("relay stdout attested JSON").isTrue();
-            assertThat(updated.path("note").stringValue()).as("UTF-8 input preserved through relay")
-                    .isEqualTo("한글 😀 é");
+            // the streams end although the program never ends by itself: no process but the relay and the client held them
+            // (the bound only keeps a held pipe from hanging the build, as in the case above; it is no limit of time)
+            assertThat(stdoutFuture.get(90, TimeUnit.SECONDS)).as("relay stdout").isEmpty();
+            assertThat(stderrFuture.get(90, TimeUnit.SECONDS)).as("relay stderr").isEmpty();
+            assertThat(relay.waitFor(30, TimeUnit.SECONDS)).as("the relay ended").isTrue();
+            assertThat(relay.exitValue()).as("relay exit code").isZero();
 
             ResidentAddress resident = theResident(jar);
             Thread.sleep(1_500);
@@ -384,30 +369,6 @@ class ResidentProgramTest {
             assertThat(theResident(jar).pid()).isNotEqualTo(impostor.pid());
         } finally {
             impostor.destroyForcibly();
-        }
-    }
-
-    @Test
-    @Tag(JarProcessTest.HOST_TIMING)
-    @DisplayName("R9-D0096-K a live program of this build that takes no call (nothing listens at its port, it does not end) is broken, not ending: the client ends that process after the wait and starts a new program, which answers")
-    void aLiveProgramThatRefusesCallsIsReplaced(HookJar jar) throws Exception {
-        Process broken = new ProcessBuilder(HookJar.JAVA.toString(), "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
-                "org.veridger.hook.Sleeper").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        try {
-            Thread.sleep(300);
-            long start = broken.info().startInstant().orElseThrow().toEpochMilli();
-            String build = org.veridger.hookclient.ResidentJar.besideClient(HookJar.JAR).build();
-            StateFolder state = stateOf(jar);
-            Files.createDirectories(state.directory());
-            Files.writeString(state.addressFile(), "port=1\npid=" + broken.pid() + "\nprocessStart=" + start + "\nbuild=" + build
-                    + "\nsecret=" + ResidentAddress.newSecret() + "\n");
-
-            answered(jar);
-
-            assertThat(broken.waitFor(15, TimeUnit.SECONDS)).as("the broken program was ended").isTrue();
-            assertThat(theResident(jar).pid()).isNotEqualTo(broken.pid());
-        } finally {
-            broken.destroyForcibly();
         }
     }
 
@@ -678,17 +639,15 @@ class ResidentProgramTest {
     }
 
     @Test
-    @Tag(JarProcessTest.HOST_TIMING)
-    @DisplayName("R9-D0096-P a resident program file that cannot run (not a jar) makes the call fail at once, not after the time limit: exit 2, the message names the log of the state folder, nothing on stdout")
+    @DisplayName("R9-D0096-P a resident program file that cannot run (not a jar) makes the call fail when it sees the program end, not at its deadline (the message of an end, not of a deadline; changed in 15.0.0: the time at which it fails is HTD-10 on the clock of the test): exit 2, the message names the log of the state folder, nothing on stdout")
     void aProgramThatCannotRunIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         Files.writeString(lib.resolve("ledger-hook-resident.jar"), "this is not a jar");
-        HookJar.Timed timed = original.using(lib.resolve("ledger-client-hook.jar")).start(stdin, "codex");
+        Run run = original.using(lib.resolve("ledger-client-hook.jar")).run(stdin, "codex");
 
-        assertThat(timed.run().exit()).isEqualTo(2);
-        assertThat(timed.run().stdout()).isEmpty();
-        assertThat(timed.run().err()).contains("ended while starting").contains("resident.log");
-        assertThat(timed.millis()).as("the client saw the program end and did not wait out its deadline").isLessThan(8_000);
+        assertThat(run.exit()).isEqualTo(2);
+        assertThat(run.stdout()).isEmpty();
+        assertThat(run.err()).contains("ended while starting").contains("resident.log");
         assertThat(Residents.running(original.home())).isEmpty();
     }
 

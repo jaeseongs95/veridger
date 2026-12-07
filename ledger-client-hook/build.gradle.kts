@@ -163,8 +163,8 @@ val stageClientPlugins = tasks.register("stageClientPlugins") {
 }
 tasks.assemble { dependsOn(stageClientPlugins) }
 
-// The tests that start the real jars as processes: one configuration for the test task of the module and for hookTimingTest.
-fun Test.startsTheRealJars() {
+// The tests that start the real jars as processes.
+tasks.test {
     dependsOn(tasks.bootJar, stageClientPlugins)
     // The tests start real Java processes (REM-008 four at once): keep this module single-forked even when
     // -Pledger.test.forks>1 is passed, so that its test classes do not compete with each other for the processor.
@@ -177,9 +177,9 @@ fun Test.startsTheRealJars() {
     inputs.dir(rootProject.layout.projectDirectory.dir("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.layout.projectDirectory.dir("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("olderJava", providers.environmentVariable("LEDGER_HOOK_OLDER_JAVA").orElse(""))
-    // Not cached: the tests start the real jar as processes and measure the wall time of each start (HK-017), and the time of
-    // the machine is an input that Gradle cannot see. An unchanged run may still be up to date.
-    outputs.doNotCacheIf("the tests measure the wall time of real java processes (HK-017)") { true }
+    // Not cached: the tests start the real jar as processes, whose results depend on the machine they run on (the JDK, the
+    // file system, the installers), inputs that Gradle cannot see. An unchanged run may still be up to date.
+    outputs.doNotCacheIf("the tests start real java processes") { true }
     // The tests start the real jar and read the manifests; the paths are passed in, never guessed.
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
     // (the client finds the program beside itself); ledger.hook.resident.jar is the resident program (Spring Boot jar).
@@ -190,28 +190,9 @@ fun Test.startsTheRealJars() {
     // the installers of deploy/ run for real in a home folder of the test (INS-054)
     systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
     systemProperty("ledger.test.project-version", project.version.toString())
-}
-
-// The host-call timing tests (JUnit tag "host-timing": HK-014, HK-017, REM-008, the relay case of R9-D0096-I) assert the wall time of real calls against the
-// host limit; with them are the cases of R9-D0096-K and R9-D0096-P whose subject is what a call alone does inside the deadline of
-// a host call (it replaces a broken program, it sees the program it started end). They are not part of test (and so not of check): a wall time measured while other test JVMs, compilers and
-// mutation runs of a parallel build share the processor says more about the scheduler than about the code. hookTimingTest runs
-// them alone; CI runs it in a step of its own with --no-parallel, after the full check. The load-independent signal of what a
-// cold start costs stays in test: ColdStartCostTest counts the classes that a start loads.
-val hostTimingTag = "host-timing"
-tasks.test {
-    startsTheRealJars()
-    useJUnitPlatform { excludeTags(hostTimingTag) }
-}
-val hookTimingTest = tasks.register<Test>("hookTimingTest") {
-    group = "verification"
-    description = "Runs the host-call timing tests of the client hook (tag $hostTimingTag) alone, outside check."
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
-    startsTheRealJars()
-    useJUnitPlatform { includeTags(hostTimingTag) }
-    // The time of each call is measured and recorded (HK-017): the files are an output of this task.
+    // The wall time of the starts and calls (HK-017) is written here as a metric; no test passes or fails by it. The deadlines
+    // of a host call are tested on the clock of the test in the client module (HookCallTimingTest), and what a cold start
+    // costs by the classes that it loads (ColdStartCostTest).
     outputs.dir(layout.buildDirectory.dir("hook-metrics")).withPropertyName("hookMetrics")
     systemProperty("ledger.hook.metrics", layout.buildDirectory.dir("hook-metrics").get().asFile.absolutePath)
-    shouldRunAfter(tasks.test)
 }
