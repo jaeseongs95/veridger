@@ -143,6 +143,8 @@ class InstallCmdJavaOptionTest {
     private static Run option(Path tmp, String commandLine, String value) throws Exception {
         List<String> code = code();
         List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion"));
+        // the lines that take the system folder from cmd.exe (VI_SYS32), which the routine runs PowerShell from
+        script.addAll(between(code, "set \"__APPDIR__=\"", "set \"windir="));
         script.addAll(between(code, OPTION_START, OPTION_END));
         script.add("echo JAVA_ARG=[%JAVA_ARG%] NEXT=[%~1]");
         script.add("exit /b 0");

@@ -42,6 +42,9 @@ class InstallScriptsTest {
     private static final String CMD = "deploy/install.cmd";
     private static final String HOOK_SH = "deploy/install-hook.sh";
     private static final String HOOK_CMD = "deploy/install-hook.cmd";
+    /** A program of Windows that a batch part starts from the system folder it took from cmd.exe (VI_SYS32, VH_SYS32), quoted. */
+    private static final java.util.regex.Pattern SYSTEM_PROGRAM = java.util.regex.Pattern.compile(
+            "\"%V[IH]_SYS32%\\\\(?:WindowsPowerShell\\\\v1\\.0\\\\powershell|sc|schtasks)\\.exe\"");
     private static final String UPD_SH = "deploy/veridger-updater.sh";
     private static final String UPD_CMD = "deploy/veridger-updater.cmd";
 
@@ -182,12 +185,12 @@ class InstallScriptsTest {
                 "set \"ACCOUNT=" + DeployLayout.WINDOWS_SERVICE_ACCOUNT + "\"",
                 "--platform=" + Platform.WINDOWS.name().toLowerCase(Locale.ROOT),
                 "SHA256SUMS", "Get-FileHash",
-                "prepare-host", "driver-register", "setup ", "\"%SystemRoot%\\System32\\sc.exe\" config %%S obj= \"%ACCOUNT%\"",
+                "prepare-host", "driver-register", "setup ", "\"%VI_SYS32%\\sc.exe\" config %%S obj= \"%ACCOUNT%\"",
                 "veridger-updater.cmd", "VeridgerUpdater-%NAME%",
                 "mcp-check --url=http://127.0.0.1:%MCPPORT%/mcp");
         assertThat(firstIndex(code, "render-deploy --check")).isLessThan(firstIndex(code, "stop /stopwait"));
         assertThat(firstIndex(code, "driver-register")).isLessThan(firstIndex(code, "setup "));
-        assertThat(firstIndex(code, "setup ")).isLessThan(firstIndex(code, "\"%SystemRoot%\\System32\\sc.exe\" config"));
+        assertThat(firstIndex(code, "setup ")).isLessThan(firstIndex(code, "\"%VI_SYS32%\\sc.exe\" config"));
     }
 
     @Test
@@ -205,10 +208,7 @@ class InstallScriptsTest {
                             && !"@echo off".equalsIgnoreCase(line.strip()))
                     .toList();
             for (String line : batchCode) {
-                String withoutSystem32 = line
-                        .replace("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"", "")
-                        .replace("\"%SystemRoot%\\System32\\sc.exe\"", "")
-                        .replace("\"%SystemRoot%\\System32\\schtasks.exe\"", "");
+                String withoutSystem32 = SYSTEM_PROGRAM.matcher(line).replaceAll("");
                 assertThat(withoutSystem32)
                         .as("no bare System32 binary invocation in %s: %s", entry.getKey(), line)
                         .doesNotContainPattern("(?i)(?<![A-Za-z0-9_.-])(powershell(\\.exe)?|sc\\.exe|schtasks(\\.exe)?)(?![A-Za-z0-9_.-])");
@@ -216,7 +216,7 @@ class InstallScriptsTest {
         }
         String hookPs = text(HOOK_CMD).substring(text(HOOK_CMD).indexOf("#__VERIDGER_HOOK_PS__"));
         assertThat(hookPs)
-                .contains("$schtasksExe = Join-Path $env:SystemRoot 'System32\\schtasks.exe'")
+                .contains("$schtasksExe = Join-Path ([Environment]::SystemDirectory) 'schtasks.exe'")
                 .contains("& $schtasksExe @schtasksArguments")
                 .doesNotContain("& schtasks @schtasksArguments");
     }
@@ -307,7 +307,7 @@ class InstallScriptsTest {
         assertThat(String.join("\n", shCodeLines(UPD_SH))).doesNotContain("chown", "--ignore-missing");
         assertThat(cmd).contains("ReparsePoint", "Get-FileHash", "SHA256SUMS", "UTF8Encoding", "backup-",
                 "https://github.com/", "/healthz", "ROLLED_BACK", "SUCCEEDED",
-                "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"",
+                "\"%VU_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\"",
                 "Missing pinned Java configuration (.updater-java)", "IsPathRooted($java)")
                 .doesNotContain("'java.exe'");
     }
@@ -352,6 +352,7 @@ class InstallScriptsTest {
                 StandardCharsets.US_ASCII);
 
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        script = sandbox.hookInstaller(script);
 
         // Case 1: unquoted --flag=value and comma-separated --hosts=codex,claude,antigravity with spaces/&/() in --jars
         java.nio.file.Path runner1 = tmp.resolve("run1.cmd");

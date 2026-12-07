@@ -207,7 +207,8 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   `SHA256SUMS`와 jar를 새 릴리스에 끼워 넣을 수 없고(롤백), 이 줄이 없는 파일은 거부합니다.
 - **ssh-keygen.** Linux와 macOS에서 root로 도는 스크립트(`install.sh`, `veridger-updater.sh`)는 `/usr/bin/ssh-keygen` 또는
   `/bin/ssh-keygen`만 실행하고 `PATH`에서 찾은 것은 쓰지 않습니다. 사용자로 도는 `install-hook.sh`는 같은 위치를 먼저 쓰고 없을 때만
-  `PATH`를 봅니다. Windows에서는 `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`만 쓰며(`PATH`는 찾지 않습니다), 없으면 OpenSSH
+  `PATH`를 봅니다. Windows에서는 Windows가 알려 주는 시스템 폴더의 `System32\OpenSSH`에 있는 `ssh-keygen.exe`만 쓰며(`SystemRoot` 같은 환경 변수나
+  `PATH`로 고르지 않습니다), 없으면 OpenSSH
   클라이언트를 추가하라고 안내하고 중단합니다. ssh-keygen이 서명을 거부하면 그가 한 말의 첫 줄이 메시지에 들어갑니다.
 - **호스트 업데이터.** 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 요청한 버전의 `SHA256SUMS`를 받아 서명과 릴리스
   줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 호스트 업데이터는 자신을 교체하지 않습니다. 설치기가 설치하는

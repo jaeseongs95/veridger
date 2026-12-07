@@ -29,6 +29,18 @@ rem (nothing is handed over). Run it again as the same user. Passwords are never
 rem A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
 rem Set VERIDGER_PG_DUMP to the full path of pg_dump.exe to enable automatic PostgreSQL schema updates.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
+rem The programs of Windows that this script runs come from the folder of the cmd.exe that runs it (__APPDIR__, which no
+rem variable of the caller sets; that is the system folder), never from SystemRoot or the PATH: the script may run with
+rem administrator rights, and the environment of its caller chooses no program for it. The programs it starts get the
+rem Windows folder above that folder as SystemRoot and windir.
+set "__APPDIR__="
+set "VI_SYS32=%__APPDIR__:~0,-1%"
+if not exist "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" (echo install.cmd: the folder of cmd.exe, %VI_SYS32%, is not the system folder of Windows& exit /b 1)
+for %%I in ("%VI_SYS32%\..") do set "SystemRoot=%%~fI"
+set "windir=%SystemRoot%"
 set "STDIN="
 set "DL_DIR="
 set "SCRIPT_DIR=%~dp0"
@@ -67,7 +79,7 @@ goto :run_install
 set "VI_VER=%~2"
 if "%VI_VER%"=="" set "VI_VER=v14.2.0"
 set "DL_GUID="
-for /f "usebackq delims=" %%G in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
+for /f "usebackq delims=" %%G in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
 if not defined DL_GUID (
   echo install.cmd: failed to generate temporary directory id
   exit /b 1
@@ -107,9 +119,9 @@ set "VI_NAME=%NAME%"
 set "VI_MORE=%MORE_ARG%"
 set "VI_MCP=%MCPPORT%"
 set "VI_ADMIN=%ADMINPORT%"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "$n = $env:VI_NAME; if ($n -notmatch '^[a-z][a-z0-9-]{0,22}$' -or $n.EndsWith('-')) { exit 1 }" || (echo install.cmd: invalid instance name& exit /b 1)
-for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
+for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
 if errorlevel 1 (
   echo install.cmd: invalid port value
   exit /b 1
@@ -122,7 +134,7 @@ set JARCMD="%JAVA%" %JVMOPTS% -jar "%WHOME%\lib\ledger-cli.jar"
 set CLI=%JARCMD% --ledger.secrets.home=%HOME%/etc
 "%JAVA%" %JVMOPTS% -jar "%JARS_ARG%\ledger-cli.jar" --ledger.secrets.home=C:/nonexistent render-deploy --check %RENDER% || exit /b 1
 
-for %%S in (%SVC% %ADMIN%) do for /f "skip=2 tokens=3" %%A in ('call "%SystemRoot%\System32\sc.exe" query %%S 2^>nul') do if "%%A"=="4" set "UP=1" & set "UP_%%S=1"
+for %%S in (%SVC% %ADMIN%) do for /f "skip=2 tokens=3" %%A in ('call "%VI_SYS32%\sc.exe" query %%S 2^>nul') do if "%%A"=="4" set "UP=1" & set "UP_%%S=1"
 for %%S in (%SVC% %ADMIN%) do if exist "%WHOME%\lib\%%S.exe" "%WHOME%\lib\%%S.exe" stop /stopwait >nul 2>&1
 call :steps || goto :fail
 if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%"
@@ -133,7 +145,7 @@ exit /b 0
 "%JAVA%" %JVMOPTS% -jar "%JARS_ARG%\ledger-cli.jar" --ledger.secrets.home=C:/nonexistent prepare-host "--jars=%JARS_ARG%" "--winsw=%WINSW_ARG%" "--driver-jar=%DRV_JAR_ARG%" %RENDER% || exit /b 1
 set "VI_LIB=%WHOME%\lib"
 set "VI_JAVA=%JAVA%"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
   "[System.IO.File]::WriteAllText((Join-Path $env:VI_LIB '.updater-java'), $env:VI_JAVA);" ^
   "$jp = Join-Path $env:VI_LIB 'ledger-cli.jar';" ^
@@ -153,7 +165,7 @@ if defined VERIDGER_PG_DUMP (
 ) else (
   %CLI% setup "--owner-account=%OWNER_ARG%" "--app-account=%APP_ARG%" %STDIN% || exit /b 1
 )
-for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" uninstall >nul 2>&1 & "%WHOME%\lib\%%S.exe" install && "%SystemRoot%\System32\sc.exe" config %%S obj= "%ACCOUNT%" >nul || exit /b 1
+for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" uninstall >nul 2>&1 & "%WHOME%\lib\%%S.exe" install && "%VI_SYS32%\sc.exe" config %%S obj= "%ACCOUNT%" >nul || exit /b 1
 for %%S in (%SVC% %ADMIN%) do "%WHOME%\lib\%%S.exe" start || exit /b 1
 set "UPD_SRC="
 if exist "%JARS_ARG%\veridger-updater.cmd" set "UPD_SRC=%JARS_ARG%\veridger-updater.cmd"
@@ -166,7 +178,7 @@ if defined UPD_SRC if exist "%JARS_ARG%\SHA256SUMS" (
 )
 if defined UPD_SRC (
   copy /y "%UPD_SRC%" "%WHOME%\lib\veridger-updater.cmd" >nul || exit /b 1
-  "%SystemRoot%\System32\schtasks.exe" /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
+  "%VI_SYS32%\schtasks.exe" /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
   if defined VERIDGER_PG_DUMP type nul > "%WHOME%\lib\.schema-updates"
 ) else if defined VERIDGER_PG_DUMP (
   echo install.cmd: host updater script is required for automatic schema updates
@@ -175,7 +187,7 @@ if defined UPD_SRC (
 exit /b 0
 
 :fail
-(if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%") & for %%S in (%SVC% %ADMIN%) do if defined UP_%%S ("%WHOME%\lib\%%S.exe" install >nul 2>&1 & "%SystemRoot%\System32\sc.exe" config %%S obj= "%ACCOUNT%" >nul 2>&1 & "%WHOME%\lib\%%S.exe" start)
+(if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%") & for %%S in (%SVC% %ADMIN%) do if defined UP_%%S ("%WHOME%\lib\%%S.exe" install >nul 2>&1 & "%VI_SYS32%\sc.exe" config %%S obj= "%ACCOUNT%" >nul 2>&1 & "%WHOME%\lib\%%S.exe" start)
 exit /b 1
 
 :ask
@@ -195,7 +207,7 @@ for /f "delims=%~3" %%X in ("%VALUE%") do echo install.cmd: install-default %1 i
 exit /b 0
 
 :check_java_arg
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$p = $env:VI_JAVA_ARG -replace '\\','/'; if ($p -notmatch '^[A-Za-z]:(/(?!\.{1,2}(/|$))[\p{L}\p{M}\p{N}._+ ()-]+)+/java\.exe$') { exit 2 }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 3 }"
 set "VI_RC=%ERRORLEVEL%"
 if "%VI_RC%"=="0" exit /b 0
 if "%VI_RC%"=="3" (echo install.cmd: --java is not an existing file. Put a path with spaces in quotes& exit /b 1)
@@ -209,7 +221,7 @@ call :run_ps || exit /b 1
 exit /b 0
 
 :run_ps
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_INSTALL_PS__
 $ErrorActionPreference = 'Stop'
@@ -226,10 +238,11 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
-# taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
-# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
+# environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
-  $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+  $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
     throw 'ssh-keygen.exe was not found in the System32\OpenSSH folder of Windows. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again. The PATH is not searched.'
   }

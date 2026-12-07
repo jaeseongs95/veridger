@@ -77,7 +77,7 @@ class ToolCommandLineTest {
     }
 
     @Test
-    @DisplayName("M1X-020: an unknown command, a word that is no command (help) is UNKNOWN_COMMAND (exit 2) with the usage lines of the four commands in the same order")
+    @DisplayName("M1X-020: an unknown command, a word that is no command (help, when it reaches the application; the main method answers it before, CLH-07) is UNKNOWN_COMMAND (exit 2) with the usage lines of the four commands in the same order")
     void m1x020_unknownCommand(Tool tool, CapturedOutput captured) {
         Outcome result = run(tool, "help");
 
@@ -88,7 +88,7 @@ class ToolCommandLineTest {
     }
 
     @Test
-    @DisplayName("M1X-020: --help is no command and no option of the tool: exit 2 and the usage lines of the four commands in the same order")
+    @DisplayName("M1X-020: --help that reaches the application (the main method answers it before, CLH-07) is no command and no option of the tool: exit 2 and the usage lines of the four commands in the same order")
     void m1x020_helpOption(Tool tool, CapturedOutput captured) {
         Outcome result = run(tool, "--help");
 

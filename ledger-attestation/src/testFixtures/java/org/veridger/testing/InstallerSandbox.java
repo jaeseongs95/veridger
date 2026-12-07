@@ -15,7 +15,9 @@ import java.util.Map;
  * The environment in which a test runs an installer of {@code deploy/} (the hook installer and the server installer for Windows)
  * so that the run touches nothing of the machine. The installers register Scheduled Tasks with {@code schtasks.exe} and, with
  * {@code --no-autostart}, ask for them and delete them: a run that reaches the real program makes, or removes, a task of the
- * user. Every run of an installer in a test takes its environment from {@link #apply(ProcessBuilder)}, which
+ * user. The hook installer names only the {@code schtasks.exe} of the system folder (no variable and no PATH changes it), so a
+ * test runs the copy that {@link #hookInstaller(Path)} makes of it, which names the {@code schtasks.cmd} of the sandbox instead.
+ * Every run of an installer in a test takes its environment from {@link #apply(ProcessBuilder)}, which
  * <ul>
  * <li>puts a folder with a {@code schtasks.cmd} of the test in front of the PATH; the script logs every call, whatever its
  * arguments ({@code /Create}, {@code /Query}, {@code /Delete}, any other), keeps the task file of a {@code /Create}, answers
@@ -35,12 +37,14 @@ import java.util.Map;
  */
 public final class InstallerSandbox {
 
+    /** The one line of {@code deploy/install-hook.cmd} that names the program for the Scheduled Task: the schtasks.exe of the system folder. */
+    public static final String SCHTASKS_LINE = "  $schtasksExe = Join-Path ([Environment]::SystemDirectory) 'schtasks.exe'";
+
     /** The name of the PATH variable; the name that the environment already has (in any case) is the one that is kept. */
     private static final String PATH_NAME = "PATH";
     private static final String LOG_VARIABLE = "FAKE_SCHTASKS_LOG";
     private static final String CREATE_VARIABLE = "FAKE_SCHTASKS_CREATE";
     private static final String QUERY_VARIABLE = "FAKE_SCHTASKS_QUERY";
-    private static final String HOOK_VARIABLE = "VERIDGER_TEST_SCHTASKS";
     private static final String MODULE_CACHE_VARIABLE = "PSModuleAnalysisCachePath";
 
     private final Path folder;
@@ -116,8 +120,26 @@ public final class InstallerSandbox {
         ChildEnvironment.put(environment, LOG_VARIABLE, log.toString());
         ChildEnvironment.put(environment, CREATE_VARIABLE, Integer.toString(createExit));
         ChildEnvironment.put(environment, QUERY_VARIABLE, Integer.toString(queryExit));
-        ChildEnvironment.put(environment, HOOK_VARIABLE, folder.resolve("schtasks.cmd").toString());
         ChildEnvironment.put(environment, MODULE_CACHE_VARIABLE, moduleCache.toString());
+    }
+
+    /**
+     * The copy of a hook installer ({@code deploy/install-hook.cmd}, or a copy of it that a test made) in which the
+     * {@code schtasks.cmd} of the sandbox takes the place of the {@code schtasks.exe} of Windows: its one line that names the
+     * program ({@link #SCHTASKS_LINE}) names the script of the sandbox, and nothing else changes. The copy is the file of the same
+     * name in the folder {@code installer} beside the folder of the sandbox. A script without exactly one such line is refused,
+     * because a run of it could reach the program of Windows.
+     */
+    public Path hookInstaller(Path script) throws IOException {
+        String text = Files.readString(script, StandardCharsets.UTF_8);
+        int first = text.indexOf(SCHTASKS_LINE);
+        if (first < 0 || text.indexOf(SCHTASKS_LINE, first + SCHTASKS_LINE.length()) >= 0) {
+            throw new IllegalStateException(script + " does not name the schtasks of Windows in exactly one line: " + SCHTASKS_LINE);
+        }
+        String own = "  $schtasksExe = '" + folder.resolve("schtasks.cmd").toString().replace("'", "''") + "'";
+        Path copy = Files.createDirectories(folder.resolveSibling("installer")).resolve(script.getFileName());
+        Files.writeString(copy, text.replace(SCHTASKS_LINE, own), StandardCharsets.UTF_8);
+        return copy;
     }
 
     /** The arguments of every call of schtasks so far, one line each (echo leaves a space at the end of the line); empty when none was made. */

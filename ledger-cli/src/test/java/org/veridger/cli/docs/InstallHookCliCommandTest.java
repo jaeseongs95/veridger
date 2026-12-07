@@ -166,7 +166,7 @@ class InstallHookCliCommandTest {
 
     private static Run installCmd(Path tmp, InstallerSandbox sandbox, Path home, Path local, Path jars, String... options)
             throws Exception {
-        List<String> line = new ArrayList<>(List.of("call \"" + root().resolve("deploy/install-hook.cmd") + "\"",
+        List<String> line = new ArrayList<>(List.of("call \"" + sandbox.hookInstaller(root().resolve("deploy/install-hook.cmd")) + "\"",
                 "--version=v4.1.0", "--jars=\"" + jars + "\"", "--java=\"" + Path.of(System.getProperty("java.home"), "bin", "java.exe") + "\"",
                 "--hosts=antigravity", "--no-autostart"));
         line.addAll(List.of(options));

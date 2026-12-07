@@ -20,6 +20,18 @@ rem Usage:
 rem   deploy\install-hook.cmd [--version=latest|v14.2.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
+rem The programs of Windows that this script runs come from the folder of the cmd.exe that runs it (__APPDIR__, which no
+rem variable of the caller sets; that is the system folder), never from SystemRoot or the PATH: the script may run with
+rem administrator rights, and the environment of its caller chooses no program for it. The programs it starts get the
+rem Windows folder above that folder as SystemRoot and windir.
+set "__APPDIR__="
+set "VH_SYS32=%__APPDIR__:~0,-1%"
+if not exist "%VH_SYS32%\WindowsPowerShell\v1.0\powershell.exe" (echo install-hook.cmd: the folder of cmd.exe, %VH_SYS32%, is not the system folder of Windows& exit /b 1)
+for %%I in ("%VH_SYS32%\..") do set "SystemRoot=%%~fI"
+set "windir=%SystemRoot%"
 set "VH_VER=v14.2.0"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
@@ -141,7 +153,7 @@ echo install-hook.cmd: missing value for option
 exit /b 1
 
 :parsed
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VH_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_HOOK_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%VH_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VH_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_HOOK_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
 exit /b %ERRORLEVEL%
 #__VERIDGER_HOOK_PS__
 $ErrorActionPreference = 'Stop'
@@ -214,10 +226,11 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
-# taken from the System32\OpenSSH folder of Windows only, never from the PATH, because these scripts run with administrator
-# rights. The bytes of SHA256SUMS go to ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
+# environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
-  $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+  $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
     throw 'ssh-keygen.exe was not found in the System32\OpenSSH folder of Windows. It is part of the OpenSSH Client, an optional feature of Windows (Settings, Apps, Optional features). Add it and run this again. The PATH is not searched.'
   }
@@ -376,14 +389,14 @@ try {
   }
 
   # A command that works in any shell: an explicit System32 Windows PowerShell invocation of the Java call (no quoted path in
-  # front for PowerShell to read as a string, and an absolute %SystemRoot%\System32 path so cmd.exe never resolves powershell.exe
+  # front for PowerShell to read as a string, and an absolute path in the system folder so cmd.exe never resolves powershell.exe
   # from an untrusted working directory). cmd.exe, PowerShell and Git Bash all run it. Codex runs a hook command in the shell of
   # the session, which on Windows is PowerShell (pwsh, else powershell) and cmd.exe only when it finds no PowerShell
   # (openai/codex@ae78265f08244e7543e783f217a8b07102653208, codex-rs/shell-command/src/shell_detect.rs, default_user_shell_from_path,
   # and codex-rs/hooks/src/engine/command_runner.rs, build_command; read 2026-12-01); Claude Code runs a command in PowerShell
   # when Git Bash is not installed (the hooks reference of Claude Code, field "shell").
   function New-PowerShellHookCommand($client) {
-    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $psExe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     $script = "& '" + $javaFwd.Replace("'", "''") + "' " + $jvm + " -jar '" + $jarFwd.Replace("'", "''") + "' " + $client + "; exit `$LASTEXITCODE"
     return $psExe + ' -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
   }
@@ -492,8 +505,7 @@ try {
   # without it the first call of a host after a restart starts the program, as before. It names the jar of this installation, so
   # every installation or update registers it again; --no-autostart removes it.
   $taskName = 'Veridger Hook Resident'
-  $schtasksExe = Join-Path $env:SystemRoot 'System32\schtasks.exe'
-  if ($env:VERIDGER_TEST_SCHTASKS) { $schtasksExe = $env:VERIDGER_TEST_SCHTASKS }
+  $schtasksExe = Join-Path ([Environment]::SystemDirectory) 'schtasks.exe'
   function Invoke-Schtasks([string[]]$schtasksArguments) {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -610,17 +622,17 @@ try {
     try {
       [System.IO.File]::WriteAllText($stdin, $eventJson, $utf8NoBom)
       if ($shell.Kind -eq 'cmd') {
-        $program = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $program = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
         $arguments = '/d /s /c "' + $command + '"'
       } elseif ($shell.Kind -eq 'codexps') {
         # the line Codex runs: pwsh, or powershell when there is no pwsh, -NoProfile -Command with one argument (the command and
         # the lines that turn the result of the last command into the exit code)
         $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
-        $program = if ($pwsh) { $pwsh.Source } else { Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' }
+        $program = if ($pwsh) { $pwsh.Source } else { Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe' }
         $script = $command + "`n" + 'if ($?) { exit 0 }' + "`n" + 'if ($LASTEXITCODE) { exit $LASTEXITCODE }' + "`n" + 'exit 1'
         $arguments = '-NoProfile -Command ' + (ConvertTo-ArgvWord $script)
       } elseif ($shell.Kind -eq 'powershell') {
-        $program = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $program = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
       } else {
         $program = $shell.Path

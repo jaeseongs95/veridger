@@ -229,7 +229,8 @@ The release files are run with the rights of the host (the installers as root or
   (a rollback), and a file without the line is refused.
 - **ssh-keygen.** On Linux and macOS the root scripts (`install.sh`, `veridger-updater.sh`) run `/usr/bin/ssh-keygen` or
   `/bin/ssh-keygen` and never one found on the `PATH`; `install-hook.sh`, which runs as a user, uses the same places first and then
-  the `PATH`. On Windows only `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` is used (the `PATH` is not searched); when it is
+  the `PATH`. On Windows only `ssh-keygen.exe` in `System32\OpenSSH` of the system folder that Windows names is used (no environment
+  variable such as `SystemRoot` and no `PATH` chooses it); when it is
   missing the script stops and tells you to add the OpenSSH Client. When ssh-keygen refuses a signature, the first line of what it
   said is part of the message.
 - **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
