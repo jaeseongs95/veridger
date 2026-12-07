@@ -148,8 +148,8 @@ class InstallerSandboxTest {
                 Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE)))
                 .directory(work.toFile()).redirectErrorStream(true);
         // as the runs of the installers: a home folder of the test, and the module path of Windows PowerShell
-        builder.environment().put("USERPROFILE", home.toString());
-        builder.environment().remove("PSModulePath");
+        ChildEnvironment.put(builder.environment(), "USERPROFILE", home.toString());
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
         sandbox.apply(builder);
 
         Process process = builder.start();
