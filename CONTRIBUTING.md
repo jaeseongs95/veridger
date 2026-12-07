@@ -10,7 +10,7 @@ For this reason, **we do not accept external pull requests or third-party code c
 
 ## How You Can Help
 
-- **Bug reports and documentation feedback:** Open a GitHub issue (`https://github.com/jaeseongs95/veridger/issues`) with reproduction steps, host environment details (OS, Java runtime, PostgreSQL version, client host), and expected versus actual behavior.
+- **Bug reports and documentation feedback:** Open a GitHub issue (`https://github.com/jaeseongs95/veridger/issues`) with reproduction steps, host environment details (OS, Java runtime, PostgreSQL version, client host), and expected versus actual behavior. Fixes are made for the latest minor release only, so please check that release first; the supported platforms and versions are listed in the [compatibility policy](docs/compatibility.md).
 - **Usage feedback and feature suggestions:** Share concrete workflow needs through GitHub issues. Note that this public repository focuses on the personal edition and the core ledger domain; multi-tenant, organizational, or managed enterprise features are outside its scope.
 - **Security vulnerabilities:** **Do not report security vulnerabilities through public GitHub issues, pull requests, or discussions.** Follow [SECURITY.md](SECURITY.md) to report them privately through GitHub Private Vulnerability Reporting.
 

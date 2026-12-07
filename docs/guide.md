@@ -29,6 +29,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | [Architecture](architecture.md) | Understand the modules, domain model, transactions, and trust boundaries. |
 | [MCP reference](mcp.md) | Find tool inputs, outputs, errors, and permission requirements. |
 | [Operations and incident response](operations.md) | Install, migrate, back up, recover, and diagnose service failures. |
+| [Compatibility and support](compatibility.md) | Check the upgrade path, which clients work with a server, how parts are deprecated, which releases get fixes, and the supported platforms. |
 
 [Ledger concepts](concepts.md) · [Installation and configuration](installation.md) · [Migration from 1.x](migration.md) · [Development and testing](development.md)
 

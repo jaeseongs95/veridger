@@ -40,12 +40,13 @@ Review Go/No-Go evidence by milestone and check which criteria passed independen
 2. Run the installer for your host. See the [Linux instructions](docs/installation.md#linux-server) or [Windows instructions](docs/installation.md#windows-a-personal-pc-or-a-server).
 3. Create a project in the admin console, connect your agent to the `/mcp` endpoint, install its hook, register the host key of the PC with `host-key-register`, and grant the session the permissions it needs. [Client setup](docs/client-hooks.md)
 4. Coming from 1.x? Follow the [migration guide](docs/migration.md). `import-1x` leaves the old 1.x schema in place; once you have accepted 2.0, `retire-1x` removes it. That cannot be undone, so make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once: to import again, start from a schema that only `migrate` and `setup` have prepared (the migration guide, "Importing again").
+5. Upgrading from 14.x? 15.x upgrades only from 14.2.2 or a later 14.x release: upgrade an older installation to 14.2.2 first. Clients (the hook and `ledger-cli`) must be of the same major version as the server. See [Compatibility and support](docs/compatibility.md).
 
 ## Documentation
 
 - [User guide](docs/user-guide.md) · [Administrator guide](docs/administration.md) · [Agent integration](docs/client-hooks.md)
 - [Practical workflows](docs/workflows.md) · [MCP reference](docs/mcp.md) · [Architecture](docs/architecture.md)
-- [Operations and troubleshooting](docs/operations.md) · [Documentation index](docs/guide.md#contents) · [Release notes](docs/release-notes/)
+- [Operations and troubleshooting](docs/operations.md) · [Compatibility and support](docs/compatibility.md) · [Documentation index](docs/guide.md#contents) · [Release notes](docs/release-notes/)
 
 ## License
 
