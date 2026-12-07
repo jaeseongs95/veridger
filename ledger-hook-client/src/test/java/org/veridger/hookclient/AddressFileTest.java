@@ -17,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -139,26 +140,50 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-01 a reader that holds the address file open for 300 ms does not make the replacement fail: the write waits for it to let go, then the new address is in place and no temporary file is left")
+    @DisplayName("I0116-01 / WCL-11 a reader that holds the address file open does not make the replacement fail: the write waits for it to let go (it lets go during the third pause of the write, on the clock of the test), then the new address is in place and no temporary file is left")
     void replacementWaitsForAReaderThatHoldsTheFileOpen() throws Exception {
+        boolean refused = anOpenReaderBlocksReplacement();
         Path target = folder.resolve("address");
-        AddressFile file = new AddressFile(target);
+        FakeTicker ticker = new FakeTicker();
+        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace, ticker);
         OwnerOnlyFiles ownerFiles = files();
         file.write(new ResidentAddress(5000, 1000, 1L, "1-1-1", ResidentAddress.newSecret()), ownerFiles);
         CountDownLatch opened = new CountDownLatch(1);
+        CountDownLatch letGo = new CountDownLatch(1);
+        CountDownLatch closed = new CountDownLatch(1);
+        List<Long> pauses = new CopyOnWriteArrayList<>();
+        // the bounds of 60 s only keep a broken write from hanging the build; the order of the events decides the case
+        ticker.beforePause(() -> {
+            pauses.add(ticker.elapsedMillis());
+            if (pauses.size() == 3) {
+                letGo.countDown();
+                assertThat(closed.await(60, TimeUnit.SECONDS)).as("the reader let go").isTrue();
+            }
+        });
 
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<?> holder = pool.submit(() -> {
                 try (InputStream open = Files.newInputStream(target)) {
                     opened.countDown();
                     open.read();
-                    Thread.sleep(300);
+                    assertThat(letGo.await(60, TimeUnit.SECONDS)).isTrue();
                 }
+                closed.countDown();
                 return null;
             });
-            assertThat(opened.await(10, TimeUnit.SECONDS)).isTrue();
-            file.write(new ResidentAddress(6000, 2000, 2L, "1-1-2", ResidentAddress.newSecret()), ownerFiles);
-            holder.get(10, TimeUnit.SECONDS);
+            assertThat(opened.await(60, TimeUnit.SECONDS)).isTrue();
+            try {
+                file.write(new ResidentAddress(6000, 2000, 2L, "1-1-2", ResidentAddress.newSecret()), ownerFiles);
+            } finally {
+                letGo.countDown();
+            }
+            holder.get(60, TimeUnit.SECONDS);
+        }
+        if (refused) {
+            assertThat(pauses).as("refused while the reader held the file: pauses of 5, 10 and 20 ms").containsExactly(0L, 5L, 15L);
+            assertThat(ticker.elapsedMillis()).as("the write after the third pause replaced the file").isEqualTo(35);
+        } else {
+            assertThat(pauses).as("a file system that lets an open file be replaced does not make the write wait").isEmpty();
         }
         assertThat(file.read().orElseThrow().port()).as("the new address replaced the old one").isEqualTo(6000);
         try (Stream<Path> names = Files.list(folder)) {

@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -71,7 +72,7 @@ class ResidentClientAndRuntimeTest {
     }
 
     @Test
-    @DisplayName("HCL-RC-01 ResidentClient round-trips /call and /stop, maps 401/500/malformed/connect/timeout errors")
+    @DisplayName("HCL-RC-01 / WCL-10 ResidentClient round-trips /call and /stop, maps 401/500/malformed/connect/timeout errors; the timeout is the one of a program that never answers, and the calls that are answered wait as long as a host call allows")
     void residentClientLoopbackAndFailurePaths() throws IOException, ResidentException {
         Wire wire = new Wire();
         String secret = ResidentAddress.newSecret();
@@ -79,6 +80,7 @@ class ResidentClientAndRuntimeTest {
                 .encodeToString(("hook:" + secret).getBytes(StandardCharsets.UTF_8));
         AtomicInteger mode = new AtomicInteger(200);
         AtomicBoolean stopped = new AtomicBoolean(false);
+        CountDownLatch answerLate = new CountDownLatch(1);
 
         server = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }), 0), 0);
         server.createContext("/call", exchange -> {
@@ -102,8 +104,9 @@ class ResidentClientAndRuntimeTest {
                     return;
                 }
                 if (current == 408) {
+                    // no answer until the test has seen the call time out: the wait of the client ends by its timeout alone
                     try {
-                        Thread.sleep(600L);
+                        answerLate.await();
                     } catch (InterruptedException ignored) {
                         Thread.currentThread().interrupt();
                     }
@@ -131,7 +134,7 @@ class ResidentClientAndRuntimeTest {
 
         int port = server.getAddress().getPort();
         ResidentAddress okAddress = new ResidentAddress(port, 1L, 2L, "b1", secret);
-        ResidentClient client = new ResidentClient(wire, 250);
+        ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS);
 
         HookAnswer answer = client.call(okAddress, new HookCall(List.of("claude"), "{}".getBytes(StandardCharsets.UTF_8)));
         assertThat(answer.exit()).isZero();
@@ -154,8 +157,13 @@ class ResidentClientAndRuntimeTest {
                 .isInstanceOf(ResidentException.class).hasMessageContaining("not understood");
 
         mode.set(408);
-        assertThatThrownBy(() -> client.call(okAddress, new HookCall(List.of("claude"), new byte[0])))
-                .isInstanceOf(ResidentException.class).hasMessageContaining("in time");
+        ResidentClient impatient = new ResidentClient(wire, 250);
+        try {
+            assertThatThrownBy(() -> impatient.call(okAddress, new HookCall(List.of("claude"), new byte[0])))
+                    .isInstanceOf(ResidentException.class).hasMessageContaining("in time");
+        } finally {
+            answerLate.countDown();
+        }
 
         int unusedPort;
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }))) {

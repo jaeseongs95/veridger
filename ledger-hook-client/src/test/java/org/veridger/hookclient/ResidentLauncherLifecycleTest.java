@@ -198,7 +198,7 @@ class ResidentLauncherLifecycleTest {
     }
 
     @Test
-    @DisplayName("ensureRunning spawns a runnable resident jar and returns its address once published")
+    @DisplayName("WCL-14 ensureRunning spawns a runnable resident jar and returns its address once published, within the deadline of the start command (a real start is not raced against a shorter time)")
     void ensureRunningSpawnsAndReturnsPublishedAddress(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path tmp = Files.createDirectories(dir.resolve("tmp"));
@@ -213,7 +213,7 @@ class ResidentLauncherLifecycleTest {
         ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
                 new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
 
-        ResidentAddress started = launcher.ensureRunning(10_000);
+        ResidentAddress started = launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS);
         try {
             assertThat(started.port()).isEqualTo(54321);
             assertThat(started.build()).isEqualTo(jar.build());
@@ -291,7 +291,7 @@ class ResidentLauncherLifecycleTest {
     }
 
     @Test
-    @DisplayName("ensureRunning retires an older build via /stop and starts the new build")
+    @DisplayName("WCL-15 ensureRunning retires an older build via /stop and starts the new build, within the deadline of the start command")
     void ensureRunningRetiresOlderBuildGracefullyAndStartsReplacement(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path tmp = Files.createDirectories(dir.resolve("tmp"));
@@ -325,7 +325,7 @@ class ResidentLauncherLifecycleTest {
 
             ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
                     new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
-            replacement = launcher.ensureRunning(10_000);
+            replacement = launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS);
 
             assertThat(stopCalled).isTrue();
             assertThat(oldChild.waitFor(5, TimeUnit.SECONDS)).isTrue();
@@ -351,7 +351,7 @@ class ResidentLauncherLifecycleTest {
     }
 
     @Test
-    @DisplayName("ensureRunning forcibly destroys an older build that acknowledges /stop without exiting")
+    @DisplayName("WCL-16 ensureRunning forcibly destroys an older build that acknowledges /stop without exiting; the start that follows fails because its program ended, which no deadline overtakes")
     void ensureRunningForceDestroysStubbornOlderBuild(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path tmp = Files.createDirectories(dir.resolve("tmp"));
@@ -384,7 +384,7 @@ class ResidentLauncherLifecycleTest {
             ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
                     new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
 
-            assertThatThrownBy(() -> launcher.ensureRunning(15_000))
+            assertThatThrownBy(() -> launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS))
                     .isInstanceOf(ResidentException.class)
                     .hasMessageContaining("ended while starting");
             assertThat(stopCalled).isTrue();
@@ -399,7 +399,7 @@ class ResidentLauncherLifecycleTest {
     }
 
     @Test
-    @DisplayName("ensureRunning forcibly destroys an older build when /stop fails with ResidentException")
+    @DisplayName("WCL-17 ensureRunning forcibly destroys an older build when /stop fails with ResidentException; the start that follows fails because its program ended, which no deadline overtakes")
     void ensureRunningForceDestroysUnreachableOlderBuild(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path tmp = Files.createDirectories(dir.resolve("tmp"));
@@ -423,7 +423,7 @@ class ResidentLauncherLifecycleTest {
             ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
                     new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2000), processes, addressFile);
 
-            assertThatThrownBy(() -> launcher.ensureRunning(5_000))
+            assertThatThrownBy(() -> launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS))
                     .isInstanceOf(ResidentException.class)
                     .hasMessageContaining("ended while starting");
             assertThat(unreachable.waitFor(5, TimeUnit.SECONDS)).isTrue();
@@ -478,7 +478,7 @@ class ResidentLauncherLifecycleTest {
     }
 
     @Test
-    @DisplayName("ensureRunning waits while another starter holds the startup lock and returns the address it publishes")
+    @DisplayName("WCL-13 ensureRunning waits while another starter holds the startup lock and returns the address it publishes: the starter publishes during the first pause of the wait, on the clock of the test, and the wait ends with the next look")
     void ensureRunningReturnsAddressPublishedByLockHolder(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path tmp = Files.createDirectories(dir.resolve("tmp"));
@@ -492,12 +492,20 @@ class ResidentLauncherLifecycleTest {
         AddressFile addressFile = new AddressFile(state.addressFile());
         OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
         files.createDirectories(state.directory());
-        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar,
-                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 1000), processes, addressFile);
+        FakeTicker ticker = new FakeTicker();
+        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, new ResidentFinder(addressFile, processes),
+                new ResidentClient(new Wire(), 1000), processes, addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, null);
 
         ResidentAddress published = new ResidentAddress(54322, ProcessHandle.current().pid(),
                 processes.startOfCurrent(), jar.build(), SECRET);
         CountDownLatch lockHeld = new CountDownLatch(1);
+        CountDownLatch publish = new CountDownLatch(1);
+        CountDownLatch letGo = new CountDownLatch(1);
+        // the bounds of 60 s only keep a broken launcher from hanging the build; the order of the events decides the case
+        ticker.beforePause(() -> {
+            publish.countDown();
+            assertThat(letGo.await(60, TimeUnit.SECONDS)).as("the starter published and let go of the lock").isTrue();
+        });
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<?> starter = pool.submit(() -> {
                 try (FileChannel channel = FileChannel.open(state.startupLock(),
@@ -505,7 +513,7 @@ class ResidentLauncherLifecycleTest {
                         FileLock lock = channel.lock()) {
                     assertThat(lock.isValid()).isTrue();
                     lockHeld.countDown();
-                    Thread.sleep(100L);
+                    assertThat(publish.await(60, TimeUnit.SECONDS)).as("the other call waits").isTrue();
                     addressFile.write(published, files);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
@@ -514,11 +522,15 @@ class ResidentLauncherLifecycleTest {
                     throw new IllegalStateException(failure);
                 }
             });
-            assertThat(lockHeld.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(lockHeld.await(60, TimeUnit.SECONDS)).isTrue();
+            // the pool has one thread: this runs once the starter has published and let go of the lock
+            pool.submit(letGo::countDown);
 
             ResidentAddress found = launcher.ensureRunning(3_000);
             assertThat(found).isEqualTo(published);
-            starter.get(5, TimeUnit.SECONDS);
+            assertThat(ticker.pauses()).as("one pause while the lock was held").isEqualTo(1);
+            assertThat(ticker.elapsedMillis()).isEqualTo(ResidentLauncher.POLL_MILLIS);
+            starter.get(60, TimeUnit.SECONDS);
         }
     }
 
