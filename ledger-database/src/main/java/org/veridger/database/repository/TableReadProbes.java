@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The statement that reads no row of each table the grant template gives the application account, one fixed text per table:
+ * the start check runs these statements as they are written here and never puts a table name into a statement. The tables are
+ * those of {@code db-templates/dml-grants.sql}; a test compares the two, so a table the template grants without a statement
+ * here, or a statement here for a table the template does not grant, fails the build.
+ */
+final class TableReadProbes {
+
+    private static final Map<String, String> PROBES = Map.ofEntries(
+            Map.entry("project", "SELECT COUNT(*) FROM project WHERE 1 = 0"),
+            Map.entry("milestone", "SELECT COUNT(*) FROM milestone WHERE 1 = 0"),
+            Map.entry("milestone_item", "SELECT COUNT(*) FROM milestone_item WHERE 1 = 0"),
+            Map.entry("common_code", "SELECT COUNT(*) FROM common_code WHERE 1 = 0"),
+            Map.entry("code_revision", "SELECT COUNT(*) FROM code_revision WHERE 1 = 0"),
+            Map.entry("id_counter", "SELECT COUNT(*) FROM id_counter WHERE 1 = 0"),
+            Map.entry("task", "SELECT COUNT(*) FROM task WHERE 1 = 0"),
+            Map.entry("spec", "SELECT COUNT(*) FROM spec WHERE 1 = 0"),
+            Map.entry("issue", "SELECT COUNT(*) FROM issue WHERE 1 = 0"),
+            Map.entry("deliverable", "SELECT COUNT(*) FROM deliverable WHERE 1 = 0"),
+            Map.entry("issue_case", "SELECT COUNT(*) FROM issue_case WHERE 1 = 0"),
+            Map.entry("issue_task", "SELECT COUNT(*) FROM issue_task WHERE 1 = 0"),
+            Map.entry("issue_spec", "SELECT COUNT(*) FROM issue_spec WHERE 1 = 0"),
+            Map.entry("spec_task", "SELECT COUNT(*) FROM spec_task WHERE 1 = 0"),
+            Map.entry("issue_relation", "SELECT COUNT(*) FROM issue_relation WHERE 1 = 0"),
+            Map.entry("milestone_criterion", "SELECT COUNT(*) FROM milestone_criterion WHERE 1 = 0"),
+            Map.entry("criterion_link", "SELECT COUNT(*) FROM criterion_link WHERE 1 = 0"),
+            Map.entry("criterion_version_link", "SELECT COUNT(*) FROM criterion_version_link WHERE 1 = 0"),
+            Map.entry("adr", "SELECT COUNT(*) FROM adr WHERE 1 = 0"),
+            Map.entry("adr_link", "SELECT COUNT(*) FROM adr_link WHERE 1 = 0"),
+            Map.entry("verification", "SELECT COUNT(*) FROM verification WHERE 1 = 0"),
+            Map.entry("verification_target", "SELECT COUNT(*) FROM verification_target WHERE 1 = 0"),
+            Map.entry("verification_item", "SELECT COUNT(*) FROM verification_item WHERE 1 = 0"),
+            Map.entry("verification_evidence", "SELECT COUNT(*) FROM verification_evidence WHERE 1 = 0"),
+            Map.entry("verification_retraction", "SELECT COUNT(*) FROM verification_retraction WHERE 1 = 0"),
+            Map.entry("verification_waiver", "SELECT COUNT(*) FROM verification_waiver WHERE 1 = 0"),
+            Map.entry("session_grant", "SELECT COUNT(*) FROM session_grant WHERE 1 = 0"),
+            Map.entry("ledger_session", "SELECT COUNT(*) FROM ledger_session WHERE 1 = 0"),
+            Map.entry("session_key", "SELECT COUNT(*) FROM session_key WHERE 1 = 0"),
+            Map.entry("session_token", "SELECT COUNT(*) FROM session_token WHERE 1 = 0"),
+            Map.entry("host_key", "SELECT COUNT(*) FROM host_key WHERE 1 = 0"),
+            Map.entry("admin_session_policy", "SELECT COUNT(*) FROM admin_session_policy WHERE 1 = 0"),
+            Map.entry("admin_session_family", "SELECT COUNT(*) FROM admin_session_family WHERE 1 = 0"),
+            Map.entry("admin_session_token", "SELECT COUNT(*) FROM admin_session_token WHERE 1 = 0"),
+            Map.entry("oauth_signing_key", "SELECT COUNT(*) FROM oauth_signing_key WHERE 1 = 0"),
+            Map.entry("oauth_client", "SELECT COUNT(*) FROM oauth_client WHERE 1 = 0"),
+            Map.entry("oauth_auth_code", "SELECT COUNT(*) FROM oauth_auth_code WHERE 1 = 0"),
+            Map.entry("oauth_token_family", "SELECT COUNT(*) FROM oauth_token_family WHERE 1 = 0"),
+            Map.entry("oauth_refresh_token", "SELECT COUNT(*) FROM oauth_refresh_token WHERE 1 = 0"),
+            Map.entry("history", "SELECT COUNT(*) FROM history WHERE 1 = 0"),
+            Map.entry("owner_audit", "SELECT COUNT(*) FROM owner_audit WHERE 1 = 0"),
+            Map.entry("driver_audit_key", "SELECT COUNT(*) FROM driver_audit_key WHERE 1 = 0"),
+            Map.entry("owner_passkey_user", "SELECT COUNT(*) FROM owner_passkey_user WHERE 1 = 0"),
+            Map.entry("owner_passkey", "SELECT COUNT(*) FROM owner_passkey WHERE 1 = 0"),
+            Map.entry("owner_passkey_revocation", "SELECT COUNT(*) FROM owner_passkey_revocation WHERE 1 = 0"),
+            Map.entry("owner_passkey_code", "SELECT COUNT(*) FROM owner_passkey_code WHERE 1 = 0"),
+            Map.entry("owner_passkey_counter", "SELECT COUNT(*) FROM owner_passkey_counter WHERE 1 = 0"),
+            Map.entry("attachment", "SELECT COUNT(*) FROM attachment WHERE 1 = 0"),
+            Map.entry("attachment_file", "SELECT COUNT(*) FROM attachment_file WHERE 1 = 0"),
+            Map.entry("attachment_storage", "SELECT COUNT(*) FROM attachment_storage WHERE 1 = 0"),
+            Map.entry("attachment_location", "SELECT COUNT(*) FROM attachment_location WHERE 1 = 0"),
+            Map.entry("upload_staging", "SELECT COUNT(*) FROM upload_staging WHERE 1 = 0"),
+            Map.entry("upload_quota_gate", "SELECT COUNT(*) FROM upload_quota_gate WHERE 1 = 0"),
+            Map.entry("request_receipt", "SELECT COUNT(*) FROM request_receipt WHERE 1 = 0"),
+            Map.entry("schema_history", "SELECT COUNT(*) FROM schema_history WHERE 1 = 0"));
+
+    private TableReadProbes() {
+    }
+
+    /**
+     * The statement that reads no row of {@code table}.
+     *
+     * @throws IllegalArgumentException when no statement is kept for the table
+     */
+    static String of(String table) {
+        String probe = PROBES.get(table);
+        if (probe == null) {
+            throw new IllegalArgumentException("no read probe for the table: " + table);
+        }
+        return probe;
+    }
+
+    /** The tables that have a statement. */
+    static Set<String> tables() {
+        return PROBES.keySet();
+    }
+}

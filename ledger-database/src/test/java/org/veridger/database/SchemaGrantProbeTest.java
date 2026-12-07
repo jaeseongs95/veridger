@@ -82,7 +82,7 @@ class SchemaGrantProbeTest {
     }
 
     @Test
-    @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema without the tables reads nothing; a table name that is not a plain lower case name is refused before any statement")
+    @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema without the tables reads nothing; a table without a fixed read statement (a name that is not a table of the template) is refused before any statement")
     void everyGrantedTableIsReadAtStart(@TempDir Path directory) {
         List<String> template = GrantTemplate.packaged().tables();
         assertThat(template).contains("milestone_criterion", "adr", "adr_link", "verification", "verification_target",
@@ -115,7 +115,9 @@ class SchemaGrantProbeTest {
         verifier(directory, absent).verify();
         assertThat(absent.probed).containsExactly("schema_history");
 
-        assertThatThrownBy(() -> new SchemaHistoryRepository(null, null).probeRead("Milestone Criterion"))
-                .isInstanceOf(IllegalArgumentException.class);
+        for (String unknown : List.of("Milestone Criterion", "no_such_table")) {
+            assertThatThrownBy(() -> new SchemaHistoryRepository(null, null).probeRead(unknown)).as(unknown)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

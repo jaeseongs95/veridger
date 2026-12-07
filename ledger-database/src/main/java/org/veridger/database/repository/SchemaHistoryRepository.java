@@ -153,16 +153,16 @@ public class SchemaHistoryRepository {
     }
 
     /**
-     * Reads no row of {@code table} (a plain name the caller fixes), to prove that the account of this connection may read it.
-     * A table that an upgrade made again loses the grants of the old one, so this fails until they are given again.
+     * Reads no row of {@code table} (a table of the grant template), to prove that the account of this connection may read it.
+     * A table that an upgrade made again loses the grants of the old one, so this fails until they are given again. The
+     * statement is the fixed one kept for the table ({@link TableReadProbes}); a table without one is refused before any
+     * statement.
      *
+     * @throws IllegalArgumentException when no statement is kept for the table
      * @throws org.springframework.dao.DataAccessException when the database refuses the read
      */
     public void probeRead(String table) {
-        if (!SIMPLE_NAME.matcher(table).matches()) {
-            throw new IllegalArgumentException("table name must be lower case letters, digits and _ (max 30): " + table);
-        }
-        jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE 1 = 0").query(Long.class).single();
+        jdbc.sql(TableReadProbes.of(table)).query(Long.class).single();
     }
 
     /**
