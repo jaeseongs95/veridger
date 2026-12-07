@@ -20,6 +20,9 @@ rem Usage:
 rem   deploy\install-hook.cmd [--version=latest|v14.2.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
 set "VH_VER=v14.2.0"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"

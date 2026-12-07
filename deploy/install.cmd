@@ -29,6 +29,9 @@ rem (nothing is handed over). Run it again as the same user. Passwords are never
 rem A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
 rem Set VERIDGER_PG_DUMP to the full path of pg_dump.exe to enable automatic PostgreSQL schema updates.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
 set "STDIN="
 set "DL_DIR="
 set "SCRIPT_DIR=%~dp0"

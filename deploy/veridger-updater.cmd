@@ -13,6 +13,9 @@ rem existing JARs, restarts WinSW services, and verifies both /healthz endpoints
 rem The compiler of the handle helper and the signature check write only into that SYSTEM-private directory (TMP and TEMP point to it).
 rem Schema updates require a database backup. JAR-only rollback ends when the database migration begins.
 setlocal EnableExtensions DisableDelayedExpansion
+rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
+rem 5.1 cannot load its built-in modules (Get-FileHash, for one); without the variable 5.1 takes its default module path.
+set "PSModulePath="
 set "VU_NAME=%~1"
 set "VU_MCP_PORT=%~2"
 set "VU_ADMIN_PORT=%~3"
