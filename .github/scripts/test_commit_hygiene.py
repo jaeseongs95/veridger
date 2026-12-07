@@ -104,14 +104,14 @@ class CommitHygieneTest(unittest.TestCase):
     def test_detects_any_drive_path_outside_the_documented_locations(self) -> None:
         samples = [
             # a working folder on a drive, whatever its name
-            ("Checked out to D:\\claude\\audit\\repo.", "D:\\claude"),
-            ("Built in D:\\codex\\veridger.", "D:\\codex"),
-            ("Worktree D:\\veridger-wt\\ci-updater-hygiene.", "D:\\veridger-wt"),
+            ("Checked out to D:\\agents\\audit\\repo.", "D:\\agents"),
+            ("Built in D:\\builds\\veridger.", "D:\\builds"),
+            ("Worktree D:\\project-wt\\ci-hygiene.", "D:\\project-wt"),
             ("Wrote E:\\work\\tmp\\x.", "E:\\work"),
-            ("Used D:/codex/build/tools/jdk-25.0.5+8, then left.", "D:/codex"),
+            ("Used D:/builds/tools/jdk-25.0.5+8, then left.", "D:/builds"),
             # the same folders through a drive mount
-            ("Ran in /d/claude/audit.", "/d/claude"),
-            ("Ran in /mnt/d/claude/x.", "/mnt/d/claude"),
+            ("Ran in /d/agents/audit.", "/d/agents"),
+            ("Ran in /mnt/d/agents/x.", "/mnt/d/agents"),
             ("Ran in /cygdrive/e/work/tmp.", "/cygdrive/e/work"),
         ]
         for message, token in samples:
