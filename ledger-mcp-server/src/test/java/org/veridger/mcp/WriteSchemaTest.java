@@ -34,7 +34,7 @@ class WriteSchemaTest {
     }
 
     @Test
-    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds the 14 write tools and no tool that executes SQL or searches objects")
+    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds the 15 write tools and no tool that executes SQL or searches objects")
     void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
         List<String> names = session.tools().stream().map(Tool::name).toList();
 

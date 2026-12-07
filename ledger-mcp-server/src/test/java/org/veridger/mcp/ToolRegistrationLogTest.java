@@ -75,7 +75,7 @@ class ToolRegistrationLogTest {
                 .as("the WARN events of the SDK while the server started").isEmpty();
         assertThat(logged).noneMatch(text -> text.contains("Replace existing Tool"));
         assertThat(SDK.getLevel()).as("the level of the logger is not lowered to hide anything").isNull();
-        assertThat(tools).extracting(Tool::name).hasSize(37).containsExactlyInAnyOrderElementsOf(ToolNames.all());
+        assertThat(tools).extracting(Tool::name).hasSize(40).containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(tools).allSatisfy(tool -> {
             SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
             assertThat(input.objects()).as(tool.name()).allSatisfy(object -> assertThat(object.closed()).isTrue());

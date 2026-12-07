@@ -624,7 +624,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 37 in all, 14 write, 6 attachment, 17 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 40 in all, 15 write, 6 attachment, 19 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = new ArrayList<>();
         try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/messages/mcp.properties")) {
@@ -632,7 +632,7 @@ class ToolDescriptionsTest {
         }
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.get(0));
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(37);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(40);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",

@@ -52,7 +52,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to the 17 read tools: schemas, the removed SQL tools, the bearer. */
+/** MCR cases common to the 19 read tools: schemas, the removed SQL tools, the bearer. */
 @McpServerTest
 class ReadContractTest {
 
@@ -631,7 +631,7 @@ class ReadContractTest {
 
     @Test
     void everyToolOffersResponseOptionsAndBatchRetriesKeepTheSameReceipt(McpSession session, Scenario scenario) {
-        assertThat(session.tools()).hasSize(37).allSatisfy(tool -> {
+        assertThat(session.tools()).hasSize(40).allSatisfy(tool -> {
             SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
             assertThat(input.properties().get("fields").type()).isEqualTo("array");
             assertThat(input.properties().get("structured_only").type()).isEqualTo("boolean");

@@ -132,7 +132,7 @@ class CatalogChangeTest {
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
         }
-        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(37));
+        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(40));
     }
 
     @Test

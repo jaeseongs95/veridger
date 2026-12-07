@@ -105,7 +105,7 @@ class ContractVectorsTest {
     // ---------------------------------------------------------------- HK-043 tool names
 
     @Test
-    @DisplayName("HK-043 the write tools of the hook are exactly the fourteen write tool vectors and the five attachment tool vectors (ATA-021), in the same order")
+    @DisplayName("HK-043 the write tools of the hook are exactly the fifteen write tool vectors and the five attachment tool vectors (ATA-021), in the same order")
     void writeToolsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
