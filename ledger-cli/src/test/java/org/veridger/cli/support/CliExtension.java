@@ -20,9 +20,11 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorKey;
 import org.veridger.cli.LedgerCliApplication;
 import org.veridger.cli.deploy.HostAccounts;
+import org.veridger.cli.owner.OwnerAccountPropertySource;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StandardInput;
+import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.database.schema.ApplicationAccountAccess;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestDatabaseScanFilter;
@@ -138,6 +140,7 @@ public final class CliExtension implements ParameterResolver {
             List<String> all = new ArrayList<>(List.of(args));
             all.add("--ledger.secrets.directory=" + secretsDirectory);
             all.addAll(extraArguments);
+            boolean stdinFlag = all.contains("--stdin");
             AtomicReference<ConfigurableApplicationContext> started = new AtomicReference<>();
             ExitCodes exitCodes = new ExitCodes();
             SpringApplicationBuilder builder = new SpringApplicationBuilder(LedgerCliApplication.class)
@@ -165,8 +168,20 @@ public final class CliExtension implements ParameterResolver {
                                     bd -> bd.setPrimary(true));
                         }
                         if (standardInput != null) {
+                            // one stream for the whole run, as the standard input of a process is: the password of the owner
+                            // account (--owner-account with --stdin, read while the settings bind) takes its first line, and a
+                            // command that reads a secret too takes the next one
+                            java.io.InputStream shared = new java.io.ByteArrayInputStream(standardInput);
                             generic.registerBean("testStandardInput", StandardInput.class,
-                                    () -> new StandardInput(new java.io.ByteArrayInputStream(standardInput)), bd -> bd.setPrimary(true));
+                                    () -> new StandardInput(shared), bd -> bd.setPrimary(true));
+                            var sources = generic.getEnvironment().getPropertySources();
+                            if (sources.get(OwnerAccountPropertySource.SOURCE_NAME) instanceof OwnerAccountPropertySource owner
+                                    && stdinFlag) {
+                                // the product reads the process's own standard input there; the test plays it with the stream
+                                sources.replace(OwnerAccountPropertySource.SOURCE_NAME, new OwnerAccountPropertySource(
+                                        (String) owner.getProperty("ledger.jdbc.username"), "",
+                                        new StdinSecretInput(shared)));
+                            }
                         }
                         if (hostAccounts != null) {
                             generic.registerBean("testHostAccounts", HostAccounts.class, () -> hostAccounts,

@@ -37,6 +37,8 @@ class NoDriverTest {
                 Arguments.of((Object) new String[] { "migrate" }),
                 // SET-018: the first setup uses the database like migrate (the seed is read first and needs no driver)
                 Arguments.of((Object) new String[] { "setup" }),
+                // CVL: the archive of the criterion links is in the ledger database
+                Arguments.of((Object) new String[] { "criterion-version-links", "list" }),
                 Arguments.of((Object) new String[] { "project-add", "e2e", "E2E", "End-to-end test project" }),
                 Arguments.of((Object) new String[] { "code-set", "ISSUE_CATEGORY", "BUG", "ko-name" }),
                 Arguments.of((Object) new String[] { "codes" }),

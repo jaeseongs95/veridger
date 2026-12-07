@@ -67,7 +67,10 @@ public enum ErrorCode implements ErrorKey {
     ATTACHMENTS_TRANSFER_FAILED,
     ATTACHMENTS_TRANSFER_BUSY,
     ATTACHMENTS_TRANSFER_URL_INVALID,
-    ATTACHMENT_SETTING_FAILED;
+    ATTACHMENT_SETTING_FAILED,
+    OWNER_ACCOUNT_REQUIRED,
+    BACKUP_UNREADABLE,
+    BACKUP_AFTER_UPGRADE;
 
     public String messageKey() {
         return "error." + name();
