@@ -3853,3 +3853,13 @@ The operator documents of OAuth follow the code (the settings with their default
 | ODX-09 | DOCS | the usage of `oauth-client-add` and the guides | read them (English, Korean) | the usage states the redirect URI rule of the code (https, or a loopback address on `127.0.0.1`, `[::1]` or `localhost`, no fragment, 1 to 10) and no custom scheme; no guide says a custom scheme is allowed, and the remote client guide says it is not accepted | I-0275 | no |
 | ODX-10 | DOCS | the guide to connect a remote client (English, Korean) | read it and the documentation index | the index links it; it links the other language first; it has 8 numbered steps with checks and a troubleshooting table that names every OAuth key failure and refusal of `ledger-cli`; both languages name the same code | I-0275 | no |
 | ODX-11 | DOCS | the concepts, the architecture, the MCP reference and the remote client guide (English, Korean) | read them | they say an OAuth client sends no `_hostAttestation` and its writes are bound to its `oauth:` author and grants; the MCP reference names no internal class | I-0275 | no |
+
+## 82. RNC: release note disclosure and release badges
+
+A release note tells no more of a former defect than the boundary it now holds: no order of locks, deadlock or race of a former concurrency defect, in either part (`ReleaseNotesFormTest`).
+
+| ID | Level | Given | When | Then | Source | DBMS |
+|---|---|---|---|---|---|---|
+| RNC-01 | DOCS | `docs/RELEASE_NOTES_FORMAT.md`, the English and the Korean part | read the rule of disclosure | each part bars how a former concurrency defect came about (an order of locks, a deadlock, a race) | I-0263; I-0264; I-0266 | no |
+| RNC-02 | DOCS | every note of `docs/release-notes/` | search both parts with the check of RNC-03 | no note names a lock order, a deadlock, `40P01` or a race (`교착`, `잠금 순서`, `경합` in Korean); before the notes were rewritten, `4.0.0`, `13.1.0`, `14.0.1` and `14.1.0` failed | I-0263; I-0264; I-0266 | no |
+| RNC-03 | DOCS | example texts | the check of RNC-02 | it finds `deadlock`, `dead lock`, `lock order`, `locking order`, `lock ordering`, `order of the locks`, `in the same order as other writes`, `race`, `raced`, `racing`, `40P01`, `교착`, `잠금 순서`, `경합`, and passes `trace`, `braces`, `grace window`, `ledger.admin.lockout.global-delay`, `it never locks`, `unlocks`, `in this order`, `순서대로`, `잠금 해제` | I-0266 | no |
