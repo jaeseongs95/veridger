@@ -203,11 +203,14 @@ class ResidentClientAndRuntimeTest {
                 files);
 
         ResidentFinder finder = new ResidentFinder(addressFile, processes);
-        ResidentClient client = new ResidentClient(wire, 1000);
+        // the budget of the calls is on the clock of the test, which stands still: the answers are judged by what they are,
+        // never by how long a loaded machine takes to give them (the answer wait keeps the bound of the product)
+        FakeTicker ticker = new FakeTicker();
+        ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS);
         HookClient hookClient = new HookClient(new ResidentJar(dir.resolve(ResidentJar.FILE_NAME), "build-1"),
-                finder, client, null, processes);
+                finder, client, null, processes, HookClient.CALL_BUDGET_MILLIS, ticker);
 
-        ClientCommand command = new ClientCommand(hookClient, 1024);
+        ClientCommand command = new ClientCommand(hookClient, 1024, ticker::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         int exit = command.run(new String[] { "claude" }, new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
