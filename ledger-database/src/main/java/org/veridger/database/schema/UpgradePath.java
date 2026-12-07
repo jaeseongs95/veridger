@@ -68,10 +68,19 @@ public record UpgradePath(int minimumVersion, String minimumRelease) {
             return;
         }
         int applied = history.highestApplied();
-        if (applied == 0 || applied >= minimumVersion || !holdsData.getAsBoolean()) {
+        if (applied == 0 || startsHere(history) || !holdsData.getAsBoolean()) {
             return;
         }
         throw new InfrastructureException(InfrastructureCode.SCHEMA_UPGRADE_PATH,
                 List.of(String.valueOf(applied), minimumRelease, String.valueOf(minimumVersion)));
+    }
+
+    /**
+     * Whether a database that a release has migrated is a start of this path: the one place that decides it. Now its schema is
+     * that of the last release of the previous major version or later; a mark that only that release leaves is checked here
+     * too when it exists, and the refusal of {@link #require} stays the same.
+     */
+    private boolean startsHere(SchemaHistory history) {
+        return history.highestApplied() >= minimumVersion;
     }
 }

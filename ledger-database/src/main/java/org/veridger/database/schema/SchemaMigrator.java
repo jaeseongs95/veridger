@@ -160,7 +160,7 @@ public class SchemaMigrator {
      */
     private void requireUpgradePath(List<MigrationFile> files) {
         if (UpgradePath.CURRENT.guards(files) && repository.tableExists()) {
-            UpgradePath.CURRENT.require(new SchemaHistory(repository.rows()), files, () -> repository.hasRows("project"));
+            UpgradePath.CURRENT.require(new SchemaHistory(repository.rows()), files, repository::holdsProject);
         }
     }
 

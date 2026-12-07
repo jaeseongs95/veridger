@@ -146,13 +146,11 @@ class UpgradePathMigrationTest {
     void anOlderDatabaseWithoutDataIsMigratedLikeANewOne(Databases databases) {
         TestSchema schema = databases.newSchema();
         upTo(schema, 34).migrate();
-        assertThat(TestSchemaServices.history(schema.dataSource()).hasRows("project")).isFalse();
+        assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isFalse();
 
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(35, NEWEST).boxed().toList());
         project(schema.dataSource());
-        assertThat(TestSchemaServices.history(schema.dataSource()).hasRows("project")).isTrue();
-        assertThatThrownBy(() -> TestSchemaServices.history(schema.dataSource()).hasRows("Project; --"))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isTrue();
     }
 
     @Test

@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -51,6 +52,8 @@ public class SchemaHistoryRepository {
     public record Row(int version, int attempt, String script, Sha256 digest, Instant appliedAt, Outcome outcome) {
     }
 
+    /** The smallest project key, or {@code NULL} without a project: ANSI SQL, one row, no row limit clause needed. */
+    private static final String FIRST_PROJECT = "SELECT MIN(id) FROM project";
     private static final Pattern SIMPLE_NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
     private static final String TABLE = "schema_history";
 
@@ -160,15 +163,14 @@ public class SchemaHistoryRepository {
     }
 
     /**
-     * Whether {@code table} (a plain name the caller fixes) holds a row.
+     * Whether the ledger holds data: a project, as every record belongs to one. One fixed statement on every product: the
+     * smallest key of the primary key ({@link #FIRST_PROJECT}) is one row, read from the end of the key index, so a large
+     * ledger is not scanned, and it is {@code NULL} when there is no project.
      *
      * @throws org.springframework.dao.DataAccessException when the database refuses the read
      */
-    public boolean hasRows(String table) {
-        if (!SIMPLE_NAME.matcher(table).matches()) {
-            throw new IllegalArgumentException("table name must be lower case letters, digits and _ (max 30): " + table);
-        }
-        return jdbc.sql("SELECT COUNT(*) FROM " + table).query(Long.class).single() > 0;
+    public boolean holdsProject() {
+        return jdbc.sql(FIRST_PROJECT).query(String.class).list().stream().anyMatch(Objects::nonNull);
     }
 
     public boolean tableExists() {
