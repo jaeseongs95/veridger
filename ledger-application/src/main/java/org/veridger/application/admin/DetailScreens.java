@@ -15,6 +15,7 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.ChangeSummary;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.MilestoneRef;
+import org.veridger.application.read.VerificationReadService;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
@@ -35,24 +36,35 @@ public class DetailScreens {
     private static final String SPEC = "spec";
     private static final String TASK = "task";
     private static final String CRITERION = "criterion";
+    private static final String PASSED = "PASSED";
 
     /** What the owner sent to change a state; kept so that a refusal shows the page again with the choice and the reason. */
-    public record StatusForm(String entity, String id, Long version, String to, String reason, String operationKey) {
+    public record StatusForm(String entity, String id, Long version, String to, String reason, String operationKey,
+            String verificationWaivedReason) {
+
+        public StatusForm(String entity, String id, Long version, String to, String reason, String operationKey) {
+            this(entity, id, version, to, reason, operationKey, null);
+        }
     }
+
+    /** How many verification records of a record the card of its page shows: the latest and three before it. */
+    private static final int VERIFICATIONS_SHOWN = 4;
 
     private final DetailService details;
     private final MilestoneService milestones;
     private final ItemStatusService transitions;
     private final PageSessions pageSessions;
     private final AttachmentPanels attachmentPanels;
+    private final VerificationReadService verifications;
 
     public DetailScreens(DetailService details, MilestoneService milestones, ItemStatusService transitions,
-            PageSessions pageSessions, AttachmentPanels attachmentPanels) {
+            PageSessions pageSessions, AttachmentPanels attachmentPanels, VerificationReadService verifications) {
         this.details = details;
         this.milestones = milestones;
         this.transitions = transitions;
         this.pageSessions = pageSessions;
         this.attachmentPanels = attachmentPanels;
+        this.verifications = verifications;
     }
 
     @Transactional(readOnly = true)
@@ -117,7 +129,8 @@ public class DetailScreens {
             Function<String, PageModel> page) {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
         String key = form.operationKey() == null ? UUID.randomUUID().toString() : form.operationKey();
-        transitions.change(owner, key, form.entity(), form.id(), form.version(), form.to(), form.reason());
+        transitions.change(owner, key, form.entity(), form.id(), form.version(), form.to(), form.reason(),
+                form.verificationWaivedReason());
     }
 
     /**
@@ -126,7 +139,12 @@ public class DetailScreens {
      */
     private PageModel withStatusPanel(PageModel page, String entity, String id, StatusForm refused) {
         Map<String, Object> model = new LinkedHashMap<>(page.attributes());
-        model.put("statusChoices", statusChoices(page, entity, id));
+        ItemStatusService.Choices choices = statusChoices(page, entity, id);
+        if (page.attributes().get("verification") instanceof VerificationReadService.ForTarget state) {
+            boolean blocks = state.enforced() && state.required() && !PASSED.equals(state.status());
+            choices = choices.withVerification(ISSUE.equals(entity) ? "RESOLVED" : "COMPLETED", blocks ? state.status() : null);
+        }
+        model.put("statusChoices", choices);
         model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
                 : UUID.randomUUID().toString());
         if (refused != null) {
@@ -156,6 +174,8 @@ public class DetailScreens {
                 issue.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
+        model.put("verification", verifications.forTarget(HistoryEntity.ISSUE, issue.id(), issue.projectId(),
+                VERIFICATIONS_SHOWN));
         putMilestones(model, issue.projectId(), MilestoneRef.names(issue.milestones()));
         model.put("attachedFiles", attachedFiles(Stream.concat(
                 issue.deliverables().stream().map(DeliverableView::attachmentId),
@@ -170,6 +190,8 @@ public class DetailScreens {
                 spec.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
+        model.put("verification", verifications.forTarget(HistoryEntity.SPEC, spec.id(), spec.projectId(),
+                VERIFICATIONS_SHOWN));
         putMilestones(model, spec.projectId(), MilestoneRef.names(spec.milestones()));
         model.put("attachedFiles", attachedFiles(spec.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
@@ -181,6 +203,8 @@ public class DetailScreens {
                 task.deliverables().stream().map(DeliverableView::by)));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("task", task);
+        model.put("verification", verifications.forTarget(HistoryEntity.TASK, task.id(), task.projectId(),
+                VERIFICATIONS_SHOWN));
         putMilestones(model, task.projectId(), MilestoneRef.names(task.milestones()));
         model.put("attachedFiles", attachedFiles(task.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);

@@ -29,7 +29,18 @@ public final class WriteOutputs {
 
     /** One result of a write; a batch lists one per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
-            MilestoneChanged {
+            MilestoneChanged, VerificationRecorded {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record VerificationRecorded(@JsonProperty("status") WriteStatus status, @JsonProperty("id") String id,
+            @JsonProperty("project_id") String projectId, @JsonProperty("result") String result,
+            @JsonProperty("targets") List<String> targets, @JsonProperty("history_id") long historyId,
+            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+
+        public VerificationRecorded {
+            targets = List.copyOf(targets);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -142,6 +153,11 @@ public final class WriteOutputs {
         return new Linked(r.status(), r.entity(), r.id(), r.removed(), r.historyId(), r.author(), r.login());
     }
 
+    public static VerificationRecorded verificationRecorded(WriteResult.RecordVerificationResult r) {
+        return new VerificationRecorded(r.status(), r.id(), r.projectId(), r.result(), r.targets(), r.historyId(),
+                r.author(), r.login());
+    }
+
     public static Corrected corrected(WriteResult.CorrectResult r) {
         return new Corrected(r.status(), r.corrects(), r.historyId(), r.author(), r.login());
     }
@@ -162,6 +178,8 @@ public final class WriteOutputs {
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
                     r.created(), r.sortOrder(), r.linked(), r.unlinked());
             case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null);
+            case WriteResult.RecordVerificationResult r -> new VerificationRecorded(null, r.id(), r.projectId(), r.result(),
+                    r.targets(), r.historyId(), null, null);
         };
     }
 
@@ -175,6 +193,7 @@ public final class WriteOutputs {
             case WriteResult.CorrectResult r -> r.author();
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.AdrResult r -> r.author();
+            case WriteResult.RecordVerificationResult r -> r.author();
         };
     }
 
@@ -188,6 +207,7 @@ public final class WriteOutputs {
             case WriteResult.CorrectResult r -> r.login();
             case WriteResult.MilestoneResult ignored -> null;
             case WriteResult.AdrResult r -> r.login();
+            case WriteResult.RecordVerificationResult r -> r.login();
         };
     }
 

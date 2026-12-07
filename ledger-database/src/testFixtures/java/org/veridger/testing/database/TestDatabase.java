@@ -216,14 +216,14 @@ public final class TestDatabase {
 
     /**
      * Drops the schema and everything in it; nothing happens when it does not exist. A failure is not swallowed.
+     * The test JVMs of a run sweep the same leftovers at the same time: the existence is decided by the drop itself
+     * ({@code IF EXISTS}, after it holds the lock of the schema), not by a look before it that another JVM can outdate.
      *
      * @throws IllegalStateException when the database refuses the drop
      */
     public void drop(String name) {
         requireSchemaName(name);
-        if (exists(name)) {
-            execute("DROP SCHEMA " + name + " CASCADE");
-        }
+        execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
         schemas.remove(name);
     }
 

@@ -19,8 +19,9 @@
 | `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
+| `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
 | `ledger_link` | author | 이슈, 명세, 작업, 기준을 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
-| `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다 |
+| `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다. 검증 기록의 `CREATE` 행에 쓰면 그 기록을 철회합니다 |
 | `ledger_batch` | author | 마일스톤 변경(`op=milestone`)을 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다 |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
@@ -44,7 +45,7 @@
 | `ledger_get` | 최대 200개 ID의 상태와 행 버전을 한 번에 조회합니다. `include_details=true`를 지정하면 최대 10개 ID의 이슈·명세·작업·기준·ADR 상세(ADR 상세는 `adr_details`)도 받습니다 |
 | `ledger_issue` | 이슈 하나와 산출물, 작업, 명세, 기준, 사례(병합된 이슈 포함), 관계, `owner_actor_id`, 최근 이력을 보여 줍니다 |
 | `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 기준, 최근 이력을 보여 줍니다 |
-| `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다 |
+| `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다. `ledger_issue`, `ledger_spec`, `ledger_task`는 그 항목의 검증 상태 `verification`도 함께 줍니다 |
 | `ledger_criterion` | 마일스톤 기준 하나와 마일스톤, 목표 라벨, 코드, 기준 문장, 상태, 연결된 작업·이슈·명세와 최근 변경 5건(`recent_changes`)을 보여 줍니다 |
 | `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께), 연산, 작성자, 기간으로 오래된 것부터(이력 ID 오름차순) 조회합니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>|<number>`) `project`나 `entity`로 찾습니다 |
 | `ledger_search` | 키워드 또는 `project`와 `milestone`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
@@ -58,6 +59,8 @@
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다 |
 | `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(현재 유효한 결정 `current` 포함), 연결, 마일스톤, 최근 5건 변경을 조회합니다 |
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
+| `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 철회되지 않은 최신 기록만 남깁니다 |
+| `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
 
 목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.
 1.x의 `execute_sql_reader`와 `search_objects_reader` 도구는 제거되었으므로 위의 읽기 도구를 사용합니다.
@@ -154,6 +157,35 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 고친 뒤 `<tool>.descriptionSha256`을 갱신합니다. 설명 문구만 고치는 것은 그 자체가 검토이므로 지문을 바꾸지 않습니다. 릴리스마다 빌드 판본만
 올리고 도구별로 할 일은 없습니다. 표기는 빌드를 따라가고, 지문 시험이 실패한 도구만 검토합니다.
 
+## 검증 기록
+
+검증 기록은 작업을 어떻게 점검했는지 남깁니다. 코드, 원고, 영상 어느 분야에도 맞는 형식입니다. `method_summary`(방법),
+번호가 매겨지는 점검 항목 1~200개(`what`, `how`, `expected`, `actual`, `outcome` `PASS`·`FAIL`·`NA`), `result`(`PASS` 또는
+`FAIL`), 점검 시각(`performed_at`, 기본값 지금), `environment`(환경), 본인이 올린 확정 증빙 첨부 최대 20개(`attachment_ids`)를
+담습니다. 기록 하나는 한 프로젝트의 이슈·명세·작업 최대 50개(`targets`)에 대한 것일 수 있습니다. 실패한 항목이 있으면
+`result` `PASS`는 거절됩니다(`VERDICT_CONTRADICTS_ITEMS`). 통과한 항목만 있어도 `FAIL`은 쓸 수 있습니다. ID는
+`<PROJECT_CODE>-VER-NNNN`입니다.
+
+```json
+{"project_id": "studio", "targets": [{"entity": "task", "id": "STUDIO-T-0012"}],
+ "method_summary": "Proofread chapter 3 against the house style guide, second pass.",
+ "items": [{"what": "spelling", "how": "read aloud", "expected": "no errors", "actual": "2 found, fixed", "outcome": "PASS"},
+           {"what": "citations", "expected": "all resolve", "actual": "all resolve", "outcome": "PASS"}],
+ "result": "PASS", "environment": "printed proof", "reason": "second proofreading pass of chapter 3"}
+```
+
+기록은 바뀌지 않습니다. 다시 점검하면 새 기록을 남깁니다. 잘못 쓴 기록은 그 `CREATE` 이력 행(응답의 `history_id`)에
+`ledger_correct`를 써서 철회합니다. 철회된 기록은 계속 읽히지만 더는 반영되지 않습니다.
+
+프로젝트가 검증 기록을 요구하면(`ledger_projects`의 `verification_required`, 기본값 켬) 이슈를 `RESOLVED`로, 작업을
+`COMPLETED`로 옮기려면 그 이슈·작업의 철회되지 않은 최신 기록이 통과했고 검수자의 마지막 재작업 반려보다 새것이어야
+합니다. `ledger_transition`, `mark_done`(기본값 `true`)을 준 `ledger_record_deliverable`, `ledger_batch` 안의 두 연산, 관리
+웹의 소유자 전이에 모두 같은 규칙이 적용됩니다. 그렇지 않으면 `VERIFICATION_REQUIRED`로 거절됩니다. 점검 없이
+완료하려면 `verification_waived_reason`을 줍니다. 사유는 완료와 함께 기록되고 검수자가 보도록 `ledger_verifications`
+(`show=WAIVED`)에 나열됩니다. 명세는 검사하지 않습니다. 검수자의 `VERIFIED`, 반려 되돌리기, 규칙이 켜지기 전에 이미
+완료된 항목에는 영향이 없습니다. `ledger_batch`에서 같은 대상의 전이보다 앞선 `op=record_verification`은 그 완료에
+반영됩니다.
+
 ## 프로젝트 권한
 
 권한은 현재 호스트 세션과 프로젝트에 적용합니다. 생성과 수정에는 각각 권한을 부여합니다. 프로젝트 설정, 마일스톤 종료·보관·복원, 세션 권한 부여와 회수는 소유자 관리 기능입니다.
@@ -170,11 +202,12 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `criterion_update` | 출시 기준 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·명세·작업 연결을 관리합니다. |
 | `deliverable_create` | 새 산출물을 등록합니다. 등록과 함께 `mark_done=true`로 이슈 해결이나 명세·작업 완료를 보고할 수 있습니다. |
 | `deliverable_update` | 기존 산출물의 점검 정보나 감사 이력을 정정합니다. 대상의 상태는 유지됩니다. |
+| `verification_record` | `ledger_record_verification`으로 검증을 기록하거나 `ledger_correct`로 철회합니다. `deliverable` 묶음 권한에 포함되며, `deliverable_create`와 `deliverable_update`만 가진 세션에는 없습니다. |
 | `milestone_create` | 일괄 요청의 `milestone` 연산으로 새 마일스톤을 등록합니다. |
 | `milestone_update` | 마일스톤의 이름과 설명을 바꾸거나 프로젝트 안의 순서를 옮깁니다. |
 | `adr_create` | `ledger_adr_save`로 아키텍처 결정 기록을 제안합니다. |
 | `adr_update` | 제안된 기록을 수정하고, 결정(승인·반려)하고, 승인된 기록을 대체·폐기하며, 연결을 관리합니다. 바로 결정된 기록, 다른 기록을 대체하는 기록, 연결이 있는 기록을 만들 때도 `adr_update`가 필요합니다. |
-| `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. |
+| `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. 검증 기록(`verification_record`)은 점검한 사람이 어떻게 점검했는지 남기는 기록이며 판정이 아닙니다. |
 
 프로젝트가 다른 두 항목을 연결할 때는 관계에 해당하는 수정 권한을 양쪽 프로젝트에서 확인합니다. 항목을 옮길 때도 해당 유형의 수정 권한을 양쪽에서 확인합니다. 이슈 병합은 양쪽의 `issue_update`가 필요하며, 원본이 검증 상태이면 판정 철회에 원본 프로젝트의 `verify`도 필요합니다. 기존 항목을 마일스톤에 연결할 때는 해당 항목의 수정 권한을 확인합니다. 일괄 요청의 개별 연산에도 같은 규칙이 적용됩니다.
 
@@ -242,6 +275,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `OPERATION_CONFLICT` | 기존 키는 원래 요청을 재시도할 때만 사용합니다. 다른 쓰기에는 새 키를 씁니다. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |
+| `VERIFICATION_REQUIRED` | 프로젝트가 검증 기록을 요구하는데 그 이슈·작업에 통과한 최신 기록이 없습니다. `error.details`가 이유를 알려 줍니다: `NONE`(기록 없음), `LATEST_FAILED`(최신 기록 실패), `STALE_AFTER_RETURN`(통과한 최신 기록이 마지막 재작업 반려보다 오래됨). 작업을 점검해 `ledger_record_verification`(`result` `PASS`)으로 기록한 뒤 다시 완료합니다. 점검 없이 완료하려면 `verification_waived_reason`을 줍니다. 완료하지 않고 산출물만 남기려면 `mark_done=false`를 줍니다. |
 | `MILESTONE_NOT_ACTIVE` | `ACTIVE` 상태의 마일스톤을 지정하거나, 항목 등록·연결 전에 소유자가 관리 웹에서 `CLOSED`·`ARCHIVED` 마일스톤을 복원하도록 요청합니다. |
 
 ## 첨부

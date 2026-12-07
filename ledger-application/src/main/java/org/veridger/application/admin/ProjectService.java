@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Objects;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -58,10 +59,42 @@ public class ProjectService {
 
     private final ProjectRepository projects;
     private final OwnerAuditWriter audit;
+    private final VerificationRepository verifications;
 
-    public ProjectService(ProjectRepository projects, OwnerAuditWriter audit) {
+    public ProjectService(ProjectRepository projects, OwnerAuditWriter audit, VerificationRepository verifications) {
         this.projects = projects;
         this.audit = audit;
+        this.verifications = verifications;
+    }
+
+    /**
+     * Turns on or off the rule that the completion of an issue ({@code RESOLVED}) or a task ({@code COMPLETED}) of the project
+     * needs a passing verification record or a waiver reason (on for every project unless the owner turns it off). Only the
+     * owner changes it (no MCP tool does); a change is recorded in the audit trail of the owner, a call that changes nothing
+     * writes nothing.
+     */
+    public void setVerificationRequired(String projectId, boolean required, OwnerIdentity actor) {
+        ProjectId id = ProjectId.of(projectId);
+        if (!projects.existsById(id)) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
+        }
+        if (verifications.verifyRequired(id.value()) == required) {
+            return;
+        }
+        verifications.setVerifyRequired(id.value(), required);
+        audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "verification_required=" + required);
+    }
+
+    /** The projects whose completions do not need a verification record. */
+    @Transactional(readOnly = true)
+    public java.util.Set<String> projectsWithoutVerification() {
+        return verifications.projectsWithoutVerification();
+    }
+
+    /** Whether the project requires a passing verification record for the completion of its issues and tasks. */
+    @Transactional(readOnly = true)
+    public boolean verificationRequired(String projectId) {
+        return verifications.verifyRequired(ProjectId.of(projectId).value());
     }
 
     public Project add(@Valid ProjectCommand command, OwnerIdentity actor) {

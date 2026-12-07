@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{verification.title(${detail.id()})})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<main id="main" class="verification-page" th:with="v=${detail}">
+  <nav class="breadcrumb" th:attr="aria-label=#{verifications.title}">
+    <a id="verification-back" th:href="${backHref}" th:text="#{verification.back}">Back to the list</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span class="code" th:text="${v.id()}">P-VER-0001</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{verification.heading(${v.id()}, #{${'verification.result.' + v.result()}})}">Verification P-VER-0001: Passed</h1>
+      <p class="verification-head">
+        <span th:class="'badge badge-' + ${v.result()}" th:text="#{${'verification.result.' + v.result()}}">Passed</span>
+        <span th:if="${v.retraction() != null}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+        <time th:replace="~{fragments :: time(${v.performedAt()})}">t</time>
+        <span aria-hidden="true">&middot;</span>
+        <span th:text="${@sessionNames.label(v.performedBy(), v.recordedAt())}">author</span>
+      </p>
+      <dl class="facts">
+        <dt th:text="#{common.project}">Project</dt>
+        <dd><a th:href="@{/verifications(project=${v.projectId()})}" th:text="${projectName != null ? projectName : v.projectId()}">Project</a></dd>
+        <dt th:text="#{verifications.targets}">Targets</dt>
+        <dd>
+          <span th:each="t : ${v.targets()}" class="cell-target">
+            <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
+            <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
+            <span th:if="${t.found()}" th:class="'badge badge-' + ${t.state()}" th:text="${@labels.historyState(t.entity(), t.state())}">Open</span>
+            <span th:unless="${t.found()}" class="code" th:text="|${t.id()} (#{verifications.targetMissing})|">ID</span>
+          </span>
+        </dd>
+        <dt th:text="#{verification.performedAt}">Performed at</dt>
+        <dd class="num"><time th:replace="~{fragments :: time(${v.performedAt()})}">t</time></dd>
+        <dt th:text="#{verifications.at}">Recorded at</dt>
+        <dd class="num"><time th:replace="~{fragments :: time(${v.recordedAt()})}">t</time></dd>
+        <th:block th:if="${v.environment() != null}">
+          <dt th:text="#{verification.environment}">Environment</dt>
+          <dd class="pre-wrap" th:text="${v.environment()}">env</dd>
+        </th:block>
+      </dl>
+      <p class="hint" th:text="#{verification.immutable}">Verification records are never changed.</p>
+    </div>
+    <div class="page-header-actions">
+      <a th:if="${v.historyId() != null}" class="button secondary btn-sm"
+         th:href="@{/history(entity='verification', entityId=${v.id()})}" th:text="#{verification.history}">Full history</a>
+      <button th:if="${v.retraction() == null}" id="verification-retract-open" type="button" class="button danger btn-sm"
+              data-modal-open="modal-verification-retract" aria-haspopup="dialog" aria-controls="modal-verification-retract"
+              th:text="#{verification.retract}">Retract this record</button>
+    </div>
+  </div>
+
+  <div th:if="${v.retraction() != null}" id="verification-retracted" class="alert alert-warning" role="note">
+    <span aria-hidden="true">&#9888; </span>
+    <span th:text="#{verification.retractedNotice(${v.retraction().retractedAt()}, ${@sessionNames.label(v.retraction().retractedBy(), v.retraction().retractedAt())}, ${v.retraction().reason()})}">Retracted</span>
+  </div>
+
+  <section class="card" aria-labelledby="verification-method-heading">
+    <h2 id="verification-method-heading" th:text="#{verification.method}">Method</h2>
+    <p class="pre-wrap" th:text="${v.methodSummary()}">method</p>
+  </section>
+
+  <section class="card" aria-labelledby="verification-items-heading"
+           th:with="passed=${v.items().?[outcome() == 'PASS'].size()}, failed=${v.items().?[outcome() == 'FAIL'].size()}, na=${v.items().?[outcome() == 'NA'].size()}">
+    <h2 id="verification-items-heading" th:text="#{verification.items(${v.items().size()})}">Check items (2)</h2>
+    <p class="hint" th:text="#{verification.items.summary(${passed}, ${failed}, ${na})}">2 passed</p>
+    <div class="table-wrap" role="region" tabindex="0" th:attr="aria-labelledby='verification-items-heading'">
+      <table id="verification-items" class="verification-items">
+        <caption class="sr-only" th:text="#{verification.items(${v.items().size()})}">Check items</caption>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{verification.item.no}">#</th>
+            <th scope="col" th:text="#{verification.item.what}">What</th>
+            <th scope="col" th:text="#{verification.item.how}">How</th>
+            <th scope="col" th:text="#{verification.item.expected}">Expected</th>
+            <th scope="col" th:text="#{verification.item.actual}">Actual</th>
+            <th scope="col" th:text="#{verification.item.outcome}">Outcome</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="i : ${v.items()}" th:class="${i.outcome() == 'FAIL'} ? 'item-failed'" th:attr="data-outcome=${i.outcome()}">
+            <td class="num" th:text="${i.no()}">1</td>
+            <th scope="row" th:attr="aria-label=#{verification.item.row(${i.no()}, ${i.what()})}" th:text="${i.what()}">what</th>
+            <td class="pre-wrap" th:text="${i.how() != null ? i.how() : #messages.msg('common.noneValue')}">how</td>
+            <td class="pre-wrap" th:text="${i.expected() != null ? i.expected() : #messages.msg('common.noneValue')}">expected</td>
+            <td class="pre-wrap" th:text="${i.actual() != null ? i.actual() : #messages.msg('common.noneValue')}">actual</td>
+            <td><span th:class="'badge badge-' + ${i.outcome() == 'NA' ? 'CANCELLED' : i.outcome()}"
+                      th:text="#{${'verification.outcome.' + i.outcome()}}">Passed</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="verification-evidence" class="card" aria-labelledby="verification-evidence-heading">
+    <h2 id="verification-evidence-heading" th:text="#{verification.attachments(${v.attachmentIds().size()})}">Evidence (0)</h2>
+    <p th:if="${#lists.isEmpty(v.attachmentIds())}" class="hint" th:text="#{verification.noEvidence}">No evidence attached.</p>
+    <ul th:unless="${#lists.isEmpty(v.attachmentIds())}" class="plain-list">
+      <li th:each="a : ${v.attachmentIds()}">
+        <th:block th:replace="~{fragments :: attachedFiles(${a})}"></th:block>
+      </li>
+    </ul>
+  </section>
+
+  <section th:if="${!#lists.isEmpty(sameTarget)}" class="card" aria-labelledby="verification-same-heading">
+    <h2 id="verification-same-heading" th:text="#{verification.sameTarget}">Verifications of the same target</h2>
+    <ol id="verification-same-target" class="plain-list">
+      <li th:each="s : ${sameTarget}" th:attr="aria-current=${s.id() == v.id()} ? 'true'">
+        <a th:href="@{/verifications/{id}(id=${s.id()})}"><time th:replace="~{fragments :: time(${s.recordedAt()})}">t</time></a>
+        <span th:class="'badge badge-' + ${s.result()}" th:text="#{${'verification.result.' + s.result()}}">Passed</span>
+        <span th:if="${s.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+        <span th:if="${s.id() == v.id()}" class="hint" th:text="|(#{verification.current})|">(current)</span>
+      </li>
+    </ol>
+  </section>
+
+  <dialog th:if="${v.retraction() == null}" id="modal-verification-retract" class="modal-dialog modal-dialog-sm"
+          aria-labelledby="modal-verification-retract-title">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-verification-retract-title" th:text="#{verification.retract.title(${v.id()})}">Retract</h2>
+        <p class="hint" th:text="#{verification.retract.body}">A retracted record stays readable.</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <form id="verification-retract-form" method="post" th:action="@{/verifications/{id}/retract(id=${v.id()})}" class="form-wide">
+        <input type="hidden" name="operationKey" th:value="${retractOperationKey}">
+        <div class="form-field">
+          <label for="retract-reason" th:text="#{verification.retract.reason}">Reason</label>
+          <textarea id="retract-reason" name="reason" required minlength="10" maxlength="1000" rows="3"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+          <button type="submit" class="danger" th:text="#{verification.retract.submit}">Retract</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

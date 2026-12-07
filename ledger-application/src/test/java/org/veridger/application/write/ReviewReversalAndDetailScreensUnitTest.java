@@ -198,7 +198,8 @@ class ReviewReversalAndDetailScreensUnitTest {
         ItemStatusService itemStatus = mock(ItemStatusService.class);
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
-        DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels);
+        DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
+                mock(org.veridger.application.read.VerificationReadService.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

@@ -22,8 +22,9 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
+| `ledger_record_verification` | author | record how issues, specifications or tasks were checked: method, numbered check items, result, environment and evidence attachments (see [Verification records](#verification-records)) |
 | `ledger_link` | author | link issues, specs, tasks and criteria (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, or issue `RELATION_KIND` codes), or remove a link |
-| `ledger_correct` | author | mark a history row as wrong |
+| `ledger_correct` | author | mark a history row as wrong; on the `CREATE` row of a verification record it retracts the record |
 | `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
@@ -47,7 +48,7 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task, criterion or ADR IDs (the details of ADRs are in `adr_details`) |
 | `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` and recent history |
 | `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
-| `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes |
+| `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes. `ledger_issue`, `ledger_spec` and `ledger_task` also carry `verification`: the verification state of the record |
 | `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`) |
 | `ledger_history` | append-only history and receipts by ids, id range, entity, project, milestone (with `project`), operation, author or time range, oldest first (ascending id); `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>|<number>`), so find them with `project` or `entity` |
 | `ledger_search` | find IDs across record types by keyword or by `project` and `milestone`. Keywords use `ANY` (default) or `ALL` |
@@ -61,6 +62,8 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive` |
 | `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones and the last 5 changes |
 | `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
+| `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the latest standing record of each target |
+| `ledger_verification` | one verification record with its targets, numbered check items, evidence and retraction |
 
 The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
 The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: use the read tools above.
@@ -168,6 +171,35 @@ contract, correct the descriptions where they no longer match, and then update `
 description is a review in itself and changes no fingerprint. At every release, move the version of the build and nothing per tool: the
 marker follows the build, and only the tools whose fingerprint test fails need a review.
 
+## Verification records
+
+A verification record says how work was checked, in a form that fits any field: code, a manuscript, a video. It holds a
+`method_summary`, 1 to 200 numbered check items (`what`, `how`, `expected`, `actual`, `outcome` `PASS`, `FAIL` or `NA`),
+the `result` (`PASS` or `FAIL`), when it was done (`performed_at`, default now), the `environment`, and up to 20 sealed
+evidence attachments of your own (`attachment_ids`). One record may be about up to 50 issues, specifications and tasks of
+one project (`targets`). `result` `PASS` is refused when an item failed (`VERDICT_CONTRADICTS_ITEMS`); `FAIL` may stand over
+passing items. Its ID is `<PROJECT_CODE>-VER-NNNN`.
+
+```json
+{"project_id": "studio", "targets": [{"entity": "task", "id": "STUDIO-T-0012"}],
+ "method_summary": "Proofread chapter 3 against the house style guide, second pass.",
+ "items": [{"what": "spelling", "how": "read aloud", "expected": "no errors", "actual": "2 found, fixed", "outcome": "PASS"},
+           {"what": "citations", "expected": "all resolve", "actual": "all resolve", "outcome": "PASS"}],
+ "result": "PASS", "environment": "printed proof", "reason": "second proofreading pass of chapter 3"}
+```
+
+A record is never changed. Check again with a new record. A record written in error is retracted with `ledger_correct` on its
+`CREATE` history row (`history_id` of the answer): it stays readable as retracted and no longer counts.
+
+When a project requires verification records (`verification_required` in `ledger_projects`, on by default), moving an issue
+to `RESOLVED` or a task to `COMPLETED` needs the latest record of that issue or task that is not retracted to have passed,
+and to be newer than the last rework return by a reviewer. This holds for `ledger_transition`, `ledger_record_deliverable`
+with `mark_done` (its default is `true`), both inside `ledger_batch`, and the owner in the admin web. Otherwise the
+completion is refused with `VERIFICATION_REQUIRED`. Give `verification_waived_reason` to complete without one: the reason is
+recorded with the completion and listed in `ledger_verifications` (`show=WAIVED`) for the reviewer. A specification is not
+checked. A reviewer's `VERIFIED`, the undoing of a return, and records completed before the rule was on are not affected.
+In `ledger_batch`, an `op=record_verification` before a transition of the same target counts for that completion.
+
 ## Project permissions
 
 Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone closing, archiving and restoration, and session grant administration are owner operations.
@@ -184,11 +216,12 @@ Permissions apply to the current host session and project. Creation and editing 
 | `criterion_update` | Edit or move criteria, change author states, or manage criterion links to issues, specifications or tasks. |
 | `deliverable_create` | Register a deliverable. On a new entry, `mark_done=true` can also resolve the issue or complete the specification or task. |
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
+| `verification_record` | Record a verification with `ledger_record_verification`, or retract one with `ledger_correct`. The `deliverable` bundle includes it; a session with only `deliverable_create` and `deliverable_update` does not have it. |
 | `milestone_create` | Register a milestone with the batch `milestone` operation. |
 | `milestone_update` | Rename a milestone, change its description, or move it in the order of its project. |
 | `adr_create` | Propose an architecture decision record with `ledger_adr_save`. |
 | `adr_update` | Edit a proposed record, decide it (accept or reject), supersede or deprecate an accepted record, and manage its links. Creating a record that is decided at once, supersedes records or has links needs `adr_update` as well. |
-| `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. |
+| `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. A verification record (`verification_record`) is the checker's record of how the work was checked; it is not a verdict. |
 
 For a cross-project relationship, grant the relationship's update permission in both projects. Moving a record checks its update permission in both projects. Merging issues requires `issue_update` in both projects. If the source is verified, withdrawing that verdict also requires `verify` in the source project. Linking an existing record to a milestone checks the record's update permission. Batch operations apply the same permissions as individual operations.
 
@@ -256,6 +289,7 @@ An architecture decision record (ADR) keeps one decision of a project: its conte
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
+| `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, pass `mark_done=false`. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 
 ## Attachments

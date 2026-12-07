@@ -52,7 +52,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to the 15 read tools: schemas, the removed SQL tools, the bearer. */
+/** MCR cases common to the 17 read tools: schemas, the removed SQL tools, the bearer. */
 @McpServerTest
 class ReadContractTest {
 
@@ -147,7 +147,11 @@ class ReadContractTest {
         assertThat(batch.notFound()).containsExactly("missing-record");
         assertThat(batch.issueDetails()).extracting(ReadOutputs.Issue::id).containsExactly(seed.issue(), seed.resolved());
         ReadOutputs.Issue single = session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class);
-        assertThat(batch.issueDetails().getFirst()).isEqualTo(single);
+        // ledger_get carries no verification state (ledger_issue alone reads it); everything else is the same
+        assertThat(batch.issueDetails().getFirst()).usingRecursiveComparison().ignoringFields("verification")
+                .isEqualTo(single);
+        assertThat(batch.issueDetails().getFirst().verification()).isNull();
+        assertThat(single.verification()).isNotNull();
         assertThat(single.milestones()).extracting(ReadOutputs.MilestoneRef::name).containsExactly(renamed);
         assertThat(batch.issueDetails().getLast().milestones()).isEmpty();
         assertThat(session.ok("ledger_get", new Calls.Ids(ids), ReadOutputs.Got.class).issueDetails()).isNull();

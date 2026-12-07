@@ -55,6 +55,9 @@ class BatchLockPlanner {
         HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.CRITERION
     };
 
+    /** The kinds a verification record can be about. */
+    static final HistoryEntity[] VERIFICATION_TARGETS = {HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK};
+
     private final Rows rows;
     private final ProjectRepository projects;
     private final CorrectOperation correctOperation;
@@ -184,6 +187,29 @@ class BatchLockPlanner {
                 projectIds.add(project);
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
+            case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
+        }
+    }
+
+    /**
+     * A verification record pins its project (its number is taken from the project row) and the rows of its targets, as the
+     * single write does ({@link RecordVerificationOperation}); a target that does not exist is left to the operation to refuse.
+     */
+    private void discoverVerification(BatchOpInput.RecordVerification v, TreeSet<ProjectId> projectIds,
+            TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds) {
+        projectId(v.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+        if (v.targets() == null) {
+            return;
+        }
+        for (RecordVerificationCommand.TargetInput target : v.targets()) {
+            if (target == null) {
+                continue;
+            }
+            // an unknown kind is left out: the operation refuses it with its position in the batch
+            Optional<HistoryEntity> kind = Tokens.find(target.entity(), VERIFICATION_TARGETS);
+            kind.filter(HistoryEntity.ISSUE::equals).ifPresent(k -> addIssueIfPresent(target.id(), issueIds));
+            kind.filter(HistoryEntity.SPEC::equals).ifPresent(k -> addSpecIfPresent(target.id(), specIds));
+            kind.filter(HistoryEntity.TASK::equals).ifPresent(k -> addTaskIfPresent(target.id(), taskIds));
         }
     }
 
@@ -245,7 +271,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK -> {
+                    ADR, ADR_LINK, VERIFICATION -> {
             }
         }
     }
@@ -267,7 +293,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK -> {
+                    ADR, ADR_LINK, VERIFICATION -> {
             }
         }
     }
@@ -382,6 +408,8 @@ class BatchLockPlanner {
                         criterionProjects, targets);
                 case BatchOpInput.Milestone m -> projectId(m.projectId())
                         .ifPresent(p -> targets.addAll(MilestoneLinks.from(m).targets(p, m)));
+                case BatchOpInput.RecordVerification v -> projectId(v.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.VERIFICATION_REC)));
             }
         }
         return targets;
@@ -408,7 +436,7 @@ class BatchLockPlanner {
                         case TASK -> taskProjects.put(s.id(), p);
                         case CRITERION -> criterionProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                                ISSUE_CASE, MILESTONE -> {
+                                ISSUE_CASE, MILESTONE, VERIFICATION -> {
                         }
                     }
                 }
@@ -424,7 +452,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(s.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK ->
+                    ADR, ADR_LINK, VERIFICATION ->
                 Optional.empty();
         };
         current.ifPresent(p -> targets.add(new Target(p, scope)));
@@ -436,7 +464,7 @@ class BatchLockPlanner {
                 case TASK -> taskProjects.put(s.id(), dest);
                 case CRITERION -> criterionProjects.put(s.id(), dest);
                 case ISSUE, DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                        ISSUE_CASE, MILESTONE -> {
+                        ISSUE_CASE, MILESTONE, VERIFICATION -> {
                 }
             }
         }
@@ -456,7 +484,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(t.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK ->
+                    ADR, ADR_LINK, VERIFICATION ->
                 Optional.empty();
         };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)

@@ -2,7 +2,7 @@
   "description": "Contract vectors of the 2.0 MCP tool names: 14 write tools, 5 snake_case attachment tools (aligned with Sennard ArtifactTools) that the client hook signs, 1 download tool authorized by the ticket of artifact_read instead of the hook, and 17 read tools. Every write tool except ledger_whoami takes a required operationKey.",
   "write": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
-    "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_link",
+    "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
     "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_whoami",
     "ledger_adr_save"
   ],
@@ -14,18 +14,18 @@
   ],
   "operationKeyClaim": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
-    "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_link",
+    "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
     "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_adr_save"
   ],
   "operationKeyArgument": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
-    "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_link",
+    "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
     "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_adr_save", "artifact_begin"
   ],
   "read": [
     "ledger_get", "ledger_issue", "ledger_spec", "ledger_task", "ledger_criterion",
     "ledger_history", "ledger_search", "ledger_issues", "ledger_specs", "ledger_tasks",
     "ledger_criteria", "ledger_attention", "ledger_stats", "ledger_projects", "ledger_codes", "ledger_adr",
-    "ledger_adrs"
+    "ledger_adrs", "ledger_verifications", "ledger_verification"
   ]
 }

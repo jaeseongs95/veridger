@@ -64,7 +64,7 @@ public class GetService {
                 case CRITERION -> criteria.put(tf.row().id(), tf.row());
                 case ADR -> adrs.put(tf.row().id(), tf.row());
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                        ADR_LINK -> {
+                        ADR_LINK, VERIFICATION -> {
                 }
             }
         }

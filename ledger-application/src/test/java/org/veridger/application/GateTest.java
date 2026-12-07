@@ -299,6 +299,15 @@ class GateTest {
                             .findFirst().orElseThrow().id();
                     return a -> s.bean(ReviewService.class).reviewCorrect(a,
                             new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON));
+                }),
+                new Op("record a verification", Scope.VERIFICATION_REC, s -> {
+                    SaveResult i = s.newIssue("g");
+                    return a -> s.bean(org.veridger.application.write.RecordVerificationService.class).recordVerification(a,
+                            new org.veridger.application.write.RecordVerificationCommand(Scenario.uuid(), s.projectId(),
+                                    List.of(new org.veridger.application.write.RecordVerificationCommand.TargetInput("issue",
+                                            i.id())), "Read it through.",
+                                    List.of(new org.veridger.application.write.RecordVerificationCommand.ItemInput("text",
+                                            "read", "fine", "fine", "PASS")), "PASS", Scenario.REASON, null, null, null));
                 }));
     }
 

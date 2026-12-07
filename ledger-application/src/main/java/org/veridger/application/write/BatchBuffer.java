@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.LongConsumer;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
@@ -75,6 +76,8 @@ final class BatchBuffer {
     private final List<PendingCase> pendingCases = new ArrayList<>();
     private final List<PendingHistory> pendingHistories = new ArrayList<>();
     private final List<PendingReceipt> pendingReceipts = new ArrayList<>();
+    private final List<Map.Entry<Long, LongConsumer>> afterHistory = new ArrayList<>();
+    private final Set<String> retractions = new HashSet<>();
 
     BatchBuffer(Set<ProjectId> pinnedProjects, Set<IssueId> pinnedIssues, Set<SpecId> pinnedSpecs,
             Set<TaskId> pinnedTasks, Set<CriterionId> pinnedCriteria, Set<Target> authorizedGrants,
@@ -165,6 +168,20 @@ final class BatchBuffer {
         return new DeferredCase(slot(caseIndex), slot(historyIndex));
     }
 
+    /**
+     * Runs {@code action} with the real id of the history row {@code historySlot} (a slot of {@link #deferHistory} or a real
+     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (a waiver, a
+     * retraction). They take no number, so the order of the numbers stays as it is.
+     */
+    void afterHistory(long historySlot, LongConsumer action) {
+        afterHistory.add(Map.entry(historySlot, action));
+    }
+
+    /** Whether the batch retracts the verification record {@code id} for the first time (its retraction row is written last). */
+    boolean claimRetraction(String id) {
+        return retractions.add(id);
+    }
+
     void recordReplayed(WriteResult result) {
         pendingReceipts.add(new PendingReceipt(true, null, null, result));
     }
@@ -201,6 +218,9 @@ final class BatchBuffer {
             historyItems.add(new HistoryWriter.BatchItem(ph.ctx, ph.entry));
         }
         long[] historyIds = history.appendAll(historyItems);
+        for (Map.Entry<Long, LongConsumer> pending : afterHistory) {
+            pending.getValue().accept(resolve(pending.getKey(), historyIds));
+        }
         List<WriteResult> results = new ArrayList<>(pendingReceipts.size());
         List<ReceiptService.Finished> toFinish = new ArrayList<>(pendingReceipts.size());
         for (PendingReceipt pr : pendingReceipts) {
@@ -250,6 +270,8 @@ final class BatchBuffer {
             case WriteResult.MilestoneResult r -> r;
             // ledger_adr_save is no operation of a batch: its result never holds a deferred history id
             case WriteResult.AdrResult r -> r;
+            case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),
+                    r.projectId(), r.result(), r.targets(), resolve(r.historyId(), historyIds), r.author(), r.login());
         };
     }
 }

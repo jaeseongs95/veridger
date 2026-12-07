@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.schema.SchemaMigrator;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.testing.database.TestDatabase;
+import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
+
+/**
+ * VER-27: the upgrade of a database of the version before the verification records, holding projects, issues, history rows and
+ * grants, to the version with them. Every existing project requires verification records from then on (the rule is on by default
+ * for existing projects as well), nothing that was there changes, the three CHECK lists that the file restates accept every
+ * earlier value and the new one, and the application account gets only SELECT and INSERT on the new tables, after the grant step.
+ */
+@ExtendWith(LedgerDatabaseExtension.class)
+class VerificationUpgradeTest {
+
+    private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
+    private static final List<String> TABLES = List.of("verification", "verification_evidence", "verification_item",
+            "verification_retraction", "verification_target", "verification_waiver");
+
+    @TempDir
+    Path temp;
+
+    /** The version of the file that adds the verification records. */
+    private static int verificationVersion() throws IOException {
+        return files().stream().filter(file -> file.fileName().contains("verification_records")).findFirst().orElseThrow()
+                .version();
+    }
+
+    private static List<MigrationFile> files() throws IOException {
+        return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+    }
+
+    private Path shippedFilesUpTo(int version) throws IOException {
+        Path dir = Files.createDirectories(temp.resolve("up-to-" + version));
+        for (MigrationFile file : files()) {
+            if (file.version() <= version) {
+                Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
+            }
+        }
+        return dir;
+    }
+
+    private static SchemaMigrator migrator(DataSource owner, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+                Clock.fixed(T0, ZoneOffset.UTC));
+    }
+
+    private static void seed(JdbcClient jdbc) {
+        Timestamp ts = Timestamp.from(T0);
+        for (String project : List.of("up-a", "up-b")) {
+            jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by) "
+                    + "VALUES (:id, :code, :id, :id, 1, 3, 'user:owner')").param("id", project)
+                    .param("code", project.replace("-", "").toUpperCase(java.util.Locale.ROOT)).update();
+        }
+        jdbc.sql("""
+                INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, version,
+                                   created_at, updated_at, created_by)
+                VALUES ('UPA-I-0001', 'up-a', 'Done before', 'BUG', 'HIGH', 'RESOLVED', 'sym', 'cause', 4, :ts, :ts, 'claude:a')
+                """).param("ts", ts).update();
+        jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key) "
+                + "VALUES (101, 'claude:a', 'up-a', 'DELIVERABLE', 'user:owner', :ts, 'claude:a|up-a|deliverable')")
+                .param("ts", ts).update();
+        jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
+                + "reason, operation_key) VALUES (1, :ts, 'claude:a', 'ledger_author', 'DECLARED', 'ISSUE', 'UPA-I-0001', "
+                + "'CREATE', '{}', 'a reason of length', '11111111-1111-1111-1111-111111111111')").param("ts", ts).update();
+    }
+
+    private static List<String> rows(JdbcClient jdbc, String sql) {
+        return jdbc.sql(sql).query((rs, n) -> {
+            StringBuilder row = new StringBuilder();
+            for (int c = 1; c <= rs.getMetaData().getColumnCount(); c++) {
+                row.append(rs.getMetaData().getColumnName(c)).append('=').append(rs.getString(c)).append(',');
+            }
+            return row.toString();
+        }).list();
+    }
+
+    private static Map<String, TreeSet<String>> rights(JdbcClient owner, String schema, String account) {
+        Map<String, TreeSet<String>> rights = new TreeMap<>();
+        owner.sql("SELECT table_name, privilege_type FROM information_schema.role_table_grants "
+                + "WHERE table_schema = :schema AND grantee = :account")
+                .param("schema", schema).param("account", account)
+                .query((rs, n) -> rights.computeIfAbsent(rs.getString(1), table -> new TreeSet<>()).add(rs.getString(2)))
+                .list();
+        return rights;
+    }
+
+    @Test
+    @DisplayName("VER-27: an earlier database migrates with every project requiring verification records, its rows unchanged, the restated CHECK lists open to old and new values, and SELECT and INSERT only on the new tables after the grant step")
+    void upgrade() throws IOException {
+        int version = verificationVersion();
+        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+            DataSource owner = schema.dataSource();
+            JdbcClient jdbc = JdbcClient.create(owner);
+            assertThat(migrator(owner, shippedFilesUpTo(version - 1)).migrate()).endsWith(version - 1);
+            seed(jdbc);
+            List<String> issues = rows(jdbc, "SELECT * FROM issue ORDER BY id");
+            List<String> history = rows(jdbc, "SELECT * FROM history ORDER BY id");
+            List<String> grants = rows(jdbc, "SELECT * FROM session_grant ORDER BY id");
+            List<String> projects = rows(jdbc, "SELECT id, code, title, version, next_issue_no FROM project ORDER BY id");
+
+            assertThat(migrator(owner, shippedFilesUpTo(version)).migrate()).containsExactly(version);
+
+            assertThat(rows(jdbc, "SELECT * FROM issue ORDER BY id")).isEqualTo(issues);
+            assertThat(rows(jdbc, "SELECT * FROM history ORDER BY id")).isEqualTo(history);
+            assertThat(rows(jdbc, "SELECT * FROM session_grant ORDER BY id")).isEqualTo(grants);
+            assertThat(rows(jdbc, "SELECT id, code, title, version, next_issue_no FROM project ORDER BY id")).isEqualTo(projects);
+            assertThat(jdbc.sql("SELECT verify_required FROM project ORDER BY id").query(Integer.class).list())
+                    .containsExactly(1, 1);
+            assertThat(jdbc.sql("SELECT next_ver_no FROM project ORDER BY id").query(Long.class).list()).containsExactly(0L, 0L);
+            for (String table : TABLES) {
+                assertThat(jdbc.sql("SELECT COUNT(*) FROM " + table).query(Long.class).single()).as(table).isZero();
+            }
+            assertThatThrownBy(() -> jdbc.sql("UPDATE project SET verify_required = 2 WHERE id = 'up-a'").update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
+
+            Timestamp ts = Timestamp.from(T0);
+            long id = 10;
+            for (String entity : List.of("ISSUE", "SPEC", "TASK", "CRITERION", "DELIVERABLE", "ISSUE_TASK", "ISSUE_SPEC",
+                    "SPEC_TASK", "ISSUE_RELATION", "CRITERION_LINK", "ISSUE_CASE", "MILESTONE", "ADR", "ADR_LINK",
+                    "VERIFICATION")) {
+                jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
+                        + "changes, reason, operation_key) VALUES (:id, :ts, 'claude:a', 'ledger_author', 'DECLARED', :e, 'X', "
+                        + "'CREATE', '{}', 'a reason of length', :key)").param("id", id).param("ts", ts).param("e", entity)
+                        .param("key", "op-" + id++).update();
+            }
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, "
+                    + "entity, entity_id, op, changes, reason, operation_key) VALUES (99, :ts, 'claude:a', 'ledger_author', "
+                    + "'DECLARED', 'NOTHING', 'X', 'CREATE', '{}', 'a reason of length', 'op-99')").param("ts", ts).update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            id = 200;
+            for (String scope : List.of("ISSUE", "SPEC", "TASK", "DELIVERABLE", "VERIFY", "ISSUE_CREATE", "ISSUE_UPDATE",
+                    "SPEC_CREATE", "SPEC_UPDATE", "TASK_CREATE", "TASK_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE",
+                    "DELIVERABLE_ADD", "DELIVERABLE_EDIT", "MILESTONE_CREATE", "MILESTONE_UPDATE", "ADR_CREATE", "ADR_UPDATE",
+                    "VERIFICATION_REC")) {
+                jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, "
+                        + "active_key) VALUES (:id, 'claude:b', 'up-b', :s, 'user:owner', :ts, :k)").param("id", id)
+                        .param("s", scope).param("ts", ts).param("k", "k" + id++).update();
+            }
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, "
+                    + "granted_by, granted_at, active_key) VALUES (299, 'claude:b', 'up-b', 'NOTHING', 'user:owner', :ts, "
+                    + "'k299')").param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
+            List<String> operations = jdbc.sql("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                    + "WHERE conname = 'ck_receipt_operation' AND connamespace = (SELECT oid FROM pg_namespace "
+                    + "WHERE nspname = :schema)").param("schema", schema.name()).query(String.class).list();
+            assertThat(operations).singleElement().satisfies(text -> {
+                for (String op : List.of("SAVE", "TRANSITION", "RECORD_DELIVERABLE", "RECORD_CASE", "LINK", "CORRECT",
+                        "BATCH", "ADR_SAVE", "RECORD_VERIFICATION")) {
+                    assertThat(text).contains("'" + op + "'");
+                }
+            });
+
+            String account = TestDatabase.shared().settings().appUser();
+            schema.allowUsage(account);
+            for (String table : TABLES) {
+                assertThat(rights(jdbc, schema.name(), account)).as("no right before the grant step").doesNotContainKey(table);
+            }
+            new GrantApplier(owner).apply(account);
+            Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
+            for (String table : TABLES) {
+                assertThat(after.get(table)).as(table).containsExactly("INSERT", "SELECT");
+            }
+        }
+    }
+}

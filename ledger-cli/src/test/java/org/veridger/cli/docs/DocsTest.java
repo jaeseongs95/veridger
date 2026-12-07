@@ -60,8 +60,12 @@ class DocsTest {
             "ledger.admin.oidc.owner-email", "ledger.admin.oidc.issuer",
             "ledger.admin.passkey.rp-id", "ledger.admin.passkey.origins",
             "ledger.admin.lockout.global-delay", "ledger.jdbc.url", "ledger.schema.name");
-    /** The read tools of a release after 2.0.0, which the 2.0.0 note cannot name (15.0.0: the decision records). */
-    private static final Set<String> READ_TOOLS_AFTER_2_0_0 = Set.of("ledger_adr", "ledger_adrs");
+    /**
+     * The read tools of a release after 2.0.0, which the 2.0.0 note cannot name (15.0.0: the decision records and the
+     * verification records); a published note is never rewritten.
+     */
+    private static final Set<String> READ_TOOLS_AFTER_2_0_0 = Set.of("ledger_adr", "ledger_adrs", "ledger_verifications",
+            "ledger_verification");
     private static final List<String> NOTE_TERMS = List.of("pgla2",
             "execute_sql_reader", "search_objects_reader", "rows[0].result",
             "notifications/tools/list_changed", "key-register", "import-1x", "migrate", "secret-set",

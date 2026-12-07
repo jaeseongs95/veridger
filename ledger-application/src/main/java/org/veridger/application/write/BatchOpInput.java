@@ -22,7 +22,8 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.RecordCase.class, name = "record_case"),
     @JsonSubTypes.Type(value = BatchOpInput.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOpInput.Correct.class, name = "correct"),
-    @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone")
+    @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
+    @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification")
 })
 public sealed interface BatchOpInput {
 
@@ -44,14 +45,26 @@ public sealed interface BatchOpInput {
     record Transition(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) String id,
             @NotNull(message = REQUIRED) Long expectedVersion, @NotNull(message = REQUIRED) String to,
             @NotNull(message = REQUIRED) String reason, String evidenceUri, String evidenceSha256, String mergedInto,
-            String attachmentId) implements BatchOpInput {
+            String attachmentId, String verificationWaivedReason) implements BatchOpInput {
+
+        public Transition(String entity, String id, Long expectedVersion, String to, String reason, String evidenceUri,
+                String evidenceSha256, String mergedInto, String attachmentId) {
+            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId, null);
+        }
     }
 
     record RecordDeliverable(@NotNull(message = REQUIRED) String targetEntity,
             @NotNull(message = REQUIRED) String targetId, @NotNull(message = REQUIRED) String kind,
             @NotNull(message = REQUIRED) String deliverableRef, @NotNull(message = REQUIRED) String reason,
             String location, @NotNull(message = REQUIRED) String summary, String checkRef, String checkResult,
-            String checkedAt, Boolean markDone, String attachmentId) implements BatchOpInput {
+            String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) implements BatchOpInput {
+
+        public RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef, String reason,
+                String location, String summary, String checkRef, String checkResult, String checkedAt, Boolean markDone,
+                String attachmentId) {
+            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
+                    markDone, attachmentId, null);
+        }
     }
 
     record RecordCase(@NotNull(message = REQUIRED) String issueId, @NotNull(message = REQUIRED) String observation,
@@ -84,6 +97,15 @@ public sealed interface BatchOpInput {
                 MilestoneItems linkItems, MilestoneItems unlinkItems) {
             this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null);
         }
+    }
+
+    /** A verification record ({@code ledger_record_verification} in a batch). */
+    record RecordVerification(@NotNull(message = REQUIRED) String projectId,
+            @NotNull(message = REQUIRED) List<RecordVerificationCommand.TargetInput> targets,
+            @NotNull(message = REQUIRED) String methodSummary,
+            @NotNull(message = REQUIRED) List<RecordVerificationCommand.ItemInput> items,
+            @NotNull(message = REQUIRED) String result, @NotNull(message = REQUIRED) String reason, String performedAt,
+            String environment, List<String> attachmentIds) implements BatchOpInput {
     }
 
     record MilestoneItems(List<String> issue, List<String> spec, List<String> task) {

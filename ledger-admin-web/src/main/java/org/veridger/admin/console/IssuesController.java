@@ -69,9 +69,11 @@ public class IssuesController {
     @PostMapping("/issues/{id}/status")
     String status(@PathVariable("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
-            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String operationKey,
+            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeIssueStatus(owner, new StatusForm("issue", id, version, to, reason, operationKey),
+        details.changeIssueStatus(owner, new StatusForm("issue", id, version, to, reason, operationKey,
+                verificationWaivedReason),
                 pages.failure(request, "issue"));
         flash.addFlashAttribute("flashKey", "status.changed");
         return "redirect:/issues/{id}";

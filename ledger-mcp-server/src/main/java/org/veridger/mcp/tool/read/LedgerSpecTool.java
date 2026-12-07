@@ -5,7 +5,7 @@ package org.veridger.mcp.tool.read;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
-import org.veridger.application.read.DetailService;
+import org.veridger.application.read.VerifiedDetailService;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
@@ -13,9 +13,9 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerSpecTool implements ToolAdapter {
 
-    private final DetailService detail;
+    private final VerifiedDetailService detail;
 
-    public LedgerSpecTool(DetailService detail) {
+    public LedgerSpecTool(VerifiedDetailService detail) {
         this.detail = detail;
     }
 

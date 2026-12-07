@@ -58,6 +58,13 @@ public class IdAllocator {
                 .query(Long.class).single();
     }
 
+    /** The next verification record number of a project (the first is 1). */
+    public long nextVerificationNo(ProjectCode code) {
+        advance("UPDATE project SET next_ver_no = next_ver_no + 1 WHERE code = :code", code);
+        return jdbc.sql("SELECT next_ver_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single();
+    }
+
     /**
      * Takes the number of an explicit issue id. The column holds the last number that was issued, so the next number is the
      * column plus one: that number is taken (the column is set to it, by the one conditional UPDATE that decides it) and a

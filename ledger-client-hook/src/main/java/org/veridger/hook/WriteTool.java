@@ -26,6 +26,7 @@ public enum WriteTool {
     TRANSITION("ledger_transition", true),
     RECORD_DELIVERABLE("ledger_record_deliverable", true),
     RECORD_CASE("ledger_record_case", true),
+    RECORD_VERIFICATION("ledger_record_verification", true),
     LINK("ledger_link", true),
     CORRECT("ledger_correct", true),
     BATCH("ledger_batch", true),

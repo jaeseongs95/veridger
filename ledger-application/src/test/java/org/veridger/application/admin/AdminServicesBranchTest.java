@@ -566,7 +566,8 @@ class AdminServicesBranchTest {
 
         ProjectRepository projects = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        ProjectService service = new ProjectService(projects, audit);
+        ProjectService service = new ProjectService(projects, audit,
+                mock(org.veridger.database.repository.VerificationRepository.class));
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);

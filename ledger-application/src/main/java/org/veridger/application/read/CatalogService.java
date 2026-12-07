@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
@@ -45,8 +46,16 @@ public class CatalogService {
     public record CodesQuery(String group, Boolean includeInactive, Number maxRows, String cursor) {
     }
 
+    /**
+     * A project as listed. {@code verificationRequired} tells whether the completion of its issues and tasks needs a passing
+     * verification record (S-0023).
+     */
     public record ProjectView(String id, String code, String title, @JsonIgnore String displayName,
-            @JsonIgnore boolean active, @JsonIgnore long version) {
+            @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired) {
+
+        public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
+            this(id, code, title, displayName, active, version, true);
+        }
 
         public ProjectView(String id, String code, String title, String displayName, long version) {
             this(id, code, title, displayName, true, version);
@@ -71,13 +80,15 @@ public class CatalogService {
     private final CommonCodeRepository codes;
     private final Cursors cursors;
     private final MilestoneRepository milestones;
+    private final VerificationRepository verifications;
 
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones) {
+            MilestoneRepository milestones, VerificationRepository verifications) {
         this.projects = projects;
         this.codes = codes;
         this.cursors = cursors;
         this.milestones = milestones;
+        this.verifications = verifications;
     }
 
     public Map<String, List<MilestoneView>> milestonesByProject(List<ProjectView> projects, boolean includeInactive) {
@@ -127,9 +138,10 @@ public class CatalogService {
         Function<Project, String> key = p -> p.code().value();
         int start = cursors.decode(q.cursor(), PageCursor.Kind.PROJECTS, criteria)
                 .map(after -> startAfter(all, shown, key, after)).orElse(0);
+        java.util.Set<String> withoutVerification = verifications.projectsWithoutVerification();
         return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key,
                 p -> new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.isActive(),
-                        p.version()));
+                        p.version(), !withoutVerification.contains(p.id().value())));
     }
 
     public Page<CodeView> codes(CodesQuery q) {

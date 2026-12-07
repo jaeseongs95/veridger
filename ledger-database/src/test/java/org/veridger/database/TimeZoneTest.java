@@ -47,6 +47,7 @@ import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
@@ -281,6 +282,10 @@ class TimeZoneTest {
             expected.put("adr.created_at", I);
             expected.put("adr.decided_at", I.plusSeconds(25));
             expected.put("adr.updated_at", I.plusSeconds(26));
+            expected.put("verification.performed_at", I.plusSeconds(25));
+            expected.put("verification.recorded_at", I.plusSeconds(26));
+            expected.put("verification_retraction.retracted_at", I.plusSeconds(27));
+            expected.put("verification_waiver.waived_at", I.plusSeconds(28));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -349,11 +354,25 @@ class TimeZoneTest {
         });
         ctx.tx(() -> ctx.bean(OwnerAuditRepository.class).insert(new OwnerAuditEntry(
                 ids.next(Counter.OWNER_AUDIT), I, "owner", OwnerAction.GRANT_ISSUED, "claude:a|p", null)));
-        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), I,
+        long historyId = ids.next(Counter.HISTORY);
+        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(historyId, I,
                 Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.ISSUE,
                 issue.id().value(), HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
                 "a reason of enough length", null, null, null, new OperationKey(UUID.randomUUID().toString()),
                 null, null)));
+        VerificationRepository verifications = ctx.bean(VerificationRepository.class);
+        String verification = project.code().value() + "-VER-0001";
+        ctx.tx(() -> {
+            verifications.insert(new VerificationRepository.Stored(verification, project.id().value(), 1, "PASS",
+                    "read it", null, I.plusSeconds(25), I.plusSeconds(26), Seed.ALICE.value()),
+                    List.of(new VerificationRepository.Target("ISSUE", issue.id().value())),
+                    List.of(new VerificationRepository.Item(1, "what", null, null, null, "PASS")), List.of());
+            verifications.insertRetraction(new VerificationRepository.Retraction(verification, historyId,
+                    "a reason of enough length", Seed.ALICE.value(), I.plusSeconds(27)));
+            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(), "ISSUE",
+                    issue.id().value(), "RESOLVED", "no bench", Seed.ALICE.value(), I.plusSeconds(28)));
+            return null;
+        });
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),
                 Seed.ALICE, Channel.AUTHOR, I)));

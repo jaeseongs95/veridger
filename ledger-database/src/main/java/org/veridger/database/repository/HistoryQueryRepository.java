@@ -166,6 +166,9 @@ public class HistoryQueryRepository {
      */
     private static final String ADR_DIRECT = "h.entity_id IN (SELECT a.id FROM adr a WHERE a.project_id = :project)";
     private static final String ADR_CHILD = "h.owner_key IN (SELECT a.id FROM adr a WHERE a.project_id = :project)";
+    /** A verification record never moves: the project of its row is the project it was written for. */
+    private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
+            + "WHERE v.project_id = :project)";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
             issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
@@ -204,7 +207,8 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
             + "OR (h.entity = 'MILESTONE' AND " + MILESTONE_DIRECT + ") "
             + "OR (h.entity = 'ADR' AND " + ADR_DIRECT + ") "
-            + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + "))";
+            + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + ") "
+            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -812,7 +816,7 @@ public class HistoryQueryRepository {
             case CRITERION_LINK ->
                 row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
             case DELIVERABLE -> resolveDeliverableTarget(row);
-            case MILESTONE -> null;
+            case MILESTONE, VERIFICATION -> null;
         };
     }
 
@@ -880,6 +884,7 @@ public class HistoryQueryRepository {
             case MILESTONE -> MILESTONE_DIRECT;
             case ADR -> ADR_DIRECT;
             case ADR_LINK -> ADR_CHILD;
+            case VERIFICATION -> VERIFICATION_DIRECT;
         };
     }
 

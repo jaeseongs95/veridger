@@ -56,6 +56,14 @@ public sealed interface WriteResult {
         }
     }
 
+    record RecordVerificationResult(WriteStatus status, String id, String projectId, String result,
+            List<String> targets, long historyId, String author, String login) implements WriteResult {
+
+        public RecordVerificationResult {
+            targets = List.copyOf(targets);
+        }
+    }
+
     /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
      * (absent in an answer stored before 15.0.0 and replayed).
