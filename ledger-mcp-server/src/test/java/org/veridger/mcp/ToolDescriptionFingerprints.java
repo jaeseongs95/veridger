@@ -168,7 +168,7 @@ final class ToolDescriptionFingerprints {
         for (String line : normalizeLineEndings(versionCatalogText).split("\n")) {
             String trimmed = line.strip();
             if (trimmed.startsWith("[")) {
-                inVersions = trimmed.equals("[versions]");
+                inVersions = "[versions]".equals(trimmed);
             } else if (inVersions) {
                 Matcher matcher = VERSION_LINE.matcher(trimmed);
                 if (matcher.matches()) {
