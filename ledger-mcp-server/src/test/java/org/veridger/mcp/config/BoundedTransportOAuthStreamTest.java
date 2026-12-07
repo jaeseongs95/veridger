@@ -29,6 +29,10 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -171,6 +175,74 @@ class BoundedTransportOAuthStreamTest {
 
         verify(tokens).isFamilyLive("fam-a");
         verify(session).releaseListeningStream();
+    }
+
+    @Test
+    @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
+    void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
+        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+                Duration.ofSeconds(30), 4L, CLOCK);
+        Set<String> ended = ConcurrentHashMap.newKeySet();
+        ended.add("fam-old");
+        AtomicBoolean reopened = new AtomicBoolean();
+        McpStreamableServerSession session = listeningSession("s-swap");
+        installSequence(session);
+        actAsCaller("fam-old");
+        assertThat(dispatch(initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        getListening(session);
+        SecurityContextHolder.clearContext();
+        FutureTask<Void> reopen = new FutureTask<>(() -> {
+            try {
+                actAsCaller("fam-new");
+                getListening(session);
+                return null;
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+        transport.useLiveFamilies(family -> {
+            if ("fam-old".equals(family) && reopened.compareAndSet(false, true)) {
+                // the client opens its stream again, with the token of its new family, while the old one is checked
+                awaitEnded(Thread.ofPlatform().start(reopen));
+            }
+            return !ended.contains(family);
+        });
+
+        transport.notifyClients(NOTIFICATION, Map.of()).block();
+
+        assertThat(reopened).isTrue();
+        reopen.get(10, TimeUnit.SECONDS);
+        verify(session, never()).releaseListeningStream();
+        verify(session).sendNotification(NOTIFICATION, Map.of());
+
+        ended.add("fam-new");
+        transport.notifyClients(NOTIFICATION, Map.of("after", "revocation")).block();
+
+        verify(session).releaseListeningStream();
+        verify(session, never()).sendNotification(NOTIFICATION, Map.of("after", "revocation"));
+    }
+
+    /** Waits, without sleeping, until the thread has ended (the family check of the transport cannot throw). */
+    private static void awaitEnded(Thread thread) {
+        long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (thread.getState() != Thread.State.TERMINATED) {
+            assertThat(System.nanoTime()).as("the other thread ends before the deadline").isLessThan(end);
+            Thread.onSpinWait();
+        }
+    }
+
+    /** One caller (one author) with an access token of {@code family}. */
+    private static void actAsCaller(String family) {
+        SecurityContextHolder.getContext().setAuthentication(new OAuthCallerAuthentication(new AuthenticatedOAuthCaller(
+                AuthorId.of("oauth:swap"), "oc_client", family, "mcp:tools")));
+    }
+
+    private void getListening(McpStreamableServerSession session) throws Exception {
+        MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+        get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, session.getId());
+        get.setAsyncSupported(true);
+        dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
     }
 
     private static McpStreamableServerSession listeningSession(String id) {

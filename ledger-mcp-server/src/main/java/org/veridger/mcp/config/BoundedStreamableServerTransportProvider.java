@@ -334,13 +334,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      * closes the stream too (the client opens it again with a token that the filter checks).
      */
     private boolean releaseIfRevoked(SessionEntry entry) {
-        String family = entry.listeningFamily;
-        if (family == null) {
+        ListeningOpening checked = entry.listening;
+        if (checked == null || checked.family == null) {
             return false;
         }
         boolean live;
         try {
-            live = liveFamilies.test(family);
+            live = liveFamilies.test(checked.family);
         } catch (RuntimeException failure) {
             LOG.debug("token family check failed for SSE stream of session {}: {}", entry.session.getId(),
                     failure.getMessage());
@@ -349,11 +349,20 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (live) {
             return false;
         }
-        LOG.debug("token family of the SSE stream of session {} is no longer live; releasing stream",
-                entry.session.getId());
-        entry.listeningFamily = null;
-        entry.session.releaseListeningStream();
-        return true;
+        entry.streamLock.lock();
+        try {
+            if (entry.listening != checked) {
+                // the client opened another stream meanwhile, authenticated when it opened: that one has its own check
+                return false;
+            }
+            LOG.debug("token family of the SSE stream of session {} is no longer live; releasing stream",
+                    entry.session.getId());
+            entry.listening = null;
+            entry.session.releaseListeningStream();
+            return true;
+        } finally {
+            entry.streamLock.unlock();
+        }
     }
 
     private static McpTransportContext buildTransportContext(PrincipalBinding principal) {
@@ -433,11 +442,12 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         McpTransportContext transportContext = buildTransportContext(principal);
         return ServerResponse.sse(sseBuilder -> {
             SseSessionTransport transport = new SseSessionTransport(sessionId, sseBuilder);
-            // the family is known before the stream can be sent to, so the first ping or notification checks it
-            entry.listeningFamily = principal.oauthFamily();
             McpStreamableServerSession.McpStreamableServerSessionStream stream;
             entry.streamLock.lock();
             try {
+                // the family of the stream is set with the stream, so every ping or notification checks the family of
+                // the stream it is sent to
+                entry.listening = new ListeningOpening(principal.oauthFamily());
                 stream = session.listeningStream(transport);
                 sendMissedChanges(entry);
             } finally {
@@ -648,12 +658,26 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         return ServerResponse.ok().build();
     }
 
+    /**
+     * One opening of a listening stream and the OAuth token family that opened it ({@code null}: the static token). A new
+     * object for every opening, so a family check knows whether the stream it checked is still the listening one.
+     */
+    private static final class ListeningOpening {
+
+        private final String family;
+
+        ListeningOpening(String family) {
+            this.family = family;
+        }
+    }
+
     private static final class SessionEntry {
 
         private final McpStreamableServerSession session;
         private final String principalKey;
-        private volatile String listeningFamily;
-        /** Orders the opening of a listening stream against {@link #notifyClients} for this session. */
+        /** The opening of the current listening stream, with the token family that opened it. */
+        private volatile ListeningOpening listening;
+        /** Orders the opening of a listening stream against notifications and the release of the stream. */
         private final ReentrantLock streamLock = new ReentrantLock();
         /** The {@code list_changed} notifications that the session missed, by method, with their latest params. */
         private final Map<String, Object> missedChanges = new LinkedHashMap<>();
