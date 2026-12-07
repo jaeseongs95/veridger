@@ -46,7 +46,7 @@
 | `ledger_issue` | 이슈 하나와 산출물, 작업, 명세, 기준, 사례(병합된 이슈 포함), 관계, `owner_actor_id`, 최근 이력을 보여 줍니다 |
 | `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 기준, 최근 이력을 보여 줍니다 |
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다. `ledger_issue`, `ledger_spec`, `ledger_task`는 그 항목의 검증 상태 `verification`도 함께 줍니다 |
-| `ledger_criterion` | 마일스톤 기준 하나와 마일스톤, 목표 라벨, 코드, 기준 문장, 상태, 연결된 작업·이슈·명세와 최근 변경 5건(`recent_changes`)을 보여 줍니다 |
+| `ledger_criterion` | 마일스톤 기준 하나와 마일스톤, 목표 라벨, 코드, 기준 문장, 상태, 연결된 작업·이슈·명세와 최근 변경 5건(`recent_changes`)을 보여 줍니다. `archived_version_links`는 소유자가 읽기 전용 보관 표에 복원한 12.x의 다른 버전 연결입니다(버전 이름과 ID, 마일스톤, `source`, `restored_at`. 없으면 생략) |
 | `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께), 연산, 작성자, 기간으로 오래된 것부터(이력 ID 오름차순) 조회합니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>|<number>`) `project`나 `entity`로 찾습니다 |
 | `ledger_search` | 키워드 또는 `project`와 `milestone`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
 | `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 마일스톤(`milestone`)으로 거릅니다 |

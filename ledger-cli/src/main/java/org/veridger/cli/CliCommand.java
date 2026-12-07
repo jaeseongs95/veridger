@@ -13,6 +13,7 @@ public enum CliCommand implements CommandName {
     DRIVER_REGISTER("driver-register"),
     MIGRATE("migrate"),
     SETUP("setup"),
+    CRITERION_VERSION_LINKS("criterion-version-links"),
     PASSKEY_CODE("passkey-code"),
     PROJECT_ADD("project-add"),
     CODE_SET("code-set"),

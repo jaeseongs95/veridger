@@ -28,6 +28,38 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 - `V36` creates the release criterion table again, so its grants are lost until `migrate` grants the application account again; the tables that a schema version adds have no grants until then either. Run `migrate` with `--app-account`; a server started before the grants are applied stops at its start check with `SCHEMA_TABLE_NOT_GRANTED`. The start check reads every table that the grants of the application account include.
 - If you upgraded a 12.x database to 13.0.0 through 14.0.0, those releases ran `V32` without the data checks. To learn whether that upgrade dropped rows, restore the pre-upgrade backup to an isolated database and run `ledger-cli migrate` of this release against it. If it stops with `SCHEMA_DATA_CONFLICT` for `V32`, the rows that the checks name were not carried into your ledger; recover what you need from that backup by hand.
 
+### Restore criterion links to other versions
+
+A 12.x ledger could link a release criterion to a version other than its own milestone. Milestones have no place for such a link, so the upgrade to milestones does not carry it: 13.0.0 through 14.0.0 dropped these links without a record, and 14.2.2 stops until the operator runs `migrate --criterion-version-links=discard` or `--criterion-version-links=keep`, which records each link in the history. From 15.0.0, `ledger-cli criterion-version-links` keeps such links in a read-only archive. The criterion page of the admin web and `ledger_criterion` (`archived_version_links`) show them. An archived link is shown only: the criterion does not count toward the readiness of that milestone, and no rule of that milestone applies to it.
+
+The command reads the links from one of two sources:
+
+- `--source=history` (the default): the history rows that `keep` wrote, which hold every link of that upgrade, and the 12.x history rows that linked a criterion to a version and were not undone. The 12.x admin console changed such links without a history row, so the second kind can miss links; the command prints a warning when it lists them.
+- `--source=backup`: a copy of the database from before the upgrade, restored into an isolated database. It holds every link. The command reads it over one read-only connection with the registered JDBC driver.
+
+Each link is matched to the milestone its version became: the milestone with the same ID and name, otherwise the milestone with the same name, otherwise the milestone with the same ID (renamed since). A link without a matching milestone is reported as "no matching milestone" and is never restored. A link to the criterion's own milestone was carried by the upgrade and is left alone.
+
+1. Restore the backup from before the upgrade into an isolated database. The account you use for it needs only read access.
+2. List the links and check the milestone of each one. Nothing is written.
+
+   ```
+   ledger-cli criterion-version-links list --source=backup --backup-url=<jdbc-url> --backup-account=<account> --backup-schema=<schema>
+   ```
+
+   The password of `--backup-account` is typed at a hidden prompt, or with `--stdin` read from standard input; it is never stored. A URL that contains a password is refused. `--backup-schema` defaults to `ledger.schema.name`. `--project=<id>` limits the run to one project.
+3. Run the restore as a dry run, then for real. Only the owner account writes the archive, so the restore needs `--owner-account`; with `--stdin`, the first line is the password of the owner account and the next line is the password of the backup account.
+
+   ```
+   ledger-cli criterion-version-links restore --source=backup --backup-url=<jdbc-url> --backup-account=<account> --dry-run
+   ledger-cli criterion-version-links restore --source=backup --backup-url=<jdbc-url> --backup-account=<account> --owner-account=<ddl-account>
+   ```
+
+4. To give up the remaining links instead, run `discard` with the same source. It records each link as given up and changes nothing else.
+
+Each restored link gets one row in the archive and one `CRIT_LINK_RESTORED` row in the owner's audit trail; each given-up link gets one `CRIT_LINK_DISCARDED` row. A link that is already restored or given up is left alone, so running the command again writes nothing. A copy whose schema is already past the upgrade is refused with `BACKUP_AFTER_UPGRADE`.
+
+To verify, run `list` again: the restored links show "restored already" and the given-up links show "recorded as given up". The criterion page shows the archived links under **Archived links to other versions**.
+
 ## Back up and restore
 
 Keep a consistent backup of the database, attachment files, attachment keys, the OAuth signing key folder (`ledger.mcp.oauth.key-directory`, when OAuth is on), and the settings and secrets needed to start the instance. Record the installed release and schema version with the backup. Use a quiesced instance or a backup method that gives a consistent set. Protect the backup with the same access restrictions as the instance.

@@ -33,6 +33,11 @@ public final class SchemaReadiness {
         this.properties = properties;
     }
 
+    /** The schema of the ledger as configured ({@code ledger.schema.name}), or {@code null} for the default schema of the account. */
+    public String schemaName() {
+        return properties.name();
+    }
+
     /** Checks once per process; a failed check is repeated by the next call. */
     public synchronized void require() {
         if (verified) {

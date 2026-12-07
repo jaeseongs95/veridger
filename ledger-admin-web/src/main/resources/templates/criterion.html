@@ -103,6 +103,20 @@
         <p th:if="${#lists.isEmpty(criterion.issues()) and #lists.isEmpty(criterion.specs()) and #lists.isEmpty(criterion.tasks())}"
            class="hint" th:text="#{criteria.detail.noLinks}">No linked items yet.</p>
       </section>
+
+      <section class="card" th:if="${!#lists.isEmpty(criterion.archivedVersionLinks())}" aria-labelledby="archived-version-links">
+        <h2 id="archived-version-links" th:text="#{criteria.detail.archivedLinks}">Archived links to other versions</h2>
+        <p class="hint" th:text="#{criteria.detail.archivedLinksHint}">Kept from 12.x for reference only.</p>
+        <ul class="link-list">
+          <li th:each="a : ${criterion.archivedVersionLinks()}">
+            <span th:text="${a.milestone() != null ? a.milestone() : a.milestoneId()}">2.0.0</span>
+            <span class="hint" th:if="${a.milestone() == null or a.milestone() != a.versionName()}"
+                  th:text="#{criteria.detail.archivedVersion(${a.versionName()})}">(version 2.0)</span>
+            <span class="hint" th:text="${@labels.archivedLinkSource(a.source())}">backup</span>
+            <time th:replace="~{fragments :: time(${a.restoredAt()})}">t</time>
+          </li>
+        </ul>
+      </section>
     </aside>
   </div>
 </main>

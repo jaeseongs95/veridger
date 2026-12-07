@@ -86,6 +86,17 @@ public class Labels {
         return parsed.isPresent() ? message("criterion.state." + parsed.orElseThrow().name(), value) : value;
     }
 
+    /**
+     * Localized label for where an archived 12.x link of a criterion to another version was restored from ({@code BACKUP},
+     * {@code HISTORY_KEEP} or {@code HISTORY}); another value is shown as it is.
+     */
+    public String archivedLinkSource(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        return message("criteria.detail.archivedSource." + value, value);
+    }
+
     /** Localized label for a {@link HistoryEntity} token (e.g. {@code issue}, {@code task}). */
     public String entity(String token) {
         if (!StringUtils.hasText(token)) {

@@ -21,7 +21,8 @@ import org.springframework.core.env.PropertySource;
  * Puts {@link OwnerAccountPropertySource} in front of the other sources when the command line has
  * {@code --owner-account=<account>} (registered in {@code META-INF/spring.factories}; Boot calls it while it prepares the
  * environment, before any bean is made). Only the command line is read for the option: an environment variable of the
- * same name changes nothing. The option is declared by the commands that use it ({@code migrate}, {@code setup});
+ * same name changes nothing. The option is declared by the commands that use it ({@code migrate}, {@code setup},
+ * {@code criterion-version-links});
  * every other command refuses it as an unknown option.
  *
  * <p>Why an environment post-processor (principle 2.1): the DataSource is made from {@code ledger.jdbc.*} when the context
@@ -37,10 +38,11 @@ public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProc
     public static final String STDIN = "stdin";
 
     /**
-     * The commands that declare the option: the schema migration and the first setup (which migrates)
-     * ({@code CliCommand.cliName}).
+     * The commands that declare the option: the schema migration, the first setup (which migrates), and the restore of 12.x
+     * criterion links into their archive, which only the owner account may write ({@code CliCommand.cliName}).
      */
-    private static final Set<String> COMMANDS = Set.of(CliCommand.MIGRATE.cliName(), CliCommand.SETUP.cliName());
+    private static final Set<String> COMMANDS = Set.of(CliCommand.MIGRATE.cliName(), CliCommand.SETUP.cliName(),
+            CliCommand.CRITERION_VERSION_LINKS.cliName());
 
     /**
      * The words of the commands that declare the option. Another program that is built on this module (the migration tool) has a

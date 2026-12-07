@@ -194,7 +194,9 @@ class DmlAccountTest {
                 "INSERT INTO verification_item SELECT * FROM verification_item WHERE 1 = 0",
                 "INSERT INTO verification_evidence SELECT * FROM verification_evidence WHERE 1 = 0",
                 "INSERT INTO verification_retraction SELECT * FROM verification_retraction WHERE 1 = 0",
-                "INSERT INTO verification_waiver SELECT * FROM verification_waiver WHERE 1 = 0");
+                "INSERT INTO verification_waiver SELECT * FROM verification_waiver WHERE 1 = 0",
+                // CVL-03: the archive of the 12.x criterion links to other versions is read only
+                "SELECT COUNT(*) FROM criterion_version_link");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
@@ -238,6 +240,11 @@ class DmlAccountTest {
                 "UPDATE verification_waiver SET reason = reason",
                 "DELETE FROM verification_waiver",
                 "TRUNCATE TABLE verification_waiver",
+                // CVL-03: the owner account writes the archive of the 12.x criterion links; the application account only reads it
+                "INSERT INTO criterion_version_link SELECT * FROM criterion_version_link WHERE 1 = 0",
+                "UPDATE criterion_version_link SET milestone_id = milestone_id",
+                "DELETE FROM criterion_version_link",
+                "TRUNCATE TABLE criterion_version_link",
                 "CREATE TABLE stolen (id INTEGER)",
                 "DROP TABLE project",
                 "ALTER TABLE project ADD COLUMN extra INTEGER");
