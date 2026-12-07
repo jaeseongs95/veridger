@@ -3,6 +3,7 @@
 package org.veridger.cli.schema;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -18,9 +19,11 @@ import org.veridger.cli.database.DatabaseBeans;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.cli.driver.PendingDriverAudit;
 import org.veridger.database.driver.DriverRegistrar;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.UtcSessionCheck;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -47,6 +50,15 @@ public class SchemaMigration {
     static final String STDIN = "stdin";
     /** The application account (one, shared by the MCP server, the admin web and the owner commands) that gets the grants. */
     static final String APP_ACCOUNT = "app-account";
+
+    /**
+     * What the operator decides for the links of 12.x release criteria to a version other than their own milestone, which the
+     * upgrade to milestones cannot carry: {@code discard} or {@code keep} ({@code migrate} only).
+     */
+    static final String CRITERION_VERSION_LINKS = "criterion-version-links";
+
+    /** The values of {@link #CRITERION_VERSION_LINKS}, written as they are (no other spelling). */
+    private static final Map<String, Decision> DECISIONS = Map.of("discard", Decision.DISCARD, "keep", Decision.KEEP);
 
     /** The options of the commands that migrate. */
     public static final Set<String> OPTIONS = Set.of(OWNER_ACCOUNT, APP_ACCOUNT, STDIN);
@@ -97,18 +109,45 @@ public class SchemaMigration {
     }
 
     /**
+     * The decision of {@code --criterion-version-links}: {@code discard} or {@code keep}, and {@link Decision#NONE} when the option
+     * is not given (the data check of the upgrade then stops on such links). Nothing is changed here.
+     *
+     * @throws UsageException INVALID_OPTION_VALUE for any other value, MISSING_OPTION_VALUE for none
+     */
+    public static Decision criterionVersionLinks(ApplicationArguments arguments) {
+        return CliOptions.value(arguments, CRITERION_VERSION_LINKS).map(value -> {
+            Decision decision = DECISIONS.get(value);
+            if (decision == null) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            return decision;
+        }).orElse(Decision.NONE);
+    }
+
+    /**
      * Applies the pending schema files and prints the versions applied (nothing when the schema is up to date). The caller
      * grants the application account next ({@link #grant}), also when no file was pending: an upgrade that adds a table has to
      * grant it, and granting again changes nothing.
      */
     public void migrate() {
+        migrate(Decision.NONE);
+    }
+
+    /**
+     * As {@link #migrate()}, with what the operator decided for the links of 12.x release criteria to another version (the
+     * upgrade to milestones records and settles them in its own attempt, see {@code CriterionVersionLinkRepository}).
+     */
+    public void migrate(Decision criterionVersionLinks) {
         SchemaMigrator target = DatabaseBeans.require(migrator);
         List<Integer> applied;
         try {
             // the history is written in UTC, so the JVM zone is checked like in every other command
             UtcSessionCheck.verifyJvmZone();
-            applied = target.migrate();
+            applied = target.migrate(criterionVersionLinks);
         } catch (InfrastructureException failed) {
+            if (criterionVersionLinks == Decision.NONE && isConflictBeforeMilestones(failed)) {
+                output.warn(messages.get("migrate.criterion-version-links"));
+            }
             throw new FailureException(ErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
         } catch (DataAccessException failure) {
             throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
@@ -121,6 +160,15 @@ public class SchemaMigration {
         }
         recordPendingDriver();
         repairMilestoneNames();
+    }
+
+    /**
+     * Whether the data checks of the upgrade to milestones ({@code V32}) refused it: the rows they found may be release criteria
+     * linked to another version, which {@code --criterion-version-links} settles.
+     */
+    private static boolean isConflictBeforeMilestones(InfrastructureException failed) {
+        // a data conflict always names the schema version first
+        return failed.code() == InfrastructureCode.SCHEMA_DATA_CONFLICT && "32".equals(failed.args().getFirst());
     }
 
     /**

@@ -27,6 +27,8 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
@@ -50,24 +52,27 @@ class SchemaFileApplierTest {
     }
 
     @Test
-    @DisplayName("MCR-02 / I0223-02: the data checks run after the claim of the attempt and the lock of the tables they read; a refusing check throws SCHEMA_DATA_CONFLICT with the version, the file, the checks and the row count before any statement of the file runs")
+    @DisplayName("MCR-02 / I0223-02: the data checks run after the claim of the attempt, the lock of the tables they read, the settlement of the operator's decision on criterion version links and the repair of the version ids; a refusing check throws SCHEMA_DATA_CONFLICT with the version, the file, the checks and the row count before any statement of the file runs")
     void theDataChecksRunAfterTheClaimAndARefusalStopsBeforeTheFile(@TempDir Path dir) throws IOException {
         MigrationFile file = file(dir);
         DataSource dataSource = mock(DataSource.class);
         SchemaHistoryRepository history = mock(SchemaHistoryRepository.class);
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
         ProjectVersionIdRepair repair = mock(ProjectVersionIdRepair.class);
+        CriterionVersionLinkRepository legacy = mock(CriterionVersionLinkRepository.class);
         when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2), new Conflict("b.check", 3)));
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks, repair).apply(file, 1, T0, "TEXT"));
+                () -> new SchemaFileApplier(dataSource, history, checks, repair, legacy).apply(file, 1, T0, "TEXT",
+                        Decision.DISCARD));
 
         assertThat(refused).as("the attempt is refused").isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("7", FILE, "a.check=2, b.check=3", "5");
-        InOrder order = inOrder(history, checks, repair);
+        InOrder order = inOrder(history, checks, repair, legacy);
         order.verify(history).append(new Row(7, 1, FILE, file.digest(), T0, Outcome.FAILED));
         order.verify(checks).lockTablesOf(FILE);
+        order.verify(legacy).settleBefore(FILE, Decision.DISCARD, T0);
         order.verify(repair).repairBefore(FILE);
         order.verify(checks).conflictsBefore(FILE);
         verifyNoInteractions(dataSource);
@@ -82,16 +87,19 @@ class SchemaFileApplierTest {
         SchemaHistoryRepository history = mock(SchemaHistoryRepository.class);
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
         ProjectVersionIdRepair repair = mock(ProjectVersionIdRepair.class);
+        CriterionVersionLinkRepository legacy = mock(CriterionVersionLinkRepository.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("check failed");
         when(checks.conflictsBefore(FILE)).thenThrow(failure);
 
         Throwable thrown = catchThrowableOfType(DataAccessResourceFailureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks, repair).apply(file, 1, T0, "TEXT"));
+                () -> new SchemaFileApplier(dataSource, history, checks, repair, legacy).apply(file, 1, T0, "TEXT",
+                        Decision.DISCARD));
 
         assertThat(thrown).isSameAs(failure);
-        InOrder order = inOrder(history, checks, repair);
+        InOrder order = inOrder(history, checks, repair, legacy);
         order.verify(history).append(new Row(7, 1, FILE, file.digest(), T0, Outcome.FAILED));
         order.verify(checks).lockTablesOf(FILE);
+        order.verify(legacy).settleBefore(FILE, Decision.DISCARD, T0);
         order.verify(repair).repairBefore(FILE);
         order.verify(checks).conflictsBefore(FILE);
         verifyNoInteractions(dataSource);

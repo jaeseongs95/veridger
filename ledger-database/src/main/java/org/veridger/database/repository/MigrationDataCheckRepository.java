@@ -27,7 +27,9 @@ import org.springframework.stereotype.Repository;
  *     archive flag of a project that does not exist. Rows that hold no item or no version (a link without item id or version id)
  *     carry nothing and are not counted.
  *     A version id in two projects or with two names is given ids of their own first ({@link ProjectVersionIdRepair}, in the same
- *     attempt), so those two checks count only what that repair could not reach.
+ *     attempt), so those two checks count only what that repair could not reach. A link of a release criterion to a version
+ *     other than its own milestone is settled first when the operator decided so ({@link CriterionVersionLinkRepository}); without
+ *     a decision {@code not_carried} counts it.
  * <li>{@code V33__milestone_project_keys.sql} makes a milestone link and a release criterion refer to a milestone of their own
  *     project. The checks count the rows that already refer to a milestone of another project, which the new keys would refuse.
  * </ul>

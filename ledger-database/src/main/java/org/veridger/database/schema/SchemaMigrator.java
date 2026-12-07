@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -98,6 +100,14 @@ public class SchemaMigrator {
      *         a file failed or the database cannot be reached
      */
     public List<Integer> migrate() {
+        return migrate(Decision.NONE);
+    }
+
+    /**
+     * As {@link #migrate()}, with what the operator decided for the links of 12.x release criteria to a version other than their
+     * own milestone ({@link CriterionVersionLinkRepository}): the attempt of V32 settles them before its data checks.
+     */
+    public List<Integer> migrate(Decision decision) {
         List<MigrationFile> files = MigrationFile.load(resolver, properties.location());
         MigrationFile.requireContiguous(files);
         try {
@@ -118,7 +128,7 @@ public class SchemaMigrator {
                 if (settle(history, file)) {
                     continue;
                 }
-                if (apply(file, history.nextAttemptOf(file.version()), longTextType)) {
+                if (apply(file, history.nextAttemptOf(file.version()), longTextType, decision)) {
                     applied.add(file.version());
                 }
             }
@@ -201,9 +211,9 @@ public class SchemaMigrator {
      * that refuses the file throws {@code SCHEMA_DATA_CONFLICT}, which is not caught here: its attempt was rolled back with the
      * claim and is not recorded.
      */
-    private boolean apply(MigrationFile file, int attempt, String longTextType) {
+    private boolean apply(MigrationFile file, int attempt, String longTextType, Decision decision) {
         try {
-            applier.apply(file, attempt, now(), longTextType);
+            applier.apply(file, attempt, now(), longTextType, decision);
             LOG.info("applied V{} {} (attempt {})", file.version(), file.fileName(), attempt);
             return true;
         } catch (DataAccessException | TransactionException e) {

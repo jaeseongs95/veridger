@@ -31,11 +31,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
@@ -46,6 +49,13 @@ import org.veridger.database.support.Parallel;
 import org.veridger.database.support.TestClock;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.value.ActorId;
+import org.veridger.domain.value.JsonDocument;
+import org.veridger.domain.value.OperationKey;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
@@ -172,7 +182,12 @@ class MilestoneMigrationIntegrityTest {
     }
 
     private InfrastructureException refused(SchemaMigrator migrator) {
-        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, migrator::migrate);
+        return refused(migrator, Decision.NONE);
+    }
+
+    private InfrastructureException refused(SchemaMigrator migrator, Decision decision) {
+        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
+                () -> migrator.migrate(decision));
         assertThat(refused).as("the run is refused").isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         return refused;
@@ -482,5 +497,204 @@ class MilestoneMigrationIntegrityTest {
         assertThat(appliedVersions()).hasSize(32);
         assertThat(count("SELECT COUNT(*) FROM schema_history WHERE version = 33")).isZero();
         assertThat(count("SELECT COUNT(*) FROM milestone_item")).isEqualTo(1);
+    }
+
+    /** The history rows of the ledger, in order: what the decision on criterion version links wrote. */
+    private List<String> historyRows() {
+        return rows("SELECT id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, from_state, to_state, "
+                + "changes, before_data, reason, project_id, owner_key, corrects_id, source_ref FROM history ORDER BY id");
+    }
+
+    private static String historyRow(long id, String criterion, HistoryOp op, String changes, String reason, String project) {
+        return id + "|2026-12-04 09:00:00|user:owner|ledger_admin|DECLARED|CRITERION|" + criterion + "|" + op
+                + "|null|null|" + changes + "|null|" + reason + "|" + project + "|null|null|null";
+    }
+
+    private static String unlinked(String versionId, String versionName) {
+        return "{\"project_version\":[\"" + versionName + "\",null],\"project_version_id\":[\"" + versionId
+                + "\",null],\"criterion_version_link\":[null,\"discard\"]}";
+    }
+
+    private static String kept(String versionId, String versionName) {
+        return "{\"project_version\":[null,\"" + versionName + "\"],\"project_version_id\":[null,\"" + versionId
+                + "\"],\"criterion_version_link\":[null,\"keep\"]}";
+    }
+
+    private long issuedHistoryIds() {
+        return count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'");
+    }
+
+    /** Every history row reads back as the ledger reads it: the checks of a native row (author, reason, key) hold. */
+    private void assertReadable() {
+        jdbc.sql("SELECT id, author_id, login, entity, entity_id, op, changes, reason, operation_key, project_id FROM history")
+                .query((rs, n) -> new HistoryEntry(rs.getLong(1), T0, ActorId.ofStored(rs.getString(2)), rs.getString(3),
+                        ActorAssurance.DECLARED, HistoryEntity.valueOf(rs.getString(4)), rs.getString(5),
+                        HistoryOp.valueOf(rs.getString(6)), null, null, JsonDocument.of(rs.getString(7)), null,
+                        rs.getString(8), null, null, null, OperationKey.parse(rs.getString(9)), null, null, null,
+                        rs.getString(10)))
+                .list();
+        assertThat(count("SELECT COUNT(DISTINCT operation_key) FROM history")).as("one operation key for the run").isOne();
+    }
+
+    /** A V31 project with three versions and a criterion of the second linked to the first and the third, once twice. */
+    private void criterionLinkedToOtherVersions() {
+        project("p1");
+        version("p1", "v-1", "1.0", null);
+        version("p1", "v-2", "2.0", null);
+        version("p1", "v-3", "3.0", null);
+        criterion("p1", "P1-C-1", "2.0", "G-1");
+        link("p1", "v-1", "criterion", "P1-C-1");
+        link("p1", "v-1", "criterion", "P1-C-1");
+        link("p1", "v-3", "criterion", "P1-C-1");
+        link("p1", "v-2", "criterion", "P1-C-1");
+        link("p1", "v-1", "issue", "P1-I-0001");
+    }
+
+    @Test
+    @DisplayName("I0221-01: without a decision a release criterion linked to a version other than its own milestone stops the upgrade before V32 as before: SCHEMA_DATA_CONFLICT with project_version_item.not_carried, nothing changed, no history row")
+    void withoutADecisionACriterionLinkToAnotherVersionStopsTheUpgrade() {
+        upTo(31).migrate();
+        criterionLinkedToOtherVersions();
+        List<String> before = legacyState();
+
+        InfrastructureException refused = refused(upTo(33));
+
+        assertThat(refused.args()).containsExactly("32", V32_FILE, "project_version_item.not_carried=3", "3");
+        assertThat(appliedVersions()).hasSize(31);
+        assertThat(legacyState()).isEqualTo(before);
+        assertThat(historyRows()).isEmpty();
+        assertThat(issuedHistoryIds()).isZero();
+    }
+
+    @Test
+    @DisplayName("I0221-02: discard removes every release criterion link to another version and records each in one UNLINK history row of its criterion (version id and name, the decision, the owner through the admin channel, the reason, the project); the upgrade runs through V33 and the criterion stays in its own milestone")
+    void discardRecordsAndRemovesEveryCriterionLinkToAnotherVersion() {
+        upTo(31).migrate();
+        criterionLinkedToOtherVersions();
+
+        assertThat(upTo(33).migrate(Decision.DISCARD)).containsExactly(32, 33);
+
+        assertThat(historyRows()).containsExactly(
+                historyRow(1, "P1-C-1", HistoryOp.UNLINK, unlinked("v-1", "1.0"),
+                        CriterionVersionLinkRepository.DISCARD_REASON, "p1"),
+                historyRow(2, "P1-C-1", HistoryOp.UNLINK, unlinked("v-3", "3.0"),
+                        CriterionVersionLinkRepository.DISCARD_REASON, "p1"));
+        assertThat(issuedHistoryIds()).isEqualTo(2);
+        assertReadable();
+        assertThat(rows("SELECT id, milestone_id FROM milestone_criterion")).containsExactly("P1-C-1|v-2");
+        assertThat(rows("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item"))
+                .containsExactly("p1|v-1|issue|P1-I-0001");
+    }
+
+    @Test
+    @DisplayName("I0221-03: when another check refuses V32 the decision is undone with the attempt: SCHEMA_DATA_CONFLICT names only that row, the criterion links are still there, no history row is left and no history id is used")
+    void theDecisionIsUndoneWhenAnotherCheckRefusesV32() {
+        upTo(31).migrate();
+        criterionLinkedToOtherVersions();
+        link("p1", "v-missing", "issue", "P1-I-0002");
+        List<String> before = legacyState();
+
+        InfrastructureException refused = refused(upTo(33), Decision.DISCARD);
+
+        assertThat(refused.args()).containsExactly("32", V32_FILE, "project_version_item.not_carried=1", "1");
+        assertThat(appliedVersions()).hasSize(31);
+        assertThat(legacyState()).isEqualTo(before);
+        assertThat(historyRows()).isEmpty();
+        assertThat(issuedHistoryIds()).isZero();
+    }
+
+    @Test
+    @DisplayName("I0221-04: keep records every release criterion link to another version in one LINK history row of its criterion with criterion_version_link=keep, the version id and name; the upgrade runs through V33, the criterion stays in its own milestone and the links go with the legacy tables")
+    void keepRecordsEveryCriterionLinkToAnotherVersion() {
+        upTo(31).migrate();
+        criterionLinkedToOtherVersions();
+
+        assertThat(upTo(33).migrate(Decision.KEEP)).containsExactly(32, 33);
+
+        assertThat(historyRows()).containsExactly(
+                historyRow(1, "P1-C-1", HistoryOp.LINK, kept("v-1", "1.0"), CriterionVersionLinkRepository.KEEP_REASON, "p1"),
+                historyRow(2, "P1-C-1", HistoryOp.LINK, kept("v-3", "3.0"), CriterionVersionLinkRepository.KEEP_REASON, "p1"));
+        assertReadable();
+        assertThat(rows("SELECT id, milestone_id FROM milestone_criterion")).containsExactly("P1-C-1|v-2");
+        assertThat(rows("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item"))
+                .containsExactly("p1|v-1|issue|P1-I-0001");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Decision.class, names = {"DISCARD", "KEEP"})
+    @DisplayName("I0221-05: with the repair of shared version ids: a criterion link to a version id that another project also holds, and one to a version id with two names in its project, none of them the criterion's milestone, are settled under the id 12.x stored with one row per name; the versions still get their ids and the criteria their milestones")
+    void theDecisionSettlesTheLinksTheRepairLeaves(Decision decision) {
+        upTo(31).migrate();
+        project("p1");
+        project("p2");
+        version("p1", "shared-id", "1.0", null);
+        version("p2", "shared-id", "2.0", null);
+        version("p2", "v-m", "4.0", null);
+        version("p2", "v-m", "4.1", null);
+        criterion("p2", "P2-C-1", "3.0", "G-1");
+        link("p2", "shared-id", "criterion", "P2-C-1");
+        link("p2", "v-m", "criterion", "P2-C-1");
+        link("p2", "shared-id", "issue", "P2-I-0001");
+        boolean discard = decision == Decision.DISCARD;
+        HistoryOp op = discard ? HistoryOp.UNLINK : HistoryOp.LINK;
+        String reason = discard ? CriterionVersionLinkRepository.DISCARD_REASON : CriterionVersionLinkRepository.KEEP_REASON;
+        String p2Id = ProjectVersionIdRepair.candidateId("p2", "shared-id", "2.0", 0);
+        String second = ProjectVersionIdRepair.candidateId("p2", "v-m", "4.1", 0);
+
+        assertThat(upTo(33).migrate(decision)).containsExactly(32, 33);
+
+        assertThat(historyRows()).containsExactly(
+                historyRow(1, "P2-C-1", op, discard ? unlinked("shared-id", "2.0") : kept("shared-id", "2.0"), reason, "p2"),
+                historyRow(2, "P2-C-1", op, discard ? unlinked("v-m", "4.0") : kept("v-m", "4.0"), reason, "p2"),
+                historyRow(3, "P2-C-1", op, discard ? unlinked("v-m", "4.1") : kept("v-m", "4.1"), reason, "p2"));
+        assertReadable();
+        assertThat(rows("SELECT project_id, name, id FROM milestone ORDER BY project_id, name")).containsExactly(
+                "p1|1.0|shared-id", "p2|2.0|" + p2Id, "p2|3.0|ms:p2:3.0", "p2|4.0|v-m", "p2|4.1|" + second);
+        assertThat(rows("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item"))
+                .containsExactly("p2|" + p2Id + "|issue|P2-I-0001");
+        assertThat(rows("SELECT id, milestone_id FROM milestone_criterion")).containsExactly("P2-C-1|ms:p2:3.0");
+    }
+
+    @Test
+    @DisplayName("I0221-06: the decision is settled after the lock of the tables: a criterion link to another version that another transaction writes while the upgrade starts waits for the attempt to see it, and is recorded and removed instead of stopping the run")
+    void aLinkWrittenWhileTheUpgradeStartsIsSettledByTheDecision() throws Exception {
+        upTo(31).migrate();
+        project("p1");
+        version("p1", "v-1", "1.0", null);
+        criterion("p1", "P1-C-1", "2.0", "G-1");
+        SchemaMigrator upgrade = upTo(33);
+        List<Integer> applied;
+        try (Connection writer = pool.getConnection()) {
+            writer.setAutoCommit(false);
+            try (Statement statement = writer.createStatement()) {
+                statement.executeUpdate("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
+                        + "VALUES ('p1', 'v-1', 'criterion', 'P1-C-1')");
+            }
+            int writerBackend = backendOf(writer);
+            Future<List<Integer>> run = Parallel.start(() -> upgrade.migrate(Decision.DISCARD));
+            LockWaits.awaitWaitingFor(jdbc, writerBackend);
+            writer.commit();
+            applied = run.get(60, TimeUnit.SECONDS);
+        }
+
+        assertThat(applied).containsExactly(32, 33);
+        assertThat(historyRows()).containsExactly(historyRow(1, "P1-C-1", HistoryOp.UNLINK, unlinked("v-1", "1.0"),
+                CriterionVersionLinkRepository.DISCARD_REASON, "p1"));
+    }
+
+    @Test
+    @DisplayName("I0221-09: a decision on a database without a criterion link to another version writes nothing: the upgrade runs as without it, no history row, no history id used")
+    void aDecisionWithoutSuchLinksWritesNothing() {
+        upTo(31).migrate();
+        project("p1");
+        version("p1", "v-1", "1.0", null);
+        criterion("p1", "P1-C-1", "1.0", "G-1");
+        link("p1", "v-1", "criterion", "P1-C-1");
+
+        assertThat(upTo(33).migrate(Decision.KEEP)).containsExactly(32, 33);
+
+        assertThat(historyRows()).isEmpty();
+        assertThat(issuedHistoryIds()).isZero();
+        assertThat(rows("SELECT id, milestone_id FROM milestone_criterion")).containsExactly("P1-C-1|v-1");
     }
 }

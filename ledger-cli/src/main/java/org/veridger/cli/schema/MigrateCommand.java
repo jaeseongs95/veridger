@@ -5,10 +5,13 @@ package org.veridger.cli.schema;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 
@@ -24,9 +27,18 @@ import org.springframework.stereotype.Component;
  * {@code --app-account=<account>} applies the grant template of the application account ({@code GrantApplier}) after the
  * schema, also when no file was pending, so that a table added by an upgrade is granted. The accounts are created
  * beforehand with the tools of the DBMS: creating an account is not ANSI SQL and not part of the product.
+ *
+ * <p>{@code --criterion-version-links=discard|keep} is the operator's decision on the links of 12.x release criteria to a version
+ * other than their own milestone, which the upgrade to milestones cannot carry: without it the upgrade stops on them
+ * ({@code SCHEMA_DATA_CONFLICT}), {@code discard} removes them and records each removal in the history of its criterion, and
+ * {@code keep} records each of them there for a later restore. It is checked before anything is changed.
  */
 @Component
 public class MigrateCommand implements Command {
+
+    /** The options of {@code migrate}: those of every command that migrates, and the decision on criterion version links. */
+    static final Set<String> OPTIONS = Stream.concat(SchemaMigration.OPTIONS.stream(),
+            Stream.of(SchemaMigration.CRITERION_VERSION_LINKS)).collect(Collectors.toUnmodifiableSet());
 
     private final SchemaMigration migration;
 
@@ -41,7 +53,7 @@ public class MigrateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return SchemaMigration.OPTIONS;
+        return OPTIONS;
     }
 
     @Override
@@ -50,7 +62,8 @@ public class MigrateCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         Optional<String> appAccount = migration.appAccount(arguments);
-        migration.migrate();
+        Decision criterionVersionLinks = SchemaMigration.criterionVersionLinks(arguments);
+        migration.migrate(criterionVersionLinks);
         appAccount.ifPresent(migration::grant);
     }
 }
