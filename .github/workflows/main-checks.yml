@@ -3,6 +3,10 @@ name: Main Checks
 # After a release is merged to main, the repository checks run on main. Besides the record of the merged commit, the run
 # saves the Gradle dependency cache in the scope of the default branch, which the runs of every branch and pull request
 # restore, so the cache follows the dependencies of the latest release.
+#
+# The README badges of the release analysis are refreshed here, after the merge, and committed to develop. The release
+# candidate workflow only reads, so nothing changes the head of a release pull request after its checks have run; the
+# badges reach main with the next release, which is cut from develop.
 on:
   push:
     branches:
@@ -16,3 +20,67 @@ jobs:
     name: Check main
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/repository-checks.yml
+
+  badges:
+    name: refresh SonarQube README badges on develop
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      SONAR_PROJECT_KEY: veridger-release
+    steps:
+      - name: Checkout the merge commit and its parents
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Checkout develop, the branch that receives the badges
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: develop
+          path: develop-tree
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: .python-version
+
+      - name: Find the release analysis of the merged commit
+        id: release
+        env:
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          SONAR_BADGE_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
+        run: |
+          python3 -B .github/scripts/sonar_badges.py mask-host
+          merged="$(git rev-parse --verify --quiet 'HEAD^2' || true)"
+          python3 -B .github/scripts/sonar_badges.py release-task "$merged"
+
+      - name: Check the analysis against the quality criteria
+        if: steps.release.outputs.task-id != ''
+        env:
+          SONAR_CE_TASK_ID: ${{ steps.release.outputs.task-id }}
+          RELEASE_SHA: ${{ steps.release.outputs.revision }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          SONAR_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
+        run: |
+          python3 -B .github/scripts/sonar_quality_criteria.py \
+            --project "$SONAR_PROJECT_KEY" --task-id "$SONAR_CE_TASK_ID" --revision "$RELEASE_SHA"
+
+      - name: Publish verified badges to develop
+        if: steps.release.outputs.task-id != ''
+        working-directory: develop-tree
+        env:
+          SONAR_CE_TASK_ID: ${{ steps.release.outputs.task-id }}
+          RELEASE_SHA: ${{ steps.release.outputs.revision }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          SONAR_BADGE_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BADGE_BASE_SHA="$(git rev-parse HEAD)" python3 -B "$GITHUB_WORKSPACE/.github/scripts/sonar_badges.py" publish
