@@ -27,16 +27,24 @@ import org.veridger.domain.value.ProjectId;
 @Repository
 public class AdrRepository {
 
-    /** The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key. */
+    /**
+     * The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key. Each kind holds the whole
+     * fixed statement that adds its link row, so no statement text is put together when a link is added.
+     */
     public enum LinkKind {
-        ISSUE("issue", "issue_id"), SPEC("spec", "spec_id"), TASK("task", "task_id");
+        ISSUE("issue", "INSERT INTO adr_link (link_key, adr_id, issue_id, created_by) "
+                + "VALUES (:key, :adr, :target, :createdBy)"),
+        SPEC("spec", "INSERT INTO adr_link (link_key, adr_id, spec_id, created_by) "
+                + "VALUES (:key, :adr, :target, :createdBy)"),
+        TASK("task", "INSERT INTO adr_link (link_key, adr_id, task_id, created_by) "
+                + "VALUES (:key, :adr, :target, :createdBy)");
 
         private final String token;
-        private final String column;
+        private final String insert;
 
-        LinkKind(String token, String column) {
+        LinkKind(String token, String insert) {
             this.token = token;
-            this.column = column;
+            this.insert = insert;
         }
 
         public String token() {
@@ -215,8 +223,7 @@ public class AdrRepository {
                 .single() > 0) {
             return false;
         }
-        jdbc.sql("INSERT INTO adr_link (link_key, adr_id, " + kind.column + ", created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)")
+        jdbc.sql(kind.insert)
                 .param("key", key).param("adr", adr.value()).param("target", target).param("createdBy", createdBy)
                 .update();
         return true;
