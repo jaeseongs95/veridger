@@ -30,6 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
  * row, and a second runner that claims the same attempt waits in the database for the first one and then gets the duplicate key,
  * which is how it learns that the attempt is taken.
  *
+ * <p>Before its checks the attempt locks the tables they read against writes of other transactions
+ * ({@link MigrationDataCheckRepository#lockTablesOf}); the lock lasts until the attempt ends. So what the checks read is what the
+ * file reads: a row that another transaction writes waits for the attempt, and one written before the lock is committed before the
+ * checks run and is counted by them.
+ *
  * <p>The data checks come after the claim on purpose: concurrent migration runs are serialized by the claim, so the checks of a
  * second runner only read the tables of the file once the first runner has ended its attempt, and never while that runner is in
  * the middle of the file and holds some of those tables (a check that waited there could hold another table the file still has
@@ -57,8 +62,8 @@ public class SchemaFileApplier {
     }
 
     /**
-     * Claims the attempt, runs the data checks and then the file, and turns the claim to SUCCEEDED, in one transaction. The
-     * checks and the populator get their connection from Spring's {@code DataSourceUtils}, so they run on the connection of the
+     * Claims the attempt, locks the tables of its data checks, runs the checks and then the file, and turns the claim to
+     * SUCCEEDED, in one transaction. The lock, the checks and the populator get their connection from Spring's {@code DataSourceUtils}, so they run on the connection of the
      * transaction, like the history statements. The file is applied with {@code longTextType} in place of
      * {@value SqlBuilder#LONG_TEXT_PLACEHOLDER}: a plain text replacement made before the file runs (the digest is of the file, so
      * it does not depend on the type).
@@ -73,6 +78,7 @@ public class SchemaFileApplier {
     @Transactional
     public void apply(MigrationFile file, int attempt, Instant appliedAt, String longTextType) {
         history.append(new Row(file.version(), attempt, file.fileName(), file.digest(), appliedAt, Outcome.FAILED));
+        dataChecks.lockTablesOf(file.fileName());
         requireNoDataConflict(file);
         String sql = file.text().replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, longTextType);
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",

@@ -11,11 +11,17 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,9 +41,11 @@ import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.Parallel;
 import org.veridger.database.support.TestClock;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.database.LockWaits;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
@@ -154,6 +162,14 @@ class MilestoneMigrationIntegrityTest {
                 .flatMap(List::stream).toList();
     }
 
+    private static int backendOf(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+                ResultSet rs = statement.executeQuery("SELECT pg_backend_pid()")) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
     private InfrastructureException refused(SchemaMigrator migrator) {
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, migrator::migrate);
         assertThat(refused).as("the run is refused").isNotNull();
@@ -232,6 +248,40 @@ class MilestoneMigrationIntegrityTest {
         assertThat(refused.args()).as(label).containsExactly("32", V32_FILE, check, check.substring(check.indexOf('=') + 1));
         assertThat(appliedVersions()).hasSize(31);
         assertThat(legacyState()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("I0223-01: a row V32 would drop that another transaction writes while the upgrade starts is either seen by the data checks or waits for the attempt: the run stops with SCHEMA_DATA_CONFLICT, nothing is changed and the row is kept")
+    void aRowWrittenWhileTheUpgradeStartsIsCheckedBeforeV32() throws Exception {
+        upTo(31).migrate();
+        project("p1");
+        version("p1", "v-1", "1.0", null);
+        criterion("p1", "P1-C-1", "2.0", "G-1");
+        SchemaMigrator upgrade = upTo(33);
+        Throwable outcome;
+        try (Connection writer = pool.getConnection()) {
+            writer.setAutoCommit(false);
+            try (Statement statement = writer.createStatement()) {
+                // a 12.x service links the criterion to a version other than its own milestone, and has not committed yet
+                statement.executeUpdate("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
+                        + "VALUES ('p1', 'v-1', 'criterion', 'P1-C-1')");
+            }
+            int writerBackend = backendOf(writer);
+            Future<List<Integer>> run = Parallel.start(upgrade::migrate);
+            LockWaits.awaitWaitingFor(jdbc, writerBackend);
+            writer.commit();
+            outcome = catchThrowable(() -> run.get(60, TimeUnit.SECONDS));
+        }
+
+        assertThat(outcome).as("the upgrade did not drop the row silently").isInstanceOf(ExecutionException.class);
+        assertThat(outcome.getCause()).isInstanceOfSatisfying(InfrastructureException.class, refused -> {
+            assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
+            assertThat(refused.args()).containsExactly("32", V32_FILE, "project_version_item.not_carried=1", "1");
+        });
+        assertThat(appliedVersions()).hasSize(31);
+        assertThat(count("SELECT COUNT(*) FROM schema_history WHERE version = 32")).isZero();
+        assertThat(rows("SELECT project_id, version_id, item_kind, item_id FROM project_version_item"))
+                .containsExactly("p1|v-1|criterion|P1-C-1");
     }
 
     @Test

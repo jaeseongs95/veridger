@@ -61,7 +61,7 @@ public final class TestSchemaServices {
             SqlBuilder sqlBuilder) {
         SchemaHistoryRepository history = history(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource))));
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder)));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);

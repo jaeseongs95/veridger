@@ -45,7 +45,8 @@ import org.springframework.transaction.TransactionException;
  *     tries again. The runners themselves never wait, poll or retry.
  * <li>A file that moves rows from one shape into another has data checks
  *     ({@link org.veridger.database.repository.MigrationDataCheckRepository}). They run inside its attempt, right after the claim
- *     and before the first statement of the file ({@link SchemaFileApplier}), so concurrent migration runs are serialized by the
+ *     and a lock of the tables they read against writes of other transactions, and before the first statement of the file
+ *     ({@link SchemaFileApplier}), so nothing is written between the checks and the file, and concurrent migration runs are serialized by the
  *     claim: a second runner checks the file only after the first has ended its attempt, and then gets the duplicate key. When a
  *     check finds rows the file would drop or orphan the run stops with {@code SCHEMA_DATA_CONFLICT}: the attempt is rolled back
  *     with its claim, nothing is changed and no row is added (a refused file is no attempt). Released files are never edited

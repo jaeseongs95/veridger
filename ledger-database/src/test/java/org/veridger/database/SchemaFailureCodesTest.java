@@ -207,7 +207,7 @@ class SchemaFailureCodesTest {
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         UncreatableHistory history = new UncreatableHistory(dataSource);
         SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource))),
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder)),
                 new PathMatchingResourcePatternResolver(), new SchemaProperties(locationOf(directory), true, null),
                 Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
 
