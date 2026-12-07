@@ -11,7 +11,7 @@ import org.veridger.domain.rule.Deprecation;
 import org.veridger.domain.rule.Deprecations;
 
 /**
- * The version marker that stands in front of every tool description, as the model reads it: {@code [Veridger 14.2.1]}.
+ * The version marker that stands in front of every tool description, as the model reads it: {@code [Veridger 15.0.0]}.
  *
  * <p>The marker is the version of the server, which is the version of the build, so it moves with every release by itself
  * and no tool declares a version of its own. It tells a client that holds a description with another version that it holds a
