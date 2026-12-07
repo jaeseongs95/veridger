@@ -596,6 +596,51 @@ class MilestoneWorkspaceTest {
                         tuple(closedDecoy, MilestoneStatus.CLOSED));
     }
 
+    @Test
+    @DisplayName("AWF-02: the English result of a bulk status change counts its milestones in the right number: one milestone, several milestones, and a partial result of one changed and one already in the status; the readiness list of the criteria counts one milestone and several")
+    void awf02_bulkResultsUseTheNumberOfTheirCount() throws Exception {
+        var project = seeds.project();
+        List<String> ids = new ArrayList<>();
+        for (String name : List.of("plural-1", "plural-2", "plural-3")) {
+            ids.add(milestoneNamed(project, name));
+        }
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/milestones?project=" + project.project());
+
+        assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids.subList(0, 2)))
+                .contains("Archived 2 milestones.");
+        milestones.changeStatuses(project.project(), List.of(ids.get(0)), MilestoneStatus.ACTIVE, true,
+                TestOwners.OWNER);
+        assertThat(bulkResult(browser, csrf, project, "ACTIVE", ids.subList(0, 2)))
+                .contains("Activated 1 milestone (1 already active).").doesNotContain("1 milestones");
+        assertThat(bulkResult(browser, csrf, project, "CLOSED", ids))
+                .contains("Closed 3 milestones.");
+        assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids.subList(0, 2)))
+                .contains("Archived 2 milestones.");
+        assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids))
+                .contains("Archived 1 milestone (2 already archived).");
+        milestones.changeStatuses(project.project(), List.of(ids.get(0), ids.get(1)), MilestoneStatus.CLOSED, true,
+                TestOwners.OWNER);
+        assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids))
+                .contains("Archived 2 milestones (1 already archived).");
+
+        seeds.criterion(project, "R1", "criteria-1", "C1");
+        assertThat(html(browser, "/criteria?project=" + project.project())).contains(">1 milestone<");
+        seeds.criterion(project, "R2", "criteria-2", "C2");
+        assertThat(html(browser, "/criteria?project=" + project.project())).contains(">2 milestones<");
+    }
+
+    /** Posts a bulk status change of the milestones and answers the page the browser is sent to, with its result. */
+    private String bulkResult(Browser browser, String csrf, Seeds.Seeded project, String status, List<String> ids)
+            throws Exception {
+        var form = Form.of("project", project.project(), "status", status, "force", "true", "tab", "ALL");
+        ids.forEach(id -> form.add("milestoneIds", id));
+        var sent = browser.perform(browser.form("/milestones/status/bulk", form, csrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        return browser.perform(browser.get(sent.getResponse().getRedirectedUrl()).flashAttrs(sent.getFlashMap()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
     private String milestoneNamed(Seeds.Seeded project, String name) {
         milestones.add(project.project(), name, null);
         return milestones.list(project.project(), true).stream().filter(m -> name.equals(m.name())).findFirst()
