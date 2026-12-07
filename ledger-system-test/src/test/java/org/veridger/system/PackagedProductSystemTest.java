@@ -533,8 +533,12 @@ class PackagedProductSystemTest {
             HttpResponse<String> bearerOnly = http.send(request.header("Authorization", "Bearer " + token).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(bearerOnly.statusCode()).isEqualTo(403);
-            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
+            HttpResponse<String> unversioned = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
                     HttpResponse.BodyHandlers.ofString());
+            assertThat(unversioned.statusCode()).isEqualTo(400);
+            assertThat(mapper.readTree(unversioned.body()).path("code").asString()).isEqualTo("CLIENT_VERSION_UNSUPPORTED");
+            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Client-Version",
+                    System.getProperty("ledger.test.project-version")).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(wrongHash.statusCode()).isEqualTo(409);
             assertThat(mapper.readTree(wrongHash.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
         }
