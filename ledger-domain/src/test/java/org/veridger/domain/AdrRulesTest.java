@@ -19,6 +19,8 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
@@ -58,7 +60,7 @@ class AdrRulesTest {
     }
 
     @Test
-    @DisplayName("ADR-38: PROPOSED moves to ACCEPTED or REJECTED, ACCEPTED to SUPERSEDED or DEPRECATED, and nothing else moves; only PROPOSED is editable; the valid statuses are PROPOSED and ACCEPTED")
+    @DisplayName("ADR-38: PROPOSED moves to ACCEPTED or REJECTED, ACCEPTED to SUPERSEDED or DEPRECATED, and nothing else moves; only PROPOSED is editable; the valid statuses are PROPOSED and ACCEPTED; a record is created under adr_create and changed under adr_update")
     void theStatusTable() {
         Map<AdrStatus, Set<AdrStatus>> moves = Map.of(
                 AdrStatus.PROPOSED, EnumSet.of(AdrStatus.ACCEPTED, AdrStatus.REJECTED),
@@ -75,6 +77,11 @@ class AdrRulesTest {
             assertThat(from.token()).isEqualTo(from.name());
         }
         assertThat(AdrStatus.VALID).containsExactlyInAnyOrder(AdrStatus.PROPOSED, AdrStatus.ACCEPTED);
+        // a record is created under adr_create; it and its links change under adr_update
+        assertThat(HistoryEntity.ADR.createScope()).isEqualTo(Scope.ADR_CREATE);
+        assertThat(HistoryEntity.ADR_LINK.createScope()).isEqualTo(Scope.ADR_UPDATE);
+        assertThat(HistoryEntity.ADR.updateScope()).isEqualTo(Scope.ADR_UPDATE);
+        assertThat(HistoryEntity.ADR_LINK.updateScope()).isEqualTo(Scope.ADR_UPDATE);
     }
 
     @Test
@@ -91,6 +98,8 @@ class AdrRulesTest {
         Adr superseded = accepted.moved(AdrStatus.SUPERSEDED, AdrId.of("P-ADR-0002"), T0.plusSeconds(20));
         assertThat(superseded.decidedAt()).isEqualTo(T0.plusSeconds(10));
         assertThat(superseded.supersededBy()).isEqualTo(AdrId.of("P-ADR-0002"));
+        assertThat(superseded.supersededByText()).isEqualTo("P-ADR-0002");
+        assertThat(accepted.supersededByText()).isNull();
         assertThat(superseded.withVersion(5).version()).isEqualTo(5);
         assertThatThrownBy(accepted::requireEditable).isInstanceOfSatisfying(TransitionException.class,
                 e -> assertThat(e.code()).isEqualTo(TransitionCode.ADR_DECIDED));

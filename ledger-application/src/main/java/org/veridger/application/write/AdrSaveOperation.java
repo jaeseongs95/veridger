@@ -23,7 +23,6 @@ import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AdrRepository.LinkKind;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -143,7 +142,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             return targets;
         }
         AdrId id = AdrId.of(c.id());
-        Adr row = adrs.findById(id).orElseThrow(() -> notFound(id));
+        Adr row = load(id);
         return List.of(new Target(row.projectId(), Scope.ADR_UPDATE));
     }
 
@@ -332,10 +331,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
 
     private AdrResult change(WriteContext ctx, Input in) {
         Instant now = clock.instant();
-        Adr hint = adrs.findById(in.id()).orElseThrow(() -> notFound(in.id()));
+        Adr hint = load(in.id());
         ctx.pinProject(rows, hint.projectId());
         // read again under the pin: what a write of the project committed before it is seen now
-        Adr row = adrs.findById(in.id()).orElseThrow(() -> notFound(in.id()));
+        Adr row = load(in.id());
         Rows.requireVersion(HistoryEntity.ADR.token(), row.id().value(), in.expectedVersion(), row.version());
         if (in.project() != null && !Objects.equals(in.project(), row.projectId())) {
             throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
@@ -370,8 +369,8 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         if (!written && outcome.superseded().isEmpty() && linked == 0) {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
         }
-        if (written && !adrs.update(outcome.after())) {
-            throw versionConflict(row);
+        if (written) {
+            write(row, outcome.after());
         }
         return result(ctx, outcome.withVersion(written ? row.version() + 1 : row.version()),
                 first >= 0 ? first : firstOfStatus);
@@ -430,15 +429,13 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             historyId = ctx.appendHistory(history, entry(row, HistoryOp.TRANSITION, changes)
                     .withStates(row.status().name(), to.name()).withBefore(Snapshot.AdrRow.of(row)));
         }
-        if (moved && in.create() && !adrs.update(after)) {
-            throw versionConflict(row);
+        if (moved && in.create()) {
+            write(row, after);
         }
         List<String> superseded = new ArrayList<>();
         for (Adr old : replaced) {
             Adr gone = old.moved(AdrStatus.SUPERSEDED, row.id(), now);
-            if (!adrs.update(gone)) {
-                throw versionConflict(old);
-            }
+            write(old, gone);
             ctx.appendHistory(history, entry(old, HistoryOp.TRANSITION,
                     ChangeSet.empty().with("status", old.status().name(), AdrStatus.SUPERSEDED.name())
                             .with("superseded_by", null, row.id().value()))
@@ -450,7 +447,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private Adr sameProject(Adr row, AdrId other, String path) {
-        Adr found = adrs.findById(other).orElseThrow(() -> notFound(other));
+        Adr found = load(other);
         if (!Objects.equals(found.projectId(), row.projectId())) {
             throw ValidationException.invalid(path, ValidationReason.MUST_MATCH, row.projectId().value());
         }
@@ -546,12 +543,21 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 historyId, ctx.author().value(), ctx.login());
     }
 
-    private ConflictException versionConflict(Adr expected) {
-        long current = adrs.findById(expected.id()).map(Adr::version).orElse(-1L);
-        return Rows.versionConflict(HistoryEntity.ADR.token(), expected.id().value(), expected.version(), current);
+    /** The record of the id; NOT_FOUND names it when no record has it. */
+    private Adr load(AdrId id) {
+        return adrs.findById(id).orElseThrow(
+                () -> new LookupException(LookupCode.NOT_FOUND, List.of(HistoryEntity.ADR.token(), id.value())));
     }
 
-    private static LookupException notFound(AdrId id) {
-        return new LookupException(LookupCode.NOT_FOUND, List.of(HistoryEntity.ADR.token(), id.value()));
+    /**
+     * Writes {@code after} over the row read as {@code expected}. Under the pin of the project no other write of a record of
+     * the project runs, so the row is still the one that was read; a row that changed all the same is refused, never
+     * overwritten.
+     */
+    private void write(Adr expected, Adr after) {
+        if (!adrs.update(after)) {
+            long current = adrs.findById(expected.id()).map(Adr::version).orElse(-1L);
+            throw Rows.versionConflict(HistoryEntity.ADR.token(), expected.id().value(), expected.version(), current);
+        }
     }
 }

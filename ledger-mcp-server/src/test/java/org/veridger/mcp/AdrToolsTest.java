@@ -5,6 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import tools.jackson.databind.JsonNode;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,7 +63,7 @@ class AdrToolsTest {
     }
 
     @Test
-    @DisplayName("ADR-26: an agent creates a record, accepts it, supersedes it with a new accepted record in one call, and reads both with the chain; a change of the text of a decided record is refused with ADR_DECIDED")
+    @DisplayName("ADR-26: an agent creates a record, accepts it, supersedes it with a new accepted record in one call, and reads both with the chain; a change of the text of a decided record is refused with ADR_DECIDED, and a null link entry with VALIDATION_FAILED")
     void createDecideAndSupersede(McpSession session, Scenario scenario) {
         AdrOutputs.AdrSaved created = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "project_id",
                 scenario.projectId(), "title", "Use one database", "context", "line one\nline two"),
@@ -106,6 +107,10 @@ class AdrToolsTest {
         assertThat(missing.code()).isEqualTo("NOT_FOUND");
         ToolError malformed = session.failed("ledger_adr", Map.of("id", "not-an-adr"));
         assertThat(malformed.code()).isEqualTo("VALIDATION_FAILED");
+        // an entry of links that is null is named, it is no internal error
+        ToolError nullLink = session.failed("ledger_adr_save", call(Scenario.AUTHOR, "id", successor.id(),
+                "expected_version", 1, "links", Arrays.asList((Object) null)));
+        assertThat(nullLink.code()).isEqualTo("VALIDATION_FAILED");
     }
 
     @Test

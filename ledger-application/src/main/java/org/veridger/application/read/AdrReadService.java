@@ -165,7 +165,7 @@ public class AdrReadService {
         return new AdrDetail(adr.id().value(), adr.projectId().value(), adr.id().number(), adr.title(),
                 adr.status().name(), Texts.orEmpty(adr.context()), Texts.orEmpty(adr.decision()),
                 Texts.orEmpty(adr.alternatives()), Texts.orEmpty(adr.consequences()), adr.decidedAt(),
-                adr.supersededBy() == null ? null : adr.supersededBy().value(), supersedes, adr.ownerActorId(),
+                adr.supersededByText(), supersedes, adr.ownerActorId(),
                 adr.originRef(), adr.version(), adr.createdAt(), adr.updatedAt(), adr.createdBy(), links, names,
                 chain(adr), recent);
     }
@@ -204,8 +204,11 @@ public class AdrReadService {
         Adr last = adr;
         int ahead = 0;
         while (last.supersededBy() != null) {
-            if (ahead == CHAIN_LIMIT || !seen.add(last.supersededBy().value())) {
-                truncated = truncated || ahead == CHAIN_LIMIT;
+            if (ahead == CHAIN_LIMIT) {
+                truncated = true;
+                break;
+            }
+            if (!seen.add(last.supersededBy().value())) {
                 break;
             }
             Optional<Adr> successor = adrs.findById(last.supersededBy());
@@ -226,7 +229,7 @@ public class AdrReadService {
 
     private static AdrItem item(Adr adr) {
         return new AdrItem(adr.id().value(), adr.projectId().value(), adr.id().number(), adr.title(),
-                adr.status().name(), adr.decidedAt(), adr.supersededBy() == null ? null : adr.supersededBy().value(),
+                adr.status().name(), adr.decidedAt(), adr.supersededByText(),
                 adr.createdAt(), adr.updatedAt());
     }
 }

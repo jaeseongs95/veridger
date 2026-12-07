@@ -52,7 +52,7 @@ public sealed interface WriteResult {
             List<String> superseded, long historyId, String author, String login) implements WriteResult {
 
         public AdrResult {
-            superseded = superseded == null ? List.of() : List.copyOf(superseded);
+            superseded = List.copyOf(superseded);
         }
     }
 

@@ -28,10 +28,6 @@ public class GetWithDetailsService {
      */
     public record Detailed(GetService.Result result, DetailService.Details details,
             List<AdrReadService.AdrDetail> adrs) {
-
-        public Detailed(GetService.Result result, DetailService.Details details) {
-            this(result, details, details == null ? null : List.of());
-        }
     }
 
     private final GetService get;

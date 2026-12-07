@@ -85,7 +85,8 @@ public class AdrScreens {
         List<ChainEntry> near = adr.chain().entries().stream().filter(entry -> Math.abs(entry.depth()) <= CHAIN_NEAR)
                 .toList();
         model.put("chainNear", near);
-        model.put("chainFolded", near.size() < adr.chain().entries().size() || adr.chain().truncated());
+        // a truncated chain holds more records than the near part, so it is folded as well
+        model.put("chainFolded", near.size() < adr.chain().entries().size());
         List<String> targets = AdrService.consoleTargets(AdrStatus.valueOf(adr.status())).stream().map(Enum::name)
                 .toList();
         model.put("statusChoices", new ItemStatusService.Choices(HistoryEntity.ADR.token(), adr.id(), adr.status(),

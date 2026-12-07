@@ -28,7 +28,7 @@ public sealed interface Snapshot {
         public static AdrRow of(Adr a) {
             return new AdrRow(a.id().value(), a.projectId().value(), a.title(), a.status().name(), a.context(),
                     a.decision(), a.alternatives(), a.consequences(), a.decidedAt(),
-                    a.supersededBy() == null ? null : a.supersededBy().value(), a.ownerActorId(), a.originRef(),
+                    a.supersededByText(), a.ownerActorId(), a.originRef(),
                     a.version(), a.createdAt(), a.updatedAt(), a.createdBy());
         }
     }

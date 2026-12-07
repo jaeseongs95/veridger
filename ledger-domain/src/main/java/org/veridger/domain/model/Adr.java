@@ -51,6 +51,11 @@ public record Adr(AdrId id, ProjectId projectId, String title, AdrStatus status,
                 decidedAt, supersededBy, newOwner, newOriginRef, version, createdAt, now, createdBy);
     }
 
+    /** The id of the record that superseded this one as text, or null when none did. */
+    public String supersededByText() {
+        return supersededBy == null ? null : supersededBy.value();
+    }
+
     /** The record after its row was written: the next version. */
     public Adr withVersion(long newVersion) {
         return new Adr(id, projectId, title, status, context, decision, alternatives, consequences, decidedAt,

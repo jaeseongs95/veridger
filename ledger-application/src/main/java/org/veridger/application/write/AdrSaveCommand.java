@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -39,16 +41,12 @@ public record AdrSaveCommand(String operationKey, String id, Long expectedVersio
     }
 
     public AdrSaveCommand {
-        supersedes = supersedes == null ? List.of() : List.copyOf(supersedes);
-        links = links == null ? List.of() : List.copyOf(links);
+        // a null element is kept so that the validation names it (REQUIRED or the id format), it is no internal error
+        supersedes = supersedes == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(supersedes));
+        links = links == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(links));
     }
 
     public boolean isCreate() {
         return id == null || id.isBlank();
-    }
-
-    /** Whether the command changes the title or a part of the text, which only a proposed record allows. */
-    boolean changesText() {
-        return title != null || context != null || decision != null || alternatives != null || consequences != null;
     }
 }

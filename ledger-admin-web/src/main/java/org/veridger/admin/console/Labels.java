@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.read.CatalogService.CodeView;
-import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -72,13 +71,10 @@ public class Labels {
         return parsed.isPresent() ? message("task.state." + parsed.orElseThrow().name(), value) : value;
     }
 
-    /** Localized label for an {@link AdrStatus} name. */
+    /** Localized label for an architecture decision record status name. */
     public String adrStatus(String value) {
-        if (!StringUtils.hasText(value)) {
-            return "";
-        }
-        Optional<AdrStatus> parsed = Tokens.find(value, AdrStatus.values());
-        return parsed.isPresent() ? message("adr.status." + parsed.orElseThrow().name(), value) : value;
+        // the value is a status the server stored (AdrStatus.name()); a value without a label shows as it is
+        return message("adr.status." + value, value);
     }
 
     /** Localized label for a {@link CriterionState} name. */
