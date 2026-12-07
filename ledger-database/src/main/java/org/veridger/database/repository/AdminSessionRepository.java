@@ -133,6 +133,17 @@ public class AdminSessionRepository {
                 .filter(found -> Objects.equals(tokenHash, found.tokenHash())).findFirst();
     }
 
+    /**
+     * Locks the row of a token until the transaction ends while it is not rotated (a write of nothing, as the counters are
+     * locked) and answers whether it was not rotated. A restore that rotates it waits for the lock, and a lock taken after a
+     * rotation committed finds the token rotated.
+     */
+    public boolean lockUnrotatedToken(String tokenHash) {
+        return jdbc.sql("UPDATE admin_session_token SET rotated_at = NULL "
+                + "WHERE token_hash = :hash AND rotated_at IS NULL")
+                .param("hash", tokenHash).update() == 1;
+    }
+
     /** Atomically marks an unrotated token as rotated; returns true only for the single winner. */
     public boolean markTokenRotated(String tokenHash, Instant rotatedAt) {
         return jdbc.sql("UPDATE admin_session_token SET rotated_at = :at "

@@ -16,7 +16,9 @@ package org.veridger.database.repository;
  * <p>The exceptions are the owner's operations on the passkeys ({@code PasskeyService}), on the admin sessions
  * ({@code AdminSessionService}), and standalone OAuth client/family administration ({@code OAuthAdminService}): they take no other
  * number, so their audit row, taken first, is also their last, and it is the lock that serializes them, before the passkey, policy,
- * client, and family rows they change.
+ * client, and family rows they change. The revocations of an admin session family that the server makes itself lock the row of
+ * {@code OWNER_AUDIT} first as well: they take its number before the family row, and leave it unused when another path revoked
+ * the family at that moment.
  */
 public enum Counter {
     HISTORY,

@@ -136,7 +136,12 @@ class AdminSessionRepositoryTest {
 
         assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
         assertThat(repo.findFamily(fam1).orElseThrow().credentialBinding()).isNull();
+        // LKO-08: the lock of an unrotated token changes nothing; a rotated or unknown token is not locked
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(tokHash1))).isTrue();
+        assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isNull();
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(Sha256.ofText("unknown-" + fam1).hex()))).isFalse();
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(5)))).isTrue();
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(tokHash1))).isFalse();
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
         assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
 
