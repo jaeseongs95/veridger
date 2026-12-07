@@ -10,9 +10,11 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -190,41 +192,50 @@ class UploadClientBoundaryTest {
     }
 
     @Test
-    @DisplayName("interrupting a thread during busy backoff restores interrupt status and fails transfer")
+    @DisplayName("WCL-06 interrupting a thread during busy backoff restores interrupt status and fails transfer: the thread is interrupted while it is in the wait of 1 s for the busy server, not after a time of the test")
     void interruptDuringBusyBackoffRestoresInterruptFlag() throws Exception {
         byte[] content = "busy-payload".getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("busy.bin"), content);
         String attachmentId = UUID.randomUUID().toString();
         String uploadId = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-        CountDownLatch busySent = new CountDownLatch(1);
+        CountDownLatch waiting = new CountDownLatch(1);
+        List<Duration> waits = new CopyOnWriteArrayList<>();
+        // the wait of the client: it says that it waits, then waits until the thread is interrupted
+        UploadClient.Pause untilInterrupted = wait -> {
+            waits.add(wait);
+            waiting.countDown();
+            new CountDownLatch(1).await();
+        };
 
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
                 return Reply.json(200, statusJson(attachmentId, 0, "busy.bin", "STAGING",
                         content.length, sha, 0, 0));
             }
-            busySent.countDown();
             return Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}");
         })) {
             Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
             AtomicReference<FailureException> caught = new AtomicReference<>();
             AtomicReference<Boolean> interrupted = new AtomicReference<>();
+            UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                    JsonMapper.builder().build(), untilInterrupted);
 
             Thread worker = new Thread(() -> {
                 try {
-                    uploadClient().sendBundle(List.of(file), staging, server.url());
+                    client.sendBundle(List.of(file), staging, server.url());
                 } catch (FailureException failure) {
                     caught.set(failure);
                     interrupted.set(Thread.currentThread().isInterrupted());
                 }
             });
             worker.start();
-            assertThat(busySent.await(5, TimeUnit.SECONDS)).isTrue();
-            Thread.sleep(200);
+            // bounds that only keep a broken client from hanging the build; the order of the events decides the case
+            assertThat(waiting.await(60, TimeUnit.SECONDS)).as("the client waits for the busy server").isTrue();
             worker.interrupt();
-            worker.join(5000);
+            worker.join(60_000);
 
+            assertThat(waits).as("the first wait for a busy server").containsExactly(Duration.ofSeconds(1));
             assertThat(worker.isAlive()).isFalse();
             assertThat(caught.get()).isNotNull();
             assertThat(caught.get().code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);

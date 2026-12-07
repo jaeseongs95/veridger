@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.attachment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.seed.InstallDefaults;
+import org.veridger.cli.seed.PackagedSeed;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.TransferTestServer;
+import org.veridger.cli.support.TransferTestServer.Reply;
+import org.veridger.domain.value.Sha256;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * {@code attachments-download} gives up a body that stops flowing after its idle time. The server of the test goes silent
+ * until the test ends, so the only way the download can end is its own idle time: a download that waited for the server would
+ * never return (the bound of 60 s only keeps such a defect from hanging the build).
+ */
+class AttachmentsDownloadIdleTest {
+
+    private static final byte[] ORIGINAL = "private bytes for the agent's file".getBytes(StandardCharsets.UTF_8);
+    private static final String TICKET = "example-ticket.fixture-signature";
+
+    @TempDir
+    Path directory;
+
+    @Test
+    @DisplayName("WCL-20 a body that stops flowing is given up after the idle time: a failed transfer, the part file is removed")
+    void aStalledBodyIsGivenUpAndLeavesNoFile() throws Exception {
+        JsonMapper mapper = JsonMapper.builder().build();
+        Path plan = Files.writeString(directory.resolve("download.json"), mapper.writeValueAsString(Map.of(
+                "fileName", "unexpected.txt", "downloadTicket", TICKET, "size", ORIGINAL.length,
+                "sha256", Sha256.ofBytes(ORIGINAL).hex())));
+        Path target = directory.resolve("agent copy.txt");
+        AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(
+                new TransferEndpoint(new InstallDefaults(new PackagedSeed())), mapper, new RecordingOutput(),
+                Duration.ofMillis(200));
+
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.stalled(ORIGINAL))) {
+            DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,
+                    "--url=" + server.url());
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> command.run(List.of(), arguments))
+                    .isInstanceOfSatisfying(FailureException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED)));
+        }
+        assertThat(target).doesNotExist();
+        try (var files = Files.list(directory)) {
+            assertThat(files.toList()).noneMatch(path -> path.getFileName().toString().endsWith(".part"));
+        }
+    }
+}

@@ -25,7 +25,7 @@ class ResidentWorkingDirectoryTest {
     }
 
     @Test
-    @DisplayName("HEI-09 the launcher starts the resident program with the temporary folder of the client environment as its working directory, not the working directory of the client")
+    @DisplayName("HEI-09 / WCL-19 the launcher starts the resident program with the temporary folder of the client environment as its working directory, not the working directory of the client")
     void theProgramRunsInTheTemporaryFolder(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path temporary = Files.createDirectories(dir.resolve("temporary"));
@@ -39,7 +39,7 @@ class ResidentWorkingDirectoryTest {
                 new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), 2_000), processes, addressFile);
         try {
             // the stub records where it runs and ends before it is ready
-            assertThatThrownBy(() -> launcher.ensureRunning(30_000)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS)).isInstanceOf(ResidentException.class)
                     .hasMessageStartingWith("the resident hook program ended while starting");
             Path recorded = Path.of(Files.readString(state.directory().resolve(WorkingDirectoryStub.MARKER),
                     StandardCharsets.UTF_8));

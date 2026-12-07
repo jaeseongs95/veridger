@@ -31,6 +31,7 @@ import org.veridger.cli.attachment.AttachmentsUploadCommand.Staging;
 import org.veridger.domain.value.Sha256;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -71,12 +72,25 @@ public class UploadClient {
     private record ChunkAckPayload(Long sequence, Long received) {
     }
 
+    /** The wait before a chunk is sent again to a busy server; a seam for the tests of the wait. */
+    @FunctionalInterface
+    interface Pause {
+        void sleep(Duration wait) throws InterruptedException;
+    }
+
     private final TransferEndpoint endpoint;
     private final JsonMapper json;
+    private final Pause pause;
 
+    @Autowired
     UploadClient(TransferEndpoint endpoint, JsonMapper json) {
+        this(endpoint, json, Thread::sleep);
+    }
+
+    UploadClient(TransferEndpoint endpoint, JsonMapper json, Pause pause) {
         this.endpoint = endpoint;
         this.json = json;
+        this.pause = pause;
     }
 
     /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server). */
@@ -262,9 +276,9 @@ public class UploadClient {
                 && "409".equals(arguments.get(1)) && "ARTIFACT_BUSY".equals(arguments.get(2));
     }
 
-    private static void pause(Duration wait, URI base) {
+    private void pause(Duration wait, URI base) {
         try {
-            Thread.sleep(wait);
+            pause.sleep(wait);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw TransferHttp.failed(base, "interrupted");

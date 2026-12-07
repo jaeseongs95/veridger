@@ -23,6 +23,7 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -50,11 +51,19 @@ public class AttachmentsDownloadCommand implements Command {
     private final TransferEndpoint endpoint;
     private final JsonMapper json;
     private final CliOutput output;
+    private final Duration idle;
 
+    @Autowired
     AttachmentsDownloadCommand(TransferEndpoint endpoint, JsonMapper json, CliOutput output) {
+        this(endpoint, json, output, IDLE);
+    }
+
+    /** @param idle how long the body may deliver nothing before the transfer is given up ({@link #IDLE}) */
+    AttachmentsDownloadCommand(TransferEndpoint endpoint, JsonMapper json, CliOutput output, Duration idle) {
         this.endpoint = endpoint;
         this.json = json;
         this.output = output;
+        this.idle = idle;
     }
 
     @Override
@@ -122,7 +131,7 @@ public class AttachmentsDownloadCommand implements Command {
                 .header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
                 InputStream body = TransferHttp.send(client, request, base).body();
-                IdleInput input = new IdleInput(body, IDLE);
+                IdleInput input = new IdleInput(body, idle);
                 var sink = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long total = 0L;
