@@ -31,7 +31,7 @@ class SizeFilterRegistrationTest {
         assertThat(RequestSizeFilter.class.isAnnotationPresent(Component.class)).isTrue();
         RequestSizeFilter filter = mock(RequestSizeFilter.class);
 
-        FilterRegistrationBean<RequestSizeFilter> registration = new AdminWebConfiguration(null)
+        FilterRegistrationBean<RequestSizeFilter> registration = new AdminWebConfiguration(null, null)
                 .requestSizeFilterRegistration(filter);
 
         assertThat(registration.getFilter()).isSameAs(filter);
