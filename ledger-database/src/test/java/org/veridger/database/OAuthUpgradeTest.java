@@ -230,7 +230,11 @@ class OAuthUpgradeTest {
 
             // the grant step applies the template of this build, which names the tables of every later file too
             migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
-            assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(before);
+            // V36 makes the release criteria table again under its name, so the account loses its rights on it until
+            // the grant step (the start check names the table meanwhile); the migration grants nothing
+            Map<String, TreeSet<String>> migrated = new LinkedHashMap<>(before);
+            migrated.remove("milestone_criterion");
+            assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(migrated);
 
             new GrantApplier(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
