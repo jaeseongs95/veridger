@@ -37,4 +37,27 @@ class HookJarEnvironmentTest {
         assertThat(environment).containsEntry("Logging_Level_Org_Veridger_Hook_Resident", "DEBUG");
         assertThat(ChildEnvironment.JVM_OPTION_VARIABLES).allSatisfy(name -> assertThat(namesLike(environment, name)).isEmpty());
     }
+
+    @Test
+    @DisplayName("HEI-11 the light client started without the key folder variable gets no LEDGER_HOOK_KEY_DIR and no other variable that could carry a setting (LEDGER_*, SPRING_*, LOGGING_*, DEBUG, TRACE in any case) but the start line level of the test, and its key folder is the default one of the home")
+    void withoutTheKeyFolderVariable(HookJar jar, TestWorkspace workspace) {
+        HookJar bare = jar.withoutKeyFolderVariable();
+        Map<String, String> environment = bare.builder(HookJar.JAVA, List.of(), Map.of(), workspace.work(), "codex").environment();
+
+        assertThat(namesLike(environment, HookJar.KEY_DIR_VARIABLE)).isEmpty();
+        assertThat(environment.keySet().stream().filter(HookJar::isSettingVariable).toList())
+                .containsExactly("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT");
+        assertThat(environment).containsEntry("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
+        assertThat(bare.keyDirectory()).isEqualTo(workspace.home().resolve(".veridger").resolve("host-keys"));
+        assertThat(jar.builder(HookJar.JAVA, List.of(), Map.of(), workspace.work(), "codex").environment())
+                .as("the light client of the workspace keeps its key folder").containsEntry(HookJar.KEY_DIR_VARIABLE,
+                        workspace.keys().toString());
+        for (String name : List.of("LEDGER_HOOK_KEY_DIR", "ledger_hook_user_name", "Spring_Profiles_Active", "logging_level_root",
+                "debug", "TRACE")) {
+            assertThat(HookJar.isSettingVariable(name)).as(name).isTrue();
+        }
+        for (String name : List.of("PATH", "TEMP", "DEBUGGER", "MY_LEDGER_HOME", "JAVA_HOME")) {
+            assertThat(HookJar.isSettingVariable(name)).as(name).isFalse();
+        }
+    }
 }
