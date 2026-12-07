@@ -24,6 +24,12 @@
 # A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
 set -eu
 umask 022
+# Run as root: the programs (systemctl, curl, ssh-keygen, java without --java, ...) come from the system folders only, as
+# sudo and systemd set them, whatever PATH the caller had, and temporary files go below the sticky /tmp, whatever TMPDIR was.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+TMPDIR=/tmp
+export TMPDIR
 JVM_OPTS=-Duser.timezone=UTC
 
 NAME=
