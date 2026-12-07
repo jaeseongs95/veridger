@@ -45,7 +45,8 @@ public class AttachmentsController {
         flash.addFlashAttribute("storageMessage", FlashKeys.storageChoice(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
         flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_SELECT_FORM);
-        return "redirect:/attachments";
+        return FlashKeys.attachmentsAt(FlashKeys.storageSaved(result), "attachment-storage-select-message",
+                "attachment-storage-path");
     }
 
     /**
@@ -60,7 +61,8 @@ public class AttachmentsController {
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
         flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_CREATE_FORM);
         flash.addFlashAttribute("storageRejectedName", FlashKeys.rejectedName(result, name));
-        return "redirect:/attachments";
+        return FlashKeys.attachmentsAt(FlashKeys.storageSaved(result), "attachment-storage-new-message",
+                "attachment-storage-name");
     }
 
     @PostMapping("/attachments/upload-limit")
@@ -69,7 +71,7 @@ public class AttachmentsController {
         boolean saved = attachments.setUploadLimit(manifestLimit, owner);
         flash.addFlashAttribute("uploadLimitSaved", saved);
         flash.addFlashAttribute("rejectedManifestLimit", FlashKeys.rejectedLimit(saved, manifestLimit));
-        return "redirect:/attachments";
+        return FlashKeys.attachmentsAt(saved, "attachment-limit-message", "attachment-manifest-limit");
     }
 
     @GetMapping("/attachments/{id}/details")

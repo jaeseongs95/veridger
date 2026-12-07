@@ -47,8 +47,45 @@
     document.dispatchEvent(new Event("veridger:page"));
   }
 
-  function focusPage(url, position) {
+  // What a sent form came back with, where the page shows it: the first input the server marked as wrong (with the result
+  // that describes it), or else the result of the form (data-form-result). None while a dialog shows the form again; what
+  // a dialog holds is the dialog's to show.
+  function formOutcome(main) {
+    if (main.querySelector("dialog[open]")) { return undefined; }
+    const onPage = (selector) => [...main.querySelectorAll(selector)].find((element) => !element.closest("dialog"));
+    const field = onPage('[aria-invalid="true"]');
+    if (field) {
+      const described = (field.getAttribute("aria-describedby") || "").split(/\s+/)
+        .map((id) => id && document.getElementById(id))
+        .find((element) => element && element.hasAttribute("data-form-result"));
+      const shown = described ? [described, field] : [field];
+      // in the order of the page, the first one on top
+      shown.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      return { focus: field, shown };
+    }
+    const result = onPage("[data-form-result]");
+    return result ? { focus: result, shown: [result] } : undefined;
+  }
+
+  // Brings what the form came back with into view from the top of the page (from its first part, below the sticky bar,
+  // when it does not fit there) and puts the keyboard focus on the input to correct or on the result.
+  function showOutcome(outcome) {
+    window.scrollTo(0, 0);
+    const [first] = outcome.shown;
+    const last = outcome.shown[outcome.shown.length - 1];
+    if (last.getBoundingClientRect().bottom > window.innerHeight) { first.scrollIntoView({ block: "start" }); }
+    if (last.getBoundingClientRect().bottom > window.innerHeight) { last.scrollIntoView({ block: "end" }); }
+    if (!outcome.focus.matches("input, select, textarea, button")) { outcome.focus.setAttribute("tabindex", "-1"); }
+    outcome.focus.focus({ preventScroll: true });
+  }
+
+  function focusPage(url, position, sent) {
     const main = document.getElementById("main");
+    const outcome = sent && formOutcome(main);
+    if (outcome) {
+      showOutcome(outcome);
+      return;
+    }
     if (!main.contains(document.activeElement)) {
       const heading = main.querySelector("h1") || main;
       heading.setAttribute("tabindex", "-1");
@@ -110,7 +147,7 @@
       displayed = destination;
       const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
         : (response.redirected ? preservedScroll : undefined);
-      focusPage(destination, restoreScroll);
+      focusPage(destination, restoreScroll, Boolean(body));
     } catch (failure) {
       if (pending !== request || failure.name === "AbortError") { return; }
       if (body) {
