@@ -43,6 +43,13 @@
   newer than the last rework return; otherwise the completion is refused with `VERIFICATION_REQUIRED` unless the caller gives
   `verification_waived_reason`, which is kept for the reviewer. A record is the worker's own check and does not replace the
   independent review. See [verification records](mcp.md#verification-records).
+- **Decisions are architecture decision records.** A record (`ledger_adr_save`, id `<CODE>-ADR-0001`) keeps one decision of a
+  project: its context, the decision, the alternatives and the consequences. It starts `PROPOSED`; once it is `ACCEPTED` or
+  `REJECTED` its title and text never change, and a decision in force is replaced by accepting a new record that supersedes it, so
+  the chain of decisions stays readable. Records link to issues, specifications, tasks and milestones of their project and never move
+  to another project. Proposing needs `adr_create`; deciding, superseding, linking and correcting a row of their history need
+  `adr_update`, and the owner may also decide in the admin console. A record is not a verification record: one says what was decided,
+  the other how work was checked. See [architecture decision records](mcp.md#architecture-decision-records).
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation
