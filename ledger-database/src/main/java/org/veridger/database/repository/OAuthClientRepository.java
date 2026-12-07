@@ -90,7 +90,7 @@ public class OAuthClientRepository {
     /**
      * Deletes up to {@code batchSize} dynamically registered clients, oldest first, that were registered before
      * {@code cutoff} and that no authorization code and no token family refers to (any more: the cleanup of codes and
-     * families runs first). Manually registered clients are never deleted.
+     * families runs first, in a transaction of its own). Manually registered clients are never deleted.
      *
      * <p>The batch is chosen without locks; each client is then handled on its own, in the order of
      * {@link #CLIENT_LOCK_ORDER}. A live client is locked first ({@link #lockLive}), and a statement of its own then reads its

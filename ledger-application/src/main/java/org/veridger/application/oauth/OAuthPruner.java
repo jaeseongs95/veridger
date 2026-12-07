@@ -44,7 +44,10 @@ public class OAuthPruner {
         int refreshTokens = 0;
         int clients = 0;
         for (int batch = 1; batch <= maxBatches; batch++) {
-            BatchPruneResult step = pruneService.pruneBatch(cutoff, batchSize);
+            // two transactions: the clients are deleted after the codes and families of the batch committed
+            BatchPruneResult tokens = pruneService.pruneCodesAndFamilies(cutoff, batchSize);
+            BatchPruneResult step = new BatchPruneResult(tokens.deletedCodes(), tokens.deletedFamilies(),
+                    tokens.deletedRefreshTokens(), pruneService.pruneUnusedClients(cutoff, batchSize));
             codes += step.deletedCodes();
             families += step.deletedFamilies();
             refreshTokens += step.deletedRefreshTokens();

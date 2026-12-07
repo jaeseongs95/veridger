@@ -14,6 +14,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -24,15 +25,18 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthClientRepository;
+import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-04 and LKO-05: the retention cleanup of the unused dynamically registered clients meets a consent for the same
- * client. The meetings are made deterministic by the locks of the database (a connection holds a transaction open, the
- * operation under test is waited for in {@code pg_stat_activity}), not by the clock. No test retries a deadlock or a failed
- * statement.
+ * LKO-04 .. LKO-06: the retention cleanup of the unused dynamically registered clients meets a consent for the same client
+ * and the revocation of the client. The meetings are made deterministic by the locks of the database (a connection holds
+ * a transaction open, the operation under test is waited for in {@code pg_stat_activity}), not by the clock. No test
+ * retries a deadlock or a failed statement.
  */
 @LedgerServiceTest
 class OAuthClientCleanupRaceTest {
@@ -73,6 +77,12 @@ class OAuthClientCleanupRaceTest {
         } catch (ExecutionException failure) {
             return failure.getCause();
         }
+    }
+
+    private static int waiterFor(Scenario s, int holder) {
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
     }
 
     /** Waits until the operation ended or waits for a lock that {@code holder} holds. */
@@ -118,5 +128,38 @@ class OAuthClientCleanupRaceTest {
         assertThat(s.bean(OAuthClientRepository.class).findByClientId(clientId)).isPresent();
         assertThat(codesOf(s, clientId)).isEqualTo(1L);
         assertThat(grantAudits(s, clientId)).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("LKO-06: a cleanup that removes the last expired family of a client and then the client, and a revocation of that client, never deadlock: both end, the family and the client are removed, and the revocation writes its audit row")
+    void cleanupAndClientRevocationNeverDeadlock(Scenario s) throws Exception {
+        String clientId = unusedOldClient(s);
+        Instant now = s.bean(TestClock.class).instant();
+        String familyId = UUID.randomUUID().toString();
+        Instant expired = now.minus(Duration.ofMinutes(90));
+        s.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId,
+                AuthorId.of("oauth:cleanup-race"), OAuthFlows.RESOURCE_URI, "mcp:tools offline_access",
+                OAuthFlows.OWNER.value(), expired.minus(Duration.ofDays(1)), expired.minus(Duration.ofDays(1)), expired,
+                null, null, null));
+        long revokedRows = count(s, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
+                + "AND subject = :id", clientId);
+
+        HeldTransaction<Integer> clientRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT client_id FROM oauth_client WHERE client_id = :id FOR UPDATE")
+                .param("id", clientId).query(String.class).list().size());
+        int holder = clientRow.awaitHeld();
+        Future<Integer> revocation = Parallel.start(() -> s.bean(OAuthAdminService.class)
+                .revokeClient(clientId, OAuthFlows.OWNER));
+        int revoking = waiterFor(s, holder);
+        Future<OAuthPruner.Run> cleanup = Parallel.start(() -> s.bean(OAuthPruner.class).prune(RETENTION));
+        awaitDoneOrWaitingFor(s, cleanup, revoking);
+        clientRow.release();
+
+        assertThat(outcome(cleanup)).as("the cleanup ends").isInstanceOf(OAuthPruner.Run.class);
+        assertThat(outcome(revocation)).as("the cleanup removed the family first").isEqualTo(0);
+        assertThat(s.bean(OAuthTokenRepository.class).findFamily(familyId)).isEmpty();
+        assertThat(s.bean(OAuthClientRepository.class).findByClientId(clientId)).isEmpty();
+        assertThat(count(s, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
+                + "AND subject = :id", clientId)).isEqualTo(revokedRows + 1);
     }
 }
