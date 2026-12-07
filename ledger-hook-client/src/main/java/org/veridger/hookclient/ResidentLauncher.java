@@ -31,8 +31,10 @@ public final class ResidentLauncher {
     static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-Xmx512m", "-XX:TieredStopAtLevel=1",
             "-XX:-UsePerfData", "-Xlog:disable");
 
-    private static final long POLL_MILLIS = 20;
-    private static final long GONE_WAIT_MILLIS = 5_000;
+    /** How often a wait looks again at what it waits for. */
+    static final long POLL_MILLIS = 20;
+    /** How long a program that is asked to end, or that refused a call, is waited for until it is gone. */
+    static final long GONE_WAIT_MILLIS = 5_000;
 
     /** Process liveness and forced termination abstraction for lifecycle control and deterministic testing. */
     interface ProcessControl {
@@ -45,6 +47,15 @@ public final class ResidentLauncher {
         boolean released(ResidentAddress address, long waitMillis);
     }
 
+    /**
+     * What starts the program by its command: a process of the operating system, unless a unit test gives a program of its own
+     * (one that gets ready, or ends, when the test says), so that the waits for it are tested on the clock of the test.
+     */
+    interface Starter {
+
+        StartedResident start(List<String> command) throws IOException;
+    }
+
     private final StateFolder state;
     private final ClientEnvironment environment;
     private final ResidentJar jar;
@@ -53,6 +64,9 @@ public final class ResidentLauncher {
     private final ProcessControl processes;
     private final AddressFile addressFile;
     private final long goneWaitMillis;
+    private final Ticker ticker;
+    /** The starter of a unit test; {@code null}: the program is a process of the operating system ({@link #spawn}). */
+    private final Starter starter;
 
     public ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ResidentProcess processes, AddressFile addressFile) {
@@ -61,6 +75,16 @@ public final class ResidentLauncher {
 
     ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis) {
+        this(state, environment, jar, finder, client, processes, addressFile, goneWaitMillis, Ticker.SYSTEM, null);
+    }
+
+    /**
+     * @param ticker  the clock and the pause of every wait of the launcher
+     * @param starter what starts the program by its command; {@code null} for a process of the operating system
+     */
+    ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
+            ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis, Ticker ticker,
+            Starter starter) {
         this.state = state;
         this.environment = environment;
         this.jar = jar;
@@ -69,6 +93,8 @@ public final class ResidentLauncher {
         this.processes = processes;
         this.addressFile = addressFile;
         this.goneWaitMillis = goneWaitMillis;
+        this.ticker = ticker;
+        this.starter = starter;
     }
 
     /**
@@ -77,7 +103,7 @@ public final class ResidentLauncher {
      * @param deadlineMillis how long to wait for the start, from now
      */
     public ResidentAddress ensureRunning(long deadlineMillis) throws ResidentException {
-        Deadline end = Deadline.after(deadlineMillis);
+        Deadline end = Deadline.after(deadlineMillis, ticker);
         try {
             OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
             files.createDirectories(state.directory());
@@ -128,9 +154,9 @@ public final class ResidentLauncher {
      */
     GoneWait awaitGone(ResidentAddress address, Deadline limit) throws ResidentException {
         Deadline.Wait wait = limit.waitUpTo(goneWaitMillis);
-        long end = System.nanoTime() + wait.millis() * 1_000_000L;
+        long end = ticker.nanoTime() + wait.millis() * 1_000_000L;
         while (processes.isLive(address)) {
-            if (System.nanoTime() - end >= 0) {
+            if (ticker.nanoTime() - end >= 0) {
                 return wait.cutByBudget() ? GoneWait.OUT_OF_TIME : GoneWait.WAITED_IN_FULL;
             }
             pause();
@@ -240,6 +266,9 @@ public final class ResidentLauncher {
         command.add("start");
         command.add(state.directory().toString());
         command.add(jar.build());
+        if (starter != null) {
+            return starter.start(command);
+        }
         if (WindowsIsolatedProcess.isSupported()) {
             return WindowsIsolatedProcess.spawn(command, environment.temporary(), state.logFile());
         }
@@ -312,9 +341,9 @@ public final class ResidentLauncher {
         }
     }
 
-    private static void pause() throws ResidentException {
+    private void pause() throws ResidentException {
         try {
-            Thread.sleep(POLL_MILLIS);
+            ticker.sleep(POLL_MILLIS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new ResidentException("the client was interrupted while waiting for the resident hook program", interrupted);

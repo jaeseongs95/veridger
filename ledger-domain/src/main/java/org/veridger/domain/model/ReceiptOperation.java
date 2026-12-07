@@ -4,5 +4,5 @@ package org.veridger.domain.model;
 
 /** The operation a receipt was issued for; an operation key may be reused only for the same operation. */
 public enum ReceiptOperation {
-    SAVE, TRANSITION, RECORD_DELIVERABLE, RECORD_CASE, LINK, CORRECT, BATCH
+    SAVE, TRANSITION, RECORD_DELIVERABLE, RECORD_CASE, LINK, CORRECT, BATCH, ADR_SAVE, RECORD_VERIFICATION
 }

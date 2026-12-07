@@ -27,21 +27,26 @@ class DeadlineTest {
     }
 
     @Test
-    @DisplayName("RHS-08 a budget has what is left of it, at most the cap of a wait, and is passed when it is spent; no budget gives every wait its cap and never passes")
+    @DisplayName("RHS-08 / WCL-12 a budget has what is left of it, at most the cap of a wait, and is passed when it is spent; no budget gives every wait its cap and never passes (on the clock of the test: 60 s left is 60 000 ms, and a budget of 30 ms is 30 ms past after 60 ms)")
     void aBudgetCutsEveryWait() throws InterruptedException {
-        Deadline long_ = Deadline.after(60_000);
+        FakeTicker ticker = new FakeTicker();
+        Deadline long_ = Deadline.after(60_000, ticker);
         assertThat(long_.remainingMillis(5_000)).as("the cap of the wait is less than what is left").isEqualTo(5_000);
-        assertThat(long_.remainingMillis(120_000)).as("what is left is less than the cap").isBetween(1L, 60_000L);
+        assertThat(long_.remainingMillis(120_000)).as("what is left is less than the cap").isEqualTo(60_000);
         assertThat(long_.passed()).isFalse();
 
-        Deadline spent = Deadline.after(0);
-        assertThat(spent.remainingMillis(5_000)).isLessThanOrEqualTo(0);
+        Deadline spent = Deadline.after(0, ticker);
+        assertThat(spent.remainingMillis(5_000)).isZero();
         assertThat(spent.passed()).isTrue();
 
-        Deadline shortly = Deadline.after(30);
-        Thread.sleep(60);
+        Deadline shortly = Deadline.after(30, ticker);
+        ticker.sleep(29);
+        assertThat(shortly.passed()).as("1 ms is left").isFalse();
+        assertThat(shortly.remainingMillis(5_000)).isEqualTo(1);
+        ticker.sleep(31);
         assertThat(shortly.passed()).isTrue();
-        assertThat(shortly.remainingMillis(5_000)).isNegative();
+        assertThat(shortly.remainingMillis(5_000)).isEqualTo(-30);
+        assertThat(long_.remainingMillis(120_000)).as("the long budget lost the same 60 ms").isEqualTo(59_940);
 
         Deadline none = Deadline.none();
         assertThat(none.remainingMillis(5_000)).isEqualTo(5_000);

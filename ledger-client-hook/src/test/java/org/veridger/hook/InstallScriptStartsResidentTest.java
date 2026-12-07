@@ -48,7 +48,7 @@ class InstallScriptStartsResidentTest {
         Path wrapper = windows ? windowsWrapper(workspace, log) : posixWrapper(workspace, log);
         InstallerSandbox sandbox = InstallerSandbox.in(workspace.root());
         List<String> command = windows
-                ? List.of("cmd.exe", "/d", "/c", windowsRunner(workspace, jars, wrapper).toString())
+                ? List.of("cmd.exe", "/d", "/c", windowsRunner(workspace, jars, wrapper, sandbox).toString())
                 : List.of("sh", DEPLOY.resolve("install-hook.sh").toString(), "--hosts=codex", "--jars=" + jars,
                         "--java=" + wrapper, "--no-autostart");
         if (!windows) {
@@ -134,9 +134,10 @@ class InstallScriptStartsResidentTest {
         return wrapper;
     }
 
-    private static Path windowsRunner(TestWorkspace workspace, Path jars, Path wrapper) throws IOException {
+    private static Path windowsRunner(TestWorkspace workspace, Path jars, Path wrapper, InstallerSandbox sandbox)
+            throws IOException {
         Path runner = workspace.root().resolve("run-install.cmd");
-        Files.writeString(runner, "@echo off\r\nchcp 65001>nul\r\ncall \"" + DEPLOY.resolve("install-hook.cmd")
+        Files.writeString(runner, "@echo off\r\nchcp 65001>nul\r\ncall \"" + sandbox.hookInstaller(DEPLOY.resolve("install-hook.cmd"))
                 + "\" --hosts=codex --jars=\"" + jars + "\" --java=\"" + wrapper + "\" --no-autostart\r\n", StandardCharsets.UTF_8);
         return runner;
     }

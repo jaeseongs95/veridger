@@ -38,6 +38,7 @@ class InstallerSandboxTest {
     private static final Pattern PROCESS = Pattern.compile("\\bProcessBuilder\\b|\\.\\s*exec\\s*\\(");
     private static final Pattern MAKES_SANDBOX = Pattern.compile("\\bInstallerSandbox\\s*\\.\\s*in\\s*\\(");
     private static final Pattern APPLIES_SANDBOX = Pattern.compile("\\.\\s*apply\\s*\\(");
+    private static final Pattern COPIES_HOOK_INSTALLER = Pattern.compile("\\.\\s*hookInstaller\\s*\\(");
 
     private static void requireWindows(Path tmp) {
         var views = tmp.getFileSystem().supportedFileAttributeViews();
@@ -204,9 +205,18 @@ class InstallerSandboxTest {
             if (!MAKES_SANDBOX.matcher(code).find() || !APPLIES_SANDBOX.matcher(code).find()) {
                 problems.add(file.getFileName() + " runs install-hook.cmd or install.cmd and does not take its environment from"
                         + " InstallerSandbox (InstallerSandbox.in(..).apply(builder)): the run could reach the real schtasks.exe");
+            } else if (namesTheHookInstaller(file) && !COPIES_HOOK_INSTALLER.matcher(code).find()
+                    // this test names the hook installer only in the sample sources of the rule that it writes, and runs it nowhere
+                    && !"InstallerSandboxTest.java".equals(file.getFileName().toString())) {
+                problems.add(file.getFileName() + " runs install-hook.cmd and not the copy of the sandbox (sandbox.hookInstaller(..)):"
+                        + " the script names the schtasks.exe of the system folder");
             }
         }
         return problems;
+    }
+
+    private static boolean namesTheHookInstaller(Path file) {
+        return CodingScan.stringLiterals(file).stream().anyMatch(literal -> literal.contains("install-hook.cmd"));
     }
 
     @Test
@@ -232,14 +242,20 @@ class InstallerSandboxTest {
                 "    }", "}", ""));
         Path with = Files.writeString(tmp.resolve("With.java"), String.join("\n", "class With {",
                 "    void run() throws Exception {", "        ProcessBuilder builder = new ProcessBuilder(\"cmd.exe\", \"/c\", \"deploy/install-hook.cmd\");",
+                "        InstallerSandbox sandbox = InstallerSandbox.in(java.nio.file.Path.of(\"x\"));",
+                "        sandbox.hookInstaller(java.nio.file.Path.of(\"deploy/install-hook.cmd\"));", "        sandbox.apply(builder);",
+                "    }", "}", ""));
+        Path noCopy = Files.writeString(tmp.resolve("NoCopy.java"), String.join("\n", "class NoCopy {",
+                "    void run() throws Exception {", "        ProcessBuilder builder = new ProcessBuilder(\"cmd.exe\", \"/c\", \"deploy/install-hook.cmd\");",
                 "        InstallerSandbox.in(java.nio.file.Path.of(\"x\")).apply(builder);", "    }", "}", ""));
         Path reads = Files.writeString(tmp.resolve("Reads.java"), String.join("\n", "class Reads {",
                 "    String text() throws Exception { return java.nio.file.Files.readString(java.nio.file.Path.of(\"deploy/install.cmd\")); }", "}", ""));
         Path other = Files.writeString(tmp.resolve("Other.java"), String.join("\n", "class Other {",
                 "    void run() throws Exception { new ProcessBuilder(\"sh\", \"deploy/install-hook.sh\").start(); }", "}", ""));
 
-        assertThat(withoutSandbox(List.of(without, comment, with, reads, other))).hasSize(2)
-                .anyMatch(problem -> problem.startsWith("Without.java")).anyMatch(problem -> problem.startsWith("OnlyComment.java"));
+        assertThat(withoutSandbox(List.of(without, comment, with, reads, other, noCopy))).hasSize(3)
+                .anyMatch(problem -> problem.startsWith("Without.java")).anyMatch(problem -> problem.startsWith("OnlyComment.java"))
+                .anyMatch(problem -> problem.startsWith("NoCopy.java") && problem.contains("hookInstaller"));
         assertThat(Map.of("with", runsAnInstaller(with), "reads", runsAnInstaller(reads), "other", runsAnInstaller(other)))
                 .containsEntry("with", true).containsEntry("reads", false).containsEntry("other", false);
     }

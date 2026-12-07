@@ -10,7 +10,7 @@
 
 [한국어](README.ko.md)
 
-Veridger is a work ledger for AI agents and their operators. Agents record issues, specifications, tasks, release criteria, and deliverables over MCP. Operators use the admin console to manage projects, grant session permissions, and review the audit history.
+Veridger is a work ledger for AI agents and their operators. Agents record issues, specifications, tasks, release criteria, deliverables, architecture decisions, and how they verified their work over MCP. Operators use the admin console to manage projects, grant session permissions, and review the audit history.
 
 ## Admin console
 
@@ -24,28 +24,29 @@ Track issues, specifications, tasks, and release readiness for each milestone. T
 
 ### Issue detail
 
-Review the symptom, cause, observations, linked evidence, and change history in one place.
+Review the symptom, cause, verification result, deliverables, observed cases, milestones, and change history in one place.
 
-![Issue detail with observations, evidence, and change history](docs/screenshots/issue-detail.png)
+![Issue detail with its verification result, deliverables, observed cases, and change history](docs/screenshots/issue-detail.png)
 
 ### Release criteria
 
-Review Go/No-Go evidence by milestone and check which criteria passed independent verification.
+Review the Go/No-Go criteria of each milestone: the progress of the milestone, the state of each criterion, and the work linked to it. An independent reviewer decides whether a criterion is met.
 
 ![Release criteria with milestone progress and verification states](docs/screenshots/release-criteria.png)
 
 ## Getting started
 
-1. Download the [latest release](https://github.com/jaeseongs95/veridger/releases/latest). Prepare Java 25, PostgreSQL, and its JDBC driver. Windows also requires WinSW. The CI of this repository verifies PostgreSQL 18; the product checks no minimum version at run time, and an earlier version has not been tested.
+1. Download the [latest release](https://github.com/jaeseongs95/veridger/releases/latest). Prepare Java 25, PostgreSQL, and its JDBC driver. Windows also requires WinSW 2.12.0, and the installer runs a Java installed in a folder that only administrators can change (for example under `C:\Program Files`). The CI of this repository verifies PostgreSQL 18; the product checks no minimum version at run time, and an earlier version has not been tested.
 2. Run the installer for your host. See the [Linux instructions](docs/installation.md#linux-server) or [Windows instructions](docs/installation.md#windows-a-personal-pc-or-a-server).
 3. Create a project in the admin console, connect your agent to the `/mcp` endpoint, install its hook, register the host key of the PC with `host-key-register`, and grant the session the permissions it needs. [Client setup](docs/client-hooks.md)
 4. Coming from 1.x? Follow the [migration guide](docs/migration.md). `import-1x` leaves the old 1.x schema in place; once you have accepted 2.0, `retire-1x` removes it. That cannot be undone, so make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once: to import again, start from a schema that only `migrate` and `setup` have prepared (the migration guide, "Importing again").
+5. Upgrading from 14.x? 15.x upgrades only from 14.2.2: install 14.2.2 and run its `migrate` once first, also when your installation is already on 14.2.2. Clients (the hook and `ledger-cli`) must be of the same major version as the server. See [Compatibility and support](docs/compatibility.md).
 
 ## Documentation
 
 - [User guide](docs/user-guide.md) · [Administrator guide](docs/administration.md) · [Agent integration](docs/client-hooks.md)
 - [Practical workflows](docs/workflows.md) · [MCP reference](docs/mcp.md) · [Architecture](docs/architecture.md)
-- [Operations and troubleshooting](docs/operations.md) · [Documentation index](docs/guide.md#contents) · [Release notes](docs/release-notes/)
+- [Operations and troubleshooting](docs/operations.md) · [Compatibility and support](docs/compatibility.md) · [Documentation index](docs/guide.md#contents) · [Release notes](docs/release-notes/)
 
 ## License
 

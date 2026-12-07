@@ -32,9 +32,10 @@ public class LedgerCriteriaTool implements ToolAdapter {
             @McpToolParam(description = "param.criterion_state", required = false)
             @Choice(from = CriterionState.class) String state,
             @McpToolParam(description = "param.milestone", required = false) String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
         return ReadOutputs.page(lists.criteria(new ListService.CriteriaQuery(project, state, milestone, max_rows,
-                cursor)), ReadOutputs::criterionRow);
+                cursor, false, milestone_id)), ReadOutputs::criterionRow);
     }
 }

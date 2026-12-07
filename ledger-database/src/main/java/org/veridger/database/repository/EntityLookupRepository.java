@@ -16,20 +16,20 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * Finds defects, tasks and conditions by id text. The ids are bound as they come in portable chunks (at most 500 per
- * query so 4-branch {@code UNION ALL} queries stay within SQL Server's 2,100-parameter limit and Oracle's 1,000-item
- * {@code IN} limit).
+ * Finds defects, specifications, tasks, conditions and decision records by id text. The ids are bound as they come in
+ * portable chunks (at most 400 per query so the 5-branch {@code UNION ALL} query stays within SQL Server's 2,100-parameter
+ * limit and Oracle's 1,000-item {@code IN} limit).
  */
 @Repository
 public class EntityLookupRepository {
 
-    private static final int IN_CHUNK_SIZE = 500;
+    private static final int IN_CHUNK_SIZE = 400;
 
     /** The columns every kind has in common; {@code mergedInto} is only set for a merged defect. */
     public record Found(String id, String projectId, String state, long version, String mergedInto) {
     }
 
-    /** A row matched across any of the four primary entity tables in a single round-trip. */
+    /** A row matched across any of the five primary entity tables in a single round-trip. */
     public record TypedFound(HistoryEntity entity, Found row) {
     }
 
@@ -42,7 +42,8 @@ public class EntityLookupRepository {
     }
 
     /**
-     * Exact case-sensitive lookup across issues, specifications, tasks, and milestone criteria in chunked SQL queries.
+     * Exact case-sensitive lookup across issues, specifications, tasks, milestone criteria and architecture decision records
+     * in chunked SQL queries.
      */
     private static final String FIND_ANY_VARCHAR = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
             + "FROM issue WHERE id IN (:ids) "
@@ -54,7 +55,10 @@ public class EntityLookupRepository {
             + "FROM task WHERE id IN (:ids) "
             + "UNION ALL "
             + "SELECT 'CRITERION' AS entity, id, project_id, state, version, CAST(NULL AS VARCHAR(120)) AS merged_into "
-            + "FROM milestone_criterion WHERE id IN (:ids)";
+            + "FROM milestone_criterion WHERE id IN (:ids) "
+            + "UNION ALL "
+            + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR(120)) AS merged_into "
+            + "FROM adr WHERE id IN (:ids)";
     private static final String FIND_ANY_CHAR = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
             + "FROM issue WHERE id IN (:ids) "
             + "UNION ALL "
@@ -65,7 +69,10 @@ public class EntityLookupRepository {
             + "FROM task WHERE id IN (:ids) "
             + "UNION ALL "
             + "SELECT 'CRITERION' AS entity, id, project_id, state, version, CAST(NULL AS CHAR(120)) AS merged_into "
-            + "FROM milestone_criterion WHERE id IN (:ids)";
+            + "FROM milestone_criterion WHERE id IN (:ids) "
+            + "UNION ALL "
+            + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS CHAR(120)) AS merged_into "
+            + "FROM adr WHERE id IN (:ids)";
     private static final String FIND_ANY_VARCHAR2 = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
             + "FROM issue WHERE id IN (:ids) "
             + "UNION ALL "
@@ -76,7 +83,10 @@ public class EntityLookupRepository {
             + "FROM task WHERE id IN (:ids) "
             + "UNION ALL "
             + "SELECT 'CRITERION' AS entity, id, project_id, state, version, CAST(NULL AS VARCHAR2(120)) AS merged_into "
-            + "FROM milestone_criterion WHERE id IN (:ids)";
+            + "FROM milestone_criterion WHERE id IN (:ids) "
+            + "UNION ALL "
+            + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR2(120)) AS merged_into "
+            + "FROM adr WHERE id IN (:ids)";
 
     public List<TypedFound> findAny(Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {

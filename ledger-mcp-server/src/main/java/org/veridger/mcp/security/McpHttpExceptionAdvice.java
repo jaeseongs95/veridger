@@ -21,6 +21,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import org.veridger.mcp.oauth.OAuthErrorBody;
 import org.veridger.mcp.oauth.OAuthErrorCode;
 import org.veridger.mcp.oauth.OAuthProtocolException;
+import org.veridger.mcp.upload.ClientVersionRefusal;
 
 /**
  * The one handler of HTTP errors of the server, with the same structure as the one of the admin web: the handler of Spring
@@ -58,6 +59,22 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             builder.header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"veridger-oauth\"");
         }
         return builder.body(new OAuthErrorBody(failure.code().wireValue()));
+    }
+
+    /**
+     * A file transfer of a client of another major version than the server: 400 with {@code application/problem+json}, the
+     * code {@code CLIENT_VERSION_UNSUPPORTED}, the sentence of that code and the major version of the server
+     * ({@code serverMajor}), so the client can name the release to install. Nothing of the transfer was read or changed.
+     */
+    @ExceptionHandler(ClientVersionRefusal.class)
+    ResponseEntity<Object> clientVersion(ClientVersionRefusal refusal) {
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+        String serverMajor = Integer.toString(refusal.serverMajor());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, messages.getMessage(
+                McpHttpCode.CLIENT_VERSION_UNSUPPORTED.messageKey(), new Object[] {refusal.clientVersion(), serverMajor}));
+        problem.setProperty("code", McpHttpCode.CLIENT_VERSION_UNSUPPORTED.name());
+        problem.setProperty("serverMajor", refusal.serverMajor());
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
     }
 
     /** The body is larger than the limit: 413 with {@code application/problem+json} and code {@code PAYLOAD_TOO_LARGE}. */

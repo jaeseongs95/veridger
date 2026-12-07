@@ -116,7 +116,8 @@ public class ChoiceLists {
     }
 
     public List<String> milestoneNames(String project) {
-        return milestones.list(project, true).stream().map(MilestoneService.Milestone::name).toList();
+        // a selector lists the names alphabetically, whatever the order of the project
+        return milestones.list(project, true).stream().map(MilestoneService.Milestone::name).sorted().toList();
     }
 
     /** The display name for a detail page linked to a single project. */

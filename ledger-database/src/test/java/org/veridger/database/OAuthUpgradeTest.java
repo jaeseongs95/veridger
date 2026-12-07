@@ -92,7 +92,10 @@ class OAuthUpgradeTest {
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
     }
 
-    /** The grant template of 14.1: the current one without the statements on the tables V35 adds. */
+    /**
+     * The grant template of 14.1: the current one without the statements on the tables V35 adds, and without those on the
+     * tables of later files, which a V34 database does not have either.
+     */
     private static void apply141Grants(JdbcClient owner, String account) {
         String template;
         try {
@@ -101,7 +104,14 @@ class OAuthUpgradeTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        java.util.Set<String> existing = java.util.Set.copyOf(owner.sql("SELECT table_name FROM information_schema.tables "
+                + "WHERE table_schema = current_schema()").query(String.class).list());
+        java.util.regex.Pattern onTable = java.util.regex.Pattern.compile(" ON (\\w+) TO ");
         template.lines().filter(line -> line.startsWith("GRANT ") && !line.contains(" oauth_"))
+                .filter(line -> {
+                    java.util.regex.Matcher table = onTable.matcher(line);
+                    return table.find() && existing.contains(table.group(1));
+                })
                 .map(line -> line.replace("${dml_account}", account).replace(";", ""))
                 .forEach(statement -> owner.sql(statement).update());
     }
@@ -229,6 +239,9 @@ class OAuthUpgradeTest {
 
             migrator(owner, shippedFilesUpTo(35)).migrate();
             assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(before);
+            // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
+            // the tables of the later files get their own rights, which their own tests check
+            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
 
             new GrantApplier(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
@@ -237,7 +250,10 @@ class OAuthUpgradeTest {
             for (String table : List.of("oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token")) {
                 expected.put(table, new TreeSet<>(List.of("DELETE", "INSERT", "SELECT", "UPDATE")));
             }
-            assertThat(after).isEqualTo(expected);
+            Map<String, TreeSet<String>> earlierAndOauth = new LinkedHashMap<>(after);
+            earlierAndOauth.keySet().retainAll(expected.keySet());
+            assertThat(after).containsKeys(expected.keySet().toArray(String[]::new));
+            assertThat(earlierAndOauth).isEqualTo(expected);
             assertThat(after.get("owner_audit")).containsExactly("INSERT", "SELECT");
         }
     }

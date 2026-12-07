@@ -14,7 +14,7 @@ The build is a Gradle multi-module project.
 | Module | What |
 |---|---|
 | `ledger-domain` | aggregates, value types, state rules, error codes and `ToolContract`, the list of tool names |
-| `ledger-attestation` | the signed `_hostAttestation` token (`ala4`), the host key block and the RFC 8785 canonical JSON digest of the arguments, shared by the hook and the server, and the `Ed25519` JWS signing and verification of the OAuth access tokens (JDK only) |
+| `ledger-attestation` | the signed `_hostAttestation` token (`ala5`) and the release version (`ProductVersion`) that the hook, `ledger-cli` and the server compare, the host key block and the RFC 8785 canonical JSON digest of the arguments, shared by the hook and the server, and the `Ed25519` JWS signing and verification of the OAuth access tokens (JDK only) |
 | `ledger-files` | owner-only POSIX/ACL file and directory protection and `NOFOLLOW_LINKS` inspection, shared by the server, the CLI and the hook (JDK only) |
 | `ledger-database` | Spring Data JDBC repositories, the schema files `V{n}__*.sql` and their runner, the loader of the registered JDBC driver |
 | `ledger-application` | the application services: write gate, receipts, history, the write and read operations, and session grants |
@@ -30,7 +30,7 @@ The build is a Gradle multi-module project.
 
 ## Domain model
 
-- Projects own versions and the records associated with them. A record can be linked to multiple versions of its project.
+- Projects own milestones and the records associated with them. A record can be linked to multiple milestones of its project.
 - Specifications define expected outcomes. Tasks track work. Issues capture observations and related evidence. Milestones group release criteria for Go/No-Go decisions.
 - Deliverables and attachments support completion and review decisions. Session grants, operation receipts, and immutable history capture who was authorized to act, what was recorded, and why.
 

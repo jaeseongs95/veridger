@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizationException;
+import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.channels.UnresolvedAddressException;
@@ -14,6 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -163,5 +165,30 @@ class McpCheckCommandUnitTest {
             assertThat(e.getCause()).isNull();
             assertThat(e.arguments()).containsExactly(shown, "IllegalStateException");
         });
+    }
+
+    @Test
+    @DisplayName("CMP-12 mcp-check works with a server of the major version of ledger-cli only: another major version, or no version, is CLIENT_VERSION_UNSUPPORTED naming the server major (or a dash); the same major with any minor or patch passes")
+    void theServerMustBeOfTheSameMajorVersion() {
+        ProductVersion cli = ProductVersion.current();
+        String shown = "https://ledger.example/mcp";
+        for (String other : List.of(new ProductVersion(cli.major() + 1, 0, 0).text(),
+                new ProductVersion(Math.max(0, cli.major() - 1), 2, 2).text())) {
+            assertThatThrownBy(() -> McpCheckCommand.requireSameMajor(other, shown)).isInstanceOfSatisfying(
+                    FailureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.CLIENT_VERSION_UNSUPPORTED);
+                        assertThat(e.arguments()).containsExactly(shown, cli.text(),
+                                Integer.toString(ProductVersion.parse(other).orElseThrow().major()));
+                    });
+        }
+        for (String none : new String[] {null, "", "1.0", "dev"}) {
+            assertThatThrownBy(() -> McpCheckCommand.requireSameMajor(none, shown)).isInstanceOfSatisfying(
+                    FailureException.class, e -> assertThat(e.arguments()).containsExactly(shown, cli.text(), "-"));
+        }
+        McpCheckCommand.requireSameMajor(cli.text(), shown);
+        McpCheckCommand.requireSameMajor(new ProductVersion(cli.major(), cli.minor() + 3, 0).text(), shown);
+        McpCheckCommand.requireSameMajor(new ProductVersion(cli.major(), 0, 9).text(), shown);
+        assertThat(McpCheckCommand.versionOf(null)).isNull();
+        assertThat(McpCheckCommand.versionOf(Implementation.builder("veridger", cli.text()).build())).isEqualTo(cli.text());
     }
 }

@@ -166,11 +166,11 @@
               </form>
             </div>
           </div>
-          <details th:with="editing=${editForm != null and editForm.originalName() == m.name()}" th:open="${editing}">
+          <details th:with="editing=${editForm != null and editForm.milestoneId() == m.id()}" th:open="${editing}">
             <summary th:text="#{milestones.edit}">Edit milestone</summary>
             <form method="post" th:action="@{/milestones/edit}" class="form-wide">
               <input type="hidden" name="project" th:value="${choice.selected()}">
-              <input type="hidden" name="originalName" th:value="${m.name()}">
+              <input type="hidden" name="milestoneId" th:value="${m.id()}">
               <div class="form-grid">
                 <div class="form-field">
                   <label th:for="'milestone-edit-name-' + ${row.index}" th:text="#{milestones.name}">Milestone name</label>

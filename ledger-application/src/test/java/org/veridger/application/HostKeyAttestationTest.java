@@ -25,6 +25,7 @@ import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
@@ -90,9 +91,9 @@ class HostKeyAttestationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ala3.a.b.c.d.e.f", "ala4.a", "ala4.a.b.c.d.e.f.g.h", "pgla2.x", "ALA4.x.y", "token.with.dots",
-            "ala4.YQ.YQ.YQ.zzzz.1.zzzz.AAAA"})
-    @DisplayName("SVC-HKA-03 a text of the older versions or any other malformed token is ATTESTATION_MALFORMED, and the token is not echoed")
+    @ValueSource(strings = {"ala5.a", "ala5.a.b.c.d.e.f.g.h.i", "pgla2.x", "ALA5.x.y", "token.with.dots",
+            "ala5.MTUuMC4w.YQ.YQ.YQ.zzzz.1.zzzz.AAAA", "ala5.MTUuMA.YQ.YQ.YQ.zzzz.1.zzzz.AAAA", "ala6.c2l4dGVlbg.YQ"})
+    @DisplayName("SVC-HKA-03 a malformed token of this format, a later format without a version or any other prefix is ATTESTATION_MALFORMED, and the token is not echoed")
     void malformedTokens(String text, Scenario s) {
         SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
         LedgerException failure = Expect.failure(() -> verifier.verifyForWrite(text, CALL, KEY),
@@ -103,13 +104,18 @@ class HostKeyAttestationTest {
     }
 
     @Test
-    @DisplayName("SVC-HKA-04 a token of the version before the key id (ala3) built from a valid ala4 token is MALFORMED")
-    void versionThreeTextIsMalformed(Scenario s) {
+    @DisplayName("SVC-HKA-04 a token of an older format (ala3 without a key id, ala4 without a client version) built from a valid token is CLIENT_VERSION_UNSUPPORTED: its hook is older than 15.0.0")
+    void olderFormatsAreAnOlderClient(Scenario s) {
         TestKeyRing keys = host(s);
         String[] parts = keys.token("claude:s-1", TOOL, KEY, now(s)).split("\\.", -1);
-        String versionThree = String.join(".", "ala3", parts[1], parts[2], parts[3], parts[4], parts[5], parts[7]);
-        Expect.failure(() -> s.bean(SignedAttestationVerifier.class).verifyForWrite(versionThree, CALL, KEY),
-                TrustCode.ATTESTATION_MALFORMED);
+        String versionThree = String.join(".", "ala3", parts[2], parts[3], parts[4], parts[5], parts[6], parts[8]);
+        String versionFour = String.join(".", "ala4", parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], parts[8]);
+        for (String older : List.of(versionThree, versionFour)) {
+            LedgerException failure = Expect.failure(
+                    () -> s.bean(SignedAttestationVerifier.class).verifyForWrite(older, CALL, KEY),
+                    TrustCode.CLIENT_VERSION_UNSUPPORTED);
+            assertThat(failure.args()).containsExactly("<15.0.0", Integer.toString(ProductVersion.current().major()));
+        }
     }
 
     @Test
@@ -233,9 +239,9 @@ class HostKeyAttestationTest {
         KeyPair other = TestKeyRing.newPair();
         AttestationClaims claims = good.claims();
         String otherId = PublicKeys.fingerprint(other.getPublic());
-        String swapped = String.join(".", good.text().split("\\.", -1)[0], good.text().split("\\.", -1)[1],
-                good.text().split("\\.", -1)[2], good.text().split("\\.", -1)[3], good.text().split("\\.", -1)[4],
-                good.text().split("\\.", -1)[5], otherId, good.text().split("\\.", -1)[7]);
+        String[] parts = good.text().split("\\.", -1);
+        String swapped = String.join(".", parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], otherId,
+                parts[8]);
         assertThat(AttestationToken.parse(swapped).claims().keyId()).isEqualTo(otherId).isNotEqualTo(claims.keyId());
         Expect.failure(() -> verifier.verifyForWrite(swapped, CALL, KEY), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         // the signature of the same claims, with the registered key id but a changed operation key

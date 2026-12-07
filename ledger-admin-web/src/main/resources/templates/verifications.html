@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{verifications.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{verifications.title}">Verifications</h1>
+      <p class="hint" th:text="#{verifications.intro}">How work was checked.</p>
+    </div>
+  </div>
+
+  <p id="verification-counts" class="list-totals">
+    <a th:href="@{/verifications(project=${filter.project()}, period=${filter.period()}, latest=${filter.latest()}, show='PASS')}" th:text="|#{verifications.show.PASS} ${counts.passed()}|">Passed 1</a>
+    <span aria-hidden="true">&middot;</span>
+    <a th:href="@{/verifications(project=${filter.project()}, period=${filter.period()}, latest=${filter.latest()}, show='FAIL')}" th:text="|#{verifications.show.FAIL} ${counts.failed()}|">Failed 1</a>
+    <span aria-hidden="true">&middot;</span>
+    <a th:href="@{/verifications(project=${filter.project()}, period=${filter.period()}, latest=${filter.latest()}, show='WAIVED')}" th:text="|#{verifications.show.WAIVED} ${counts.waived()}|">Waived 1</a>
+    <span aria-hidden="true">&middot;</span>
+    <a th:href="@{/verifications(project=${filter.project()}, period=${filter.period()}, latest=${filter.latest()}, show='RETRACTED')}" th:text="|#{verifications.show.RETRACTED} ${counts.retracted()}|">Retracted 1</a>
+  </p>
+
+  <form method="get" th:action="@{/verifications}" class="filters list-filters">
+    <div class="filter-grid">
+      <div class="filter-field">
+        <label for="project" th:text="#{common.project}">Project</label>
+        <select id="project" name="project">
+          <option value="" th:text="#{common.allProjects}">All projects</option>
+          <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+                  th:selected="${p.id() == filter.project()}">p1</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="show" th:text="#{verifications.show}">Result</label>
+        <select id="show" name="show">
+          <option value="" th:text="#{common.any}">Any</option>
+          <option th:each="v : ${shows}" th:value="${v}" th:text="#{${'verifications.show.' + v}}"
+                  th:selected="${v == filter.show()}">Passed</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="targetKind" th:text="#{verifications.targetKind}">Target kind</label>
+        <select id="targetKind" name="targetKind">
+          <option value="" th:text="#{common.any}">Any</option>
+          <option th:each="t : ${targetKinds}" th:value="${t}" th:text="${@labels.entity(t)}"
+                  th:selected="${t == filter.targetKind()}">Issue</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="target" th:text="#{verifications.targetId}">Target id</label>
+        <input id="target" name="target" type="text" th:value="${filter.target()}" maxlength="120" aria-describedby="target-help">
+        <p id="target-help" class="hint" th:text="#{verifications.targetId.help}">The exact id.</p>
+      </div>
+      <div class="filter-field">
+        <label for="actor" th:text="#{verifications.actor}">Recorded by</label>
+        <input id="actor" name="actor" type="text" th:value="${filter.actor()}" maxlength="200">
+      </div>
+      <div class="filter-field filter-field-sm">
+        <label for="period" th:text="#{verifications.period}">Period</label>
+        <select id="period" name="period">
+          <option value="" th:selected="${filter.period() != 'all'}" th:text="#{verifications.period.recent}">Last 30 days</option>
+          <option value="all" th:selected="${filter.period() == 'all'}" th:text="#{verifications.period.all}">All</option>
+        </select>
+      </div>
+      <div class="filter-field filter-field-check">
+        <input id="latest" name="latest" type="checkbox" value="true" th:checked="${filter.latest() == true}"
+               aria-describedby="latest-help">
+        <label for="latest" th:text="#{verifications.latest}">Latest per target only</label>
+        <p id="latest-help" class="hint" th:text="#{verifications.latest.help}">The record each completion is decided on.</p>
+      </div>
+      <div class="filter-field filter-field-sm">
+        <label for="limit" th:text="#{paging.size}">Rows per page</label>
+        <select id="limit" name="limit">
+          <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == paging.limit()}">50</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-controls">
+      <div class="filter-actions">
+        <button type="submit" th:text="#{common.search}">Search</button>
+        <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
+      </div>
+    </div>
+  </form>
+
+  <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{verifications.title}">
+    <table class="verifications-table">
+      <caption class="sr-only" th:text="#{verifications.title}">Verifications</caption>
+      <thead>
+        <tr>
+          <th scope="col" th:text="#{verifications.at}">Recorded at</th>
+          <th scope="col" th:text="#{verifications.targets}">Targets</th>
+          <th scope="col" th:text="#{verifications.result}">Result</th>
+          <th scope="col" th:text="#{verifications.checks}">Checks</th>
+          <th scope="col" th:text="#{verifications.actor}">Recorded by</th>
+          <th scope="col" th:text="#{verifications.evidence}">Evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        <th:block th:each="r, it : ${page.items()}">
+          <tr th:attr="data-verification-row=${r.kind()}"
+              th:with="waiverId=${'waiver-' + it.index}">
+            <td class="cell-time">
+              <a th:if="${r.id() != null}" class="verification-link" th:href="@{/verifications/{id}(id=${r.id()}, from=${listHref})}"
+                 th:attr="aria-label=#{verifications.open(${r.id()})}"><time th:replace="~{fragments :: time(${r.at()})}">t</time></a>
+              <time th:if="${r.id() == null}" th:replace="~{fragments :: time(${r.at()})}">t</time>
+            </td>
+            <td class="cell-target">
+              <span th:each="t : ${r.targets()}" class="cell-target">
+                <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
+                <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
+                <span th:unless="${t.found()}" class="code" th:text="|${t.id()} (#{verifications.targetMissing})|">ID</span>
+              </span>
+            </td>
+            <td class="cell-nowrap" th:attr="aria-describedby=${r.kind() == 'waiver'} ? ${waiverId}">
+              <span th:if="${r.kind() == 'waiver'}" class="badge badge-PENDING"><span aria-hidden="true">&#9888; </span><span th:text="#{verifications.show.WAIVED}">Waived</span></span>
+              <span th:if="${r.kind() != 'waiver'}" th:class="'badge badge-' + ${r.result()}"
+                    th:text="#{${'verification.result.' + r.result()}}">Passed</span>
+              <span th:if="${r.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+            </td>
+            <td class="cell-nowrap">
+              <th:block th:if="${r.kind() != 'waiver'}">
+                <span th:text="#{verifications.checks.summary(${r.passed()}, ${r.items()})}">3 of 4 passed</span>
+                <span th:if="${r.failed() > 0}" class="badge badge-FAIL" th:text="#{verifications.checks.failed(${r.failed()})}">1 failed</span>
+              </th:block>
+              <span th:if="${r.kind() == 'waiver'}" class="muted" th:text="#{common.noneValue}">—</span>
+            </td>
+            <td class="cell-owner" th:text="${@sessionNames.label(r.actor(), r.at())}">author</td>
+            <td class="cell-nowrap num" th:text="${r.kind() == 'waiver'} ? #{common.noneValue} : ${r.evidence()}">0</td>
+          </tr>
+          <tr th:if="${r.kind() == 'waiver'}" class="waiver-row">
+            <td colspan="6" th:id="${'waiver-' + it.index}">
+              <strong th:text="|#{verifications.waiver}: |">Waiver reason:</strong>
+              <span th:text="#{verifications.waiver.to(${@labels.historyState(r.targets().get(0).entity(), r.toState())})}">Completed</span>
+              <span class="waiver-reason" th:text="${r.reason()}">reason</span>
+            </td>
+          </tr>
+        </th:block>
+      </tbody>
+    </table>
+  </div>
+  <th:block th:if="${#lists.isEmpty(page.items())}">
+    <p th:unless="${narrowed}" id="verifications-none" class="hint" th:text="#{verifications.empty}">No verification records yet.</p>
+    <th:block th:if="${narrowed}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
+  </th:block>
+  <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

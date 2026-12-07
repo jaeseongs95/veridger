@@ -18,7 +18,6 @@ import java.util.concurrent.Future;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,20 +30,15 @@ import tools.jackson.databind.JsonNode;
 /**
  * Tests that start the light client of the staged plugin folder, the way a host does, with the resident program next to it:
  * HK-015, HK-016, HK-017, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server (I-0122): the
- * installation starts it (the word {@code start}) and it runs until it is stopped. A call to a program that runs is the normal
- * call; a call that finds no program (the recovery after a restart of the PC) starts it itself and is a host call too. The host
- * limit of 5 s is asserted for both: the call that starts the program must answer inside it as well.
+ * installation starts it (the word {@code start}) and it runs until it is stopped. These tests check what needs the real
+ * processes: the bytes of the answers, the start path, the startup lock between processes. No wall time decides them: the
+ * deadlines of a host call (when a call gives up, that it does not wait for a ready program, that concurrent calls start one
+ * program) are tested on the clock of the test in {@code HookCallTimingTest} of the client module (HTD), and what a cold start
+ * costs by {@link ColdStartCostTest}. The wall time of the starts and calls is written to the metrics folder of the build only.
  */
 @ExtendWith(HookExtension.class)
 class JarProcessTest {
 
-    private static final int HOST_LIMIT_MILLIS = 5_000;
-    /**
-     * The tag of the tests that assert the wall time of real calls (HK-014, HK-017, REM-008), or whose subject is what a call
-     * alone does inside the deadline of a host call (cases of R9-D0096-I, R9-D0096-K and R9-D0096-P): the Gradle task
-     * hookTimingTest runs them alone, outside test and check (build.gradle.kts of the module).
-     */
-    static final String HOST_TIMING = "host-timing";
     private static final JsonNode KOREAN_INPUT =
             Json.tree(Map.of("note", "한글 😀 é", "n", 9007199254740991L));
 
@@ -130,9 +124,9 @@ class JarProcessTest {
         return run.out().replace(token, "<token>");
     }
 
-    /** The measured time of a call, written to the metrics folder of the build (HK-017). */
-    private static void record(String name, int number, HookJar.Timed timed, String what, String limit) throws IOException {
-        String report = "HK-017 " + what + " " + number + ": wall time of the client " + timed.millis() + " ms ; " + limit
+    /** The measured time of a run of the client, written to the metrics folder of the build (a metric, never a verdict). */
+    private static void record(String name, int number, HookJar.Timed timed, String what) throws IOException {
+        String report = "HK-017 " + what + " " + number + ": wall time of the client " + timed.millis() + " ms"
                 + " ; client jar " + HookJar.JAR.toFile().length() + " bytes ; "
                 + System.getProperty("java.vendor.version");
         Path dir = Path.of(System.getProperty("ledger.hook.metrics"));
@@ -142,26 +136,26 @@ class JarProcessTest {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3})
-    @DisplayName("HK-017 recovery start (changed by I-0122: the program is a server that the installation starts): when no resident program is running (after a restart of the PC) the call starts it and is answered with a valid attestation inside the 5 s host hook limit, and the program is left running; the measured time of each start is recorded")
-    @Tag(HOST_TIMING)
-    void aCallStartsTheResidentProgramWhenNoneRuns(int start, HookJar jar) throws IOException {
+    @DisplayName("HK-017 recovery start (changed in 15.0.0: when a call that finds no program gives up, and that it is answered at the first look after the program got ready, is HTD-01 and HTD-04 on the clock of the test): when no resident program is running (after a restart of the PC) the start path of the light client (the word start: the path that a call takes when it finds none, with the deadline of the word) starts it, the next call is answered with a valid attestation, the program is left running and logged one start; the wall time of the start is recorded as a metric only")
+    void theStartPathStartsTheResidentProgramWhenNoneRuns(int start, HookJar jar) throws IOException {
         CodexHost codex = new CodexHost();
-        assertThat(Residents.running(jar.home())).as("nothing runs before the first call").isEmpty();
-        HookJar.Timed timed = jar.start(codex.event(codex.toolName("issue_save"), KOREAN_INPUT), "codex");
-        assertThat(timed.run().err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, timed.run());
-        assertThat(timed.run().document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
+        assertThat(Residents.running(jar.home())).as("nothing runs before the start").isEmpty();
+        HookJar.Timed started = jar.start(HookJar.JAVA, List.of(), Map.of(), new byte[0], "start");
+        assertThat(started.run().err()).isEmpty();
+        assertThat(started.run().exit()).isZero();
+        Run run = jar.run(codex.event(codex.toolName("issue_save"), KOREAN_INPUT), "codex");
+        assertThat(run.err()).isEmpty();
+        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, run);
+        assertThat(run.document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
         assertThat(Residents.running(jar.home())).as("the resident program is left running").hasSize(1);
-        record("hk-017-first-call", start, timed, "recovery start (resident program started by the call)",
-                "limit " + HOST_LIMIT_MILLIS + " ms");
-        assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
+        assertThat(Residents.startsOf(jar.home())).as("one program was started").isEqualTo(1);
+        record("hk-017-first-start", start, started, "recovery start (resident program started by the start path)");
     }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3, 4, 5})
-    @DisplayName("HK-017 calls to the running resident program (changed by I-0122: the installation starts the program with the word start and it keeps running): a call is the light client and one request, inside the 5 s host hook limit; the measured time of each call is recorded")
-    @Tag(HOST_TIMING)
-    void callsToARunningResidentProgramAreInsideTheLimit(int call, HookJar jar) throws IOException {
+    @DisplayName("HK-017 calls to the running resident program (changed by I-0122: the installation starts the program with the word start and it keeps running; changed in 15.0.0: that such a call does not wait is HTD-03 on the clock of the test): a call is the light client and one request to the same program, answered with a valid attestation; the wall time of each call is recorded as a metric only")
+    void callsToARunningResidentProgramAreAnswered(int call, HookJar jar) throws IOException {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
         assertThat(jar.startResident().exit()).as("the program is started the way the installation starts it").isZero();
@@ -171,30 +165,29 @@ class JarProcessTest {
         Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, timed.run());
         assertThat(timed.run().document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
         assertThat(Residents.running(jar.home())).as("the same program answered").containsExactly(running);
-        record("hk-017-running", call, timed, "call to a running resident program", "limit " + HOST_LIMIT_MILLIS + " ms");
-        assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
+        record("hk-017-running", call, timed, "call to a running resident program");
     }
 
     @Test
-    @DisplayName("HK-014 a 1 MB body through the real jar stays inside the 5 s host limit")
-    @Tag(HOST_TIMING)
+    @DisplayName("HK-014 a 1 MB body through the real jar is signed and answered by the running program, twice (changed in 15.0.0: that the body is carried within the budget of a host call without a wait is HTD-06 on the clock of the test)")
     void oneMegabyteThroughTheJar(HookJar jar) throws IOException {
         ClaudeHost claude = new ClaudeHost();
         String text = "한글abc".repeat(120_000);
         JsonNode input = Json.tree(Map.of("body", text));
         byte[] stdin = claude.event(claude.toolName("issue_save"), input);
         assertThat(stdin.length).isGreaterThan(1_000_000);
-        // the resident program runs (the installation started it): the body is signed inside the limit
+        // the resident program runs (the installation started it)
         assertThat(jar.startResident().exit()).isZero();
-        HookJar.Timed timed = jar.start(stdin, "claude");
-        assertThat(timed.run().err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(claude, "issue_save", input, timed.run());
-        assertThat(timed.run().document()).isEqualTo(claude.allowed(input, stamp.token()));
-        assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
+        Run run = jar.run(stdin, "claude");
+        assertThat(run.err()).isEmpty();
+        Attestations.Stamp stamp = jar.stamp(claude, "issue_save", input, run);
+        assertThat(run.document()).isEqualTo(claude.allowed(input, stamp.token()));
         // and again
-        HookJar.Timed second = jar.start(stdin, "claude");
-        assertThat(second.run().err()).isEmpty();
-        assertThat(second.millis()).isLessThan(HOST_LIMIT_MILLIS);
+        Run second = jar.run(stdin, "claude");
+        assertThat(second.err()).isEmpty();
+        assertThat(second.exit()).isZero();
+        Attestations.Stamp again = jar.stamp(claude, "issue_save", input, second);
+        assertThat(second.document()).isEqualTo(claude.allowed(input, again.token()));
     }
 
     static Stream<Arguments> invalidArguments() {
@@ -266,15 +259,15 @@ class JarProcessTest {
         assertThat(run.err()).contains("UnsupportedClassVersionError").containsPattern("class file version 69\\.0");
     }
 
-    /** Starts {@code starts} calls at once and returns the result of each. */
-    private static List<HookJar.Timed> concurrentCalls(HookJar jar, int starts, byte[] stdin) throws Exception {
+    /** Starts {@code starts} runs of the client with these words at once and returns the result of each. */
+    private static List<HookJar.Timed> concurrentRuns(HookJar jar, int starts, byte[] stdin, String... words) throws Exception {
         CyclicBarrier ready = new CyclicBarrier(starts);
         try (var pool = Executors.newFixedThreadPool(starts)) {
             List<Future<HookJar.Timed>> futures = new ArrayList<>();
             for (int i = 0; i < starts; i++) {
                 futures.add(pool.submit(() -> {
                     ready.await();
-                    return jar.start(stdin, "codex");
+                    return jar.start(stdin, words);
                 }));
             }
             List<HookJar.Timed> results = new ArrayList<>();
@@ -286,30 +279,27 @@ class JarProcessTest {
     }
 
     @Test
-    @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by I-0122): 4 concurrent calls, with no resident program running (the recovery after a restart of the PC), start exactly one resident program and each is answered with a valid attested answer inside the 5 s limit; 4 more concurrent calls are answered by the same program inside the 5 s limit")
-    @Tag(HOST_TIMING)
-    void rem008_concurrentFirstCallsStartOneResidentProgramInsideTheLimit(HookJar jar) throws Exception {
+    @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by I-0122; changed in 15.0.0: four concurrent host calls that find no program start one, on the clock of the test, is HTD-05): four light clients started at once as separate processes, with no resident program running (the recovery after a restart of the PC), take the start path (the word start) and start exactly one resident program through the startup lock between processes; then 4 concurrent calls are each answered with a valid attested answer by that same program")
+    void rem008_concurrentStartsStartOneResidentProgram(HookJar jar) throws Exception {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
-        assertThat(Residents.startsOf(jar.home())).as("no resident program before the calls").isZero();
+        assertThat(Residents.startsOf(jar.home())).as("no resident program before the starts").isZero();
 
-        for (HookJar.Timed timed : concurrentCalls(jar, 4, stdin)) {
+        for (HookJar.Timed timed : concurrentRuns(jar, 4, new byte[0], "start")) {
+            assertThat(timed.run().err()).isEmpty();
+            assertThat(timed.run().exit()).isZero();
+        }
+        List<ResidentAddress> running = Residents.running(jar.home());
+        assertThat(running).as("one resident program, found by its address file").hasSize(1);
+        assertThat(Residents.startsOf(jar.home())).as("the four clients started one resident program, counted by the start line of its log").isEqualTo(1);
+
+        for (HookJar.Timed timed : concurrentRuns(jar, 4, stdin, "codex")) {
             assertThat(timed.run().err()).isEmpty();
             assertThat(timed.run().exit()).isZero();
             assertThat(timed.run().json().path("hookSpecificOutput").path("updatedInput").path(Json.RESERVED_KEY).isString())
                     .as("a valid attested answer: %s", timed.run().out()).isTrue();
-            assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
         }
-        List<ResidentAddress> running = Residents.running(jar.home());
-        assertThat(running).as("one resident program, found by its address file").hasSize(1);
-        assertThat(Residents.startsOf(jar.home())).as("the four calls started one resident program, counted by the start line of its log").isEqualTo(1);
-
-        for (HookJar.Timed timed : concurrentCalls(jar, 4, stdin)) {
-            assertThat(timed.run().err()).isEmpty();
-            assertThat(timed.run().exit()).isZero();
-            assertThat(timed.millis()).isLessThan(HOST_LIMIT_MILLIS);
-        }
-        assertThat(Residents.running(jar.home())).as("the same program answered the later calls").isEqualTo(running);
+        assertThat(Residents.running(jar.home())).as("the same program answered the calls").isEqualTo(running);
         assertThat(Residents.startsOf(jar.home())).isEqualTo(1);
     }
 }

@@ -16,9 +16,24 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class ItemStatusService {
 
-    /** A record at the console: its row version, its state, the states it can move to and the state it reopens to. */
+    /**
+     * A record at the console: its row version, its state, the states it can move to and the state it reopens to; and, for an
+     * issue or task whose completion needs a passing verification record that it does not have, the state of that completion
+     * ({@code completion}) and why it is missing ({@code verificationGap}, a {@code VerificationGap} name), both null otherwise.
+     */
     public record Choices(String entity, String id, String state, long version, List<String> targets,
-            String reopen) {
+            String reopen, String completion, String verificationGap) {
+
+        public Choices(String entity, String id, String state, long version, List<String> targets, String reopen) {
+            this(entity, id, state, version, targets, reopen, null, null);
+        }
+
+        /** These choices with the verification state of the record: a gap is kept only when the completion is offered. */
+        public Choices withVerification(String completionState, String gap) {
+            boolean offered = completionState != null && targets.contains(completionState);
+            return new Choices(entity, id, state, version, targets, reopen, offered ? completionState : null,
+                    offered ? gap : null);
+        }
     }
 
     private final ConsoleTransitionService transitions;
@@ -48,7 +63,7 @@ public class ItemStatusService {
      * @param version the version the form was rendered with
      */
     public void change(OwnerIdentity owner, String operationKey, String entity, String id, Long version, String to,
-            String reason) {
-        transitions.change(owner, operationKey, entity, id, version, to, reason);
+            String reason, String verificationWaivedReason) {
+        transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason);
     }
 }

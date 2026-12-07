@@ -16,14 +16,14 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 
 /**
- * Keyword search over issues, specs, tasks, and milestone criteria, newest first.
+ * Keyword search over issues, specs, tasks, architecture decision records and milestone criteria, newest first.
  */
 @Repository
 public class SearchQueryRepository {
 
     /** What is searched. */
     public enum Kind {
-        ISSUE, SPEC, TASK, CRITERION
+        ISSUE, SPEC, TASK, CRITERION, ADR
     }
 
     /**
@@ -67,7 +67,7 @@ public class SearchQueryRepository {
         }
         boolean timed = filter.createdFrom() != null || filter.createdTo() != null;
         boolean wantsTimed = filter.kinds().contains(Kind.ISSUE) || filter.kinds().contains(Kind.SPEC)
-                || filter.kinds().contains(Kind.TASK);
+                || filter.kinds().contains(Kind.TASK) || filter.kinds().contains(Kind.ADR);
         boolean wantsCriterion = filter.kinds().contains(Kind.CRITERION) && !timed;
         if (!wantsTimed && !wantsCriterion) {
             return new KeysetPage<>(List.of(), false);
@@ -100,6 +100,11 @@ public class SearchQueryRepository {
             selects.add(select(HistoryEntity.TASK, "title", "state", "created_at", "task",
                     List.of("title", "purpose", "success_condition"), filter, hasAfter, milestoneId));
         }
+        if (filter.kinds().contains(Kind.ADR)) {
+            selects.add(select(HistoryEntity.ADR, "title", "status", "created_at", "adr",
+                    List.of("title", "context_text", "decision_text", "alternatives", "consequences"), filter, hasAfter,
+                    milestoneId));
+        }
         StringBuilder sql = new StringBuilder("SELECT kind, id, project_id, title, state, created_at FROM (")
                 .append(String.join(" UNION ALL ", selects)).append(") hits ORDER BY created_at DESC, id DESC, kind DESC");
         JdbcClient.StatementSpec spec = bindCommon(
@@ -120,7 +125,8 @@ public class SearchQueryRepository {
 
     private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String milestoneId) {
         StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", EPOCH,
-                "milestone_criterion", List.of("criterion_text", "code", "goal_label", "milestone_name"),
+                "milestone_criterion",
+                List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
                 filter, criterionAfter != null, milestoneId));
         sql.append(" ORDER BY id DESC");
         JdbcClient.StatementSpec spec = bindCommon(
@@ -162,6 +168,7 @@ public class SearchQueryRepository {
             case SPEC -> "'SPEC'";
             case TASK -> "'TASK'";
             case CRITERION -> "'CRITERION'";
+            case ADR -> "'ADR'";
             default -> throw new IllegalArgumentException("Unsupported search entity");
         };
         StringBuilder sql = new StringBuilder("SELECT ").append(kind).append(" AS kind, id, project_id, ")

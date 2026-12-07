@@ -19,6 +19,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.MaxRows;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
@@ -32,7 +33,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AttentionService {
 
-    public record AttentionQuery(String project, String kind, String milestone, Number maxRows, String cursor) {
+    public record AttentionQuery(String project, String kind, String milestone, Number maxRows, String cursor,
+            String milestoneId) {
+
+        public AttentionQuery(String project, String kind, String milestone, Number maxRows, String cursor) {
+            this(project, kind, milestone, maxRows, cursor, null);
+        }
 
         public AttentionQuery(String project, String kind, Number maxRows, String cursor) {
             this(project, kind, null, maxRows, cursor);
@@ -42,6 +48,7 @@ public class AttentionService {
             project = Texts.nullIfBlank(project);
             kind = Texts.nullIfBlank(kind);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
+            milestoneId = MilestoneIds.optional(milestoneId);
         }
     }
 
@@ -82,19 +89,20 @@ public class AttentionService {
 
     public Page<Item> attention(AttentionQuery q) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        if (q.milestone() != null && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
+        if (narrowed && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
         }
         AttentionKind kind = q.kind() == null ? null : Tokens.parseName("kind", q.kind(), AttentionKind.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        Object criteria = List.of(String.valueOf(project), String.valueOf(kind), String.valueOf(q.milestone()));
+        Object criteria = List.of(String.valueOf(project), String.valueOf(kind),
+                narrowed ? MilestoneFilters.cursorKey(q.milestoneId(), q.milestone()) : "null");
         var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
                 .map(position -> new AttentionQueryRepository.Position(
                         Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()));
-        String milestoneId = resolveMilestoneId(project, q.milestone());
-        if (q.milestone() != null && milestoneId == null) {
-            return new Page<>(List.of(), false, null);
-        }
+        String milestoneId = milestones == null ? null
+                : MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after))
                 .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null));
         return cursors.page(page, PageCursor.Kind.ATTENTION, criteria,

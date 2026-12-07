@@ -35,7 +35,7 @@ class StampingTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withWriteOps")
-    @DisplayName("HK-001 each write tool: _hostAttestation is an ala4 token signed by the host key of the server (author <vendor>:<host id>, tool ledger_<op>, operation key = the operationKey argument (empty for whoami), keyId = the key's fingerprint, fixed issue time), every other field unchanged, exactly the host's answer shape")
+    @DisplayName("HK-001 each write tool: _hostAttestation is an ala5 token signed by the host key of the server (client version = the version of the hook build (CMP-04), author <vendor>:<host id>, tool ledger_<op>, operation key = the operationKey argument (empty for whoami), keyId = the key's fingerprint, fixed issue time), every other field unchanged, exactly the host's answer shape")
     void stampsWriteTool(HostScenario host, String op, HookFixture fixture) {
         Run run = fixture.runClean(host, host.event(host.toolName(op), NESTED_INPUT));
         Attestations.Stamp stamp = fixture.stamp(host, op, NESTED_INPUT, run);
@@ -43,7 +43,7 @@ class StampingTest {
         assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
         assertThat(stamp.claims().operationKey()).isEqualTo("whoami".equals(op) ? "" : KEY);
         assertThat(stamp.claims().issuedAt()).isEqualTo(HookFixture.NOW.getEpochSecond());
-        assertThat(stamp.token()).startsWith("ala4.");
+        assertThat(stamp.token()).startsWith("ala5.");
         assertThat(run.document()).isEqualTo(host.allowed(NESTED_INPUT, stamp.token()));
     }
 
@@ -69,8 +69,8 @@ class StampingTest {
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
-    /** A text in the form of a token (eight parts, the format prefix); it is a forgery attempt like any other value. */
-    private static final String TOKEN_LOOKALIKE = "ala4.Y2xhdWRlOnBhcmVudA.bGVkZ2VyX3NhdmU.cmVxLTE."
+    /** A text in the form of a token (nine parts, the format prefix); it is a forgery attempt like any other value. */
+    private static final String TOKEN_LOOKALIKE = "ala5.MTUuMC4w.Y2xhdWRlOnBhcmVudA.bGVkZ2VyX3NhdmU.cmVxLTE."
             + "0".repeat(64) + ".1794387600." + "1".repeat(64) + "." + "A".repeat(86);
 
     /** Reserved values: every JSON type, the value the hook would write itself, a token-like text and another id. */
@@ -90,7 +90,7 @@ class StampingTest {
         Run run = fixture.runClean(host, host.event(host.toolName(op), input));
         assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
         assertThat(run.out()).contains("reserved").doesNotContain("updatedInput").doesNotContain("overwrite")
-                .doesNotContain("ala4");
+                .doesNotContain("ala5");
         assertThat(fixture.keyDirectory()).as("no key folder, so no key was created").doesNotExist();
     }
 

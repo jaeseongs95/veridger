@@ -184,7 +184,19 @@ class DmlAccountTest {
                 "DELETE FROM oauth_refresh_token WHERE family_id = '44444444-4444-4444-4444-444444444444'",
                 "DELETE FROM oauth_token_family WHERE family_id = '44444444-4444-4444-4444-444444444444'",
                 // the retention cleanup deletes dynamically registered clients that nothing refers to any more
-                "DELETE FROM oauth_client WHERE client_id = 'cid-1' AND reg_kind = 'DCR'");
+                "DELETE FROM oauth_client WHERE client_id = 'cid-1' AND reg_kind = 'DCR'",
+                // VER-26: the verification records are read and appended (an INSERT that selects no row needs the right to insert)
+                "SELECT COUNT(*) FROM verification", "SELECT COUNT(*) FROM verification_target",
+                "SELECT COUNT(*) FROM verification_item", "SELECT COUNT(*) FROM verification_evidence",
+                "SELECT COUNT(*) FROM verification_retraction", "SELECT COUNT(*) FROM verification_waiver",
+                "INSERT INTO verification SELECT * FROM verification WHERE 1 = 0",
+                "INSERT INTO verification_target SELECT * FROM verification_target WHERE 1 = 0",
+                "INSERT INTO verification_item SELECT * FROM verification_item WHERE 1 = 0",
+                "INSERT INTO verification_evidence SELECT * FROM verification_evidence WHERE 1 = 0",
+                "INSERT INTO verification_retraction SELECT * FROM verification_retraction WHERE 1 = 0",
+                "INSERT INTO verification_waiver SELECT * FROM verification_waiver WHERE 1 = 0",
+                // CVL-03: the archive of the 12.x criterion links to other versions is read only
+                "SELECT COUNT(*) FROM criterion_version_link");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
@@ -209,19 +221,43 @@ class DmlAccountTest {
                 "TRUNCATE TABLE attachment_storage",
                 "UPDATE schema_history SET outcome = 'FAILED'",
                 "DELETE FROM schema_history",
+                // VER-26: a verification record, its parts, its retraction and a waiver are never changed nor removed
+                "UPDATE verification SET verdict = verdict",
+                "DELETE FROM verification",
+                "TRUNCATE TABLE verification",
+                "UPDATE verification_target SET issue_id = issue_id",
+                "DELETE FROM verification_target",
+                "TRUNCATE TABLE verification_target",
+                "UPDATE verification_item SET outcome = outcome",
+                "DELETE FROM verification_item",
+                "TRUNCATE TABLE verification_item",
+                "UPDATE verification_evidence SET attachment_id = attachment_id",
+                "DELETE FROM verification_evidence",
+                "TRUNCATE TABLE verification_evidence",
+                "UPDATE verification_retraction SET reason = reason",
+                "DELETE FROM verification_retraction",
+                "TRUNCATE TABLE verification_retraction",
+                "UPDATE verification_waiver SET reason = reason",
+                "DELETE FROM verification_waiver",
+                "TRUNCATE TABLE verification_waiver",
+                // CVL-03: the owner account writes the archive of the 12.x criterion links; the application account only reads it
+                "INSERT INTO criterion_version_link SELECT * FROM criterion_version_link WHERE 1 = 0",
+                "UPDATE criterion_version_link SET milestone_id = milestone_id",
+                "DELETE FROM criterion_version_link",
+                "TRUNCATE TABLE criterion_version_link",
                 "CREATE TABLE stolen (id INTEGER)",
                 "DROP TABLE project",
                 "ALTER TABLE project ADD COLUMN extra INTEGER");
     }
 
-    @DisplayName("REPO-023: the application account may append to the history and read the schema history")
+    @DisplayName("REPO-023 / VER-26: the application account may append to the history and the verification records and read the schema history")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMayRun")
     void repo023_theApplicationAccountMayAppendToTheHistoryAndReadTheSchemaHistory(String sql) {
         assertThatCode(() -> allowed(shared().app(), sql)).doesNotThrowAnyException();
     }
 
-    @DisplayName("REPO-023 / REPO-024 / REPO-038: the application account cannot change history or the schema")
+    @DisplayName("REPO-023 / REPO-024 / REPO-038 / VER-26: the application account cannot change history, the verification records or the schema")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMustNotRun")
     void repo023_024_038_theApplicationAccountCannotChangeHistoryOrTheSchema(String sql) throws Exception {

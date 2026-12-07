@@ -248,6 +248,12 @@ public class Rows {
         }
     }
 
+    /** The refusal of a write whose conditional update found the row at another version ({@code current}, -1 when gone). */
+    static ConflictException versionConflict(String entity, String id, long expected, long current) {
+        return new ConflictException(ConflictCode.VERSION_CONFLICT,
+                List.of(entity, id, Long.toString(expected), Long.toString(current)));
+    }
+
     private static ConflictException versionConflict(String entity, String id, long expected, long current,
             Throwable cause) {
         return new ConflictException(ConflictCode.VERSION_CONFLICT,

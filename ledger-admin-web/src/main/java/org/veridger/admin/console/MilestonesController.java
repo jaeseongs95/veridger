@@ -20,7 +20,7 @@ import org.veridger.domain.value.OwnerIdentity;
 @Controller
 public class MilestonesController {
 
-    public record MilestoneForm(String project, String originalName, String name, String description) {}
+    public record MilestoneForm(String project, String milestoneId, String name, String description) {}
 
     private final MilestoneScreens screens;
     private final ChoiceLists choices;
@@ -53,7 +53,7 @@ public class MilestonesController {
 
     @PostMapping("/milestones/edit")
     String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
-        screens.update(form.project(), form.originalName(), form.name(), form.description(), form,
+        screens.update(form.project(), form.milestoneId(), form.name(), form.description(), form,
                 pages.failure(request, "milestones"));
         return saved(form.project(), "ALL", FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }

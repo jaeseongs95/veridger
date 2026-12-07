@@ -29,7 +29,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * R9-D0081, R9-D0082 and S-0006: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
+ * R9-D0081, R9-D0082, PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
  * registrations). The two meet deterministically, with
  * the lock of the database and not the clock: a second connection holds the row of the counter {@code OWNER_AUDIT}, which
  * every one of these operations needs (for its audit row), the two operations are started and waited for in
@@ -145,7 +145,7 @@ class PasskeyRaceTest {
     }
 
     @Test
-    @DisplayName("S-0006-RACE / S-0006: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
+    @DisplayName("PSK-RACE-01 / PSK-RACE-02: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
     void onlyOnePasskeyIsLiveWhenTwoAreRegisteredTogether(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         livePasskeys(s, 0);

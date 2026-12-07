@@ -53,8 +53,9 @@ import org.springframework.transaction.TransactionException;
  *     check finds rows the file would drop or orphan the run stops with {@code SCHEMA_DATA_CONFLICT}: the attempt is rolled back
  *     with its claim, nothing is changed and no row is added (a refused file is no attempt). Released files are never edited
  *     (their digest is recorded), so this is how a released file is kept from losing rows on data it was not written for.
- * <li>A run whose files are all applied, whether it applied some or none, ends with the mark of the release line
- *     ({@link ReleaseLine}): one row of the history that a later major release reads before it changes anything.
+ * <li>A database with ledger data that a release before the one this release upgrades from migrated last is refused before
+ *     anything is changed
+ *     ({@link UpgradePath}, {@code SCHEMA_UPGRADE_PATH}): the operator upgrades step by step.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
  *     the long text type of the files is the one the dialect of {@link SqlBuilder} names (edition 4).
  * </ul>
@@ -122,6 +123,9 @@ public class SchemaMigrator {
                 // the data source of the application already names this schema for every connection (DriverDataSources)
                 ensureSchema(properties.name());
             }
+            // after the schema: before it exists the connection has no schema of its own, and the look for the history table
+            // would find the table of another schema; an existing database has its schema, so nothing has been changed yet
+            requireUpgradePath(files);
             ensureTable();
             List<Integer> applied = new ArrayList<>();
             for (MigrationFile file : files) {
@@ -134,7 +138,6 @@ public class SchemaMigrator {
                     applied.add(file.version());
                 }
             }
-            markReleaseLine(files);
             LOG.info("schema migration finished: applied={} total={}", applied, files.size());
             return applied;
         } catch (CannotGetJdbcConnectionException e) {
@@ -158,6 +161,17 @@ public class SchemaMigrator {
             // a data exception (SQLSTATE class 22) of a probe query is the database saying that it cannot store the text: refused as
             // an encoding problem; any other failure is thrown as it is
             throw DatabaseEncoding.probeFailure(e);
+        }
+    }
+
+    /**
+     * The database is on the upgrade path of this release ({@link UpgradePath#CURRENT}); it is asked after the schema is
+     * made (a database that has a history already has its schema, so nothing is made for it) and before the history table and
+     * any file, so a refused database is not changed at all. No history table is a new installation.
+     */
+    private void requireUpgradePath(List<MigrationFile> files) {
+        if (UpgradePath.CURRENT.guards(files) && repository.tableExists()) {
+            UpgradePath.CURRENT.require(new SchemaHistory(repository.rows()), files, repository::holdsProject);
         }
     }
 
@@ -252,22 +266,6 @@ public class SchemaMigrator {
             failure.addSuppressed(recording);
         }
         throw failure;
-    }
-
-    /**
-     * Every file is applied: the history gets the mark of this release ({@link ReleaseLine}), also when nothing was pending. A second
-     * runner that marks it at the same moment gets the duplicate key of the row; the history is read once, and the mark of the
-     * other runner is the mark, anything else is a failure.
-     */
-    private void markReleaseLine(List<MigrationFile> files) {
-        try {
-            applier.markReleaseLine(files, now());
-        } catch (DuplicateKeyException e) {
-            if (!ReleaseLine.isMarked(repository.rows())) {
-                throw e;
-            }
-            LOG.info("the release line was marked by another migration process", e);
-        }
     }
 
     /** Now, to the microsecond (what the column holds). */

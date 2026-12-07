@@ -9,25 +9,47 @@ import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilte
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * What the web layer of the admin adds to Spring MVC: the resolver of the owner identity that the controllers take as an
- * argument, and the place of the size check in the filter chain.
+ * argument, the error page of a navigation that meets a standard exception, the answer to the icon address a browser asks
+ * for by itself, and the place of the size check in the filter chain.
  */
 @Configuration(proxyBeanMethods = false)
 public class AdminWebConfiguration implements WebMvcConfigurer {
 
     private final OwnerActorResolver owners;
+    private final NavigationErrorPages errorPages;
 
-    public AdminWebConfiguration(OwnerActorResolver owners) {
+    public AdminWebConfiguration(OwnerActorResolver owners, NavigationErrorPages errorPages) {
         this.owners = owners;
+        this.errorPages = errorPages;
     }
 
     @Override
     public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
         resolvers.add(owners);
+    }
+
+    /** The error page of a navigation comes before the handler of the problem details ({@link NavigationErrorPages}). */
+    @Override
+    public void extendHandlerExceptionResolvers(List<HandlerExceptionResolver> resolvers) {
+        resolvers.addFirst(errorPages);
+    }
+
+    /**
+     * Every page declares its icon ({@code /favicon.svg}); a browser that shows something without a declared icon (a file it
+     * opens, a response that is not a page) still asks for {@code /favicon.ico}. That address has no icon and answers that
+     * there is nothing to show (204), not a failure, so no failed request is left in the console of the browser.
+     */
+    @Override
+    public void addViewControllers(ViewControllerRegistry registry) {
+        registry.addStatusController("/favicon.ico", HttpStatus.NO_CONTENT);
     }
 
     /**

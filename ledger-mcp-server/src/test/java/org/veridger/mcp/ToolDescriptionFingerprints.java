@@ -50,6 +50,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.veridger.domain.rule.LifecycleState;
@@ -76,12 +79,114 @@ import org.veridger.testing.ArchitectureRules;
  * value and required, {@code @JsonInclude} value, ...) are written in general form as soon as they set any other member, so
  * no (de)serialization annotation can be missed because a list forgot it (I-0194).</li>
  * </ol>
+ *
+ * <p>The schema that a client is served is not only the reflected contract: the catalog closes its objects, turns the choices
+ * and codes into enumerations, adds the response options and wraps the output in the result envelope, for every tool alike.
+ * That central processing has one fingerprint of its own ({@link #computeSchemaProcessing}), over the sources of the catalog
+ * and the reflection packages and the versions of the libraries that generate the base schema.
  */
 final class ToolDescriptionFingerprints {
 
     static final Path MAIN_JAVA = Path.of("src", "main", "java");
 
+    /** The version catalog of the build, whose library versions decide how the base schema of a tool is generated. */
+    static final Path VERSION_CATALOG = Path.of("..", "gradle", "libs.versions.toml");
+
+    /**
+     * The packages whose classes turn the schema that Spring AI generates from a tool method into the schema that a client is
+     * served: the catalog (closed objects, enumerations of the choices, filled codes, response options, the result envelope,
+     * the version marker) and the reflection that finds the choice and code places of a tool.
+     */
+    static final List<String> SCHEMA_PROCESSING_PACKAGES = List.of("org.veridger.mcp.catalog", "org.veridger.mcp.reflection");
+
+    /** Classes of those packages that do not shape a served schema (the poller only decides when the codes are read again). */
+    static final Set<String> NOT_SCHEMA_PROCESSING = Set.of("org.veridger.mcp.catalog.CodeRevisionPoller");
+
+    /** The library versions of the version catalog that generate the base schema and the definitions of the tools. */
+    static final List<String> SCHEMA_LIBRARIES = List.of("springAi", "mcpSdk", "jackson");
+
+    private static final Pattern VERSION_LINE = Pattern.compile("([A-Za-z0-9_-]+)\\s*=\\s*\"([^\"]*)\"\\s*(?:#.*)?");
+
     private ToolDescriptionFingerprints() {
+    }
+
+    /**
+     * The source files of the central processing of the served schema below {@code sourceRoot}, sorted by path: every Java file
+     * of {@link #SCHEMA_PROCESSING_PACKAGES} except {@link #NOT_SCHEMA_PROCESSING}. A class added to those packages is part
+     * of it without a list to update.
+     */
+    static List<Path> schemaProcessingSources(Path sourceRoot) throws IOException {
+        List<Path> files = new ArrayList<>();
+        for (String packageName : SCHEMA_PROCESSING_PACKAGES) {
+            Path directory = sourceRoot.resolve(packageName.replace('.', '/'));
+            try (Stream<Path> listing = Files.list(directory)) {
+                listing.filter(file -> file.getFileName().toString().endsWith(".java"))
+                        .filter(file -> !NOT_SCHEMA_PROCESSING.contains(packageName + "."
+                                + file.getFileName().toString().replaceFirst("\\.java$", "")))
+                        .forEach(files::add);
+            }
+        }
+        files.sort(Comparator.comparing(file -> sourceRoot.relativize(file).toString().replace('\\', '/')));
+        return files;
+    }
+
+    /**
+     * The SHA-256 fingerprint of the central processing of the served schema: the sources of
+     * {@link #schemaProcessingSources} (line endings normalized, each under its path relative to {@code sourceRoot}) and the
+     * versions of {@link #SCHEMA_LIBRARIES} in the version catalog. It changes for every tool at once when the schema that all
+     * tools are served changes outside the classes and types of the tools.
+     */
+    static String computeSchemaProcessing(Path sourceRoot, Path versionCatalog) throws IOException {
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (Path file : schemaProcessingSources(sourceRoot)) {
+            sources.put(sourceRoot.relativize(file).toString().replace('\\', '/'),
+                    Files.readString(file, StandardCharsets.UTF_8));
+        }
+        return computeSchemaProcessing(sources, Files.readString(versionCatalog, StandardCharsets.UTF_8));
+    }
+
+    /** The fingerprint of {@link #computeSchemaProcessing(Path, Path)} from explicit sources by path and catalog text. */
+    static String computeSchemaProcessing(Map<String, String> sourcesByPath, String versionCatalogText) {
+        StringBuilder payload = new StringBuilder("SCHEMA_PROCESSING\n");
+        new TreeMap<>(sourcesByPath).forEach((path, source) -> payload.append("SOURCE:").append(path).append('\n')
+                .append(normalizeLineEndings(source)).append('\n'));
+        Map<String, String> versions = libraryVersions(versionCatalogText);
+        for (String library : SCHEMA_LIBRARIES) {
+            String version = versions.get(library);
+            if (version == null) {
+                throw new IllegalStateException("the version catalog declares no version " + library);
+            }
+            payload.append("LIBRARY:").append(library).append('=').append(version).append('\n');
+        }
+        return sha256Hex(payload.toString());
+    }
+
+    /** The {@code name = "version"} lines of the {@code [versions]} table of a version catalog. */
+    private static Map<String, String> libraryVersions(String versionCatalogText) {
+        Map<String, String> versions = new HashMap<>();
+        boolean inVersions = false;
+        for (String line : normalizeLineEndings(versionCatalogText).split("\n")) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("[")) {
+                inVersions = "[versions]".equals(trimmed);
+            } else if (inVersions) {
+                Matcher matcher = VERSION_LINE.matcher(trimmed);
+                if (matcher.matches()) {
+                    versions.put(matcher.group(1), matcher.group(2));
+                }
+            }
+        }
+        return versions;
+    }
+
+
+    /** Review-focused failure diagnostic when the central processing of the served schema changed; never the new hash. */
+    static String schemaProcessingMismatchMessage(String key) {
+        return "The central processing of the schema that every MCP tool is served (the classes of "
+                + SCHEMA_PROCESSING_PACKAGES + " or the versions " + SCHEMA_LIBRARIES + " of gradle/libs.versions.toml) "
+                + "changed since the descriptions were last reviewed. Read the EN/KO descriptions of every tool against the "
+                + "schema it is served now (./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>, and the "
+                + "tools/list of a running server) before updating " + key + " in messages/mcp.properties.";
     }
 
     /** Every concrete production {@link ToolAdapter} class in {@code org.veridger.mcp.tool..}, sorted by {@code @McpTool} name. */

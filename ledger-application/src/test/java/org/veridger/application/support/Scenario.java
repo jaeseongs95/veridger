@@ -30,6 +30,7 @@ import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
@@ -70,6 +71,9 @@ public final class Scenario {
         ctx.clock().set(TestClock.START);
         ProjectService.ProjectCommand project = new ProjectCommand(projectId, code, "Project " + number);
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
+        // the tests of the other rules complete issues and tasks without verification records: the rule of S-0023 is on for
+        // the projects of the tests that are about it ({@link #requireVerification})
+        ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
         List.of(AUTHOR, REVIEWER, ISSUE_ONLY, NOGRANT).forEach(ctx::enroll);
         GrantService grants = ctx.bean(GrantService.class);
         grants.grant(new GrantCommand(AUTHOR, projectId,
@@ -77,6 +81,12 @@ public final class Scenario {
         grants.grant(new GrantCommand(REVIEWER, projectId, List.of("deliverable", "verify"), null, null),
                 TestOwners.OWNER);
         grants.grant(new GrantCommand(ISSUE_ONLY, projectId, List.of("issue"), null, null), TestOwners.OWNER);
+    }
+
+    /** Turns on the rule that a completion needs a passing verification record (the default of a real project). */
+    public Scenario requireVerification() {
+        ctx.bean(ProjectService.class).setVerificationRequired(projectId, true, TestOwners.OWNER);
+        return this;
     }
 
     public LedgerAppContext ctx() {
@@ -180,7 +190,7 @@ public final class Scenario {
             return c;
         }
         return new TransitionCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), c.to(), c.reason(),
-                c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor));
+                c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor), c.verificationWaivedReason());
     }
 
     public RecordDeliverableCommand withEvidence(String actor, RecordDeliverableCommand c) {
@@ -189,7 +199,7 @@ public final class Scenario {
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
                 c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
-                c.markDone(), archivedAttachment(actor));
+                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason());
     }
 
     public RecordCaseCommand withEvidence(String actor, RecordCaseCommand c) {
@@ -275,6 +285,7 @@ public final class Scenario {
         int number = ctx.nextProjectNumber();
         bean(ProjectService.class).add(new ProjectCommand("p" + number, "E2E" + number, "Project " + number),
                 TestOwners.OWNER);
+        bean(VerificationRepository.class).setVerifyRequired("p" + number, false);
         return "p" + number;
     }
 
@@ -292,6 +303,13 @@ public final class Scenario {
 
     public Criterion criterion(String id) {
         return bean(CriterionRepository.class).findById(CriterionId.of(id)).orElseThrow();
+    }
+
+    /** The current name of the milestone of the criterion (the criterion keeps the milestone id only). */
+    public String criterionMilestone(String id) {
+        Criterion criterion = criterion(id);
+        return bean(org.veridger.database.repository.MilestoneRepository.class)
+                .findById(criterion.projectId().value(), criterion.milestoneId()).orElseThrow().name();
     }
 
     public List<HistoryEntry> history(HistoryEntity entity, String entityId) {

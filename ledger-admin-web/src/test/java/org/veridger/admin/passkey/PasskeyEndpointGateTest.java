@@ -39,7 +39,7 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * PSK-GATE-01 .. PSK-GATE-04 (S-0006): the part of {@link PasskeyEndpointGate} that keeps the one-passkey rule at the registration
+ * PSK-GATE-01 .. PSK-GATE-04: the part of {@link PasskeyEndpointGate} that keeps the one-passkey rule at the registration
  * endpoints, without a database. The rule itself is {@code PasskeyService.save} (PSK-SVC-10, the race of two registrations in
  * {@code PasskeyRaceTest}); the gate answers it early, before the owner touches the authenticator, and answers the refusal of the
  * storage that the framework's registration filter lets out (the second of two registrations that passed the early check).

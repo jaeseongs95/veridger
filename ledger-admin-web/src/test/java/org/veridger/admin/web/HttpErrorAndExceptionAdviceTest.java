@@ -22,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -165,6 +166,13 @@ class HttpErrorAndExceptionAdviceTest {
                 HttpStatus.BAD_REQUEST, webRequest);
         assertThat(plain).isNotNull();
         assertThat(plain.getBody()).isEqualTo("plain-body");
+
+        // A response that is already committed gets nothing more
+        MockHttpServletResponse committed = new MockHttpServletResponse();
+        committed.setCommitted(true);
+        assertThat(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.NOT_FOUND), null,
+                new HttpHeaders(), HttpStatus.NOT_FOUND,
+                new ServletWebRequest(dispatcherRequest(MediaType.TEXT_HTML_VALUE), committed))).isNull();
     }
 
     @Test

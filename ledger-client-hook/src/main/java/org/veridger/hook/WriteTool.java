@@ -8,12 +8,12 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * The eighteen tools of the server that carry the host attestation (the external contract): thirteen ledger tools
+ * The twenty tools of the server that carry the host attestation (the external contract): fifteen ledger tools
  * named {@code ledger_<operation>} and the five snake_case attachment tools named {@code artifact_<operation>}. Read
  * tools ({@code ledger_get}, {@code ledger_history}, {@code ledger_search}, {@code ledger_issues}, ...) are
  * deliberately absent.
  *
- * <p>The twelve mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami}
+ * <p>The fourteen mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami}
  * and the five attachment tools do not: their claim's operation key is empty (the begin is made idempotent by its own
  * {@code operationKey}, which the digest of the arguments covers, and chunk and finish are bound to the upload by
  * {@code uploadId} / {@code attachmentId}, taking no {@code operationKey}).
@@ -26,12 +26,14 @@ public enum WriteTool {
     TRANSITION("ledger_transition", true),
     RECORD_DELIVERABLE("ledger_record_deliverable", true),
     RECORD_CASE("ledger_record_case", true),
+    RECORD_VERIFICATION("ledger_record_verification", true),
     LINK("ledger_link", true),
     CORRECT("ledger_correct", true),
     BATCH("ledger_batch", true),
     REVIEW("ledger_review", true),
     REVIEW_CORRECT("ledger_review_correct", true),
     WHOAMI("ledger_whoami", false),
+    ADR_SAVE("ledger_adr_save", true),
     ARTIFACT_BEGIN("artifact_begin", false),
     ARTIFACT_CHUNK("artifact_chunk", false),
     ARTIFACT_FINISH("artifact_finish", false),
@@ -67,7 +69,7 @@ public enum WriteTool {
         return Arrays.stream(values()).map(WriteTool::canonicalName).collect(Collectors.joining("|", "(", ")"));
     }
 
-    /** The write tool of the canonical name (exactly one of the eighteen), if it is one. */
+    /** The write tool of the canonical name (exactly one of the nineteen), if it is one. */
     static Optional<WriteTool> ofName(String found) {
         return Arrays.stream(values()).filter(tool -> Objects.equals(tool.canonicalName, found)).findFirst();
     }

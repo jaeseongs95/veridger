@@ -10,7 +10,7 @@
 
 ## 참여할 수 있는 방법
 
-- **버그 제보 및 문서 개선 의견:** 재현 절차, 실행 환경(운영체제, Java 런타임, PostgreSQL 버전, 클라이언트 호스트), 기대 동작과 실제 동작을 적어 GitHub Issue(`https://github.com/jaeseongs95/veridger/issues`)로 등록해 주세요.
+- **버그 제보 및 문서 개선 의견:** 재현 절차, 실행 환경(운영체제, Java 런타임, PostgreSQL 버전, 클라이언트 호스트), 기대 동작과 실제 동작을 적어 GitHub Issue(`https://github.com/jaeseongs95/veridger/issues`)로 등록해 주세요. 수정은 최신 부 버전 릴리스에만 나오므로 먼저 그 릴리스에서 확인해 주세요. 지원 플랫폼과 버전은 [호환성 정책](docs/compatibility.ko.md)에 있습니다.
 - **사용 의견 및 기능 제안:** 실제 작업 흐름에서 겪은 요구사항을 GitHub Issue로 공유해 주세요. 다만 이 공개 저장소는 개인판과 핵심 장부 도메인에 집중하며, 멀티테넌트·조직·관리형 엔터프라이즈 기능은 범위 밖입니다.
 - **보안 취약점 제보:** **보안 취약점은 절대 공개 GitHub Issue, Pull Request 또는 Discussion에 등록하지 마십시오.** [SECURITY.ko.md](SECURITY.ko.md)의 안내에 따라 GitHub 비공개 취약점 제보(Private Vulnerability Reporting)를 이용해 주세요.
 

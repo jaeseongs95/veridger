@@ -53,7 +53,7 @@ class CriterionProjectPinRaceTest {
             Reason.of("verify tier-1 project pin before criterion pin"),
             OperationKey.parse(UUID.randomUUID().toString()));
     private static final Criterion CRITERION_IN_P1 = new Criterion(
-            CRITERION_ID, P1, "ms-1", "1.0", "Release", "G-1", "Gate text", CriterionState.PLANNED, 1L,
+            CRITERION_ID, P1, "ms-1", "Release", "G-1", "Gate text", CriterionState.PLANNED, 1L,
             AuthorId.of("claude:race-test"), null);
 
     @Test
@@ -68,7 +68,7 @@ class CriterionProjectPinRaceTest {
                 mock(DeliverableRepository.class), mock(IssueCaseRepository.class), mock(MergeChainRepository.class),
                 mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryWriter.class),
                 mock(LedgerJson.class), mock(AttachmentLinks.class), mock(ReviewReversals.class),
-                Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
+                mock(VerificationGate.class), Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var prepared = op.prepare(new TransitionCommand(
                 CTX.operationKey().value(), "criterion", CRITERION_ID.value(), 1L, "ACTIVE",

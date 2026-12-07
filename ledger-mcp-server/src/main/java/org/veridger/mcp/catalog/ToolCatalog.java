@@ -221,6 +221,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         binding.choiceSlots().forEach(slot -> input.restrict(slot.path(), slot.values()));
         input.rewriteDescriptions(this::text);
         binding.codeSlots().forEach(slot -> fillCodes(input, slot));
+        versions.markParameters(original.name(), input);
         ToolAnnotations annotations = defaultAnnotations(original);
         Tool.Builder definition = Tool.builder(original.name(), input.toSdk()).title(original.title())
                 .description(versions.stamp(original.name(), text(original.description()))).annotations(annotations)

@@ -169,7 +169,7 @@ class GrantScreenTest {
                 .containsEntry("use_yn", "N").containsEntry("del_yn", "N"));
         assertThat(grantsHtml(browser, author)).contains(">Review team one<");
 
-        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
+        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName", "Review team one"))
                 .andExpect(status().is3xxRedirection());
         assertThat(grantsHtml(browser, author)).doesNotContain(">Review team one<");
         assertThat(browser.perform(browser.get(historyUrl)).andExpect(status().isOk())
@@ -179,7 +179,7 @@ class GrantScreenTest {
         post(browser, "/grants/author", Form.of("author", author, "alias", "Review team two", "project",
                 project.project(), "scopes", "issue")).andExpect(status().is3xxRedirection());
         seeds.issue(project, author, "Issue recorded after regrant");
-        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1"))
+        post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName", "Review team two"))
                 .andExpect(status().isConflict());
         assertThat(grants.live(author)).extracting(g -> g.sessionNo()).containsExactly(2L);
         assertThat(sessionRows(author)).satisfiesExactly(

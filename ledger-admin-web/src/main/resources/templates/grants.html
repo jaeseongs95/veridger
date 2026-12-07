@@ -7,192 +7,287 @@
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{grants.title}">Session grants</h1>
-      <p class="hint" th:text="#{grants.subtitle}">Grant, update, or revoke project permissions by session ID. Changes apply immediately for the signed-in owner.</p>
+      <p class="hint" th:text="#{grants.subtitle}">Find a session, check what it may do on each project, and change its permissions.</p>
     </div>
     <div class="page-header-actions action-btn-group">
       <button type="button" data-modal-open="modal-add-project" data-grant-mode="manual"
-              th:text="#{grants.action.grantNew}">+ Grant session access</button>
-      <button type="button" class="secondary danger-outline" data-modal-open="modal-revoke-grant" data-revoke-mode="manual"
-              th:text="#{grants.action.manualRevoke}">Manual revoke</button>
+              th:text="#{grants.action.grantNew}">+ Grant access</button>
     </div>
   </div>
 
-  <!-- Summary KPIs -->
-  <div class="kpi-grid">
-    <div class="kpi-card">
-      <span class="kpi-label" th:text="#{grants.kpi.sessions}">Sessions</span>
-      <span class="kpi-value" th:text="${sessionTotal}">0</span>
-    </div>
-    <div class="kpi-card">
-      <span class="kpi-label" th:text="#{grants.kpi.grants}">Active scopes</span>
-      <span class="kpi-value" th:text="${activeScopeCount}">0</span>
-    </div>
-    <div class="kpi-card">
-      <span class="kpi-label" th:text="#{grants.kpi.projects}">Projects</span>
-      <span class="kpi-value" th:text="${#lists.size(choice.projects())}">0</span>
-    </div>
-  </div>
+  <p class="list-summary" data-grants-summary>
+    <span th:text="#{grants.summary.sessions(${sessionTotal})}">75 sessions</span>
+    <span aria-hidden="true">·</span>
+    <a th:href="${grantedHref}" th:text="#{grants.summary.granted(${grantedCount})}">71 with permissions</a>
+    <span aria-hidden="true">·</span>
+    <a th:href="${noneHref}" th:text="#{grants.summary.none(${noneCount})}">4 without permissions</a>
+    <span aria-hidden="true">·</span>
+    <span th:text="#{grants.summary.projects(${#lists.size(choice.projects())})}">8 active projects</span>
+  </p>
 
-  <!-- SESSION-CENTRIC ACCESS DIRECTORY (Read-first view; create/edit/revoke actions open modals) -->
-  <section aria-labelledby="sessions-directory-title" class="sessions-section">
-    <div class="section-bar">
-      <h2 id="sessions-directory-title" th:text="#{grants.sessions.title}">Granted sessions</h2>
-      <span class="hint" th:text="#{grants.sessions.help}">Toggle scopes per project and click Save changes once — additions and removals apply together in one transaction.</span>
+  <form method="get" th:action="@{/grants}" class="filters grants-filters" data-session-toolbar
+        th:attr="aria-label=#{grants.filter.label}">
+    <div class="grants-search filter-field">
+      <label for="session-search" th:text="#{grants.filter.session}">Session ID or alias</label>
+      <input id="session-search" name="q" type="search" autocomplete="off" th:value="${filter.q()}">
     </div>
-
-    <form method="get" th:action="@{/grants}" class="session-toolbar" data-session-toolbar>
-      <div class="filter-field">
-        <label for="grant-project-filter" th:text="#{projects.name}">Project name</label>
-        <input id="grant-project-filter" name="project" type="search" autocomplete="off" th:value="${filter.project()}">
+    <details class="grants-filter-fold" data-grants-filter-fold>
+      <summary class="button secondary btn-sm" th:text="#{grants.filter.more(${filter.narrowingCount()})}">Filters (0)</summary>
+      <div class="filter-grid grants-filter-grid">
+        <div class="filter-field">
+          <label for="grant-host-filter" th:text="#{grants.filter.host}">Host</label>
+          <select id="grant-host-filter" name="host">
+            <option value="" th:text="#{common.any}">Any</option>
+            <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}"
+                    th:selected="${host == filter.host()}">codex</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="grant-project-filter" th:text="#{common.project}">Project</label>
+          <select id="grant-project-filter" name="project">
+            <option value="" th:text="#{common.allProjects}">All projects</option>
+            <option th:each="p : ${filterProjects}" th:value="${p.id()}"
+                    th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
+                    th:selected="${p.id() == filter.project()}">p1</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <span id="grant-scope-label" class="filter-label" th:text="#{grants.filter.scope}">Permission</span>
+          <details id="grant-scope-filter" class="scope-filter"
+                   th:attr="data-any-label=#{common.any},data-count-pattern=#{grants.filter.selected}">
+            <summary class="scope-filter-trigger" aria-labelledby="grant-scope-label grant-scope-selection">
+              <span id="grant-scope-selection" th:text="#{common.any}">Any</span>
+            </summary>
+            <div class="scope-filter-options" role="group" aria-labelledby="grant-scope-label"
+                 aria-describedby="grant-scope-hint">
+              <p id="grant-scope-hint" class="hint" th:text="#{grants.filter.anySelected}">Matches any selected permission.</p>
+              <label th:each="scope : ${scopes}" class="scope-filter-option">
+                <input type="checkbox" name="scope" th:value="${scope.token()}"
+                       th:checked="${#lists.contains(filter.scopeTokens(), scope.token())}">
+                <span th:text="#{${'grants.scope.' + scope.token()}}">Issue</span>
+              </label>
+            </div>
+          </details>
+        </div>
+        <div class="filter-field">
+          <label for="grant-status-filter" th:text="#{grants.filter.status}">Status</label>
+          <select id="grant-status-filter" name="status">
+            <option th:each="st : ${statuses}" th:value="${st.name() == 'ANY' ? '' : #strings.toLowerCase(st.name())}"
+                    th:text="#{${'grants.status.' + st.name()}}" th:selected="${st == filter.statusValue()}">Any</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="grant-sort" th:text="#{grants.sort.label}">Sort by</label>
+          <select id="grant-sort" name="sort">
+            <option th:each="so : ${sorts}" th:value="${so.name() == 'ALIAS' ? '' : #strings.toLowerCase(so.name())}"
+                    th:text="#{${'grants.sort.' + so.name()}}" th:selected="${so == filter.sortValue()}">Alias</option>
+          </select>
+        </div>
+        <div class="filter-field filter-field-sm">
+          <label for="grant-limit" th:text="#{paging.size}">Rows per page</label>
+          <select id="grant-limit" name="limit">
+            <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == paging.limit()}">50</option>
+          </select>
+        </div>
       </div>
-      <div class="filter-field">
-        <label for="session-search" th:text="#{grants.filter.session}">Session ID</label>
-        <input id="session-search" name="q" type="search" autocomplete="off" th:value="${filter.q()}">
-      </div>
-      <div class="filter-field">
-        <label for="grant-host-filter" th:text="#{grants.filter.host}">Host</label>
-        <select id="grant-host-filter" name="host">
-          <option value="" th:text="#{common.any}">Any</option>
-          <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}"
-                  th:selected="${host == filter.host()}">codex</option>
-        </select>
-      </div>
-      <div class="filter-field">
-        <span id="grant-scope-label" class="filter-label" th:text="#{grants.filter.scope}">Permission</span>
-        <details id="grant-scope-filter" class="scope-filter"
-                 th:attr="data-any-label=#{common.any},data-count-pattern=#{grants.filter.selected}">
-          <summary class="scope-filter-trigger" aria-labelledby="grant-scope-label grant-scope-selection">
-            <span id="grant-scope-selection" th:text="#{common.any}">Any</span>
-          </summary>
-          <div class="scope-filter-options" role="group" aria-labelledby="grant-scope-label"
-               aria-describedby="grant-scope-hint">
-            <p id="grant-scope-hint" class="hint" th:text="#{grants.filter.anySelected}">Matches any selected permission.</p>
-            <label th:each="scope : ${scopes}" class="scope-filter-option">
-              <input type="checkbox" name="scope" th:value="${scope.token()}"
-                     th:checked="${#lists.contains(filter.scopeTokens(), scope.token())}">
-              <span th:text="#{${'grants.scope.' + scope.token()}}">Issue</span>
-            </label>
-          </div>
-        </details>
-      </div>
-      <div class="filter-actions">
-        <button type="submit" class="btn-sm" th:text="#{common.search}">Search</button>
-        <a th:href="@{/grants}" class="button secondary btn-sm" data-session-filter-reset th:text="#{common.resetFilters}">Reset filters</a>
-        <span id="session-filter-count" aria-live="polite"
-              th:text="#{paging.results(${#lists.size(sessions)}, ${matchingCount})}">0 shown · 0 matching</span>
-      </div>
-    </form>
-
-    <div th:if="${#lists.isEmpty(sessions) and sessionTotal == 0}" class="empty-state">
-      <p class="empty-state-title" th:text="#{grants.sessions.emptyTitle}">No granted sessions yet.</p>
-      <p class="hint" th:text="#{grants.sessions.emptyHelp}">Grant project permissions directly to any session ID (vendor:session).</p>
-      <button type="button" data-modal-open="modal-add-project" data-grant-mode="manual"
-              th:text="#{grants.action.grantNew}">+ Grant session access</button>
+    </details>
+    <div class="filter-actions">
+      <button type="submit" class="btn-sm" th:text="#{common.search}">Search</button>
+      <a th:href="${resetHref}" class="button secondary btn-sm" data-session-filter-reset th:text="#{common.resetFilters}">Reset filters</a>
+      <span id="session-filter-count" class="results-count" aria-live="polite"
+            th:text="#{paging.results(${#lists.size(rows)}, ${matchingCount})}">0 shown · 0 matching</span>
     </div>
+  </form>
 
-    <div id="session-filter-empty" class="empty-state"
-         th:hidden="${!#lists.isEmpty(sessions) or sessionTotal == 0}">
-      <p class="empty-state-title" th:text="#{common.noMatch}">No items match the current filters.</p>
-    </div>
+  <div class="grants-layout" th:classappend="${selectionRequested} ? 'has-selection'">
+    <section class="grants-list" aria-labelledby="sessions-directory-title">
+      <h2 id="sessions-directory-title" tabindex="-1"
+          th:attr="data-form-result=${focusTarget == 'sessions-directory-title'} ? 'true',data-grants-focus=${focusTarget == 'sessions-directory-title'} ? 'true'"
+          th:text="#{grants.sessions.title}">Sessions</h2>
 
-    <!-- Session Cards -->
-    <div th:if="${!#lists.isEmpty(sessions)}" class="session-list">
-      <article th:each="s : ${sessions}"
-               class="session-card"
-               data-session-card
-               th:with="registration=${@sessionNames.current(s.author())},sessionAlias=${registration != null ? registration.alias() : null},sessionLabel=${sessionAlias != null ? sessionAlias : s.author()}"
-               th:attr="data-session-id=${s.author()},data-session-alias=${sessionAlias ?: ''},data-host=${s.host()}">
+      <div th:if="${#lists.isEmpty(rows) and sessionTotal == 0}" class="empty-state">
+        <p class="empty-state-title" th:text="#{grants.sessions.emptyTitle}">No session has permissions yet.</p>
+        <p class="hint" th:text="#{grants.sessions.emptyHelp}">Grant project permissions to a session ID (host:session).</p>
+        <button type="button" data-modal-open="modal-add-project" data-grant-mode="manual"
+                th:text="#{grants.action.grantNew}">+ Grant access</button>
+      </div>
 
-        <!-- Session Card Header -->
-        <div class="session-card-header">
+      <div id="session-filter-empty" class="empty-state" th:if="${#lists.isEmpty(rows) and sessionTotal > 0}">
+        <p class="empty-state-title" th:text="#{grants.sessions.noMatch}">No session matches the filters.</p>
+        <a th:href="${resetHref}" class="button secondary btn-sm" th:text="#{common.resetFilters}">Reset filters</a>
+      </div>
+
+      <div th:if="${!#lists.isEmpty(rows)}" class="table-wrap session-table-wrap" role="region" tabindex="0"
+           aria-labelledby="sessions-directory-title">
+        <table class="session-table">
+          <caption class="sr-only" th:text="#{grants.sessions.caption}">Sessions and what they may do</caption>
+          <thead>
+            <tr>
+              <th scope="col" th:text="#{grants.col.session}">Session</th>
+              <th scope="col" class="col-optional" th:text="#{grants.filter.host}">Host</th>
+              <th scope="col" class="num" th:text="#{grants.col.projects}">Projects</th>
+              <th scope="col" class="col-optional" th:text="#{grants.col.verify}">Verify</th>
+              <th scope="col" th:text="#{grants.col.expiry}">Earliest expiry</th>
+              <th scope="col" class="col-optional col-recent" th:text="#{grants.col.lastUsed}">Last used</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="row : ${rows}" class="session-row" th:classappend="${row.selected()} ? 'is-selected'"
+                th:attr="data-session-id=${row.author()},aria-current=${row.selected()} ? 'true'">
+              <th scope="row" class="session-cell">
+                <a th:href="${row.href()}" class="session-link" data-session-link
+                   th:attr="data-author=${row.author()}">
+                  <span class="session-label" th:text="${row.label()}">Session 3</span>
+                  <span th:if="${row.alias() != null}" class="session-id muted" th:text="${row.author()}">claude:1a2b</span>
+                </a>
+              </th>
+              <td class="col-optional"><span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:text="${row.card().host()}">claude</span></td>
+              <td class="num" th:text="${row.card().projectCount()}">2</td>
+              <td class="col-optional">
+                <span th:if="${row.card().verify()}" class="scope-pill scope-pill-sensitive" th:text="#{grants.verify.yes}">Yes</span>
+                <span th:unless="${row.card().verify()}" class="muted" th:text="#{grants.verify.no}">No</span>
+              </td>
+              <td>
+                <th:block th:if="${row.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${row.earliestExpiry()})}"></time></th:block>
+                <span th:if="${row.earliestExpiry() == null}" class="muted" th:text="#{grants.never}">never</span>
+              </td>
+              <td class="col-optional col-recent">
+                <th:block th:if="${row.lastUsedAt() != null}"><time th:replace="~{fragments :: time(${row.lastUsedAt()})}"></time></th:block>
+                <span th:if="${row.lastUsedAt() == null}" class="muted" th:text="#{grants.lastUsed.never}">not used</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+    </section>
+
+    <section class="grants-detail" aria-labelledby="session-detail-title">
+      <a th:if="${selectionRequested}" th:href="${listHref}" class="detail-back" data-grants-back
+         th:attr="data-author=${filter.selected()}" th:text="#{grants.detail.back}">‹ Session list</a>
+
+      <div th:if="${detail == null and selectionRequested}" class="empty-state" role="status">
+        <h2 id="session-detail-title" tabindex="-1" class="empty-state-title" data-grants-focus
+            th:text="#{grants.detail.missingTitle}">This session is not in the list</h2>
+        <p class="hint" th:text="#{grants.detail.missingHelp}">It was deleted, or it does not match the filters.</p>
+        <a th:href="${resetHref}" class="button secondary btn-sm" th:text="#{common.resetFilters}">Reset filters</a>
+      </div>
+
+      <div th:if="${detail == null and !selectionRequested}" class="grants-detail-placeholder">
+        <h2 id="session-detail-title" class="sr-only" th:text="#{grants.detail.title}">Session detail</h2>
+        <p class="hint" th:text="#{grants.detail.choose}">Choose a session in the list to see and change its permissions.</p>
+      </div>
+
+      <th:block th:if="${detail != null}"
+                th:with="card=${detail.card()},label=${detail.label()},author=${detail.session().author()}">
+        <div class="session-detail-head">
+          <h2 id="session-detail-title" tabindex="-1"
+              th:attr="data-grants-focus=${focusTarget == null or focusTarget == 'session-detail-title'} ? 'true',data-form-result=${focusTarget == 'session-detail-title'} ? 'true'">
+            <span class="sr-only" th:text="#{grants.detail.titlePrefix}">Session detail:</span>
+            <span th:text="${label}">Session 3</span>
+          </h2>
           <div class="session-identity">
-            <div class="session-name-row">
-              <span th:if="${!s.host().isEmpty()}" class="badge badge-host" th:text="${s.host()}">codex</span>
-              <span class="session-author-name" th:text="${sessionLabel}">Session</span>
-              <button type="button" class="ghost btn-sm" th:attr="data-copy=${s.author()}" th:text="#{common.copy}">Copy</button>
-            </div>
-            <div class="session-badges">
-              <span th:if="${s.totalGrantCount() == 0}" class="badge badge-neutral"
-                    th:text="#{grants.session.noScopes}">No permissions</span>
-              <span th:if="${s.totalGrantCount() > 0}" class="badge badge-neutral"
-                    th:text="#{grants.badge.scopeTotal(${s.totalGrantCount()})}">0 scopes</span>
-            </div>
-          </div>
-
-          <div class="session-header-actions action-btn-group">
-            <button type="button" class="secondary btn-sm" data-modal-open="modal-session-alias"
-                    th:attr="data-author=${s.author()},data-author-label=${sessionLabel},data-alias=${sessionAlias ?: ''}"
+            <span th:if="${!card.host().isEmpty()}" class="badge badge-host" th:text="${card.host()}">claude</span>
+            <code class="session-author" th:text="${author}">claude:1a2b</code>
+            <button type="button" class="ghost btn-sm" th:attr="data-copy=${author},aria-label=#{grants.detail.copyId}"
+                    th:text="#{common.copy}">Copy</button>
+            <button type="button" id="session-alias-edit" class="secondary btn-sm" data-modal-open="modal-session-alias"
+                    th:attr="data-author=${author},data-author-label=${label},data-alias=${detail.session().alias() ?: ''},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
                     th:text="#{grants.session.editAlias}">Edit alias</button>
-            <button th:if="${!#lists.isEmpty(s.availableProjects())}"
-                    type="button" class="secondary btn-sm"
-                    data-modal-open="modal-add-project"
-                    data-grant-mode="session"
-                    th:attr="data-author=${s.author()},data-alias=${sessionAlias ?: ''},data-available-projects=${s.availableProjectsCsv()}"
-                    th:text="#{grants.session.addProject}">+ Add project permissions</button>
-            <button th:if="${s.totalGrantCount() > 0}"
-                    type="button" class="secondary danger-outline btn-sm"
-                    data-modal-open="modal-revoke-grant"
-                    data-revoke-mode="session"
-                    th:attr="data-author=${s.author()},data-author-label=${sessionLabel},data-grant-count=${s.totalGrantCount()}"
-                    th:text="#{grants.session.revokeAll}">Revoke all permissions</button>
-            <button th:if="${registration != null}" type="button" class="ghost danger-text btn-sm"
-                    data-modal-open="modal-delete-session"
-                    th:attr="data-author=${s.author()},data-session-no=${registration.number()},data-author-label=${sessionLabel}"
-                    th:text="#{grants.session.delete}">Delete session</button>
           </div>
+          <dl class="facts session-facts">
+            <dt th:text="#{grants.col.lastUsed}">Last used</dt>
+            <dd>
+              <th:block th:if="${detail.lastUsedAt() != null}"><time th:replace="~{fragments :: time(${detail.lastUsedAt()})}"></time></th:block>
+              <span th:if="${detail.lastUsedAt() == null}" th:text="#{grants.lastUsed.never}">not used</span>
+            </dd>
+            <dt th:text="#{grants.col.expiry}">Earliest expiry</dt>
+            <dd>
+              <th:block th:if="${detail.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${detail.earliestExpiry()})}"></time></th:block>
+              <span th:if="${detail.earliestExpiry() == null}" th:text="#{grants.never}">never</span>
+            </dd>
+            <dt th:text="#{grants.detail.permissions}">Permissions</dt>
+            <dd th:text="#{grants.detail.permissionCount(${card.projectCount()}, ${card.totalGrantCount()})}">2 projects, 24 permissions</dd>
+          </dl>
         </div>
 
-        <!-- Active Project Permissions -->
-        <div class="session-projects">
-          <div th:if="${#lists.isEmpty(s.projects())}" class="session-empty-projects">
-            <span class="muted" th:text="#{grants.session.noProjects}">No project permissions assigned yet.</span>
-          </div>
-
-          <div th:each="p : ${s.projects()}" class="project-grant-row" data-project-grant
-               th:with="projectName=${projectNames.getOrDefault(p.project(), p.project())}"
-               th:attr="data-project-name=${projectName},data-scopes=${p.initialScopesCsv()}">
-            <div class="project-grant-row-info">
-              <div class="project-grant-meta">
-                <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">p1</span>
-                <span class="project-meta-item">
-                  <span class="muted" th:text="#{grants.expiresAt}">Expires</span>:
+        <div class="section-bar">
+          <h3 id="session-projects-title" th:text="#{grants.detail.projects}">Permissions by project</h3>
+          <button th:if="${!#lists.isEmpty(card.availableProjects())}" type="button" class="secondary btn-sm"
+                  data-modal-open="modal-add-project" data-grant-mode="session"
+                  th:attr="data-author=${author},data-alias=${detail.session().alias() ?: ''},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
+                  th:text="#{grants.session.addProject}">+ Project</button>
+        </div>
+        <p th:if="${#lists.isEmpty(card.projects())}" class="muted" th:text="#{grants.session.noProjects}">No project permissions yet.</p>
+        <div th:if="${!#lists.isEmpty(card.projects())}" class="table-wrap matrix-wrap" role="region" tabindex="0"
+             aria-labelledby="session-projects-title">
+          <table class="grant-matrix">
+            <caption class="sr-only" th:text="#{grants.matrix.caption(${label})}">Permissions of the session by project</caption>
+            <thead>
+              <tr>
+                <th scope="col" th:text="#{common.project}">Project</th>
+                <th scope="col" th:each="group : ${scopeGroups}" th:text="#{${'grants.matrix.col.' + group}}">Issues</th>
+                <th scope="col" th:text="#{grants.col.verify}">Verify</th>
+                <th scope="col" th:text="#{grants.expiresAt}">Expires</th>
+                <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="p : ${card.projects()}" data-project-grant
+                  th:with="projectName=${projectNames.getOrDefault(p.project(), p.project())}"
+                  th:attr="data-project=${p.project()}">
+                <th scope="row">
+                  <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">UIM4</span>
+                  <span th:if="${p.note() != null}" class="matrix-note muted" th:text="${p.note()}">note</span>
+                </th>
+                <td th:each="cell : ${p.cells()}" class="matrix-cell" th:classappend="${cell.none()} ? 'is-none' : (${cell.all()} ? 'is-all' : 'is-some')">
+                  <span class="sr-only" th:text="|#{${'grants.matrix.col.' + cell.group()}}: |">Issues: </span>
+                  <span th:if="${cell.all()}" th:text="#{grants.matrix.all}">All</span>
+                  <span th:if="${cell.none()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
+                  <span th:if="${!cell.all() and !cell.none()}" th:text="#{grants.matrix.some(${cell.held()}, ${cell.total()})}">1 of 2</span>
+                </td>
+                <td class="matrix-cell" th:classappend="${p.verify()} ? 'is-verify' : 'is-none'">
+                  <span class="sr-only" th:text="|#{grants.col.verify}: |">Verify: </span>
+                  <span th:if="${p.verify()}" class="scope-pill scope-pill-sensitive" th:text="#{grants.verify.yes}">Yes</span>
+                  <span th:unless="${p.verify()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
+                </td>
+                <td class="matrix-expiry">
                   <th:block th:if="${p.expiresAt() != null}"><time th:replace="~{fragments :: time(${p.expiresAt()})}"></time></th:block>
                   <span th:if="${p.expiresAt() == null}" class="muted" th:text="#{grants.never}">never</span>
                   <span th:if="${p.mixedExpiry()}" class="badge badge-neutral" th:text="#{grants.mixedExpiry}">mixed</span>
-                </span>
-                <span th:if="${p.note() != null}" class="project-meta-item muted" th:text="${p.note()}">note</span>
-              </div>
-              <div class="scope-pill-list">
-                <span th:each="sc : ${scopes}" th:if="${p.hasScope(sc.token())}"
-                      class="scope-pill"
-                      th:classappend="${sc.token() == 'verify'} ? ' scope-pill-sensitive' : ''">
-                  <span th:text="#{${'grants.scope.' + sc.token()}}">Issue</span>
-                  <span class="scope-pill-code" th:text="${sc.token()}">issue</span>
-                </span>
-              </div>
-            </div>
+                </td>
+                <td>
+                  <button type="button" class="secondary btn-sm" data-modal-open="modal-edit-scopes"
+                          th:id="${'edit-scopes-' + p.project()}"
+                          th:attr="data-author=${author},data-author-label=${label},data-project=${p.project()},data-project-label=${projectName},data-scopes=${p.initialScopesCsv()},data-scope-count=${p.scopeCount()},data-expires=${p.expiresAtIso()},data-note=${p.note() != null ? p.note() : ''},aria-label=#{grants.project.editScopesFor(${projectName})},data-form-result=${focusTarget == 'edit-scopes-' + p.project()} ? 'true',data-grants-focus=${focusTarget == 'edit-scopes-' + p.project()} ? 'true'"
+                          th:text="#{grants.project.editScopes}">Edit</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-            <div class="action-btn-group">
-              <button type="button" class="secondary btn-sm"
-                      data-modal-open="modal-edit-scopes"
-                      th:attr="data-author=${s.author()},data-author-label=${sessionLabel},data-project=${p.project()},data-scopes=${p.initialScopesCsv()},data-expires=${p.expiresAtIso()},data-note=${p.note() != null ? p.note() : ''}"
-                      th:text="#{grants.project.editScopes}">Edit scopes</button>
-              <button type="button" class="ghost danger-text btn-sm"
-                      data-modal-open="modal-revoke-grant"
-                      data-revoke-mode="project"
-                      th:attr="data-author=${s.author()},data-author-label=${sessionLabel},data-project=${p.project()},data-grant-count=${p.scopeCount()}"
-                      th:text="#{grants.project.revokeAll}">Remove project</button>
+        <details class="danger-zone" data-danger-zone>
+          <summary><h3 th:text="#{grants.danger.title}">Danger zone</h3></summary>
+          <div class="danger-zone-body">
+            <div class="danger-zone-item" th:if="${card.totalGrantCount() > 0}">
+              <p class="hint" th:text="#{grants.danger.revokeAllHelp(${card.projectCount()}, ${card.totalGrantCount()})}">Revoke all 24 permissions on 2 projects.</p>
+              <button type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-confirm-revoke"
+                      data-revoke-target="session"
+                      th:attr="data-author=${author},data-author-label=${label},data-project-count=${card.projectCount()},data-grant-count=${card.totalGrantCount()}"
+                      th:text="#{grants.session.revokeAllAction}">Revoke all permissions…</button>
+            </div>
+            <div class="danger-zone-item">
+              <p class="hint" th:text="#{grants.session.deleteHelp}">Revoke all permissions and remove the session from this list. Its alias stays in the ledger history.</p>
+              <button type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-delete-session"
+                      th:attr="data-author=${author},data-session-no=${detail.session().number()},data-author-label=${label},data-grant-count=${card.totalGrantCount()}"
+                      th:text="#{grants.session.deleteAction}">Delete session…</button>
             </div>
           </div>
-        </div>
-      </article>
-    </div>
-    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
-  </section>
-
-  <datalist id="known-authors-list">
-    <option th:each="a : ${knownAuthors}" th:value="${a}"></option>
-  </datalist>
+        </details>
+      </th:block>
+    </section>
+  </div>
 
   <!-- MODAL 1: Edit Project Scopes (POST /grants/sync) -->
   <dialog id="modal-edit-scopes" class="modal-dialog modal-dialog-wide"
@@ -231,6 +326,7 @@
             th:attr="data-initial-scopes=${syncForm != null and syncForm.scopes() != null ? #strings.listJoin(syncForm.scopes(), ',') : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed}">
         <input type="hidden" name="author" id="edit-scopes-author" th:value="${syncForm != null} ? ${syncForm.author()}">
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
 
         <div class="scope-group-picker" th:fragment="scopeGroupPicker">
           <span class="scope-group-caption" th:text="#{grants.group.caption}">Select by item</span>
@@ -290,8 +386,10 @@
           </div>
         </div>
 
+        <p class="matrix-diff-status muted" data-matrix-status aria-live="polite" th:text="#{grants.matrix.unchanged}">No changes</p>
         <div class="modal-footer">
-          <span class="matrix-diff-status muted" data-matrix-status th:text="#{grants.matrix.unchanged}">No changes</span>
+          <button type="button" class="ghost danger-text btn-sm" data-revoke-project-from-editor
+                  th:text="#{grants.project.revokeAllAction}">Revoke all permissions on this project…</button>
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
             <button type="submit" class="secondary" data-matrix-submit th:text="#{grants.matrix.save}">Save changes</button>
@@ -326,6 +424,7 @@
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="add-project-form" method="post" th:action="@{/grants/author}" class="form-wide" data-scope-picker>
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
         <input id="enrolled-author" name="author" type="hidden"
                th:value="${authorGrantForm != null ? authorGrantForm.resolvedAuthor() : ''}">
         <div class="form-grid" th:with="split=${authorGrantForm != null ? authorGrantForm.split(knownHosts) : null}">
@@ -354,8 +453,9 @@
           </div>
           <div class="form-field">
             <label for="enrolled-alias" th:text="#{grants.session.alias}">Session alias</label>
-            <input id="enrolled-alias" name="alias" type="text" required maxlength="80"
+            <input id="enrolled-alias" name="alias" type="text" maxlength="80" aria-describedby="enrolled-alias-hint"
                    th:value="${authorGrantForm != null ? authorGrantForm.alias() : ''}">
+            <p id="enrolled-alias-hint" class="hint" th:text="#{grants.session.aliasHint}">A new session needs one.</p>
           </div>
           <div class="form-field">
             <label for="enrolled-project" th:text="#{common.project}">Project</label>
@@ -401,7 +501,6 @@
         </fieldset>
 
         <div class="modal-footer">
-          <span class="muted"></span>
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
             <button type="submit" th:text="#{grants.session.addProjectSubmit}">Grant permissions</button>
@@ -411,16 +510,15 @@
     </div>
   </dialog>
 
-  <!-- MODAL 3: Revoke Permissions (Session / Project / Manual -> POST /grants/revoke) -->
-  <dialog id="modal-revoke-grant" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+  <!-- Confirm a revocation of a whole session or of one project (POST /grants/revoke) -->
+  <dialog id="modal-confirm-revoke" class="modal-dialog modal-dialog-sm modal-dialog-danger"
           th:attr="data-open-on-load=${revokeGrantForm != null}"
-          aria-labelledby="modal-revoke-grant-title">
+          aria-labelledby="modal-confirm-revoke-title" aria-describedby="modal-confirm-revoke-impact">
     <div class="modal-header">
       <div class="modal-title-group">
-        <h2 id="modal-revoke-grant-title" th:text="#{grants.modal.revokeTitle}">Revoke permissions</h2>
-        <p id="modal-revoke-grant-help" class="hint"
-           th:attr="data-help-session=#{grants.modal.revokeSessionHelp},data-help-project=#{grants.modal.revokeProjectHelp},data-help-manual=#{grants.modal.revokeManualHelp}"
-           th:text="#{grants.modal.revokeManualHelp}">Choose a session and optionally narrow down to one project or scope to revoke.</p>
+        <h2 id="modal-confirm-revoke-title"
+            th:attr="data-title-session=#{grants.confirm.revokeSessionTitle},data-title-project=#{grants.confirm.revokeProjectTitle}"
+            th:text="${revokeGrantForm != null and revokeGrantForm.project() != null} ? #{grants.confirm.revokeProjectTitle(${@sessionNames.label(revokeGrantForm.author())}, ${projectNames.getOrDefault(revokeGrantForm.project(), revokeGrantForm.project())})} : #{grants.confirm.revokeSessionTitle(${revokeGrantForm != null ? @sessionNames.label(revokeGrantForm.author()) : ''})}">Revoke all permissions of the session?</h2>
       </div>
       <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -434,85 +532,57 @@
         <p th:text="${formErrorDetail}">Validation failed.</p>
       </div>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
-
-      <div id="revoke-grant-summary" class="modal-summary-box is-danger" hidden>
+      <div class="modal-summary-box is-danger">
+        <p id="modal-confirm-revoke-impact"
+           th:attr="data-impact-session=#{grants.confirm.revokeSessionImpact},data-impact-project=#{grants.confirm.revokeProjectImpact}"
+           th:text="${revokeGrantForm != null and revokeGrantForm.project() != null} ? #{grants.confirm.revokeProjectImpact} : #{grants.confirm.revokeSessionImpact}">The session loses these permissions at once.</p>
         <dl class="facts">
           <dt th:text="#{grants.author}">Session</dt>
-          <dd id="revoke-summary-author">—</dd>
+          <dd id="revoke-summary-author" th:text="${revokeGrantForm != null ? @sessionNames.label(revokeGrantForm.author()) : '—'}">—</dd>
           <dt th:text="#{common.project}">Project</dt>
-          <dd id="revoke-summary-project" th:attr="data-all-label=#{common.allProjects}">—</dd>
+          <dd id="revoke-summary-project" th:attr="data-all-label=#{common.allProjects}"
+              th:text="${revokeGrantForm != null and revokeGrantForm.project() != null} ? ${projectNames.getOrDefault(revokeGrantForm.project(), revokeGrantForm.project())} : #{common.allProjects}">All projects</dd>
+          <dt th:text="#{grants.detail.permissions}">Permissions</dt>
+          <dd id="revoke-summary-count" th:attr="data-pattern=#{grants.confirm.permissionCount}">—</dd>
         </dl>
       </div>
-
-      <form id="revoke-grant-form" method="post" th:action="@{/grants/revoke}" class="form-wide">
-        <input id="revoke-author" name="author" type="hidden"
-               th:value="${revokeGrantForm != null ? revokeGrantForm.resolvedAuthor() : ''}">
-        <div id="revoke-grant-fields" th:with="rsplit=${revokeGrantForm != null ? revokeGrantForm.split(knownHosts) : null}">
-          <div class="form-field">
-            <label for="revoke-host" th:text="#{grants.host.label}">Host</label>
-            <select id="revoke-host" name="host" data-host-select="revoke">
-              <option th:each="h, hStat : ${knownHosts}" th:value="${h}" th:text="${h}"
-                      th:selected="${rsplit != null ? rsplit.hostSelect() == h : hStat.first}">host</option>
-              <option value="custom" th:text="#{grants.host.custom}"
-                      th:selected="${rsplit != null and rsplit.isCustom()}">Other (custom)</option>
-            </select>
-          </div>
-          <div class="form-field" id="revoke-custom-host-wrap"
-               th:hidden="${rsplit == null or !rsplit.isCustom()}">
-            <label for="revoke-custom-host" th:text="#{grants.host.customLabel}">Custom host</label>
-            <input id="revoke-custom-host" name="customHost" type="text" autocomplete="off"
-                   th:placeholder="#{grants.host.customPlaceholder}"
-                   th:value="${rsplit != null ? rsplit.customHost() : ''}">
-          </div>
-          <div class="form-field">
-            <label for="revoke-session-id" th:text="#{grants.sessionId.label}">Session ID</label>
-            <input id="revoke-session-id" name="sessionId" type="text" autocomplete="off"
-                   data-session-paste="revoke"
-                   th:placeholder="#{grants.sessionId.placeholder}"
-                   th:value="${rsplit != null ? rsplit.sessionId() : ''}">
-          </div>
-          <div class="form-field">
-            <label for="revoke-project" th:text="#{grants.revoke.project}">Project (empty: all projects)</label>
-            <select id="revoke-project" name="project">
-              <option value="" th:text="#{common.allProjects}">All projects</option>
-              <option th:each="p : ${revokeProjects}" th:value="${p.id()}"
-                      th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
-                      th:selected="${revokeGrantForm != null and p.id() == revokeGrantForm.project()}">p1</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label for="revoke-scope" th:text="#{grants.revoke.scope}">Scope (needs a project; empty: all scopes)</label>
-            <select id="revoke-scope" name="scope">
-              <option value="" th:text="#{common.any}">Any</option>
-              <option th:each="sc : ${scopes}" th:value="${sc.token()}" th:text="${@labels.scope(sc.token())}"
-                      th:selected="${revokeGrantForm != null and sc.token() == revokeGrantForm.scope()}">Issue</option>
-            </select>
-          </div>
-        </div>
+      <form id="revoke-grant-form" method="post" th:action="@{/grants/revoke}">
+        <input id="revoke-author" name="author" type="hidden" th:value="${revokeGrantForm != null ? revokeGrantForm.author() : ''}">
+        <input id="revoke-project" name="project" type="hidden" th:value="${revokeGrantForm != null ? revokeGrantForm.project() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
         <div class="modal-footer">
-          <span class="muted"></span>
           <div class="modal-footer-actions">
-            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
-            <button type="submit" class="danger" th:text="#{grants.confirm.revokeSubmit}">Confirm revoke</button>
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" id="revoke-submit"
+                    th:attr="data-label-session=#{grants.session.revokeAll},data-label-project=#{grants.project.revokeAll}"
+                    th:text="${revokeGrantForm != null and revokeGrantForm.project() != null} ? #{grants.project.revokeAll} : #{grants.session.revokeAll}">Revoke all permissions</button>
           </div>
         </div>
       </form>
     </div>
   </dialog>
+
   <dialog id="modal-session-alias" class="modal-dialog modal-dialog-sm"
           th:attr="data-open-on-load=${aliasForm != null}" aria-labelledby="modal-session-alias-title">
     <div class="modal-header">
-      <h2 id="modal-session-alias-title" th:text="#{grants.session.editAlias}">Edit alias</h2>
-      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">×</button>
+      <div class="modal-title-group">
+        <h2 id="modal-session-alias-title" th:text="#{grants.session.editAlias}">Edit alias</h2>
+        <p id="session-alias-author-label" class="hint" th:text="${aliasForm != null ? @sessionNames.label(aliasForm.author()) : ''}"></p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
     </div>
     <div class="modal-body">
       <p th:if="${aliasForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
          th:text="${formErrorDetail}">Validation failed.</p>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
-      <p id="session-alias-author-label" th:text="${aliasForm != null ? @sessionNames.label(aliasForm.author()) : ''}"></p>
       <form method="post" th:action="@{/grants/alias}" class="form-wide">
         <input type="hidden" id="session-alias-author" name="author"
                th:value="${aliasForm != null ? aliasForm.author() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
         <div class="form-field">
           <label for="session-alias-name" th:text="#{grants.session.alias}">Session alias</label>
           <input id="session-alias-name" name="alias" type="text" required maxlength="80"
@@ -527,25 +597,55 @@
       </form>
     </div>
   </dialog>
-  <dialog id="modal-delete-session" class="modal-dialog modal-dialog-sm"
-          th:attr="data-open-on-load=${deleteSessionForm != null}" aria-labelledby="delete-session-title">
+
+  <dialog id="modal-delete-session" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          th:attr="data-open-on-load=${deleteSessionForm != null}"
+          aria-labelledby="delete-session-title" aria-describedby="delete-session-impact">
     <div class="modal-header">
-      <h2 id="delete-session-title" th:text="#{grants.session.delete}">Delete session</h2>
-      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">×</button>
+      <div class="modal-title-group">
+        <h2 id="delete-session-title" th:attr="data-title-pattern=#{grants.confirm.deleteTitle}"
+            th:text="#{grants.confirm.deleteTitle(${deleteSessionForm != null ? @sessionNames.label(deleteSessionForm.author()) : ''})}">Delete the session?</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
     </div>
     <div class="modal-body">
-      <p th:if="${deleteSessionForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
-         th:text="${formErrorDetail}">Validation failed.</p>
+      <div th:if="${deleteSessionForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
-      <p id="delete-session-author-label" th:text="${deleteSessionForm != null ? @sessionNames.label(deleteSessionForm.author()) : ''}"></p>
-      <p th:text="#{grants.session.deleteHelp}">Revoke permissions and remove this session from the list. Ledger history keeps its alias.</p>
-      <form method="post" th:action="@{/grants/session/delete}">
+      <div class="modal-summary-box is-danger">
+        <p id="delete-session-impact" th:text="#{grants.session.deleteHelp}">Revoke all permissions and remove the session from this list. Its alias stays in the ledger history.</p>
+        <dl class="facts">
+          <dt th:text="#{grants.author}">Session</dt>
+          <dd id="delete-session-author-label" th:text="${deleteSessionForm != null ? @sessionNames.label(deleteSessionForm.author()) : ''}">—</dd>
+          <dt th:text="#{grants.detail.permissions}">Permissions</dt>
+          <dd id="delete-session-count" th:attr="data-pattern=#{grants.confirm.permissionCount}">—</dd>
+        </dl>
+      </div>
+      <form method="post" th:action="@{/grants/session/delete}" class="form-wide" data-confirm-form>
         <input type="hidden" id="delete-session-author" name="author" th:value="${deleteSessionForm?.author()}">
         <input type="hidden" id="delete-session-number" name="sessionNo" th:value="${deleteSessionForm?.sessionNo()}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="form-field"
+             th:with="expectedName=${deleteSessionForm != null ? @sessionNames.label(deleteSessionForm.author()) : ''}">
+          <label for="delete-session-confirm" th:text="#{grants.confirm.typeName}">Type the session name to confirm</label>
+          <input id="delete-session-confirm" name="confirmName" type="text" autocomplete="off" required data-confirm-name
+                 aria-describedby="delete-session-expected"
+                 th:attr="data-expected=${expectedName},aria-invalid=${deleteSessionForm != null and formErrorDetail != null} ? 'true'">
+          <p id="delete-session-expected" class="hint">
+            <span th:text="#{grants.confirm.typeNameHint}">Type exactly:</span>
+            <code id="delete-session-expected-name" th:text="${expectedName}"></code>
+          </p>
+        </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">
-            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
-            <button type="submit" class="danger" th:text="#{grants.session.delete}">Delete session</button>
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" data-confirm-submit disabled th:text="#{grants.session.delete}">Delete session</button>
           </div>
         </div>
       </form>

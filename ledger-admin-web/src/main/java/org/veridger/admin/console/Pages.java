@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
@@ -56,6 +57,15 @@ public class Pages {
      */
     public FailurePage<PageModel> failureAfter(HttpServletRequest request, String view, Runnable pending) {
         return failure(request, view, null, pending, Function.identity());
+    }
+
+    /**
+     * As {@link #failure(HttpServletRequest, String, Map)} for a screen whose page {@code present} completes with what the
+     * console adds to it.
+     */
+    public FailurePage<PageModel> failure(HttpServletRequest request, String view, Map<String, String> inputs,
+            UnaryOperator<PageModel> present) {
+        return failure(request, view, inputs, NO_PENDING_FAILURE, present);
     }
 
     /** As {@link #failure(HttpServletRequest, String)} for a screen whose answer {@code present} turns into the page. */

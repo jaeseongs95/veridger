@@ -18,15 +18,17 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` on create, `id`, `expected_version`, `reason`) |
 | `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
-| `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone` must name an existing `ACTIVE` milestone |
+| `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone` (name) or `milestone_id` must name an existing `ACTIVE` milestone, and when both are given they must name the same one |
 | `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
+| `ledger_record_verification` | author | record how issues, specifications or tasks were checked: method, numbered check items, result, environment and evidence attachments (see [Verification records](#verification-records)) |
 | `ledger_link` | author | link issues, specs, tasks and criteria (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, or issue `RELATION_KIND` codes), or remove a link |
-| `ledger_correct` | author | mark a history row as wrong |
+| `ledger_correct` | author | mark a history row as wrong; on the `CREATE` row of a verification record it retracts the record |
 | `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
+| `ledger_adr_save` | author | create or change an architecture decision record (`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`); see [Architecture decision records](#architecture-decision-records) |
 
 Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The file bytes do not pass through MCP: `artifact_begin` and `artifact_read` return signed tickets, and the `attachments-upload` and `attachments-download` CLI commands transfer the files over HTTP with them, resuming each file with its `uploadId`.
 
@@ -43,11 +45,11 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 
 | Tool | What |
 |---|---|
-| `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task or criterion IDs |
+| `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task, criterion or ADR IDs (the details of ADRs are in `adr_details`) |
 | `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` and recent history |
 | `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
-| `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes |
-| `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`) |
+| `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes. `ledger_issue`, `ledger_spec` and `ledger_task` also carry `verification`: the verification state of the record |
+| `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`); `archived_version_links` lists its 12.x links to other versions that the owner restored into the read-only archive (version name and ID, the milestone, `source`, `restored_at`; left out when there is none) |
 | `ledger_history` | append-only history and receipts by ids, id range, entity, project, milestone (with `project`), operation, author or time range, oldest first (ascending id); `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>|<number>`), so find them with `project` or `entity` |
 | `ledger_search` | find IDs across record types by keyword or by `project` and `milestone`. Keywords use `ANY` (default) or `ALL` |
 | `ledger_issues` | issues of a project, filtered by status, severity, category, attention kind, owner and `milestone` |
@@ -58,6 +60,10 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day |
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones) |
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive` |
+| `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones (`milestone_id` and `name`) and the last 5 changes |
+| `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
+| `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the latest standing record of each target |
+| `ledger_verification` | one verification record with its targets, numbered check items, evidence and retraction |
 
 The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
 The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: use the read tools above.
@@ -70,28 +76,47 @@ Use `structured_only=true` when the client consumes MCP `structuredContent`. The
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
 their own `reason`. For attachment text through MCP, request `["data","size","totalBytes"]` from `artifact_download_chunk` with the needed byte range (`data` is the base64 page); `artifact_read` returns no file content, only the plan and the `downloadTicket`.
 
-Use `ledger_batch` with `op=milestone` and `milestone_create` to register a milestone. Renaming it or changing its
-description requires `milestone_update`. Closing, archiving, or restoring a milestone is an owner-only operation in the
+Use `ledger_batch` with `op=milestone` and `milestone_create` to register a milestone. Renaming it, changing its
+description, or moving it requires `milestone_update`. Closing, archiving, or restoring a milestone is an owner-only operation in the
 admin web. For existing records, pass `link_items` or `unlink_items` grouped by kind (`issue`, `spec`, `task`):
 
 ```json
 {"op":"milestone","project_id":"studio","name":"Review 2","link_items":{"spec":["STUDIO-S-0001"],"task":["STUDIO-T-0001"]}}
 ```
 
-Use `create=true` to register the milestone, or `original_name` to rename it. Each direction accepts at most 200 record IDs
+Use `create=true` to register the milestone; a new milestone is placed last in the order of its project. To change an
+existing milestone, name it by `milestone_id` (from `ledger_projects(include_milestones=true)`; then `name`, if given, is
+its new name) or by its current `name`. The id stays the same when another agent renames the milestone, so prefer it
+when you have it. Each direction accepts at most 200 record IDs
 from the same project. Linking requires `issue_update`, `spec_update`, or `task_update` for the respective record type and
 an `ACTIVE` milestone (`CLOSED` or `ARCHIVED` milestones return `MILESTONE_NOT_ACTIVE`). Supply `reason` on the operation
 or `default_reason` on the batch. To create a record and attach it to an `ACTIVE` milestone at once, pass `milestone` on
 `ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`. Every release criterion belongs
-to one milestone set via `milestone` on `ledger_criterion_save`.
+to one milestone set via `milestone` or `milestone_id` on `ledger_criterion_save` (when both are given they must name the same
+milestone, else `VALIDATION_FAILED` on `milestone_id` with the current name).
 
-Use `ledger_projects(project=..., include_milestones=true)` to list active milestones with their open/total item counts
+The milestones of a project have an order (`sort_order`, 1 for the first). To move one, pass `milestone_id` and exactly one
+of `move_before_id` or `move_after_id` (the id of another milestone of the project) or `move_to` (`first` or `last`); the
+project is numbered 1..n again and the answer carries the new `sort_order`. Moving needs `milestone_update` and works for
+`CLOSED` and `ARCHIVED` milestones too:
+
+```json
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>"}
+```
+
+Creating, renaming, describing, and moving a milestone each write one history row of the milestone (`entity=milestone`
+in `ledger_history`); the milestones moved aside by a move get none.
+
+Use `ledger_projects(project=..., include_milestones=true)` to list active milestones in the order of the project, each
+with its `milestone_id`, `sort_order` and open/total item counts
 (`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) and criterion readiness summaries
 (add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). Use `ledger_stats` and
 `ledger_attention` with `project` and `milestone` to inspect readiness and blockers (`CRITERION_NOT_MET`,
 `CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
-without keywords. Retrieve known IDs and their milestone links (`milestones` on issues, specs, tasks; `milestone` on
-criteria) with `ledger_get(include_details=true)`.
+without keywords. Every read that takes `milestone` also takes `milestone_id`; a milestone the project does not have is
+`NOT_FOUND`, and when both are given they must name the same milestone. Retrieve known IDs and their milestone links
+(`milestones` as `milestone_id` and `name` on issues, specs, tasks and ADRs; `milestone` and `milestone_id` on criteria) with
+`ledger_get(include_details=true)`.
 Use `ledger_link` for relationships between two ledger records.
 
 Use `ledger_search` to find unknown records, `ledger_get` for known IDs, and `ledger_attention` for the follow-up
@@ -117,7 +142,7 @@ opens one.
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 14.2.2]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 15.0.0]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
@@ -127,24 +152,61 @@ a client which version of the definitions it holds. It does not say that anybody
 
 ### Description review gate
 
-The SHA-256 fingerprint of each tool is the only gate for reviewing the descriptions. Each MCP tool lives in its own single-tool
+The SHA-256 fingerprints are the only gate for reviewing the descriptions: one for each tool and one for the central processing of
+the schema that every tool is served. Each MCP tool lives in its own single-tool
 `ToolAdapter` class and pins its fingerprint under `<tool>.descriptionSha256` directly below `tool.<tool>` in
 `ledger-mcp-server/src/main/resources/messages/mcp.properties` (English bundle only). The fingerprint hashes the tool class source
 (line-ending normalized) and the input and output contract that the tool reaches: its parameters, the records, enums and sealed types it
 exposes, and every runtime annotation on them, including the Jackson annotations that change how a value is serialized or deserialized.
 
+The schema that a client is served is also shaped for every tool alike: `ToolCatalog` and `SchemaDocument` close every object of
+the input schema, turn the choices and the common codes into enumerations, add the response options and wrap the output in the result
+envelope. That central processing has one fingerprint of its own, `catalog.schemaProcessing.descriptionSha256` in the same bundle. It
+hashes the sources of the packages `org.veridger.mcp.catalog` and `org.veridger.mcp.reflection` (except the poller that notices a change
+of the common codes) and the versions of Spring AI, the MCP SDK and Jackson in `gradle/libs.versions.toml`, which generate the base
+schema. When it changes, its test fails for all tools at once until their descriptions were read against the schema they are served.
+
 | | Version marker | Fingerprint |
 |---|---|---|
-| Source | the version of the build, added by `ToolCatalog` | `<tool>.descriptionSha256` in `messages/mcp.properties` |
-| Changes when | every release | the tool class or its input and output contract changes |
+| Source | the version of the build, added by `ToolCatalog` | `<tool>.descriptionSha256` and `catalog.schemaProcessing.descriptionSha256` in `messages/mcp.properties` |
+| Changes when | every release | the tool class or its input and output contract changes; for every tool at once, the central processing of the served schema changes |
 | Ensures | a client can tell a stale definition from the current one | a changed tool fails its test until its descriptions are read against the new contract |
-| Does not ensure | that a description was read again | that a description still matches a change made only in the services behind the tool |
+| Does not ensure | that a description was read again | that a description still matches a change made only in the services behind the tool, or the active common codes that fill an enumeration |
 
 When a tool class or a type it exposes changes, only that tool's fingerprint test fails, and the failure does not print the new hash.
 Run `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>` to read its English and Korean descriptions beside the live
 contract, correct the descriptions where they no longer match, and then update `<tool>.descriptionSha256`. Editing only the text of a
 description is a review in itself and changes no fingerprint. At every release, move the version of the build and nothing per tool: the
 marker follows the build, and only the tools whose fingerprint test fails need a review.
+
+## Verification records
+
+A verification record says how work was checked, in a form that fits any field: code, a manuscript, a video. It holds a
+`method_summary`, 1 to 200 numbered check items (`what`, `how`, `expected`, `actual`, `outcome` `PASS`, `FAIL` or `NA`),
+the `result` (`PASS` or `FAIL`), when it was done (`performed_at`, default now), the `environment`, and up to 20 sealed
+evidence attachments of your own (`attachment_ids`). One record may be about up to 50 issues, specifications and tasks of
+one project (`targets`). `result` `PASS` is refused when an item failed (`VERDICT_CONTRADICTS_ITEMS`); `FAIL` may stand over
+passing items. Its ID is `<PROJECT_CODE>-VER-NNNN`.
+
+```json
+{"project_id": "studio", "targets": [{"entity": "task", "id": "STUDIO-T-0012"}],
+ "method_summary": "Proofread chapter 3 against the house style guide, second pass.",
+ "items": [{"what": "spelling", "how": "read aloud", "expected": "no errors", "actual": "2 found, fixed", "outcome": "PASS"},
+           {"what": "citations", "expected": "all resolve", "actual": "all resolve", "outcome": "PASS"}],
+ "result": "PASS", "environment": "printed proof", "reason": "second proofreading pass of chapter 3"}
+```
+
+A record is never changed. Check again with a new record. A record written in error is retracted with `ledger_correct` on its
+`CREATE` history row (`history_id` of the answer): it stays readable as retracted and no longer counts.
+
+When a project requires verification records (`verification_required` in `ledger_projects`, on by default), moving an issue
+to `RESOLVED` or a task to `COMPLETED` needs the latest record of that issue or task that is not retracted to have passed,
+and to be newer than the last rework return by a reviewer. This holds for `ledger_transition`, `ledger_record_deliverable`
+with `mark_done` (its default is `true`), both inside `ledger_batch`, and the owner in the admin web. Otherwise the
+completion is refused with `VERIFICATION_REQUIRED`. Give `verification_waived_reason` to complete without one: the reason is
+recorded with the completion and listed in `ledger_verifications` (`show=WAIVED`) for the reviewer. A specification is not
+checked. A reviewer's `VERIFIED`, the undoing of a return, and records completed before the rule was on are not affected.
+In `ledger_batch`, an `op=record_verification` before a transition of the same target counts for that completion.
 
 ## Project permissions
 
@@ -162,9 +224,12 @@ Permissions apply to the current host session and project. Creation and editing 
 | `criterion_update` | Edit or move criteria, change author states, or manage criterion links to issues, specifications or tasks. |
 | `deliverable_create` | Register a deliverable. On a new entry, `mark_done=true` can also resolve the issue or complete the specification or task. |
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
+| `verification_record` | Record a verification with `ledger_record_verification`, or retract one with `ledger_correct`. The `deliverable` bundle includes it; a session with only `deliverable_create` and `deliverable_update` does not have it. |
 | `milestone_create` | Register a milestone with the batch `milestone` operation. |
-| `milestone_update` | Rename a milestone or change its description. |
-| `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. |
+| `milestone_update` | Rename a milestone, change its description, or move it in the order of its project. |
+| `adr_create` | Propose an architecture decision record with `ledger_adr_save`. |
+| `adr_update` | Edit a proposed record, decide it (accept or reject), supersede or deprecate an accepted record, and manage its links. Creating a record that is decided at once, supersedes records or has links needs `adr_update` as well. |
+| `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. A verification record (`verification_record`) is the checker's record of how the work was checked; it is not a verdict. |
 
 For a cross-project relationship, grant the relationship's update permission in both projects. Moving a record checks its update permission in both projects. Merging issues requires `issue_update` in both projects. If the source is verified, withdrawing that verdict also requires `verify` in the source project. Linking an existing record to a milestone checks the record's update permission. Batch operations apply the same permissions as individual operations.
 
@@ -193,11 +258,30 @@ Project permission is checked against the current state, target state, and write
 
 The session that opened an issue can review a fix made by someone else. An owner or a session that edited or resolved the issue, recorded a case, or recorded or amended its deliverables cannot act as its independent reviewer.
 
+## Architecture decision records
+
+An architecture decision record (ADR) keeps one decision of a project: its context, the decision, the alternatives and the consequences. The server issues its ID `<PROJECT_CODE>-ADR-NNNN`; a record never moves to another project.
+
+| Status | Moves to | What it means |
+|---|---|---|
+| `PROPOSED` | `ACCEPTED`, `REJECTED` | written and open for review; the title and the text may change |
+| `ACCEPTED` | `SUPERSEDED`, `DEPRECATED` | the decision in force; the title and the text never change again (`ADR_DECIDED`) |
+| `REJECTED` | none | decided against; it never opens again |
+| `SUPERSEDED` | none | replaced by the accepted record in `superseded_by` |
+| `DEPRECATED` | none | withdrawn without a replacement |
+
+- Deciding a record (`ACCEPTED` or `REJECTED`) records the time of the server as `decided_at`.
+- To replace a decision, accept the new record with `supersedes=[<old IDs>]`, or move the old record to `SUPERSEDED` with `superseded_by=<accepted ID>`. Either call writes both records and their history in one transaction. Only an `ACCEPTED` record of the same project can be superseded, and only by an `ACCEPTED` record; a record that was superseded already is refused with `ADR_NOT_ACCEPTED`, so a record is superseded once and no chain closes on itself.
+- Links to issues, specifications and tasks of the same project, and to milestones (`kind` `milestone` with the milestone name), may be added or removed (`remove=true`) in any status.
+- The owner may also accept, reject or deprecate a record in the admin console; writing and superseding records stay with the agents.
+- `ledger_get`, `ledger_search` (`kinds=["adr"]`) and `ledger_history` (`entity=adr` for records, `adr_link` for their links) include the records.
+- `ledger_correct` marks a history row of a record or of one of its links as erroneous with `adr_update` in the project of the record; the record itself does not change.
+
 ## Input, output, and errors
 
 - Use the connected server's `tools/list` schemas for the exact parameter names, JSON types, and required fields. The tool tables above describe each operation and its scope.
 - When `ok` is `true`, read the tool's result in `data`. When `ok` is `false`, read `error.code` for the stable error token, `error.details` for context, and `error.issues` for field errors. A field error gives its `path`, `reason`, and `allowed` values where applicable.
-- The write tools, `ledger_whoami` and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`) also carry the reserved argument `_hostAttestation`: a token `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. The read tools carry no attestation.
+- The write tools, `ledger_whoami` and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`) also carry the reserved argument `_hostAttestation`: a token `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the major version of the hook (it must be the major version of the server, see [compatibility](compatibility.md#client-and-server)), the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. The read tools carry no attestation.
 - Read tools require the transport credential. `ledger_whoami` also needs the host identity. Author writes require a live grant for the operation on each affected project. Reviewer writes additionally enforce the reviewer rules. See [Ledger concepts](concepts.md#concepts).
 
 | Error code | Handle it by |
@@ -205,7 +289,8 @@ The session that opened an issue can review a fix made by someone else. An owner
 | `VALIDATION_FAILED` | Correct the fields identified in `error.issues`. |
 | `HOST_ATTESTATION_REQUIRED` | Confirm the host added the session proof. See the [agent integration checklist](client-hooks.md#verify-the-connection). |
 | `ATTESTATION_UNSIGNED` | The value is a plain `<vendor>:<session-id>`. Update the client hook to the signed form. |
-| `ATTESTATION_MALFORMED` | The value is not a valid signed token (an older token version included). Let the client hook make it; do not write it by hand. |
+| `CLIENT_VERSION_UNSUPPORTED` | The client hook that signed the call is of another major version than the server (`<15.0.0` for a hook of an older token format). Update the hook on that PC to a release of the server's major version and start a new session; see [compatibility](compatibility.md#client-and-server). |
+| `ATTESTATION_MALFORMED` | The value is not a valid signed token. Let the client hook make it; do not write it by hand. |
 | `ATTESTATION_SIGNATURE_INVALID` | No live host key registered on this server matches the signature: the key of the PC is not registered, was revoked or is wrong. All three give the same answer. Print the key with `host-key <server>` and ask the owner to register it with `host-key-register`. |
 | `ATTESTATION_BINDING_MISMATCH` | The token was signed for another tool, `operationKey` or arguments (`error.details.field` names which). Do not change a call after the hook signed it. |
 | `ATTESTATION_TIME_WINDOW` | The issue time is outside `ledger.attestation.window` from the server time. Check the clock of the client PC. |
@@ -214,6 +299,7 @@ The session that opened an issue can review a fix made by someone else. An owner
 | `OPERATION_CONFLICT` | Reuse the existing key only with the original request. Use a fresh key for a different write. |
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
+| `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, pass `mark_done=false`. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 
 ## Attachments
@@ -314,10 +400,10 @@ The history and detail views retain source references on older records.
 
 ## Standard MCP OAuth 2.1
 
-Remote, cloud, and browser-based MCP clients that cannot run a local client hook can authenticate directly against Veridger's built-in OAuth 2.1 Authorization Server and Resource Server while local hook clients continue using `ledger.mcp.token` and `_hostAttestation` (`ala4`) side by side.
+Remote, cloud, and browser-based MCP clients that cannot run a local client hook can authenticate directly against Veridger's built-in OAuth 2.1 Authorization Server and Resource Server while local hook clients continue using `ledger.mcp.token` and `_hostAttestation` (`ala5`) side by side.
 
 - **Enabling OAuth 2.1.** OAuth is off until `ledger.mcp.oauth.enabled` is `true` on the MCP server and `ledger.admin.oauth.enabled` is `true` on the admin web. Every `ledger.mcp.oauth.*` and `ledger.admin.oauth.*` setting, with its default and range, is in the [configuration reference](installation.md#configuration); the steps, the proxy rules and the troubleshooting are in [remote MCP clients](remote-mcp-clients.md). An authorization code is valid for a fixed 120 seconds; its lifetime is not a setting.
-- **The admin web OAuth screens.** The authorization entry (`/oauth/authorize`), the consent and completion pages and the `/oauth` console exist only when the admin web sets `ledger.admin.oauth.enabled` to `true` (default `false`). While it is `false` those routes answer `404`, the menu has no OAuth entry and no OAuth page is open to a browser that is not signed in, so turn it on together with `ledger.mcp.oauth.enabled`.
+- **The admin web OAuth screens.** The authorization entry (`/oauth/authorize`) and the consent and completion pages exist only when the admin web sets `ledger.admin.oauth.enabled` to `true` (default `false`). While it is `false` those routes answer `404` and no OAuth page is open to a browser that is not signed in, so turn it on together with `ledger.mcp.oauth.enabled`. The `/oauth` console of the owner is always in the menu: it says whether OAuth is on and how to switch it on, and clients can be registered before it is.
 - **Signing key failures.** A failure of the signing keys has codes of its own: `OAUTH_SIGNING_KEY_UNUSABLE` (a key file of `ledger.mcp.oauth.key-directory` lacks a line, holds no Ed25519 key pair or is named for another key), `OAUTH_KEY_STORAGE_UNSAFE` (the directory or a key file is a link, not a directory or a regular file, or cannot be made owner-only) and `OAUTH_KEY_STORAGE_IO_ERROR` (the disk could not be read or written). Back up the key directory with the database; restore the key file from that backup when one is unusable.
 - **Discovery and registration.** Unauthenticated `/mcp` requests return `401` with `WWW-Authenticate` pointing to `/.well-known/oauth-protected-resource` (RFC 9728), which names the issuer as the authorization server; the issuer publishes its metadata at `/.well-known/oauth-authorization-server` (RFC 8414) and its signing keys at `/.well-known/jwks.json` (`EdDSA` / `Ed25519`). The owner registers clients in the admin web (`/oauth`) or with `ledger-cli` (`oauth-client-add`, `oauth-client-list`, `oauth-grant-list`, `oauth-client-revoke`, `oauth-grant-revoke`, `oauth-key-retire`).
 - **Dynamic client registration.** `POST /oauth/register` (RFC 7591) lets anyone who reaches the MCP server register a client, so it is off unless you set `ledger.mcp.oauth.dcr-enabled` to `true`; with it off, the endpoint answers `404` and the authorization server metadata names no `registration_endpoint`. When it is on, each registration is recorded in the owner audit trail (`OAUTH_CLIENT_ADDED` by `dcr:anonymous`), and at most `ledger.mcp.oauth.dcr-max-clients` dynamically registered clients may be live (not revoked) at once; a registration over the limit is answered `503` with `temporarily_unavailable`. The regular OAuth cleanup (`ledger.mcp.oauth.prune-interval`) deletes dynamically registered clients that were registered before the retention cutoff (`ledger.mcp.oauth.prune-retention`) and that have no authorization code or token family left; such a client registers again. Revoking a client also frees its place. Clients that the owner registered are never deleted. A registration still needs the owner's consent before it gets a token, so check the client name and the redirect host on the consent screen.

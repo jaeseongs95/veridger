@@ -3,8 +3,10 @@
 package org.veridger.application.read;
 
 import java.util.List;
+import java.util.Objects;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.HistoryEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,16 +22,22 @@ public class GetWithDetailsService {
     /** The most ids a call may carry when details are asked for (the details of one entity are large). */
     public static final int MAX_DETAIL_IDS = 10;
 
-    /** The items found and the ids not found, with the details of the items found when they were asked for. */
-    public record Detailed(GetService.Result result, DetailService.Details details) {
+    /**
+     * The items found and the ids not found, with the details of the items found when they were asked for ({@code adrs}
+     * are the details of the architecture decision records among them, in the order of the request).
+     */
+    public record Detailed(GetService.Result result, DetailService.Details details,
+            List<AdrReadService.AdrDetail> adrs) {
     }
 
     private final GetService get;
     private final DetailService detail;
+    private final AdrReadService adrs;
 
-    public GetWithDetailsService(GetService get, DetailService detail) {
+    public GetWithDetailsService(GetService get, DetailService detail, AdrReadService adrs) {
         this.get = get;
         this.detail = detail;
+        this.adrs = adrs;
     }
 
     /**
@@ -45,6 +53,12 @@ public class GetWithDetailsService {
                     Integer.toString(MAX_DETAIL_IDS));
         }
         GetService.Result result = get.get(ids);
-        return new Detailed(result, withDetails ? detail.details(result.items()) : null);
+        if (!withDetails) {
+            return new Detailed(result, null, null);
+        }
+        List<AdrReadService.AdrDetail> adrDetails = result.items().stream()
+                .filter(item -> Objects.equals(HistoryEntity.ADR.token(), item.entity())).map(item -> adrs.detail(item.id()))
+                .toList();
+        return new Detailed(result, detail.details(result.items()), adrDetails);
     }
 }

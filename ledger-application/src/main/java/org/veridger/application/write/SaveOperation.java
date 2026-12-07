@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -14,6 +15,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
+import org.veridger.application.admin.MilestoneRefs;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -53,10 +56,12 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LockOrder;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -70,6 +75,8 @@ import org.springframework.stereotype.Component;
 public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
 
     private static final String CLEARED = "\u0000";
+    /** The keys that name the milestone of a criterion. */
+    private static final Set<String> MILESTONE_KEYS = Set.of("milestone", MilestoneIds.FIELD);
 
     private final WriteGate gate;
     private final EntityEditors editors;
@@ -82,12 +89,13 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     private final IdAllocator ids;
     private final HistoryWriter history;
     private final MilestoneRepository milestones;
+    private final MilestoneRefs milestoneRefs;
     private final Clock clock;
 
     public SaveOperation(WriteGate gate, ReceiptService receipts, EntityEditors editors, Rows rows,
             CodeRules codeRules, IssueRepository issues, SpecRepository specs, TaskRepository tasks,
             CriterionRepository criteria, IdAllocator ids, HistoryWriter history, Clock clock,
-            MilestoneRepository milestones) {
+            MilestoneRepository milestones, MilestoneRefs milestoneRefs) {
         super(gate, receipts, ReceiptOperation.SAVE, SaveResult.class);
         this.gate = gate;
         this.editors = editors;
@@ -100,6 +108,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         this.ids = ids;
         this.history = history;
         this.milestones = milestones;
+        this.milestoneRefs = milestoneRefs;
         this.clock = clock;
     }
 
@@ -126,7 +135,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             case SPEC -> rows.spec(SpecId.of(id)).projectId();
             case TASK -> rows.task(TaskId.of(id)).projectId();
             case CRITERION -> rows.criterion(CriterionId.of(id)).projectId();
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+                    ADR, ADR_LINK,
+                    VERIFICATION ->
                 throw new IllegalStateException("entity() refused it");
         };
         String moved = c.mentionedProject();
@@ -147,8 +158,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         HistoryEntity entity = entity(c.entity());
         boolean create = c.isCreate();
         String milestone = TextRule.MILESTONE_NAME.optional(c.milestone());
+        String milestoneId = MilestoneIds.optional(c.milestoneId());
         if (milestone != null && !create) {
             throw ValidationException.invalid("milestone", ValidationReason.EXISTS_ONLY_FOR, "create");
+        }
+        if (milestoneId != null && !create) {
+            throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR, "create");
         }
         EntityFields fields = editors.parse(entity, c.fields());
         if (create) {
@@ -164,6 +179,11 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             throw ValidationException.invalid("milestone", ValidationReason.MUST_MATCH,
                     String.valueOf(((CriterionFields) fields).milestone().orNull()));
         }
+        if (entity == HistoryEntity.CRITERION && milestoneId != null
+                && !Objects.equals(milestoneId, ((CriterionFields) fields).milestoneId().orNull())) {
+            throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.MUST_MATCH,
+                    String.valueOf(((CriterionFields) fields).milestoneId().orNull()));
+        }
         Map<String, String> mentioned = editors.mentioned(fields);
         CanonicalPayload.Fields payloadFields = CanonicalPayload.Fields.empty();
         for (Map.Entry<String, String> field : mentioned.entrySet()) {
@@ -173,27 +193,26 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
                 .text("id", c.id() == null || c.id().isBlank() ? null : c.id())
                 .text("v", Long.toString(c.expectedVersion() == null ? 0 : c.expectedVersion()))
-                .with("fields", payloadFields).text("milestone", milestone);
-        return new Prepared<>(payload, ctx -> create ? create(ctx, entity, fields, c.id(), mentioned, milestone)
+                .with("fields", payloadFields).text("milestone", milestone).text(MilestoneIds.FIELD, milestoneId);
+        return new Prepared<>(payload, ctx -> create
+                ? create(ctx, entity, fields, c.id(), mentioned, milestone, milestoneId)
                 : edit(ctx, entity, fields, c.requireId(), c.expectedVersion(), mentioned));
     }
 
     private SaveResult create(WriteContext ctx, HistoryEntity entity, EntityFields fields, String explicitId,
-            Map<String, String> mentioned, String milestone) {
+            Map<String, String> mentioned, String milestone, String milestoneId) {
         Instant now = clock.instant();
         Project project = rows.project(fields.projectId().orNull());
-        if (ctx.isBatched() || milestone != null || fields instanceof CriterionFields) {
+        boolean milestoneNamed = milestone != null || milestoneId != null;
+        if (ctx.isBatched() || milestoneNamed || fields instanceof CriterionFields) {
             ctx.pinProject(rows, project.id());
         }
-        MilestoneRepository.Stored milestoneRef = null;
-        if (milestone != null && entity != HistoryEntity.CRITERION) {
-            milestoneRef = milestones.find(project.id().value(), milestone)
-                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestone)));
-            if (!milestoneRef.status().acceptsWork()) {
-                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                        List.of(milestoneRef.name(), milestoneRef.status().name()));
-            }
+        MilestoneService.Milestone milestoneRef = null;
+        if (milestoneNamed && entity != HistoryEntity.CRITERION) {
+            milestoneRef = milestoneRefs.require(project.id().value(), milestoneId, milestone);
+            requireAcceptsWork(milestoneRef.name(), milestoneRef.status());
         }
+        MilestoneService.Milestone criterionMs = null;
         String id;
         long version;
         switch (fields) {
@@ -234,21 +253,15 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 criteria.findByIdKey(criterionId.key()).ifPresent(existing -> {
                     throw duplicate(HistoryEntity.CRITERION, existing.id().value());
                 });
-                String msName = f.milestone().orNull();
-                MilestoneRepository.Stored criterionMs = milestones.find(project.id().value(), msName)
-                        .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                                List.of("milestone", String.valueOf(msName))));
-                if (!criterionMs.status().acceptsWork()) {
-                    throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                            List.of(criterionMs.name(), criterionMs.status().name()));
-                }
-                if (criteria.findByProjectIdAndMilestoneAndCode(project.id(), criterionMs.name(),
+                MilestoneService.Milestone target = milestoneRefs.require(project.id().value(),
+                        f.milestoneId().orNull(), f.milestone().orNull());
+                requireAcceptsWork(target.name(), target.status());
+                if (criteria.findByProjectIdAndMilestoneIdAndCode(project.id(), target.id(),
                         f.code().orNull()).isPresent()) {
                     throw duplicate(HistoryEntity.CRITERION, criterionId.value());
                 }
-                Criterion saved = inserted(
-                        () -> criteria.save(Criterion.open(criterionId, f, criterionMs.id())
-                                .withMilestone(criterionMs.id(), criterionMs.name())),
+                criterionMs = target;
+                Criterion saved = inserted(() -> criteria.save(Criterion.open(criterionId, f, target.id())),
                         HistoryEntity.CRITERION, criterionId.value());
                 ctx.markCreatedCriterion(saved.id());
                 id = saved.id().value();
@@ -260,7 +273,13 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
         ChangeSet changes = ChangeSet.empty();
         for (Map.Entry<String, String> field : mentioned.entrySet()) {
-            if (!"".equals(field.getValue())) {
+            if (criterionMs != null && MILESTONE_KEYS.contains(field.getKey())) {
+                // the criterion names its milestone by name, by id or both: its history shows both, as they are now
+                if (!changes.entries().containsKey("milestone")) {
+                    changes = changes.with("milestone", null, criterionMs.name())
+                            .with(MilestoneIds.FIELD, null, criterionMs.id());
+                }
+            } else if (!"".equals(field.getValue())) {
                 changes = changes.with(field.getKey(), null, field.getValue());
             }
         }
@@ -485,6 +504,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     private SaveResult edit(WriteContext ctx, HistoryEntity entity, EntityFields fields, String id,
             Long expectedVersion, Map<String, String> mentioned) {
         Instant now = clock.instant();
+        Set<String> diffKeys = new LinkedHashSet<>(mentioned.keySet());
         Map<String, String> beforeColumns;
         Map<String, String> afterColumns;
         Snapshot before;
@@ -594,49 +614,43 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 }
                 Criterion row = rows.criterionForWrite(criterionId, expectedVersion);
                 row.requireOpenForEdit();
-                Criterion after = row.edited(f);
-                beforeColumns = editors.columns(row);
-                afterColumns = editors.columns(after);
+                // the key of the criterion to its milestone keeps the milestone while the criterion exists
+                MilestoneRepository.Stored currentMs = milestones.findById(row.projectId().value(), row.milestoneId())
+                        .orElseThrow();
+                requireAcceptsWork(currentMs.name(), currentMs.status());
+                Criterion edited = row.edited(f);
+                // the milestone named by the edit, or, for a criterion that moves to another project, the milestone of the
+                // same name there; else the milestone it has
+                String targetProject = edited.projectId().value();
+                MilestoneService.Milestone targetMs = f.milestoneMentioned()
+                        ? milestoneRefs.require(targetProject, f.milestoneId().orNull(), f.milestone().orNull())
+                        : milestoneRefs.require(targetProject,
+                                Objects.equals(row.projectId(), edited.projectId()) ? currentMs.id() : null,
+                                currentMs.name());
+                requireAcceptsWork(targetMs.name(), targetMs.status());
+                Criterion after = edited.withMilestone(targetMs.id());
+                beforeColumns = editors.columns(row, currentMs.name());
+                afterColumns = editors.columns(after, targetMs.name());
+                if (f.milestoneMentioned()) {
+                    diffKeys.addAll(MILESTONE_KEYS);
+                }
                 requireChange(mentioned, beforeColumns, afterColumns);
-                MilestoneRepository.Stored currentMs = (row.milestoneId() != null
-                        ? milestones.findById(row.projectId().value(), row.milestoneId())
-                        : milestones.find(row.projectId().value(), row.milestone()))
-                        .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                                List.of("milestone", row.milestone())));
-                if (!currentMs.status().acceptsWork()) {
-                    throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                            List.of(currentMs.name(), currentMs.status().name()));
-                }
-                String targetMilestoneName = after.milestone();
-                MilestoneRepository.Stored targetMs = milestones.find(after.projectId().value(), targetMilestoneName)
-                        .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                                List.of("milestone", targetMilestoneName)));
-                if (!targetMs.status().acceptsWork()) {
-                    throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                            List.of(targetMs.name(), targetMs.status().name()));
-                }
                 if (!Objects.equals(row.projectId(), after.projectId())
-                        || !Objects.equals(row.milestone(), after.milestone())) {
-                    after = after.withMilestone(targetMs.id(), targetMs.name());
-                }
-                if (!Objects.equals(row.projectId(), after.projectId())
-                        || !Objects.equals(row.milestone(), after.milestone())
+                        || !Objects.equals(row.milestoneId(), after.milestoneId())
                         || !Objects.equals(row.code(), after.code())) {
-                    Criterion resolvedAfter = after;
-                    criteria.findByProjectIdAndMilestoneAndCode(resolvedAfter.projectId(), resolvedAfter.milestone(),
-                                    resolvedAfter.code())
+                    criteria.findByProjectIdAndMilestoneIdAndCode(after.projectId(), after.milestoneId(), after.code())
                             .filter(existing -> !Objects.equals(existing.id(), row.id()))
                             .ifPresent(existing -> {
-                                throw duplicate(HistoryEntity.CRITERION, resolvedAfter.id().value());
+                                throw duplicate(HistoryEntity.CRITERION, after.id().value());
                             });
                 }
-                before = Snapshot.CriterionRow.of(row);
+                before = Snapshot.CriterionRow.of(row, currentMs.name());
                 version = rows.saveCriterion(after).version();
                 savedProject = after.projectId();
             }
         }
         ChangeSet changes = ChangeSet.empty();
-        for (String key : mentioned.keySet()) {
+        for (String key : diffKeys) {
             changes = changes.withIfChanged(key, beforeColumns.get(key), afterColumns.get(key));
         }
         long historyId = ctx.appendHistory(history,
@@ -670,6 +684,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             }
         }
         return new MovedOut(project, List.copyOf(removed));
+    }
+
+    private static void requireAcceptsWork(String name, MilestoneStatus status) {
+        if (!status.acceptsWork()) {
+            throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE, List.of(name, status.name()));
+        }
     }
 
     private static void requireChange(Map<String, String> mentioned, Map<String, String> before,

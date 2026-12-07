@@ -27,6 +27,11 @@ public final class StreamCliOutput implements CliOutput {
         warning.println(text);
     }
 
+    /** The answer to a request for help or for the version ({@link CliHelp}), which comes before the application starts. */
+    public static void help(String text) {
+        System.out.println(text);
+    }
+
     public static void hostUpdatePlan(String text) {
         System.out.println(text);
     }

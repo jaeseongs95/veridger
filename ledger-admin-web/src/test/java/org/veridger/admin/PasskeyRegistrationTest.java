@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 
 /**
- * The registration of the one passkey of the owner (S-0006, PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01), in a context whose
+ * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01), in a context whose
  * database has no live passkey to begin with ({@link AdminTestInfrastructure#OWNER_PASSKEY_PROPERTY} is {@code false}): only one
  * passkey may be live, so these tests cannot run where {@link TestPasskeys#OWNER} is registered. Every test starts from the reset
  * of the owner's shell ({@code passkey-code --remove-existing}, whose code opens the enrolment session).
@@ -109,7 +109,7 @@ class PasskeyRegistrationTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-04 (S-0006): with no live passkey the session of a one-time code registers one (label, audit row by code:enroll), the passkey signs in a browser that writes directly, and the only passkey cannot be closed (409 PASSKEY_LAST_KEY)")
+    @DisplayName("PSK-ENR-04: with no live passkey the session of a one-time code registers one (label, audit row by code:enroll), the passkey signs in a browser that writes directly, and the only passkey cannot be closed (409 PASSKEY_LAST_KEY)")
     void enr04_registerSignInAndTheOnlyOneIsKept() throws Exception {
         Browser enrolling = enrol();
         SoftwarePasskey added = new SoftwarePasskey();
@@ -135,7 +135,7 @@ class PasskeyRegistrationTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-06 (S-0006): while a passkey is live the registration endpoints answer 409 PASSKEY_ALREADY_REGISTERED (the options and the credential, in English and in Korean) and no row is added: no credential, counter or audit row")
+    @DisplayName("PSK-ENR-06: while a passkey is live the registration endpoints answer 409 PASSKEY_ALREADY_REGISTERED (the options and the credential, in English and in Korean) and no row is added: no credential, counter or audit row")
     void enr06_aSecondPasskeyIsRefusedAtTheEndpoints() throws Exception {
         Browser first = enrol();
         Browser second = anotherEnrolment();
@@ -165,7 +165,7 @@ class PasskeyRegistrationTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-07 (S-0006): the passkey page offers the Register button only while no passkey is live; otherwise it says that one passkey is allowed (English and Korean, enrolment session and owner session)")
+    @DisplayName("PSK-ENR-07: the passkey page offers the Register button only while no passkey is live; otherwise it says that one passkey is allowed (English and Korean, enrolment session and owner session)")
     void enr07_thePageShowsTheNoticeInsteadOfTheButton() throws Exception {
         Browser empty = enrol();
         Browser owner = Browser.signedIn(mvc);
@@ -194,7 +194,7 @@ class PasskeyRegistrationTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-08 (S-0006): after the reset (passkey-code --remove-existing) the passkey registers again: the old one is closed (a revocation row, its credential row stays), the new one is the one live passkey and signs in")
+    @DisplayName("PSK-ENR-08: after the reset (passkey-code --remove-existing) the passkey registers again: the old one is closed (a revocation row, its credential row stays), the new one is the one live passkey and signs in")
     void enr08_aNewPasskeyRegistersAfterTheReset() throws Exception {
         Browser first = enrol();
         SoftwarePasskey old = new SoftwarePasskey();
@@ -214,7 +214,7 @@ class PasskeyRegistrationTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-09 (S-0006): an installation that already holds two live passkeys keeps them: both sign in, a new registration is refused, one can be closed on the page, the last one cannot, and the registration is open again only after the reset")
+    @DisplayName("PSK-ENR-09: an installation that already holds two live passkeys keeps them: both sign in, a new registration is refused, one can be closed on the page, the last one cannot, and the registration is open again only after the reset")
     void enr09_anInstallationWithTwoPasskeysKeepsThem() throws Exception {
         passkeys.issueCode(TestOwners.OWNER, true);
         SoftwarePasskey one = new SoftwarePasskey();

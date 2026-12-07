@@ -46,10 +46,26 @@ public enum InfrastructureCode implements ErrorCode {
      * {0} = the version, {1} = the file name, {2} = the data checks that found rows, each as {@code name=rows}, {3} = how many rows in all.
      */
     SCHEMA_DATA_CONFLICT,
+    /**
+     * The database was last migrated by a release before the one this release upgrades from (it upgrades only from the last
+     * release of the previous major version, docs/compatibility.md), so nothing is applied and nothing is changed;
+     * {0} = the highest schema version the database has, {1} = the release to upgrade to first, {2} = its schema version.
+     */
+    SCHEMA_UPGRADE_PATH,
     /** The database does not store UTF-8 (the probe of the encoding failed); {0} = what the database reports. */
     SCHEMA_ENCODING_NOT_UTF8,
     /** The grants cannot be applied to the account. */
     SCHEMA_GRANT_FAILED,
+    /**
+     * The schema is up to date but the account cannot read a table that the grants of the application account include (an
+     * upgrade made it again, so its grants went with the old table, or added it, so it has none yet); {0} = the table.
+     */
+    SCHEMA_TABLE_NOT_GRANTED,
+    /**
+     * The configured schema is there but the account of the connection may not use it (the right to use a schema is the
+     * operator's step with the tools of the DBMS); {0} = the account, {1} = the schema.
+     */
+    SCHEMA_NOT_USABLE,
     /** The default time zone of the JVM is not UTC. */
     JVM_ZONE_NOT_UTC,
     /** The session time zone of the database is not UTC; {0} = how far its clock is from the UTC clock. */

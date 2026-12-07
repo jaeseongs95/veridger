@@ -44,6 +44,7 @@ public class BatchService {
     private final LinkOperation link;
     private final CorrectOperation correct;
     private final MilestoneBatchOperation milestone;
+    private final RecordVerificationOperation recordVerification;
     private final WriteGate gate;
     private final ReceiptService receipts;
     private final Validator validator;
@@ -54,7 +55,8 @@ public class BatchService {
 
     public BatchService(SaveOperation save, TransitionOperation transition,
             RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
-            CorrectOperation correct, MilestoneBatchOperation milestone, WriteGate gate, ReceiptService receipts, Validator validator,
+            CorrectOperation correct, MilestoneBatchOperation milestone, RecordVerificationOperation recordVerification,
+            WriteGate gate, ReceiptService receipts, Validator validator,
             BatchLockPlanner lockPlanner, IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
         this.save = save;
         this.transition = transition;
@@ -63,6 +65,7 @@ public class BatchService {
         this.link = link;
         this.correct = correct;
         this.milestone = milestone;
+        this.recordVerification = recordVerification;
         this.gate = gate;
         this.receipts = receipts;
         this.validator = validator;
@@ -149,6 +152,7 @@ public class BatchService {
             case BatchOpInput.Link l -> BatchOpKind.LINK;
             case BatchOpInput.Correct c -> BatchOpKind.CORRECT;
             case BatchOpInput.Milestone m -> BatchOpKind.MILESTONE;
+            case BatchOpInput.RecordVerification v -> BatchOpKind.RECORD_VERIFICATION;
         };
     }
 
@@ -157,14 +161,15 @@ public class BatchService {
         return switch (op) {
             case BatchOpInput.Save s -> save.run(actor, boundKey, Channel.AUTHOR,
                     new SaveCommand(id, s.entity(), s.id(), s.expectedVersion(), s.fields(), s.reason(),
-                            s.milestone()), batch);
+                            s.milestone(), s.milestoneId()), batch);
             case BatchOpInput.Transition t -> transition.run(actor, boundKey, Channel.AUTHOR,
                     new TransitionCommand(id, t.entity(), t.id(), t.expectedVersion(), t.to(), t.reason(),
-                            t.evidenceUri(), t.evidenceSha256(), t.mergedInto(), t.attachmentId()), batch);
+                            t.evidenceUri(), t.evidenceSha256(), t.mergedInto(), t.attachmentId(),
+                            t.verificationWaivedReason()), batch);
             case BatchOpInput.RecordDeliverable d -> recordDeliverable.run(actor, boundKey, Channel.AUTHOR,
                     new RecordDeliverableCommand(id, d.targetEntity(), d.targetId(), d.kind(), d.deliverableRef(),
                             d.reason(), d.location(), d.summary(), d.checkRef(), d.checkResult(), d.checkedAt(),
-                            d.markDone(), d.attachmentId()), batch);
+                            d.markDone(), d.attachmentId(), d.verificationWaivedReason()), batch);
             case BatchOpInput.RecordCase c -> recordCase.run(actor, boundKey, Channel.AUTHOR,
                     new RecordCaseCommand(id, c.issueId(), c.observation(), c.reason(), c.evidence(),
                             c.sourceQuote(), c.observedAt(), c.attachmentId()), batch);
@@ -173,6 +178,9 @@ public class BatchService {
             case BatchOpInput.Correct c -> correct.run(actor, boundKey, Channel.AUTHOR,
                     new CorrectCommand(id, c.historyId(), c.reason(), c.attachmentId()), batch);
             case BatchOpInput.Milestone m -> milestone.run(author, m, OperationKey.parse(id), batch);
+            case BatchOpInput.RecordVerification v -> recordVerification.run(actor, boundKey, Channel.AUTHOR,
+                    new RecordVerificationCommand(id, v.projectId(), v.targets(), v.methodSummary(), v.items(), v.result(),
+                            v.reason(), v.performedAt(), v.environment(), v.attachmentIds()), batch);
         };
     }
 }

@@ -47,9 +47,6 @@ class MigrateCommandTest {
     private static final Pattern FILE_NAME = Pattern.compile("V([0-9]+)__.*\\.sql");
     private static final String HISTORY = "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history "
             + "ORDER BY version, attempt";
-    /** The attempts of the files: the history without the mark of the release line (RLM). */
-    private static final String FILE_ATTEMPTS = "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history "
-            + "WHERE script <> 'release-line:14.2.2' ORDER BY version, attempt";
 
     @TempDir
     Path tmp;
@@ -100,7 +97,7 @@ class MigrateCommandTest {
     }
 
     @Test
-    @DisplayName("CLI-003 migrate on an empty database applies every V file in numeric order: one schema_history row per file (attempt 1), outcome SUCCEEDED, and the mark of the release line (RLM-01), the script name and the SHA-256 of an independent reader, applied_at in UTC; exit 0")
+    @DisplayName("CLI-003 migrate on an empty database applies every V file in numeric order: one schema_history row per file (attempt 1), outcome SUCCEEDED, the script name and the SHA-256 of an independent reader, applied_at in UTC; exit 0")
     void migratesAnEmptyDatabase(Cli cli) throws Exception {
         RecordingOutput output = new RecordingOutput();
         Instant before = Instant.now().minus(Duration.ofMinutes(1));
@@ -111,9 +108,8 @@ class MigrateCommandTest {
         assertThat(result.failure()).isNull();
         Map<String, String> files = schemaFiles();
         assertThat(files).hasSizeGreaterThanOrEqualTo(3);
-        List<Map<String, Object>> history = database.rows(FILE_ATTEMPTS);
+        List<Map<String, Object>> history = database.rows(HISTORY);
         assertThat(history).hasSize(files.size());
-        assertThat(database.rows(HISTORY)).as("the attempts and the mark of the release line").hasSize(files.size() + 1);
         List<String> names = new ArrayList<>(files.keySet());
         for (int i = 0; i < history.size(); i++) {
             Map<String, Object> row = history.get(i);
@@ -185,14 +181,32 @@ class MigrateCommandTest {
     }
 
     @Test
+    @DisplayName("CMP-17 migrate on a database with a project that a release before 14.2.2 migrated last (its history ends at V34) stops with UPGRADE_PATH_REFUSED (exit 1) naming V34, 14.2.2 and V35 and the steps, before anything is applied: no row is added to schema_history")
+    void anOlderDatabaseIsToldToUpgradeStepByStep(Cli cli, CapturedOutput captured) {
+        assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
+        assertThat(run(cli, new RecordingOutput(), "project-add", "older", "OLD", "A project of an older release").exitCode())
+                .isZero();
+        database.update("DELETE FROM schema_history WHERE version >= 35");
+        List<Map<String, Object>> before = database.rows(HISTORY);
+
+        Outcome result = run(cli, new RecordingOutput(), "migrate");
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.UPGRADE_PATH_REFUSED);
+        assertThat(result.refusal().orElseThrow().arguments()).containsExactly("34", "14.2.2", "35");
+        assertThat(captured.getAll()).contains("Run the migrate of 14.2.2 once first").contains("14.2.2");
+        assertThat(database.rows(HISTORY)).as("nothing was applied").isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("I0176-01 migrate gives every milestone carried over with a name the name rule cannot address (over 100 characters, white space at an end) a unique name the rule addresses, prints each rename and audits it under the CLI actor; a second migrate renames nothing")
     void migrateRepairsCarriedOverMilestoneNames(Cli cli) {
         assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
         assertThat(run(cli, new RecordingOutput(), "project-add", "legacy", "LEG", "Carried milestones").exitCode()).isZero();
         String longName = "v".repeat(110);
-        database.update("INSERT INTO milestone (id, project_id, name, description, status) VALUES "
-                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE'), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE'), "
-                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE'), ('ms-d', 'legacy', ?, NULL, 'ACTIVE')", longName,
+        database.update("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE', -1), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE', -2), "
+                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE', -3), ('ms-d', 'legacy', ?, NULL, 'ACTIVE', -4)", longName,
                 " ev\u001b[2Jil");
         RecordingOutput output = new RecordingOutput();
 
@@ -214,5 +228,32 @@ class MigrateCommandTest {
         assertThat(run(cli, again, "migrate").exitCode()).isZero();
         assertThat(again.info()).doesNotContain("ms-a").contains("up to date");
         assertThat(database.rows("SELECT id FROM owner_audit WHERE operation = 'MILESTONE_RENAMED'")).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("MSO-06 migrate numbers the milestones an upgrade left without an order (by name when the ledger holds no record of their creation), prints one line for the project, and a second migrate numbers nothing")
+    void migrateNumbersTheMilestonesWithoutAnOrder(Cli cli) {
+        assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
+        assertThat(run(cli, new RecordingOutput(), "project-add", "ordered", "ORD", "Upgraded milestones").exitCode())
+                .isZero();
+        database.update("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                + "('ms-1', 'ordered', '1.0.10', NULL, 'ACTIVE', -1), ('ms-2', 'ordered', '1.0.9', NULL, 'CLOSED', -2), "
+                + "('ms-3', 'ordered', '2.0', NULL, 'ARCHIVED', 0)");
+        RecordingOutput output = new RecordingOutput();
+
+        assertThat(run(cli, output, "migrate").exitCode()).isZero();
+
+        assertThat(database.rows("SELECT id, sort_order FROM milestone WHERE project_id = 'ordered' ORDER BY sort_order"))
+                .extracting(row -> row.get("id") + "=" + row.get("sort_order"))
+                .containsExactly("ms-2=1", "ms-1=2", "ms-3=3");
+        assertThat(output.info()).contains("ordered").contains("3 milestone(s)").contains("0 by a record")
+                .contains("3 without one");
+
+        RecordingOutput again = new RecordingOutput();
+        assertThat(run(cli, again, "migrate").exitCode()).isZero();
+        assertThat(again.info()).doesNotContain("milestone(s)");
+        assertThat(database.rows("SELECT id, sort_order FROM milestone WHERE project_id = 'ordered' ORDER BY sort_order"))
+                .extracting(row -> row.get("id") + "=" + row.get("sort_order"))
+                .containsExactly("ms-2=1", "ms-1=2", "ms-3=3");
     }
 }

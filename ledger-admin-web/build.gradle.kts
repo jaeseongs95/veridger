@@ -53,6 +53,28 @@ tasks.test {
     systemProperty("ledger.test.project-version", project.version.toString())
 }
 
+// The screenshots of the README (docs/development.md, "README screenshots"): a source set of its own that sees what the tests
+// see (the test support: the test database, the clock, the signing hook, the headless browser). Its one class is run only by
+// readmeScreenshots, never by test or check; check compiles it, so that it keeps building with the code it shows.
+val screenshots: SourceSet = sourceSets.create("screenshots") {
+    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output + configurations.testCompileClasspath.get()
+    runtimeClasspath += output + compileClasspath + configurations.testRuntimeClasspath.get()
+}
+configurations["screenshotsImplementation"].extendsFrom(configurations.testImplementation.get())
+configurations["screenshotsRuntimeOnly"].extendsFrom(configurations.testRuntimeOnly.get())
+tasks.register<Test>("readmeScreenshots") {
+    description = "Loads the demo ledger into the test database and captures the admin console screenshots of the README."
+    group = "documentation"
+    testClassesDirs = screenshots.output.classesDirs
+    classpath = screenshots.runtimeClasspath
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    systemProperty("ledger.screenshots.directory",
+        rootProject.layout.projectDirectory.dir("docs/screenshots").asFile.absolutePath)
+    // The capture measures nothing: it adds no coverage data to the reports of the module.
+    extensions.configure<JacocoTaskExtension> { isEnabled = false }
+}
+tasks.named("check") { dependsOn(screenshots.classesTaskName) }
+
 val veridgerVersion = project.version.toString()
 springBoot {
     buildInfo()

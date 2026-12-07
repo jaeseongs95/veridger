@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -99,10 +100,11 @@ public class LegacyImportService {
     private final OwnerAuditWriter audit;
     private final LegacyRowMapper mapper;
     private final CommonCodeRepository codes;
+    private final MilestoneOrderBackfill milestoneOrder;
 
     public LegacyImportService(ObjectProvider<LegacySourceRepository> sources, LegacySnapshotService snapshot,
             LegacyTargetRepository target, IdAllocator ids, CodeRevisionRepository revision, OwnerAuditWriter audit,
-            LegacyRowMapper mapper, CommonCodeRepository codes) {
+            LegacyRowMapper mapper, CommonCodeRepository codes, MilestoneOrderBackfill milestoneOrder) {
         this.sources = sources;
         this.snapshot = snapshot;
         this.target = target;
@@ -111,6 +113,7 @@ public class LegacyImportService {
         this.audit = audit;
         this.mapper = mapper;
         this.codes = codes;
+        this.milestoneOrder = milestoneOrder;
     }
 
     /** True when the connection to the legacy ledger is configured ({@code ledger.import.source.url}). */
@@ -145,7 +148,9 @@ public class LegacyImportService {
             refuse(validate(source, rules, counters));
             Map<LegacyTable, TableDigest> legacySide = pass(source, rules, counters, true, TableDigest::new);
             target.fillHistoryOwners();
-            target.fillImportedMilestones();
+            // the imported milestones (one per release) are numbered in the order of their names, as migrate numbers
+            // upgraded milestones that the ledger holds no record of: 1.x recorded no creation of a release
+            milestoneOrder.backfill();
             for (Counter counter : COPIED_COUNTERS) {
                 ids.raise(counter, counters.highest(counter));
             }
@@ -355,6 +360,11 @@ public class LegacyImportService {
     private void store(LegacyTable table, LegacyRow row) {
         if (table == LegacyTable.COMMON_CODE) {
             target.putCommonCode(row);
+        } else if (table == LegacyTable.RELEASE_CONDITION) {
+            String project = row.text("project_id");
+            String milestoneId = row.text("milestone_id");
+            target.ensureImportedMilestone(project, milestoneId, LegacyRowMapper.importedMilestoneName(project, milestoneId));
+            target.insert(table, row);
         } else {
             target.insert(table, row);
         }

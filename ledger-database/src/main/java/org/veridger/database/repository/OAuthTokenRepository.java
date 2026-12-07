@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -99,6 +101,67 @@ public class OAuthTokenRepository {
                 + "ORDER BY created_at DESC, family_id ASC")
                 .query((rs, n) -> readFamily(rs))
                 .list();
+    }
+
+    /** A family that is not revoked, not expired at {@code :now} and whose client is not revoked. */
+    private static final String LIVE_FAMILY = "f.revoked_at IS NULL AND f.expires_at > :now AND EXISTS (SELECT 1 "
+            + "FROM oauth_client c WHERE c.client_id = f.client_id AND c.revoked_at IS NULL)";
+
+    /**
+     * The next {@code limit} families after {@code after} (null: from the first), newest first and by id at the same time;
+     * {@code liveOnly} keeps the families that can still be used at {@code now} (not revoked, not expired, their client not
+     * revoked).
+     */
+    public List<OAuthTokenFamily> familyPage(boolean liveOnly, Instant now, CreatedKey after, int limit) {
+        StringBuilder statement = new StringBuilder("SELECT " + prefixedFamilyColumns()
+                + " FROM oauth_token_family f WHERE 1 = 1");
+        if (liveOnly) {
+            statement.append(" AND ").append(LIVE_FAMILY);
+        }
+        if (after != null) {
+            statement.append(" AND (f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))");
+        }
+        statement.append(" ORDER BY f.created_at DESC, f.family_id ASC");
+        JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement.toString(), ":row_count"))
+                .param("row_count", limit);
+        if (liveOnly) {
+            spec = spec.param("now", UtcTime.toDb(now));
+        }
+        if (after != null) {
+            spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
+        }
+        return spec.query((rs, n) -> readFamily(rs)).list();
+    }
+
+    /** How many families there are, and how many of them can still be used at {@code now}. */
+    public OAuthClientRepository.Totals familyTotals(Instant now) {
+        return jdbc.sql("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN " + LIVE_FAMILY + " THEN 1 ELSE 0 END), 0) AS live "
+                + "FROM oauth_token_family f")
+                .param("now", UtcTime.toDb(now))
+                .query((rs, n) -> new OAuthClientRepository.Totals(rs.getLong("total"), rs.getLong("live"))).single();
+    }
+
+    /** For each of the clients, how many of its families are not revoked and not expired at {@code now} (none: absent). */
+    public Map<String, Long> countLiveFamiliesByClient(List<String> clientIds, Instant now) {
+        Map<String, Long> counts = new HashMap<>();
+        if (clientIds.isEmpty()) {
+            return counts;
+        }
+        jdbc.sql("SELECT client_id, COUNT(*) AS live FROM oauth_token_family WHERE client_id IN (:ids) "
+                + "AND revoked_at IS NULL AND expires_at > :now GROUP BY client_id")
+                .param("ids", clientIds)
+                .param("now", UtcTime.toDb(now))
+                .query((rs, n) -> Map.entry(rs.getString("client_id"), rs.getLong("live")))
+                .list().forEach(row -> counts.put(row.getKey(), row.getValue()));
+        return counts;
+    }
+
+    private static String prefixedFamilyColumns() {
+        StringBuilder columns = new StringBuilder();
+        for (String column : FAMILY_COLUMNS.split(", ")) {
+            columns.append(columns.isEmpty() ? "" : ", ").append("f.").append(column);
+        }
+        return columns.toString();
     }
 
     public List<OAuthTokenFamily> findLiveFamilies(Instant now) {

@@ -60,6 +60,12 @@ class DocsTest {
             "ledger.admin.oidc.owner-email", "ledger.admin.oidc.issuer",
             "ledger.admin.passkey.rp-id", "ledger.admin.passkey.origins",
             "ledger.admin.lockout.global-delay", "ledger.jdbc.url", "ledger.schema.name");
+    /**
+     * The read tools of a release after 2.0.0, which the 2.0.0 note cannot name (15.0.0: the decision records and the
+     * verification records); a published note is never rewritten.
+     */
+    private static final Set<String> READ_TOOLS_AFTER_2_0_0 = Set.of("ledger_adr", "ledger_adrs", "ledger_verifications",
+            "ledger_verification");
     private static final List<String> NOTE_TERMS = List.of("pgla2",
             "execute_sql_reader", "search_objects_reader", "rows[0].result",
             "notifications/tools/list_changed", "key-register", "import-1x", "migrate", "secret-set",
@@ -775,7 +781,8 @@ class DocsTest {
 
     static Stream<Arguments> noteTermCases() {
         List<String> terms = new ArrayList<>(NOTE_TERMS);
-        terms.addAll(ToolContract.READ);
+        // the 2.0.0 note names the read tools of 2.0.0; a read tool added in a later release is named by that release
+        terms.addAll(ToolContract.READ.stream().filter(tool -> !READ_TOOLS_AFTER_2_0_0.contains(tool)).toList());
         return languageAnd(terms);
     }
 
@@ -939,14 +946,14 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("FUP-INS-02 the Windows argument table of each README starts with the optional --stdin, and the header of install.cmd shows it first in its usage line")
+    @DisplayName("FUP-INS-02 the Windows argument table of each README starts with the optional --stdin, and the header of install.cmd shows it right after the required --java in its usage line")
     void theWindowsArgumentsShowTheStdinFlag(Language language) {
         List<String> rows = language.guide().prose().stream().filter(line -> line.startsWith("| `")).toList();
         int stdin = rows.indexOf(rows.stream().filter(row -> row.startsWith("| `[--stdin]` |")).findFirst().orElseThrow());
         int jars = rows.indexOf(rows.stream().filter(row -> row.startsWith("| `<jars-dir>` |")).findFirst().orElseThrow());
 
         assertThat(stdin).isEqualTo(jars - 1);
-        assertThat(Repository.read("deploy/install.cmd")).contains("rem   deploy\\install.cmd [--stdin] <jars-dir> ");
+        assertThat(Repository.read("deploy/install.cmd")).contains("rem   deploy\\install.cmd --java <java-exe> [--stdin] <jars-dir> ");
     }
 
     @ParameterizedTest
@@ -1029,11 +1036,11 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("the guide describes the signed attestation: token ala4, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
+    @DisplayName("the guide describes the signed attestation: token ala5, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
     void guideDescribesHostKeySigning(Language language) {
         String guide = language.guide().text();
 
-        assertThat(guide).contains("ala4", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
+        assertThat(guide).contains("ala5", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
                 "LEDGER_HOOK_KEY_DIR", "ledger.attestation.window", "HOST_ATTESTATION_REQUIRED", "ATTESTATION_UNSIGNED",
                 "ATTESTATION_MALFORMED", "ATTESTATION_SIGNATURE_INVALID", "ATTESTATION_BINDING_MISMATCH",
                 "ATTESTATION_TIME_WINDOW", "SESSION_NOT_GRANTED")
@@ -1077,12 +1084,13 @@ class DocsTest {
         String en = Repository.read("SECURITY.md");
         String ko = Repository.read("SECURITY.ko.md");
 
+        // the supported release line is the one of the coming major version (docs/compatibility.md, support)
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`14.2.x`")
+                .contains("`15.0.x`").contains("docs/compatibility.md")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`14.2.x`")
+                .contains("`15.0.x`").contains("docs/compatibility.ko.md")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 

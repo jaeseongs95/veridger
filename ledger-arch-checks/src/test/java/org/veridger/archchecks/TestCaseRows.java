@@ -34,7 +34,7 @@ final class TestCaseRows {
     /**
      * One case id: letters, then parts joined by hyphens. The last part is a number with an optional letter ({@code SVC-GATE-21},
      * {@code ARC-PRN-06b}) or capital letters and a number ({@code MCR-H07}, {@code R9-D0065}); an id may end in one more hyphen and
-     * capital letters that no letter or digit follows ({@code R9-D0095-C}, {@code S-0006-RACE}).
+     * capital letters that no letter or digit follows ({@code R9-D0095-C}, {@code AB-0006-RACE}).
      */
     private static final String ID = "[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*-[A-Z]*\\d+[A-Za-z]?(?:-[A-Z]+(?![A-Za-z0-9]))?";
     private static final String NUMBER = "\\d{1,6}";

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.tool;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Instant;
+import java.util.List;
+import org.veridger.application.read.VerificationReadService;
+
+/**
+ * Payload records of the verification reads: {@code ledger_verification} (one record), {@code ledger_verifications} (the list of
+ * records and waived completions with the count of each kind), and the {@code verification} state that {@code ledger_issue},
+ * {@code ledger_spec} and {@code ledger_task} carry.
+ */
+public final class VerificationOutputs {
+
+    private VerificationOutputs() {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Target(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
+            @JsonProperty("title") String title, @JsonProperty("state") String state,
+            @JsonProperty("found") boolean found) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Item(@JsonProperty("no") int no, @JsonProperty("what") String what, @JsonProperty("how") String how,
+            @JsonProperty("expected") String expected, @JsonProperty("actual") String actual,
+            @JsonProperty("outcome") String outcome) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Retraction(@JsonProperty("history_id") long historyId, @JsonProperty("reason") String reason,
+            @JsonProperty("retracted_by") String retractedBy, @JsonProperty("retracted_at") Instant retractedAt) {
+    }
+
+    /** One record in full. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Verification(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
+            @JsonProperty("result") String result, @JsonProperty("retracted") boolean retracted,
+            @JsonProperty("method_summary") String methodSummary, @JsonProperty("environment") String environment,
+            @JsonProperty("performed_at") Instant performedAt, @JsonProperty("recorded_at") Instant recordedAt,
+            @JsonProperty("performed_by") String performedBy, @JsonProperty("targets") List<Target> targets,
+            @JsonProperty("items") List<Item> items, @JsonProperty("attachment_ids") List<String> attachmentIds,
+            @JsonProperty("retraction") Retraction retraction, @JsonProperty("history_id") Long historyId) {
+    }
+
+    /** One record in short. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Summary(@JsonProperty("id") String id, @JsonProperty("result") String result,
+            @JsonProperty("retracted") boolean retracted, @JsonProperty("performed_at") Instant performedAt,
+            @JsonProperty("recorded_at") Instant recordedAt, @JsonProperty("performed_by") String performedBy,
+            @JsonProperty("items") int items, @JsonProperty("failed_items") int failed) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Waiver(@JsonProperty("history_id") long historyId, @JsonProperty("to_state") String toState,
+            @JsonProperty("reason") String reason, @JsonProperty("waived_by") String waivedBy,
+            @JsonProperty("waived_at") Instant waivedAt) {
+    }
+
+    /**
+     * The verification state of an issue, specification or task: {@code status} is {@code PASSED}, {@code NONE},
+     * {@code LATEST_FAILED} or {@code STALE_AFTER_RETURN}; {@code enforced} is false for a specification.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record State(@JsonProperty("required") boolean required, @JsonProperty("enforced") boolean enforced,
+            @JsonProperty("status") String status, @JsonProperty("latest") Summary latest,
+            @JsonProperty("recent") List<Summary> recent, @JsonProperty("total") long total,
+            @JsonProperty("waivers") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Waiver> waivers) {
+    }
+
+    /** One row of the list: a record ({@code kind} verification) or a waived completion ({@code kind} waiver). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Row(@JsonProperty("kind") String kind, @JsonProperty("at") Instant at, @JsonProperty("id") String id,
+            @JsonProperty("history_id") Long historyId, @JsonProperty("project_id") String projectId,
+            @JsonProperty("result") String result, @JsonProperty("retracted") Boolean retracted,
+            @JsonProperty("actor") String actor, @JsonProperty("items") Integer items,
+            @JsonProperty("failed_items") Integer failed, @JsonProperty("evidence") Integer evidence,
+            @JsonProperty("targets") List<Target> targets, @JsonProperty("to_state") String toState,
+            @JsonProperty("reason") String reason) {
+    }
+
+    /** A page of the list with the counts of each kind for the same filters. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Page(@JsonProperty("items") List<Row> items, @JsonProperty("truncated") boolean truncated,
+            @JsonProperty("next_cursor") String nextCursor, @JsonProperty("passed") long passed,
+            @JsonProperty("failed") long failed, @JsonProperty("retracted") long retracted,
+            @JsonProperty("waived") long waived) {
+    }
+
+    private static Target target(VerificationReadService.TargetView t) {
+        return new Target(t.entity(), t.id(), t.title(), t.state(), t.found());
+    }
+
+    public static Verification verification(VerificationReadService.Detail d) {
+        return new Verification(d.id(), d.projectId(), d.result(), d.retraction() != null, d.methodSummary(), d.environment(),
+                d.performedAt(), d.recordedAt(), d.performedBy(), d.targets().stream().map(VerificationOutputs::target).toList(),
+                d.items().stream().map(i -> new Item(i.no(), i.what(), i.how(), i.expected(), i.actual(), i.outcome()))
+                        .toList(),
+                d.attachmentIds(), d.retraction() == null ? null : new Retraction(d.retraction().historyId(),
+                        d.retraction().reason(), d.retraction().retractedBy(), d.retraction().retractedAt()),
+                d.historyId());
+    }
+
+    private static Summary summary(VerificationReadService.Summary s) {
+        return s == null ? null : new Summary(s.id(), s.result(), s.retracted(), s.performedAt(), s.recordedAt(),
+                s.performedBy(), s.items(), s.failed());
+    }
+
+    public static State state(VerificationReadService.ForTarget f) {
+        return new State(f.required(), f.enforced(), f.status(), summary(f.latest()),
+                f.recent().stream().map(VerificationOutputs::summary).toList(), f.total(),
+                f.waivers().stream().map(w -> new Waiver(w.historyId(), w.toState(), w.reason(), w.waivedBy(), w.waivedAt()))
+                        .toList());
+    }
+
+    public static Page page(VerificationReadService.ListPage p) {
+        return new Page(p.rows().stream().map(VerificationOutputs::row).toList(), p.truncated(), p.nextCursor(), p.passed(),
+                p.failed(), p.retracted(), p.waived());
+    }
+
+    private static Row row(VerificationReadService.Row r) {
+        boolean waiver = "waiver".equals(r.kind());
+        return new Row(r.kind(), r.at(), r.id(), r.historyId(), r.projectId(), r.result(), waiver ? null : r.retracted(),
+                r.actor(), waiver ? null : r.items(), waiver ? null : r.failed(), waiver ? null : r.evidence(),
+                r.targets().stream().map(VerificationOutputs::target).toList(), r.toState(), r.reason());
+    }
+}

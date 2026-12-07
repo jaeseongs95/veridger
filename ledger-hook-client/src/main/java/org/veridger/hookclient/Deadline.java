@@ -25,22 +25,22 @@ final class Deadline {
 
     /** The budget of {@code millis} milliseconds from now. */
     static Deadline after(long millis) {
-        return from(System.nanoTime(), millis);
+        return after(millis, Ticker.SYSTEM);
     }
 
-    /** The budget of {@code millis} milliseconds from the moment {@code startNanos} ({@link System#nanoTime}). */
-    static Deadline from(long startNanos, long millis) {
-        return from(startNanos, millis, System::nanoTime);
+    /** The budget of {@code millis} milliseconds from now on the clock of {@code ticker}. */
+    static Deadline after(long millis, Ticker ticker) {
+        return from(ticker.nanoTime(), millis, ticker);
     }
 
-    /** {@link #from(long, long)} read off the clock given instead of {@link System#nanoTime} (a fake in the unit tests). */
+    /** The budget of {@code millis} milliseconds from the moment {@code startNanos} on the clock given. */
     static Deadline from(long startNanos, long millis, LongSupplier clock) {
         return new Deadline(clock, startNanos + millis * NANOS_PER_MILLI, true);
     }
 
     /** No budget: the commands that no host runs ({@code stop}) wait as long as each of their own waits allows. */
     static Deadline none() {
-        return new Deadline(System::nanoTime, 0L, false);
+        return new Deadline(Ticker.SYSTEM, 0L, false);
     }
 
     /** The whole milliseconds that are left, at most {@code cap}; 0 or less when the budget is spent. */

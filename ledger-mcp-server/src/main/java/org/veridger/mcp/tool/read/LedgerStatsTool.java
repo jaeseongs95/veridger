@@ -27,7 +27,8 @@ public class LedgerStatsTool implements ToolAdapter {
     @McpTool(name = "ledger_stats", description = "tool.ledger_stats", generateOutputSchema = true)
     public ReadOutputs.Stats stats(@McpToolParam(description = "param.project", required = false) String project,
             @McpToolParam(description = "param.bucket", required = false) String bucket,
-            @McpToolParam(description = "param.milestone", required = false) String milestone) {
-        return ReadOutputs.stats(stats.stats(new StatsService.StatsQuery(project, bucket, milestone)));
+            @McpToolParam(description = "param.milestone", required = false) String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id) {
+        return ReadOutputs.stats(stats.stats(new StatsService.StatsQuery(project, bucket, milestone, milestone_id)));
     }
 }

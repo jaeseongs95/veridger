@@ -39,8 +39,8 @@ public class CriterionQueryRepository {
         public static final Filter NONE = new Filter(null, null, Boolean.FALSE);
     }
 
-    /** Columns shown in a milestone criterion list. */
-    public record CriterionSummary(CriterionId id, String milestone, String goalLabel, String code,
+    /** Columns shown in a milestone criterion list; the milestone by its current name and its id. */
+    public record CriterionSummary(CriterionId id, String milestone, String milestoneId, String goalLabel, String code,
             String criterionText, CriterionState state, long version, Instant createdAt, Instant updatedAt) {
     }
 
@@ -48,8 +48,8 @@ public class CriterionQueryRepository {
     public record Position(Instant at, CriterionId id) {
     }
 
-    /** Per-milestone criterion counts grouped by state. */
-    public record MilestoneRollup(String milestone, long total, long met, long completed, long active, long planned,
+    /** Per-milestone criterion counts grouped by state; the milestone by its current name and its id. */
+    public record MilestoneRollup(String milestoneId, String milestone, long total, long met, long completed, long active, long planned,
             long notMet, long unknown) {
     }
 
@@ -64,6 +64,9 @@ public class CriterionQueryRepository {
             + "THEN h.occurred_at END) FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id = c.id) "
             + "AS created_at, (SELECT MAX(h.occurred_at) FROM history h WHERE h.entity = 'CRITERION' "
             + "AND h.entity_id = c.id) AS updated_at ";
+    /** The current name of the milestone of criterion {@code c}: the criterion keeps only the milestone id. */
+    static final String MILESTONE_NAME = "(SELECT m.name FROM milestone m WHERE m.project_id = c.project_id "
+            + "AND m.id = c.milestone_id)";
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -79,8 +82,9 @@ public class CriterionQueryRepository {
 
     public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
             Position after) {
-        StringBuilder sql = new StringBuilder("SELECT c.id, c.milestone_name, c.goal_label, c.code, c.criterion_text, "
-                + "c.state, c.version, " + (isDated(dates) ? "dates.created_at, dates.updated_at " : CRITERION_DATES));
+        StringBuilder sql = new StringBuilder("SELECT c.id, " + MILESTONE_NAME + " AS milestone_name, c.milestone_id, "
+                + "c.goal_label, c.code, c.criterion_text, c.state, c.version, "
+                + (isDated(dates) ? "dates.created_at, dates.updated_at " : CRITERION_DATES));
         appendMatching(sql, filter, dates, isDated(dates));
         if (dates.sort() != null) {
             if (after != null) {
@@ -100,7 +104,8 @@ public class CriterionQueryRepository {
                     : dates.bindSeek(spec, after.at(), after.id().value());
         }
         List<CriterionSummary> fetched = spec.query((rs, n) -> new CriterionSummary(
-                CriterionId.of(rs.getString("id")), rs.getString("milestone_name"), rs.getString("goal_label"),
+                CriterionId.of(rs.getString("id")), rs.getString("milestone_name"), rs.getString("milestone_id"),
+                rs.getString("goal_label"),
                 rs.getString("code"), rs.getString("criterion_text"), CriterionState.valueOf(rs.getString("state")),
                 rs.getLong("version"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "updated_at"))).list();
         return KeysetPage.of(fetched, maxRows.value());
@@ -161,7 +166,7 @@ public class CriterionQueryRepository {
     }
 
     /**
-     * Per-milestone readiness rollups for a project, ordered alphabetically by milestone name.
+     * Per-milestone readiness rollups for a project, the most recent milestone first (by sort order).
      */
     public List<MilestoneRollup> milestoneRollups(ProjectId project) {
         return milestoneRollups(project, Boolean.FALSE, null);
@@ -173,8 +178,10 @@ public class CriterionQueryRepository {
      */
     public List<MilestoneRollup> milestoneRollups(ProjectId project, Boolean archived, String milestoneId) {
         Map<String, long[]> buckets = new LinkedHashMap<>();
-        StringBuilder sql = new StringBuilder("SELECT c.milestone_name, c.state, COUNT(*) AS cnt "
-                + "FROM milestone_criterion c WHERE c.project_id = :project");
+        Map<String, String> names = new HashMap<>();
+        StringBuilder sql = new StringBuilder("SELECT c.milestone_id, ms.name, ms.sort_order, c.state, COUNT(*) AS cnt "
+                + "FROM milestone_criterion c JOIN milestone ms ON ms.project_id = c.project_id AND ms.id = c.milestone_id "
+                + "WHERE c.project_id = :project");
         if (archived != null) {
             sql.append(" AND ").append(archived ? MilestoneRepository.CRITERION_ARCHIVED
                     : MilestoneRepository.CRITERION_NOT_ARCHIVED);
@@ -182,13 +189,14 @@ public class CriterionQueryRepository {
         if (milestoneId != null) {
             sql.append(" AND c.milestone_id = :milestoneId");
         }
-        sql.append(" GROUP BY c.milestone_name, c.state ORDER BY c.milestone_name, c.state");
+        sql.append(" GROUP BY c.milestone_id, ms.name, ms.sort_order, c.state ORDER BY ms.sort_order DESC, c.state");
         JdbcClient.StatementSpec stmt = jdbc.sql(sql.toString()).param("project", project.value());
         if (milestoneId != null) {
             stmt = stmt.param("milestoneId", milestoneId);
         }
         stmt.query(rs -> {
-            String milestone = rs.getString("milestone_name");
+            String milestone = rs.getString("milestone_id");
+            names.put(milestone, rs.getString("name"));
             CriterionState state = CriterionState.valueOf(rs.getString("state"));
             long count = rs.getLong("cnt");
             long[] counts = buckets.computeIfAbsent(milestone, k -> new long[6]);
@@ -206,7 +214,7 @@ public class CriterionQueryRepository {
         for (Map.Entry<String, long[]> entry : buckets.entrySet()) {
             long[] c = entry.getValue();
             long total = c[0] + c[1] + c[2] + c[3] + c[4] + c[5];
-            out.add(new MilestoneRollup(entry.getKey(), total, c[0], c[1], c[2], c[3], c[4], c[5]));
+            out.add(new MilestoneRollup(entry.getKey(), names.get(entry.getKey()), total, c[0], c[1], c[2], c[3], c[4], c[5]));
         }
         return out;
     }

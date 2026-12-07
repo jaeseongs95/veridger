@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.docs;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * The public documents name nothing of the internal records of the work: every Markdown file below {@code docs/} (the test
+ * case catalogue and the release notes included) and every README of the repository. A case of the catalogue is referred to by
+ * its own row id and by the feature it covers in plain words; the record of the work behind it stays in the ledger.
+ *
+ * <p>The forms of the ids are those of the public text rule of the repository (the commit check
+ * {@code .github/scripts/commit_hygiene.py} applies the same ones to commit messages): an id of the ledger (a letter {@code I},
+ * {@code D}, {@code S}, {@code T} or {@code C}, a hyphen and four digits), the code of the project of the ledger, an audit mark
+ * ({@code SEC} or {@code AUD} with a number of one or two digits, {@code Wave} with a number), a ledger trailer of a commit, and
+ * the ids of the tracker that the plans of the rewrite used. An id that the product issues ({@code <CODE>-D-0001},
+ * {@code STUDIO-T-0012}) has a project code in front and is a notation of the product; a row id of the catalogue with three
+ * digits ({@code SEC-001}) is the secret store area of the catalogue.
+ *
+ * <p>Three more kinds are internal: the labels of internal reviews and audits ({@code BLOCKING-L<n>}, {@code audit F<n>},
+ * {@code audit2 N<n>}, a finding {@code R<n> F<n>} of a review round); a numbered item of an unpublished plan, decision list,
+ * review or principles document ({@code plan 2 W1}, {@code plan 2.5}, {@code decision D14}, {@code item 17},
+ * {@code review m2}, {@code 3rd review}, {@code principle 4.4}, {@code checklist 35}, {@code finding M1}); and the name of a
+ * Markdown file that is not in the repository, which can only be an internal plan or note (a reader cannot open it). A
+ * numbered reference is internal because the number points into a document the reader does not have; the same words without
+ * a number (the migration plan, a decision of the user, the review of a criterion, the principle of least privilege) are
+ * plain words. The one Markdown name that the documents
+ * may give without a file is the release body that the release procedure writes ({@code RELEASE_NOTES.md}).
+ */
+class PublicDocsLedgerIdsTest {
+
+    static final String CATALOGUE = "docs/testing/TEST_CASES.md";
+
+    /** A Markdown file that a documented command writes; it is not kept in the repository. */
+    private static final Set<String> WRITTEN_BY_COMMANDS = Set.of("RELEASE_NOTES.md");
+
+    private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", "build", "node_modules");
+
+    private static final List<Pattern> FORBIDDEN = List.of(
+            Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bPG_LEDGER_MCP\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9_-])(?:SEC|AUD)-\\d{1,2}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bWave\\s+\\d+", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bLedger-(?:Issue|Task|Spec|Criterion)\\s*:", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bAGS-\\d+\\b|\\bAGS\\d+-[IDST]-\\d{4}\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bBLOCKING-L\\d+\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\b(?i:audit)\\d* [A-Z]{1,2}\\d+\\b"),
+            Pattern.compile("\\bR\\d+ F\\d+\\b"),
+            Pattern.compile("\\bplan \\d+(?:\\.\\d+)*\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bdecision D\\d+\\b"),
+            Pattern.compile("\\bitems? \\d+\\b"),
+            Pattern.compile("\\breview [mM]\\d+\\b|\\b\\d+(?:st|nd|rd|th) review\\b"),
+            Pattern.compile("\\bprinciples? \\d+(?:\\.\\d+)?\\b|\\bchecklist \\d+\\b"),
+            Pattern.compile("\\bfindings? (?:[A-Za-z]\\d+|\\d+)\\b"));
+
+    /**
+     * Finds Markdown file names as standalone words in {@code line}: not part of a path (a slash before it), of a pattern
+     * ({@code *.ko.md}) or of a placeholder ({@code <version>.md}). Linear scan with no regex backtracking.
+     */
+    private static List<String> markdownNamesIn(String line) {
+        List<String> names = new ArrayList<>();
+        for (int dot = line.indexOf(".md"); dot >= 0; dot = line.indexOf(".md", dot + 3)) {
+            int after = dot + 3;
+            if (after < line.length() && isMarkdownTail(line.charAt(after))) {
+                continue;
+            }
+            if (dot == 0 || !isMarkdownWordChar(line.charAt(dot - 1))) {
+                continue;
+            }
+            int start = dot - 1;
+            while (start > 0 && isMarkdownNameChar(line.charAt(start - 1))) {
+                start--;
+            }
+            if (start > 0 && isMarkdownExcludedPrefix(line.charAt(start - 1))) {
+                continue;
+            }
+            names.add(line.substring(start, after));
+        }
+        return names;
+    }
+
+    private static boolean isMarkdownWordChar(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    }
+
+    private static boolean isMarkdownTail(char c) {
+        return isMarkdownWordChar(c) || c == '-';
+    }
+
+    private static boolean isMarkdownNameChar(char c) {
+        return isMarkdownTail(c) || c == '.';
+    }
+
+    private static boolean isMarkdownExcludedPrefix(char c) {
+        return isMarkdownNameChar(c) || c == '/' || c == '*' || c == '<' || c == '>';
+    }
+
+    static Stream<String> documents() {
+        List<String> documents = new ArrayList<>();
+        for (Path file : Repository.files("docs", ".md")) {
+            documents.add(relative(file));
+        }
+        for (String name : Repository.filesDirectlyIn("")) {
+            if (isReadme(name)) {
+                documents.add(name);
+            }
+        }
+        for (String client : Repository.subdirectories("clients")) {
+            for (String name : Repository.filesDirectlyIn("clients/" + client)) {
+                if (isReadme(name)) {
+                    documents.add("clients/" + client + "/" + name);
+                }
+            }
+        }
+        return documents.stream();
+    }
+
+    private static boolean isReadme(String name) {
+        return name.startsWith("README") && name.endsWith(".md");
+    }
+
+    private static String relative(Path file) {
+        return Repository.resolve("").relativize(file).toString().replace('\\', '/');
+    }
+
+    /** The names of the Markdown files of the repository, the folders of the build and of the tools left out. */
+    static Set<String> markdownNames() {
+        Path root = Repository.resolve("");
+        Set<String> names = new HashSet<>(WRITTEN_BY_COMMANDS);
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
+                    boolean skipped = !Objects.equals(dir, root) && SKIPPED_DIRECTORIES.contains(dir.getFileName().toString());
+                    return skipped ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    String name = file.getFileName().toString();
+                    if (name.endsWith(".md")) {
+                        names.add(name);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return names;
+    }
+
+    /** What the text names of the internal records, each with the number of its line. */
+    static List<String> disclosures(String text, Set<String> markdownNames) {
+        List<String> found = new ArrayList<>();
+        String[] lines = text.split("\\R", -1);
+        for (int index = 0; index < lines.length; index++) {
+            String line = lines[index];
+            for (Pattern pattern : FORBIDDEN) {
+                Matcher matcher = pattern.matcher(line);
+                while (matcher.find()) {
+                    found.add((index + 1) + ": " + matcher.group());
+                }
+            }
+            for (String candidate : markdownNamesIn(line)) {
+                if (!markdownNames.contains(candidate)) {
+                    found.add((index + 1) + ": " + candidate);
+                }
+            }
+        }
+        return found;
+    }
+
+    @ParameterizedTest(name = "I0217-01: {0} names no id, label or plan file of the internal records")
+    @MethodSource("documents")
+    void noPublicDocumentNamesAnInternalRecord(String document) {
+        assertThat(disclosures(Repository.read(document), markdownNames())).as("internal records named in %s", document)
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("I0217-02: the documents read are every Markdown file below docs/, the catalogue among them, and every README")
+    void theDocumentsAreEveryPublicMarkdownFile() {
+        List<String> documents = documents().toList();
+
+        assertThat(documents).contains(CATALOGUE, "README.md", "README.ko.md", "docs/RELEASE_NOTES_FORMAT.md",
+                "docs/release-notes/2.0.0.md", "clients/claude/README.md", "clients/claude/README.ko.md").hasSizeGreaterThan(70);
+    }
+
+    @Test
+    @DisplayName("I0217-03: the check finds every form of an internal id and label and no notation of the product")
+    void theCheckFindsEveryFormAndNothingElse() {
+        Set<String> names = Set.of("README.md", "guide.md");
+        List<String> found = List.of("I-0217", "D-0012", "S-0023", "T-0008", "C-0001", "i-0217", "PG_LEDGER_MCP-I-0217",
+                "PG_LEDGER_MCP", "(I-0131)", "`D-0071`", "SEC-01", "SEC-7", "AUD-12", "Wave 6", "wave 12", "Ledger-Issue: x",
+                "AGS-3446", "ags-3446-solid-plan.md", "AGS3-D-0268", "BLOCKING-L3", "(BLOCKING-L1)", "audit F4", "audit D8",
+                "audit2 N3", "Audit U7", "R3 F1", "R5 F1, NB3");
+        for (String text : found) {
+            assertThat(disclosures("fixed by " + text + ".", names)).as(text).isNotEmpty();
+        }
+        List<String> kept = List.of("<CODE>-D-0001", "<CODE>-T-0005", "<code>-t-0005", "STUDIO-T-0012", "WEB-I-0007",
+                "E2E-D-0001", "e2e-d-0001", "OLD-D-0001", "AGS-D-0001", "MISSING-I-1000", "SEC-001", "SEC-016 .. SEC-022",
+                "SEC-0xx", "W7-SEC-01", "R9-D0065", "R2-BLOCKING-1", "R5-F2", "I0130-01", "S-1-5-18", "SHA-256", "UTF-8", "V28",
+                "ISO-8601", "I-018", "D-00001", "waves 6", "AGS-ledger", "an audit row", "the audit of V27", "R3, F1",
+                "an independent audit", "README.md", "`guide.md`", "docs/plan.md", "../plan.md", "*.ko.md", "<version>.md",
+                "RELEASE_NOTES.md", "x.mdx", "readme.md-like");
+        for (String text : kept) {
+            assertThat(disclosures("see " + text + ".", Set.of("README.md", "guide.md", "RELEASE_NOTES.md"))).as(text)
+                    .isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I0217-04: no cell is left out: a row id of the ledger form, a later cell and a line of prose are read alike")
+    void noCellIsLeftOut() {
+        Set<String> names = Set.of();
+        assertThat(disclosures("| S-0006-RACE | SERVICE | two registrations | save | one is live | passkeys | yes |", names))
+                .containsExactly("1: S-0006");
+        assertThat(disclosures("| PSK-001 | SERVICE | see D-0029 | run | passes | feature | no |", names))
+                .containsExactly("1: D-0029");
+        assertThat(disclosures("text\n| VRF-052 | x |\nmore I-0217", names)).containsExactly("3: I-0217");
+    }
+
+    @Test
+    @DisplayName("I0217-06: a numbered item of an unpublished plan, decision list, review or principles document is found; the same words without a number are not")
+    void aNumberedItemOfAnInternalDocumentIsFound() {
+        Set<String> names = Set.of();
+        List<String> found = List.of("plan 2 W1", "plan 3 (SETUP)", "Plan 2.5", "solid plan 2.3/2.4", "plan 1 F10", "decision D14",
+                "item 17", "9 items 37 and 39", "audit item 15", "review m2 of verifyrules", "3rd review", "principle 4.4",
+                "principles 3.3, 3.4", "checklist 35", "finding M1", "findings 1 and 3", "audit finding 2");
+        for (String text : found) {
+            assertThat(disclosures("source: " + text + ".", names)).as(text).isNotEmpty();
+        }
+        List<String> kept = List.of("the migration plan", "plan: counters at import", "`LegacyRetireService.plan`",
+                "the schema plan SKIPPED", "a decision of the user", "decision 7m of section 1.4", "each item", "the items of a list",
+                "the review of a criterion", "ledger_review", "a reviewer", "the principle of least privilege", "the same principle",
+                "a checklist", "the findings of the rehearsal", "a finding", "step 6", "section 1.4", "Plan9", "item17");
+        for (String text : kept) {
+            assertThat(disclosures("see " + text + ".", names)).as(text).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("I0217-05: a Markdown name that no file of the repository has is an internal plan; a name of a file of the repository is not")
+    void aMarkdownNameWithoutAFileIsAnInternalPlan() {
+        Set<String> names = markdownNames();
+
+        assertThat(names).contains("README.md", "TEST_CASES.md", "RELEASE_NOTES_FORMAT.md", "AGENTS.md", "RELEASE_NOTES.md")
+                .doesNotContain("luminous-baking-garden.md");
+        assertThat(disclosures("Design authority: the approved plan (`luminous-baking-garden.md`).", names))
+                .containsExactly("1: luminous-baking-garden.md");
+        assertThat(disclosures("See `AGENTS.md`, TEST_CASES.md and [the format](../RELEASE_NOTES_FORMAT.md).", names)).isEmpty();
+    }
+}

@@ -98,7 +98,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 13 write tools and writes nothing")
+    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 15 write tools and writes nothing")
     void missingOrBlankAttestationIsRefused(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         int before = Ledger.history(session, seed.project()).size();
@@ -113,7 +113,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 13 write tools, whoami included, and writes nothing")
+    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 15 write tools, whoami included, and writes nothing")
     void plainAuthorIsRefused(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         int before = Ledger.history(session, seed.project()).size();
@@ -127,7 +127,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 13 write tools")
+    @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 15 write tools")
     void grantedSignedAuthorSucceeds(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         Args call = callOf(session, write, seed, operationKeyFor(write), write.actor());
@@ -318,14 +318,18 @@ class AttestationWireTest {
     }
 
     @Test
-    @DisplayName("MCW-039: the retired ala3.* and pgla1.* token formats and any other malformed token are ATTESTATION_MALFORMED, other malformed values are AUTHOR_ID_FORMAT, and none is echoed")
+    @DisplayName("MCW-039: the retired pgla1.* token format and any other malformed token are ATTESTATION_MALFORMED, the older ala3.* and ala4.* formats are CLIENT_VERSION_UNSUPPORTED (a hook before 15.0.0, CMP-08), other malformed values are AUTHOR_ID_FORMAT, and none is echoed")
     void malformedValuesAreRefused(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         WriteCase save = WriteCase.all().getFirst();
-        for (String text : List.of("ala3.", "ala3.a.b.c.d.e", "ala3." + "A".repeat(200), "pgla1.", "pgla1.a.b.c.1.AAAA",
-                "ala4.a.b.c.d.e.f.g")) {
+        for (String text : List.of("pgla1.", "pgla1.a.b.c.1.AAAA", "ala5.a.b.c.d.e.f.g.h", "ALA5.x")) {
             refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),
                     "ATTESTATION_MALFORMED", text);
+        }
+        for (String text : List.of("ala3.", "ala3.a.b.c.d.e", "ala3." + "A".repeat(200), "ala4.a.b.c.d.e.f.g")) {
+            ToolError error = refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),
+                    "CLIENT_VERSION_UNSUPPORTED", text);
+            assertThat(error.message()).contains("<15.0.0");
         }
         for (String text : List.of("claude", "no-colon", "Claude:abc", "claude:a b")) {
             refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),

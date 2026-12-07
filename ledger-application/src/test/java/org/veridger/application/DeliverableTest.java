@@ -135,7 +135,7 @@ class DeliverableTest {
     }
 
     @Test
-    @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (D-0029)")
+    @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
         record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, null));
@@ -157,7 +157,7 @@ class DeliverableTest {
         Expect.failure(() -> record(s, amender, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "passed",
                 "2026-11-05T09:00:00Z", null)), TransitionCode.NOTHING_CHANGES);
 
-        // D-0029: amender cannot self-verify
+        // VRF-052: amender cannot self-verify
         Expect.failure(() -> s.bean(ReviewService.class).review(amender,
                 s.withEvidence(amender, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
     }

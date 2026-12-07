@@ -92,7 +92,7 @@ class ResidentLauncherAndHookClientTest {
     }
 
     @Test
-    @DisplayName("HCL-LN-02 ensureRunning detects fast-exiting resident process and HookClient calls loopback /call")
+    @DisplayName("HCL-LN-02 / WCL-18 ensureRunning detects fast-exiting resident process (an end that no deadline overtakes: the deadline is the one of the start command) and HookClient calls loopback /call")
     void ensureRunningFastExitAndHookClientCall(@TempDir Path dir) throws Exception {
         Path home = Files.createDirectories(dir.resolve("home"));
         Path tmp = Files.createDirectories(dir.resolve("tmp"));
@@ -110,7 +110,7 @@ class ResidentLauncherAndHookClientTest {
         ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
 
         // Invalid jar causes java -jar to exit immediately with non-zero code
-        assertThatThrownBy(() -> launcher.ensureRunning(5000))
+        assertThatThrownBy(() -> launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS))
                 .isInstanceOf(ResidentException.class)
                 .hasMessageContaining("ended while starting");
 

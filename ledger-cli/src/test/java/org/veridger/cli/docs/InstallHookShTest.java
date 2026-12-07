@@ -153,7 +153,7 @@ class InstallHookShTest {
             String command = json(home.resolve(host[0])).at(host[1]).stringValue();
             Run shell = inSh(command, host[2]);
             assertThat(shell.exit()).as(shell.output() + " the command: " + command).isZero();
-            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + host[3] + ".");
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + host[3] + ".");
         }
         assertThat(Files.readAllLines(tmp.resolve("hook-calls.log"))).contains("stop", "start", "codex", "claude", "antigravity");
     }

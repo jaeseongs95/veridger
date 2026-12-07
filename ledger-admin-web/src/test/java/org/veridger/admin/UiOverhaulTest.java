@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -70,6 +71,51 @@ class UiOverhaulTest {
                 .getContentAsString()).contains(declaration);
         assertThat(browser.perform(browser.get("/issues/ZZZ-I-9999").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString()).contains(declaration);
+    }
+
+    @Test
+    @DisplayName("AWF-03: a signed-in browser that opens a path that does not exist, or sends a method a page does not take, gets the error page of the console (its head with the icon, the status kept, the code, a sentence of the console in the language of the browser) and not the problem detail; a client that asks for JSON still gets the problem detail with the same status")
+    void awf03_standardFailuresOfANavigationRenderTheErrorPage() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String declaration = "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">";
+
+        for (String path : List.of("/no-such-page", "/milestones/no-such")) {
+            String page = browser.perform(browser.get(path)).andExpect(status().isNotFound())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(page).contains(declaration, "id=\"main\"", "id=\"navigation-status\"", ">404<", ">NOT_FOUND<",
+                    "This page does not exist.").doesNotContain("No static resource", "\"code\"");
+        }
+        String korean = browser.perform(browser.get("/no-such-page").header("Accept-Language", "ko"))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertThat(korean).contains(declaration, "없는 페이지입니다.");
+        String method = browser.perform(browser.form("/milestones", Form.of(), browser.csrfOf("/")).with(request -> {
+            request.setMethod("PUT");
+            return request;
+        })).andExpect(status().isMethodNotAllowed()).andExpect(header().exists("Allow"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(method).contains(declaration, "id=\"main\"", ">405<", ">HTTP_405<");
+
+        browser.perform(browser.get("/no-such-page").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.status").value(404));
+        browser.perform(browser.get("/no-such-page").accept(MediaType.ALL))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    @Test
+    @DisplayName("AWF-04: the icon address that a browser asks for by itself (/favicon.ico) answers 204 No Content, signed in or not, so a page without an icon of its own leaves no failed request")
+    void awf04_theDefaultIconAddressAnswersNoContent() throws Exception {
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/favicon.ico").accept(MediaType.ALL)).andExpect(status().isNoContent());
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.get("/favicon.ico").accept(MediaType.parseMediaType("image/avif"),
+                        MediaType.parseMediaType("image/webp"), MediaType.ALL))
+                .andExpect(status().isNoContent());
     }
 
     @Test
@@ -172,7 +218,8 @@ class UiOverhaulTest {
         browser.perform(browser.form(detail + "/milestones", Form.of("name", "Review draft"), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
 
-        var edit = Form.of("project", project.project(), "originalName", "Review draft", "name", "Review final",
+        var edit = Form.of("project", project.project(), "milestoneId", seeds.milestoneId(project, "Review draft"),
+                "name", "Review final",
                 "description", "Ready for decision");
         browser.perform(browser.form(milestones + "/edit", edit, milestonesCsrf)).andExpect(status().is3xxRedirection());
         String filtered = browser.perform(browser.get("/issues").param("project", project.project())

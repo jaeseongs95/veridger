@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
 
 /**
  * Result of a write operation, persisted in {@code request_receipt} and replayed idempotently.
@@ -42,7 +43,32 @@ public sealed interface WriteResult {
             implements WriteResult {
     }
 
-    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, int linked,
-            int unlinked, String author, String reason) implements WriteResult {
+    /**
+     * A record of the architecture decisions after a save: its status, version, and the records it superseded in the call.
+     *
+     * @param historyId the first history row of the call (the creation, the change of the text or of the status)
+     */
+    record AdrResult(WriteStatus status, String entity, String id, String projectId, long version, String adrStatus,
+            List<String> superseded, long historyId, String author, String login) implements WriteResult {
+
+        public AdrResult {
+            superseded = List.copyOf(superseded);
+        }
+    }
+
+    record RecordVerificationResult(WriteStatus status, String id, String projectId, String result,
+            List<String> targets, long historyId, String author, String login) implements WriteResult {
+
+        public RecordVerificationResult {
+            targets = List.copyOf(targets);
+        }
+    }
+
+    /**
+     * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
+     * (absent in an answer stored before 15.0.0 and replayed).
+     */
+    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, Long sortOrder,
+            int linked, int unlinked, String author, String reason) implements WriteResult {
     }
 }

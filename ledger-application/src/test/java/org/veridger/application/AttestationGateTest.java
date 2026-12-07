@@ -88,7 +88,9 @@ class AttestationGateTest {
             assertThat(failure.args()).isEmpty();
             assertThat(Expect.message(failure)).doesNotContain(text);
         }
-        for (String text : List.of("ala3.a.b.c.d.e.f", "pgla2.x")) {
+        // a text of the current form that is not a token, and a text of no form of the ledger (an older form names an older
+        // client: CLIENT_VERSION_UNSUPPORTED, ClientVersionGateTest)
+        for (String text : List.of("ala5.a.b.c.d.e.f", "pgla2.x")) {
             LedgerException failure = Expect.failure(() -> verifier.verify(text, CALL, ""), TrustCode.ATTESTATION_MALFORMED);
             assertThat(failure.args()).isEmpty();
             assertThat(Expect.message(failure)).doesNotContain(text);

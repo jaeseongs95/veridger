@@ -68,6 +68,7 @@ public enum ValidationReason {
     /** {0} = the number of hex characters. */
     MUST_BE_LOWER_CASE_HEX,
     ISSUE_ID_FORMAT,
+    ADR_ID_FORMAT,
     MUST_BE_POSITIVE,
     /** {0} = the longest length in characters: an id of a spec, task or criterion has 1 to {0} characters, no whitespace, no control character. */
     MUST_BE_ID,
@@ -114,7 +115,17 @@ public enum ValidationReason {
     /** An OAuth authorization handoff is missing, expired, already used, or belongs to another owner. */
     OAUTH_HANDOFF_INVALID,
     /** The OAuth signing key is the active one, which signs the new access tokens; another key must take its place first. */
-    OAUTH_KEY_ACTIVE;
+    OAUTH_KEY_ACTIVE,
+    /** Not of the form {@code <PROJECT_CODE>-VER-<number>}. */
+    VERIFICATION_ID_FORMAT,
+    /** {0} = the number of the check item that failed: a record with a failed item cannot pass. */
+    VERDICT_CONTRADICTS_ITEMS,
+    /** {0} = the project the record is written for: every target belongs to it. */
+    TARGET_IN_OTHER_PROJECT,
+    /** {0} = the value that is listed twice. */
+    LISTED_TWICE,
+    /** A time that lies after the time the server records it. */
+    MUST_NOT_BE_IN_FUTURE;
 
     private static final String PREFIX = "reason.";
 

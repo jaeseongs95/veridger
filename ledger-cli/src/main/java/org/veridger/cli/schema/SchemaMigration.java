@@ -3,11 +3,11 @@
 package org.veridger.cli.schema;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.veridger.application.admin.MilestoneNameRepairService;
+import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
@@ -19,7 +19,6 @@ import org.veridger.cli.database.DatabaseBeans;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.cli.driver.PendingDriverAudit;
 import org.veridger.database.driver.DriverRegistrar;
-import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.UtcSessionCheck;
@@ -39,7 +38,9 @@ import org.springframework.transaction.TransactionException;
  * template of the application account when one is given. It is the one path that changes the schema; the server applications
  * only verify it. It does not check the schema first (a database that is not up to date is what it is for). Once the schema is
  * ready it also gives every milestone a name the name rule can address ({@link MilestoneNameRepairService}): names carried over
- * by the upgrade that unified project versions and milestones may not be, and each rename is printed and audited.
+ * by the upgrade that unified project versions and milestones may not be, and each rename is printed and audited. Then it
+ * numbers the milestones that have no place in the order of their project yet ({@link MilestoneOrderBackfill}): the upgrade
+ * that gave milestones an order leaves them a temporary one, and each numbered project is printed.
  */
 @Component
 public class SchemaMigration {
@@ -51,15 +52,6 @@ public class SchemaMigration {
     /** The application account (one, shared by the MCP server, the admin web and the owner commands) that gets the grants. */
     static final String APP_ACCOUNT = "app-account";
 
-    /**
-     * What the operator decides for the links of 12.x release criteria to a version other than their own milestone, which the
-     * upgrade to milestones cannot carry: {@code discard} or {@code keep} ({@code migrate} only).
-     */
-    static final String CRITERION_VERSION_LINKS = "criterion-version-links";
-
-    /** The values of {@link #CRITERION_VERSION_LINKS}, written as they are (no other spelling). */
-    private static final Map<String, Decision> DECISIONS = Map.of("discard", Decision.DISCARD, "keep", Decision.KEEP);
-
     /** The options of the commands that migrate. */
     public static final Set<String> OPTIONS = Set.of(OWNER_ACCOUNT, APP_ACCOUNT, STDIN);
 
@@ -67,6 +59,7 @@ public class SchemaMigration {
     private final ObjectProvider<GrantApplier> grants;
     private final ObjectProvider<PendingDriverAudit> pendingDriver;
     private final ObjectProvider<MilestoneNameRepairService> milestoneNames;
+    private final ObjectProvider<MilestoneOrderBackfill> milestoneOrder;
     private final CliActor actor;
     private final LedgerRefusals refusals;
     private final CliOutput output;
@@ -74,11 +67,13 @@ public class SchemaMigration {
 
     SchemaMigration(ObjectProvider<SchemaMigrator> migrator, ObjectProvider<GrantApplier> grants,
             ObjectProvider<PendingDriverAudit> pendingDriver, ObjectProvider<MilestoneNameRepairService> milestoneNames,
-            CliActor actor, LedgerRefusals refusals, CliOutput output, CliMessages messages) {
+            ObjectProvider<MilestoneOrderBackfill> milestoneOrder, CliActor actor, LedgerRefusals refusals,
+            CliOutput output, CliMessages messages) {
         this.migrator = migrator;
         this.grants = grants;
         this.pendingDriver = pendingDriver;
         this.milestoneNames = milestoneNames;
+        this.milestoneOrder = milestoneOrder;
         this.actor = actor;
         this.refusals = refusals;
         this.output = output;
@@ -109,44 +104,21 @@ public class SchemaMigration {
     }
 
     /**
-     * The decision of {@code --criterion-version-links}: {@code discard} or {@code keep}, and {@link Decision#NONE} when the option
-     * is not given (the data check of the upgrade then stops on such links). Nothing is changed here.
-     *
-     * @throws UsageException INVALID_OPTION_VALUE for any other value, MISSING_OPTION_VALUE for none
-     */
-    public static Decision criterionVersionLinks(ApplicationArguments arguments) {
-        return CliOptions.value(arguments, CRITERION_VERSION_LINKS).map(value -> {
-            Decision decision = DECISIONS.get(value);
-            if (decision == null) {
-                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-            }
-            return decision;
-        }).orElse(Decision.NONE);
-    }
-
-    /**
      * Applies the pending schema files and prints the versions applied (nothing when the schema is up to date). The caller
      * grants the application account next ({@link #grant}), also when no file was pending: an upgrade that adds a table has to
      * grant it, and granting again changes nothing.
      */
     public void migrate() {
-        migrate(Decision.NONE);
-    }
-
-    /**
-     * As {@link #migrate()}, with what the operator decided for the links of 12.x release criteria to another version (the
-     * upgrade to milestones records and settles them in its own attempt, see {@code CriterionVersionLinkRepository}).
-     */
-    public void migrate(Decision criterionVersionLinks) {
         SchemaMigrator target = DatabaseBeans.require(migrator);
         List<Integer> applied;
         try {
             // the history is written in UTC, so the JVM zone is checked like in every other command
             UtcSessionCheck.verifyJvmZone();
-            applied = target.migrate(criterionVersionLinks);
+            applied = target.migrate();
         } catch (InfrastructureException failed) {
-            if (criterionVersionLinks == Decision.NONE && isConflictBeforeMilestones(failed)) {
-                output.warn(messages.get("migrate.criterion-version-links"));
+            if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_PATH) {
+                // nothing was changed: the operator is told the release to upgrade to first, step by step
+                throw new FailureException(ErrorCode.UPGRADE_PATH_REFUSED, failed, failed.args().toArray(String[]::new));
             }
             throw new FailureException(ErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
         } catch (DataAccessException failure) {
@@ -160,15 +132,7 @@ public class SchemaMigration {
         }
         recordPendingDriver();
         repairMilestoneNames();
-    }
-
-    /**
-     * Whether the data checks of the upgrade to milestones ({@code V32}) refused it: the rows they found may be release criteria
-     * linked to another version, which {@code --criterion-version-links} settles.
-     */
-    private static boolean isConflictBeforeMilestones(InfrastructureException failed) {
-        // a data conflict always names the schema version first
-        return failed.code() == InfrastructureCode.SCHEMA_DATA_CONFLICT && "32".equals(failed.args().getFirst());
+        numberMilestones();
     }
 
     /**
@@ -223,5 +187,29 @@ public class SchemaMigration {
             throw new FailureException(ErrorCode.GRANT_FAILED, failed);
         }
         output.info(messages.get("migrate.granted", appAccount));
+    }
+
+    /**
+     * The milestones that have no place in the order of their project yet (zero or below, left by the upgrade that gave
+     * milestones an order) are numbered 1..n per project in the order they were made, each project in a transaction of its
+     * own, and each numbered project is printed. A run that stopped part way is completed by the next one; a schema that has
+     * been through it changes nothing. Failures end the command as in {@link #repairMilestoneNames()}.
+     */
+    private void numberMilestones() {
+        MilestoneOrderBackfill backfill = milestoneOrder.getIfAvailable();
+        if (backfill == null) {
+            return;
+        }
+        try {
+            for (MilestoneOrderBackfill.Numbered numbered : backfill.backfill()) {
+                output.info(messages.get("migrate.milestones-ordered", numbered.projectId(),
+                        String.valueOf(numbered.milestones()), String.valueOf(numbered.byRecord()),
+                        String.valueOf(numbered.byName())));
+            }
+        } catch (LedgerException refused) {
+            throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
+        } catch (DataAccessException | TransactionException failure) {
+            throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
+        }
     }
 }

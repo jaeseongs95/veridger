@@ -59,6 +59,32 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
 시험 JVM 여러 개가 동시에 연결하면 그 제한을 넘기 때문입니다. 다른 모듈의 시험은 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
+### README 스크린숏
+
+README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스크 하나로 만듭니다. 시험 데이터베이스 속성은 시험과 같습니다.
+
+```sh
+./gradlew :ledger-admin-web:readmeScreenshots \
+  -Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:55432/ledger_test \
+  -Pledger.test.jdbc-user=ledger_test \
+  -Pledger.test.app-user=ledger_test_app \
+  -Pledger.test.jdbc-password-file=<owner-password-file> \
+  -Pledger.test.app-password-file=<app-password-file>
+```
+
+이 태스크는 관리자 웹을 루프백 포트로 띄우고 시험 데이터베이스의 새 스키마에 연결합니다. 스키마는 모듈 시험과 같이 제품의 스키마 파일이 만듭니다.
+그다음 가상의 데모 프로젝트 "Harbor Response Drill"을 제품의 서비스로 기록합니다. 소유자가 프로젝트, 분류, 권한, 마일스톤 두 개를 추가하고,
+훅과 같은 방식으로 호출에 서명하는 에이전트 세션 두 개가 이슈, 명세, 작업, 출시 기준, 검증 기록, 산출물, 결정 기록을 씁니다. 상태 규칙, 권한,
+독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(스크립트 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
+로그인 화면에서 로그인한 뒤 `project-overview.png`, `issue-detail.png`, `release-criteria.png`를 저장합니다. 이미지는 너비 1440픽셀, 높이는
+화면 전체이며, 밝은 색 구성, 영어, UTC로 찍습니다. 실행하는 동안 응용 프로그램의 시계가 멈춰 있으므로 같은 기계에서 다시 실행하면 같은 이미지가
+나옵니다. 글꼴은 운영체제의 글꼴을 쓰므로 다른 기계에서는 글자 모양이 조금 다를 수 있습니다.
+
+태스크는 세 파일을 덮어씁니다. `check`에는 들어 있지 않고, `check`는 컴파일만 합니다. 데모 데이터는 `DemoLedger.java`, 찍는 화면은
+`ReadmeScreenshots.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
+토큰, 경로, 전자우편 주소, 실명이 보이지 않는지 확인합니다. `README.md`와 `README.ko.md`의 각 이미지 대체 텍스트와 설명은 `ledger-cli`의 문서 시험
+(`MilestoneTermsDocsTest`)이 확인합니다.
+
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
@@ -79,7 +105,11 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 릴리스 후보는 `release/**` 브랜치에서 `.github/workflows/release-candidate-verification.yml`로 검증합니다. 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 재사용하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
 `.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은 전체·신규 코드 커버리지 각 95.0% 이상,
-전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 검사는 그
+전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 이 지표는 서버가
+숨기지 않은 것만 세므로, 서버에서 숨긴 것이 있어도 실패합니다. 손으로 수용(accepted)이나 오탐(false positive)으로 처리한 이슈,
+검토 완료로 표시한 보안 핫스팟, 프로젝트에 저장되었거나 상속된 분석 범위·이슈 제외 설정(`sonar.exclusions`,
+`sonar.inclusions`, 시험·전역·커버리지·중복 제외, `sonar.issue.ignore.*`, `sonar.issue.enforce.multicriteria`)이 그것입니다.
+그런 설정은 이름만 알리고 값은 출력하지 않습니다. 검사는 그
 실행의 분석(그 작업과 그 커밋이며, 대기 중이거나 처리 중인 다른 분석이 없는 것)만 판정하고, 지표가 없거나 분석을 확인할 수
 없으면 실패합니다. 예외는 측정할 것이 없는 신규 코드 하나입니다. 분석이 신규 커버 대상 줄(`new_lines_to_cover`)을 정확히 0으로
 보고하면 신규 코드 커버리지를, 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을 해당 없음으로 통과시킵니다. 이 워크플로는 저장소를 읽기만 하며 릴리스 브랜치에 커밋하지
@@ -124,5 +154,9 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    노트 제목의 날짜가 `publishedAt`의 UTC 날짜와 다르면 명령이 오류로 멈춥니다. 그러면 저장소에서 노트의 날짜를 고치고 명령을 다시
    실행한 뒤 `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`로 릴리스 본문을 바꿉니다. `gh release view vX.Y.Z --json body -q .body`에
    고친 날짜가 보입니다.
+6. 공개한 뒤 프로젝트 장부에서 그 릴리스 마일스톤의 설명을 갱신해, 예정 상태가 아니라 공개한 내용을 기록합니다. 공개 시각, 태그와
+   그 태그가 가리키는 커밋, `main`을 `develop`에 다시 합친 커밋, 릴리스의 데이터베이스 스키마, 릴리스 후보 검증과
+   `release-publish.yml` 실행, 릴리스 분석의 품질 수치(전체·신규 코드 커버리지와 중복 줄, 이슈, 검토 대기 보안 핫스팟)를 적습니다.
+   마일스톤을 다시 조회해 새 설명을 확인합니다. 그때 릴리스가 끝납니다.
 
 공개키는 스크립트 여섯 개와 `ReleaseSignatureVerifier`에 상수로 있으며, 서명 키를 바꾸면 모두 바꾸고 새 릴리스를 내야 합니다.

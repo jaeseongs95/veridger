@@ -26,7 +26,8 @@ import java.util.stream.Collectors;
  * ({@code behavior} becomes {@code symptom}), {@code defect_fix} becomes {@code deliverable}, {@code defect_case} becomes
  * {@code issue_case} ({@code user_quote} becomes {@code source_quote}), {@code defect_task} becomes {@code issue_task},
  * {@code defect_relation} becomes {@code issue_relation}, {@code condition} becomes {@code milestone_criterion}
- * ({@code release} becomes {@code milestone_name}, {@code condition_text} becomes {@code criterion_text}),
+ * ({@code release} becomes the milestone {@code ms:<project>:<release>} that {@code milestone_id} names, {@code condition_text}
+ * becomes {@code criterion_text}),
  * {@code condition_link} becomes {@code criterion_link}, {@code history.at} becomes {@code occurred_at},
  * {@code history.legacy_ref} becomes {@code source_ref}, {@code history.request_id} becomes {@code operation_key}, and
  * {@code session_grant.scope} becomes {@code grant_scope}. The legacy side keeps the names the old installer
@@ -102,7 +103,7 @@ public enum LegacyTable {
     RELEASE_CONDITION("condition", "milestone_criterion", List.of("id"), List.of("id"),
             List.of(text("id"), text("project_id"), text("release"), text("goal_label"), text("code"),
                     text("condition_text"), text("state"), number("version"), text("created_by")),
-            List.of(text("id"), text("id_key"), text("project_id"), text("milestone_name"), text("goal_label"),
+            List.of(text("id"), text("id_key"), text("project_id"), text("milestone_id"), text("goal_label"),
                     text("code"), text("criterion_text"), text("state"), number("version"), text("created_by")), false,
             After.VERSIONED, List.of()),
 

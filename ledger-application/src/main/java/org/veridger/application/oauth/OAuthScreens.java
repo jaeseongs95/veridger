@@ -22,6 +22,7 @@ import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
+import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
@@ -84,6 +85,26 @@ public class OAuthScreens {
 
     /** Form payload for manual client registration on {@code /oauth}. */
     public record ManualClientInput(String clientName, String redirectUrisText, String authMethod) {
+    }
+
+    /**
+     * What the console lists show: each list all its rows or only the live ones, the cursor of its page, and the rows a page
+     * holds.
+     *
+     * @param allClients        every client, not only those not revoked
+     * @param clientCursor      the cursor of the page of the clients ({@link CreatedCursor}), null for the first
+     * @param allConnections    every token family, not only those that can still be used
+     * @param connectionCursor  the cursor of the page of the token families, null for the first
+     * @param limit             rows a page of each list holds
+     */
+    public record ConsoleQuery(boolean allClients, String clientCursor, boolean allConnections, String connectionCursor,
+            int limit) {
+
+        /** Rows a page holds when no size is asked for. */
+        public static final int DEFAULT_LIMIT = 50;
+
+        /** The live rows of both lists, on their first pages. */
+        public static final ConsoleQuery NONE = new ConsoleQuery(false, null, false, null, DEFAULT_LIMIT);
     }
 
     /** One-time result shown to the owner immediately after manual client registration. */
@@ -221,22 +242,22 @@ public class OAuthScreens {
         return consentService.completeHandoff(request == null ? null : request.handoff(), actor);
     }
 
-    /** Renders the {@code /oauth} owner management page (registered clients and token families). */
+    /** Renders the {@code /oauth} owner management page (registered clients and token families, a page of each). */
     @Transactional(readOnly = true)
-    public PageModel consolePage(String mcpResourceUrl) {
-        return consoleModel(mcpResourceUrl, new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()));
+    public PageModel consolePage(String mcpResourceUrl, ConsoleQuery query) {
+        return consoleModel(mcpResourceUrl, query, new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()));
     }
 
     /** Registers a manual OAuth client from {@code POST /oauth/clients} and returns its one-time credentials. */
-    public CreatedManualClient createManualClient(ManualClientInput form, String mcpResourceUrl, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
+    public CreatedManualClient createManualClient(ManualClientInput form, String mcpResourceUrl, ConsoleQuery query,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
         ManualClientInput preserved = form == null
                 ? new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())
                 : new ManualClientInput(
                         form.clientName() == null ? "" : form.clientName(),
                         form.redirectUrisText() == null ? "" : form.redirectUrisText(),
                         form.authMethod() == null ? OAuthClientAuthMethod.NONE.wireValue() : form.authMethod());
-        failure.show(() -> consoleModel(mcpResourceUrl, preserved));
+        failure.show(() -> consoleModel(mcpResourceUrl, query, preserved));
         if (form == null || form.clientName() == null || form.clientName().isBlank()) {
             throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
         }
@@ -244,6 +265,7 @@ public class OAuthScreens {
         if (uris.isEmpty()) {
             throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
         }
+        requireValidLines(form.redirectUrisText());
         String rawMethod = form.authMethod() == null || form.authMethod().isBlank()
                 ? OAuthClientAuthMethod.NONE.wireValue()
                 : form.authMethod().strip();
@@ -259,18 +281,27 @@ public class OAuthScreens {
                 created.client().authMethod().wireValue(), created.clientSecret());
     }
 
-    /** Revokes an OAuth client and cascades revocation to its active token families. */
-    public void revokeClient(String clientId, String mcpResourceUrl, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
-        failure.show(() -> consoleModel(mcpResourceUrl,
+    /**
+     * Revokes an OAuth client and cascades revocation to its active token families, once {@code confirmName} is the name of
+     * the client; any other text refuses the revocation and changes nothing. A client that does not exist is left to the
+     * revocation, which refuses it.
+     */
+    public void revokeClient(String clientId, String confirmName, String mcpResourceUrl, ConsoleQuery query,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> consoleModel(mcpResourceUrl, query,
                 new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())));
+        boolean otherName = adminService.findClient(clientId).map(OAuthClient::clientName)
+                .filter(name -> confirmName == null || !Objects.equals(confirmName.strip(), name.strip())).isPresent();
+        if (otherName) {
+            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH);
+        }
         adminService.revokeClient(clientId, actor);
     }
 
     /** Revokes an individual OAuth token family immediately. */
-    public void revokeFamily(String familyId, String mcpResourceUrl, OwnerIdentity actor,
+    public void revokeFamily(String familyId, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        failure.show(() -> consoleModel(mcpResourceUrl,
+        failure.show(() -> consoleModel(mcpResourceUrl, query,
                 new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())));
         adminService.revokeTokenFamily(familyId, actor);
     }
@@ -305,36 +336,37 @@ public class OAuthScreens {
         return uri.getPort() < 0 ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
     }
 
-    private PageModel consoleModel(String mcpResourceUrl, ManualClientInput form) {
+    private PageModel consoleModel(String mcpResourceUrl, ConsoleQuery query, ManualClientInput form) {
         Instant now = clock.instant();
-        List<OAuthClient> allClients = adminService.listClients();
-        List<OAuthTokenFamily> allFamilies = adminService.listFamilies();
+        ConsolePage<OAuthClient> clients = CreatedCursor.decode(query.clientCursor())
+                .map(after -> adminService.clientPage(!query.allClients(), after, query.limit()))
+                .orElseGet(() -> adminService.clientPage(!query.allClients(), null, query.limit()));
+        ConsolePage<OAuthTokenFamily> families = CreatedCursor.decode(query.connectionCursor())
+                .map(after -> adminService.familyPage(!query.allConnections(), after, query.limit()))
+                .orElseGet(() -> adminService.familyPage(!query.allConnections(), null, query.limit()));
+        Map<String, OAuthClient> familyClients = adminService.clientsOf(
+                families.rows().stream().map(OAuthTokenFamily::clientId).toList());
         Map<String, String> clientNames = new LinkedHashMap<>();
-        int liveClientCount = 0;
-        for (OAuthClient client : allClients) {
-            clientNames.put(client.clientId(), client.clientName());
-            if (client.isLive()) {
-                liveClientCount++;
-            }
-        }
+        familyClients.forEach((id, client) -> clientNames.put(id, client.clientName()));
         Map<String, Boolean> familyLive = new LinkedHashMap<>();
-        int liveFamilyCount = 0;
-        for (OAuthTokenFamily family : allFamilies) {
-            boolean live = family.isLiveAt(now)
-                    && allClients.stream().anyMatch(c -> Objects.equals(c.clientId(), family.clientId()) && c.isLive());
-            familyLive.put(family.familyId(), live);
-            if (live) {
-                liveFamilyCount++;
-            }
+        for (OAuthTokenFamily family : families.rows()) {
+            OAuthClient client = familyClients.get(family.clientId());
+            familyLive.put(family.familyId(), family.isLiveAt(now) && client != null && client.isLive());
         }
-        List<LedgerSession> sessions = pageSessions.of(allFamilies.stream().map(f -> f.authorId().value()));
+        List<LedgerSession> sessions = pageSessions.of(families.rows().stream().map(f -> f.authorId().value()));
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("clients", allClients);
-        model.put("families", allFamilies);
+        model.put("clients", clients.rows());
+        model.put("clientTotal", clients.total());
+        model.put("liveClientCount", clients.live());
+        model.put("clientNextCursor", CreatedCursor.encode(clients.next()));
+        model.put("liveFamiliesByClient", adminService.liveFamilyCounts(
+                clients.rows().stream().map(OAuthClient::clientId).toList()));
+        model.put("families", families.rows());
+        model.put("familyTotal", families.total());
+        model.put("liveFamilyCount", families.live());
+        model.put("familyNextCursor", CreatedCursor.encode(families.next()));
         model.put("clientNames", clientNames);
         model.put("familyLive", familyLive);
-        model.put("liveClientCount", liveClientCount);
-        model.put("liveFamilyCount", liveFamilyCount);
         model.put("mcpResourceUrl", mcpResourceUrl);
         model.put("authMethods", List.of(OAuthClientAuthMethod.values()));
         model.put("manualClientForm", form);
@@ -386,6 +418,28 @@ public class OAuthScreens {
         List<ProjectGrantSelection> selections = new ArrayList<>(grouped.size());
         grouped.forEach((project, scopes) -> selections.add(new ProjectGrantSelection(project, List.copyOf(scopes))));
         return List.copyOf(selections);
+    }
+
+    /**
+     * Refuses the redirect URIs as typed when a line holds one that the policy does not accept, naming the lines (counted
+     * from 1) so the owner sees which to correct; the policy itself is checked again when the client is registered.
+     */
+    static void requireValidLines(String rawText) {
+        String[] lines = rawText.split("\\r\\n|\\r|\\n", -1);
+        List<String> wrong = new ArrayList<>();
+        for (int line = 0; line < lines.length; line++) {
+            for (String part : lines[line].split(",")) {
+                String uri = part.strip();
+                if (!uri.isEmpty() && OAuthUriPolicy.validateRedirectUri(uri).isEmpty()) {
+                    wrong.add(Integer.toString(line + 1));
+                    break;
+                }
+            }
+        }
+        if (!wrong.isEmpty()) {
+            throw ValidationException.invalid("redirectUrisText", ValidationReason.OAUTH_REDIRECT_URI_INVALID,
+                    String.join(", ", wrong));
+        }
     }
 
     private static List<String> splitRedirectUris(String rawText) {

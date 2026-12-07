@@ -14,20 +14,25 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.veridger.admin.console.OAuthUiProperties;
 
 /**
- * OAW-05, OAW-10: the menu asks {@link Ui#oauth()}, which is true only in console mode with the OAuth switch on; the error page
- * asks {@link Ui#signedIn()}.
+ * OAW-05, OAW-10: the menu asks {@link Ui#oauth()}, which is true in console mode whether the OAuth switch is on or not (the
+ * console page says which); {@link Ui#oauthEnabled()} is true only in console mode with the switch on; the error page asks
+ * {@link Ui#signedIn()}.
  */
 class UiOAuthMenuTest {
 
     private static final LedgerSourceProperties SOURCE = new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY);
 
     @Test
-    @DisplayName("OAW-05: Ui.oauth() is true only in console mode with ledger.admin.oauth.enabled=true; off, or in setup mode "
-            + "(even with the switch on) it is false")
-    void oaw05_menuEntryOnlyWhenConsoleAndEnabled() {
+    @DisplayName("OAW-05: Ui.oauth() (the menu entry) is true in console mode with ledger.admin.oauth.enabled on or off and false "
+            + "in setup mode; Ui.oauthEnabled() is true only in console mode with the switch on")
+    void oaw05_menuEntryInEveryConsole() {
         assertThat(new Ui(AdminMode.CONSOLE, SOURCE, settings(true)).oauth()).isTrue();
-        assertThat(new Ui(AdminMode.CONSOLE, SOURCE, settings(false)).oauth()).isFalse();
+        assertThat(new Ui(AdminMode.CONSOLE, SOURCE, settings(false)).oauth()).isTrue();
         assertThat(new Ui(AdminMode.SETUP, SOURCE, settings(true)).oauth()).isFalse();
+        assertThat(new Ui(AdminMode.SETUP, SOURCE, settings(false)).oauth()).isFalse();
+        assertThat(new Ui(AdminMode.CONSOLE, SOURCE, settings(true)).oauthEnabled()).isTrue();
+        assertThat(new Ui(AdminMode.CONSOLE, SOURCE, settings(false)).oauthEnabled()).isFalse();
+        assertThat(new Ui(AdminMode.SETUP, SOURCE, settings(true)).oauthEnabled()).isFalse();
     }
 
     @Test

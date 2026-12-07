@@ -43,10 +43,12 @@ public class LedgerHistoryTool implements ToolAdapter {
             @McpToolParam(description = "param.at_to", required = false) String at_to,
             @McpToolParam(description = "param.include_before", required = false) Boolean include_before,
             @McpToolParam(description = "param.milestone", required = false) String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
         return ReadOutputs.page(history.history(new HistoryService.HistoryQuery(ids, id_from, id_to, entity,
-                entity_id, project, op, author_id, at_from, at_to, include_before, max_rows, cursor, milestone)),
+                entity_id, project, op, author_id, at_from, at_to, include_before, max_rows, cursor, milestone,
+                milestone_id)),
                 ReadOutputs.historyView(include_before));
     }
 }

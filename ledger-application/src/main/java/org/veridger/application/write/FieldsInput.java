@@ -32,7 +32,19 @@ public record FieldsInput(
         @JsonProperty("milestone") @JsonDeserialize(using = PatchText.class) Patch<String> milestone,
         @JsonProperty("goal_label") @JsonDeserialize(using = PatchText.class) Patch<String> goalLabel,
         @JsonProperty("code") @JsonDeserialize(using = PatchText.class) Patch<String> code,
-        @JsonProperty("criterion_text") @JsonDeserialize(using = PatchText.class) Patch<String> criterionText) {
+        @JsonProperty("criterion_text") @JsonDeserialize(using = PatchText.class) Patch<String> criterionText,
+        @JsonProperty("milestone_id") @JsonDeserialize(using = PatchText.class) Patch<String> milestoneId) {
+
+    /** The fields without a milestone id (the milestone, if any, is named by its name). */
+    public FieldsInput(Patch<String> projectId, Patch<String> parentId, Patch<String> title, Patch<String> category,
+            Patch<String> severity, Patch<String> symptom, Patch<String> rootCause, Patch<String> summary,
+            Patch<String> acceptanceCriteria, Patch<String> priority, Patch<String> ownerActorId, Patch<String> purpose,
+            Patch<String> successCondition, Patch<String> originRef, Patch<String> originQuote, Patch<String> milestone,
+            Patch<String> goalLabel, Patch<String> code, Patch<String> criterionText) {
+        this(projectId, parentId, title, category, severity, symptom, rootCause, summary, acceptanceCriteria, priority,
+                ownerActorId, purpose, successCondition, originRef, originQuote, milestone, goalLabel, code, criterionText,
+                null);
+    }
 
     public FieldsInput {
         projectId = orAbsent(projectId);
@@ -54,6 +66,7 @@ public record FieldsInput(
         goalLabel = orAbsent(goalLabel);
         code = orAbsent(code);
         criterionText = orAbsent(criterionText);
+        milestoneId = orAbsent(milestoneId);
     }
 
     private static Patch<String> orAbsent(Patch<String> patch) {
@@ -91,8 +104,14 @@ public record FieldsInput(
     /** The fields of {@code ledger_criterion_save}. */
     public static FieldsInput criterion(String projectId, String milestone, String goalLabel, String code,
             String criterionText) {
+        return criterion(projectId, milestone, null, goalLabel, code, criterionText);
+    }
+
+    /** The fields of {@code ledger_criterion_save}, with the milestone named by its name, its id, or both. */
+    public static FieldsInput criterion(String projectId, String milestone, String milestoneId, String goalLabel,
+            String code, String criterionText) {
         return new FieldsInput(text(projectId), null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, text(milestone), text(goalLabel), text(code), text(criterionText));
+                null, null, text(milestone), text(goalLabel), text(code), text(criterionText), text(milestoneId));
     }
 
     /** Mentioned keys in contract order. */
@@ -114,6 +133,7 @@ public record FieldsInput(
         put(keys, "origin_ref", originRef);
         put(keys, "origin_quote", originQuote);
         put(keys, "milestone", milestone);
+        put(keys, "milestone_id", milestoneId);
         put(keys, "goal_label", goalLabel);
         put(keys, "code", code);
         put(keys, "criterion_text", criterionText);

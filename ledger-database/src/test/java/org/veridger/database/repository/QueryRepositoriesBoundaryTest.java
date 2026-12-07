@@ -651,17 +651,19 @@ class QueryRepositoriesBoundaryTest {
         CriterionQueryRepository critQueries = ctx.bean(CriterionQueryRepository.class);
         // Rollup covers every CriterionState switch arm
         List<MilestoneRollup> activeRollups = critQueries.milestoneRollups(project.id());
-        assertThat(activeRollups).containsExactly(new MilestoneRollup("m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
+        assertThat(activeRollups).containsExactly(new MilestoneRollup(activeId, "m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
         List<MilestoneRollup> archivedRollups = critQueries.milestoneRollups(project.id(), true, null);
-        assertThat(archivedRollups).containsExactly(new MilestoneRollup("m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
+        assertThat(archivedRollups).containsExactly(new MilestoneRollup(archId, "m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
         List<MilestoneRollup> milestoneFilteredRollups = critQueries.milestoneRollups(project.id(), false, activeId);
-        assertThat(milestoneFilteredRollups).containsExactly(new MilestoneRollup("m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
+        assertThat(milestoneFilteredRollups)
+                .containsExactly(new MilestoneRollup(activeId, "m-active", 6L, 1L, 1L, 1L, 1L, 1L, 1L));
         // No archive narrowing (null): the archived milestone named explicitly is rolled up (as the criteria list shows it)
         assertThat(critQueries.milestoneRollups(project.id(), null, archId))
-                .containsExactly(new MilestoneRollup("m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
+                .containsExactly(new MilestoneRollup(archId, "m-archived", 1L, 0L, 0L, 0L, 0L, 0L, 1L));
         assertThat(critQueries.milestoneRollups(project.id(), Boolean.FALSE, archId)).isEmpty();
+        // the most recent milestone (by sort order) first: m-archived was made after m-active
         assertThat(critQueries.milestoneRollups(project.id(), null, null)).extracting(MilestoneRollup::milestone)
-                .containsExactly("m-active", "m-archived");
+                .containsExactly("m-archived", "m-active");
 
         // Dated page & count (sort != null, from != null, until != null) + nullable date seek
         DateQuery createdDesc = new DateQuery(DateQuery.Column.CREATED, null, null, DateQuery.Column.CREATED, false);
@@ -691,12 +693,15 @@ class QueryRepositoriesBoundaryTest {
                 MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(r -> r.id().value()).containsExactly(cArch.id().value());
 
-        // Renaming a milestone synchronizes milestone_criterion.milestone_name
+        // Renaming a milestone changes the one milestone row: the criteria keep its id and read the new name through it
         ctx.tx(() -> {
             milestones.update(project.id().value(), activeId, "m-renamed", "Updated");
             return null;
         });
-        assertThat(criterionRepo.findById(cMet.id())).get().extracting(Criterion::milestone).isEqualTo("m-renamed");
+        assertThat(criterionRepo.findById(cMet.id())).get().extracting(Criterion::milestoneId).isEqualTo(activeId);
+        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, activeId, (Boolean) null),
+                MaxRows.DEFAULT, DateQuery.NONE, null).rows())
+                .extracting(CriterionQueryRepository.CriterionSummary::milestone).containsOnly("m-renamed");
         assertThat(milestones.items(project.id().value(), activeId, HistoryEntity.CRITERION, null, 10)).hasSize(6);
 
         assertThat(critQueries.linkCounts(null)).isEmpty();

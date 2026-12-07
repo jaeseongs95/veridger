@@ -8,7 +8,7 @@ package org.veridger.mcp.security;
  * in the message bundle is {@code error.<token>}.
  */
 enum McpHttpCode {
-    PAYLOAD_TOO_LARGE, INTERNAL_ERROR;
+    PAYLOAD_TOO_LARGE, INTERNAL_ERROR, CLIENT_VERSION_UNSUPPORTED;
 
     String messageKey() {
         return "error." + name();

@@ -71,6 +71,12 @@ public class Labels {
         return parsed.isPresent() ? message("task.state." + parsed.orElseThrow().name(), value) : value;
     }
 
+    /** Localized label for an architecture decision record status name. */
+    public String adrStatus(String value) {
+        // the value is a status the server stored (AdrStatus.name()); a value without a label shows as it is
+        return message("adr.status." + value, value);
+    }
+
     /** Localized label for a {@link CriterionState} name. */
     public String criterionState(String value) {
         if (!StringUtils.hasText(value)) {
@@ -78,6 +84,17 @@ public class Labels {
         }
         Optional<CriterionState> parsed = Tokens.find(value, CriterionState.values());
         return parsed.isPresent() ? message("criterion.state." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /**
+     * Localized label for where an archived 12.x link of a criterion to another version was restored from ({@code BACKUP},
+     * {@code HISTORY_KEEP} or {@code HISTORY}); another value is shown as it is.
+     */
+    public String archivedLinkSource(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        return message("criteria.detail.archivedSource." + value, value);
     }
 
     /** Localized label for a {@link HistoryEntity} token (e.g. {@code issue}, {@code task}). */
@@ -112,6 +129,7 @@ public class Labels {
             case SPEC -> specStatus(stateValue);
             case TASK -> taskState(stateValue);
             case CRITERION -> criterionState(stateValue);
+            case ADR -> adrStatus(stateValue);
             default -> stateValue;
         };
     }

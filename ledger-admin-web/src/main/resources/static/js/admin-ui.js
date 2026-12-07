@@ -7,6 +7,8 @@
 let pageListeners;
 // The SPA replaces the filter controls along with the rest of the page after a write.
 const listFilterValues = new Map();
+// The session whose detail the owner left with "back to the list": its row link takes the focus on the list page.
+let grantsReturnFocus;
 
 function initializeAdminPage() {
   pageListeners?.abort();
@@ -98,7 +100,8 @@ function initializeAdminPage() {
       }
     }
     // a form that came back with marked inputs puts the cursor on the first one that is wrong
-    const focusable = dialog.querySelector('[aria-invalid="true"]') || dialog.querySelector(
+    const focusable = dialog.querySelector('[aria-invalid="true"]') || dialog.querySelector("[data-initial-focus]")
+      || dialog.querySelector(
       '.modal-body input:not([type="hidden"]):not([disabled]):not([readonly]), .modal-body textarea:not([disabled]), .modal-body select:not([disabled]), .modal-footer button[type="submit"]'
     );
     if (focusable) { focusable.focus(); }
@@ -298,9 +301,31 @@ function initializeAdminPage() {
   const enrolledProjectSelect = document.getElementById("enrolled-project");
   const enrolledProjects = new Map(Array.from(enrolledProjectSelect?.options ?? [],
     (option) => [option.value, option.label]));
-  const revokeProjectSelect = document.getElementById("revoke-project");
-  const allProjectLabels = new Map(Array.from(revokeProjectSelect?.options ?? [],
-    (option) => [option.value, option.label]).filter(([value]) => value));
+
+  // Typed-name confirmation of a dangerous action: the confirm button stays disabled until the text typed is the name
+  // shown, compared once a Korean IME composition has ended; Enter while composing never sends the form.
+  function syncConfirmName(form) {
+    const input = form.querySelector("[data-confirm-name]");
+    const submit = form.querySelector("[data-confirm-submit]");
+    if (!input || !submit) { return; }
+    const matches = input.value.trim() !== "" && input.value.trim() === (input.dataset.expected || "").trim();
+    submit.disabled = !matches;
+  }
+  document.querySelectorAll("form[data-confirm-form]").forEach((form) => {
+    const input = form.querySelector("[data-confirm-name]");
+    let composing = false;
+    input.addEventListener("compositionstart", () => { composing = true; });
+    input.addEventListener("compositionend", () => { composing = false; syncConfirmName(form); });
+    input.addEventListener("input", () => { if (!composing) { syncConfirmName(form); } });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (composing || event.isComposing || event.keyCode === 229)) { event.preventDefault(); }
+    });
+    form.addEventListener("submit", (event) => {
+      syncConfirmName(form);
+      if (composing || form.querySelector("[data-confirm-submit]").disabled) { event.preventDefault(); }
+    });
+    syncConfirmName(form);
+  });
 
   // Split host + session ID helpers (Grants add/revoke modals)
   function hostOptionsOf(selectEl) {
@@ -433,9 +458,22 @@ function initializeAdminPage() {
     }
 
     if (modalId === "modal-delete-session") {
+      const label = trigger.dataset.authorLabel || trigger.dataset.author || "";
       setField("delete-session-author", trigger.dataset.author);
       setField("delete-session-number", trigger.dataset.sessionNo);
-      setText("delete-session-author-label", trigger.dataset.authorLabel);
+      setText("delete-session-author-label", label);
+      setText("delete-session-expected-name", label);
+      const title = document.getElementById("delete-session-title");
+      if (title && title.dataset.titlePattern) { title.textContent = title.dataset.titlePattern.replace("{0}", label); }
+      const count = document.getElementById("delete-session-count");
+      if (count && count.dataset.pattern) { count.textContent = count.dataset.pattern.replace("{0}", trigger.dataset.grantCount || "0"); }
+      const confirmInput = document.getElementById("delete-session-confirm");
+      if (confirmInput) {
+        confirmInput.value = "";
+        confirmInput.dataset.expected = label;
+        confirmInput.removeAttribute("aria-invalid");
+        syncConfirmName(confirmInput.form);
+      }
     }
 
     // Grants: Edit project scopes matrix modal
@@ -448,7 +486,10 @@ function initializeAdminPage() {
       setField("edit-scopes-author", author);
       setField("edit-scopes-project", project);
       setText("edit-scopes-author-label", trigger.dataset.authorLabel || author);
-      setText("edit-scopes-project-label", allProjectLabels.get(project) ?? enrolledProjects.get(project) ?? project);
+      setText("edit-scopes-project-label", trigger.dataset.projectLabel || enrolledProjects.get(project) || project);
+      dialog.dataset.authorLabel = trigger.dataset.authorLabel || author;
+      dialog.dataset.projectLabel = trigger.dataset.projectLabel || project;
+      dialog.dataset.scopeCount = trigger.dataset.scopeCount || "0";
       setField("edit-scopes-expires", trigger.dataset.expires || "");
       setField("edit-scopes-note", trigger.dataset.note || "");
       if (form) {
@@ -489,35 +530,53 @@ function initializeAdminPage() {
       }
     }
 
-    // Grants: Revoke permissions modal (session / project / manual)
-    if (modalId === "modal-revoke-grant") {
-      const mode = trigger.dataset.revokeMode || "manual";
-      const helpEl = document.getElementById("modal-revoke-grant-help");
-      const summaryBox = document.getElementById("revoke-grant-summary");
-      const fieldsWrap = document.getElementById("revoke-grant-fields");
-      const author = trigger.dataset.author || "";
-      const project = trigger.dataset.project || "";
-
-      if (helpEl) {
-        if (mode === "session") { helpEl.textContent = helpEl.dataset.helpSession || helpEl.textContent; }
-        else if (mode === "project") { helpEl.textContent = helpEl.dataset.helpProject || helpEl.textContent; }
-        else { helpEl.textContent = helpEl.dataset.helpManual || helpEl.textContent; }
+    // Grants: confirm the revocation of all permissions of the session, or of one project of it
+    if (modalId === "modal-confirm-revoke") {
+      const target = trigger.dataset.revokeTarget === "project" ? "project" : "session";
+      const label = trigger.dataset.authorLabel || trigger.dataset.author || "";
+      const projectLabel = trigger.dataset.projectLabel || trigger.dataset.project || "";
+      setField("revoke-author", trigger.dataset.author || "");
+      setField("revoke-project", target === "project" ? (trigger.dataset.project || "") : "");
+      setText("revoke-summary-author", label);
+      const projLabel = document.getElementById("revoke-summary-project");
+      if (projLabel) { projLabel.textContent = target === "project" ? projectLabel : (projLabel.dataset.allLabel || ""); }
+      const count = document.getElementById("revoke-summary-count");
+      if (count && count.dataset.pattern) { count.textContent = count.dataset.pattern.replace("{0}", trigger.dataset.grantCount || "0"); }
+      const title = document.getElementById("modal-confirm-revoke-title");
+      if (title) {
+        const pattern = target === "project" ? title.dataset.titleProject : title.dataset.titleSession;
+        if (pattern) { title.textContent = pattern.replace("{0}", label).replace("{1}", projectLabel); }
       }
-      const isTargeted = mode === "session" || mode === "project";
-      populateSplitAuthor("revoke", isTargeted ? author : "", isTargeted);
-      setField("revoke-project", mode === "project" ? project : "");
-      setField("revoke-scope", "");
+      const impact = document.getElementById("modal-confirm-revoke-impact");
+      if (impact) { impact.textContent = target === "project" ? impact.dataset.impactProject : impact.dataset.impactSession; }
+      const submit = document.getElementById("revoke-submit");
+      if (submit) { submit.textContent = target === "project" ? submit.dataset.labelProject : submit.dataset.labelSession; }
+    }
 
-      if (summaryBox) { summaryBox.hidden = !isTargeted; }
-      if (fieldsWrap) { fieldsWrap.hidden = isTargeted; }
-      if (isTargeted) {
-        setText("revoke-summary-author", trigger.dataset.authorLabel || author);
-        const projLabel = document.getElementById("revoke-summary-project");
-        if (projLabel) {
-          projLabel.textContent = mode === "project" ? (allProjectLabels.get(project) ?? enrolledProjects.get(project) ?? project)
-            : (projLabel.dataset.allLabel || "All projects");
-        }
+    // OAuth: confirm the revocation of a client (its name typed again) or of one connection
+    if (modalId === "modal-revoke-client") {
+      const name = trigger.dataset.clientName || "";
+      setField("revoke-client-id", trigger.dataset.clientId || "");
+      setText("revoke-client-id-label", trigger.dataset.clientId || "");
+      setText("revoke-client-expected-name", name);
+      const title = document.getElementById("revoke-client-title");
+      if (title && title.dataset.titlePattern) { title.textContent = title.dataset.titlePattern.replace("{0}", name); }
+      const impact = document.getElementById("revoke-client-impact");
+      if (impact && impact.dataset.pattern) { impact.textContent = impact.dataset.pattern.replace("{0}", trigger.dataset.liveConnections || "0"); }
+      const confirmInput = document.getElementById("revoke-client-confirm");
+      if (confirmInput) {
+        confirmInput.value = "";
+        confirmInput.dataset.expected = name;
+        confirmInput.removeAttribute("aria-invalid");
+        syncConfirmName(confirmInput.form);
       }
+    }
+
+    if (modalId === "modal-revoke-family") {
+      setField("revoke-family-id", trigger.dataset.familyId || "");
+      setText("revoke-family-id-label", trigger.dataset.familyId || "");
+      setText("revoke-family-session", trigger.dataset.sessionLabel || "");
+      setText("revoke-family-client", trigger.dataset.clientName || "");
     }
 
     // Codes: Add / Edit modal
@@ -666,40 +725,56 @@ function initializeAdminPage() {
     }
   });
 
-  // 11. Grants toolbar: the server pages the sessions and applies the filters (a GET form, so the SPA shell loads the
-  // page for the filters like any list). The browser only hides the project rows of the listed sessions that the project
-  // name and permission filters do not name, and keeps the permission summary of the dropdown.
+  // 11. Grants: the server pages, narrows and orders the sessions (a GET form, so the SPA shell loads the page for the
+  // filters like any list) and draws the selected session beside the list. The browser keeps the permission summary of
+  // the dropdown, moves from the editor of a project to the confirmation of its
+  // revocation, and puts the keyboard focus where the page says it belongs.
   const sessionToolbar = document.querySelector("[data-session-toolbar]");
   if (sessionToolbar) {
-    const projectInput = document.getElementById("grant-project-filter");
     const scopeFilter = document.getElementById("grant-scope-filter");
     const scopeInputs = Array.from(scopeFilter.querySelectorAll('input[type="checkbox"]'));
     const scopeSummary = document.getElementById("grant-scope-selection");
-    const projectRows = Array.from(document.querySelectorAll("[data-project-grant]"));
-
-    function selectedScopes() {
-      return scopeInputs.filter((input) => input.checked).map((input) => input.value);
-    }
 
     function showScopeSummary() {
-      const scopes = selectedScopes();
-      scopeSummary.textContent = scopes.length === 0 ? scopeFilter.dataset.anyLabel
-        : scopeFilter.dataset.countPattern.replace("{0}", String(scopes.length));
-    }
-
-    function hideOtherProjectRows() {
-      const project = projectInput.value.trim().toLowerCase();
-      const scopes = selectedScopes();
-      projectRows.forEach((row) => {
-        row.hidden = !(row.dataset.projectName.toLowerCase().includes(project)
-          && (scopes.length === 0 || row.dataset.scopes.split(",").some((scope) => scopes.includes(scope))));
-      });
+      const chosen = scopeInputs.filter((input) => input.checked).length;
+      scopeSummary.textContent = chosen === 0 ? scopeFilter.dataset.anyLabel
+        : scopeFilter.dataset.countPattern.replace("{0}", String(chosen));
     }
 
     scopeFilter.addEventListener("change", showScopeSummary);
     showScopeSummary();
-    hideOtherProjectRows();
+
+    const focusTarget = document.querySelector("#main [data-grants-focus]");
+    const backTo = grantsReturnFocus && Array.from(document.querySelectorAll("[data-session-link]"))
+      .find((link) => link.dataset.author === grantsReturnFocus);
+    grantsReturnFocus = undefined;
+    if (backTo) { backTo.focus(); }
+    else if (focusTarget && !document.querySelector("dialog[open]")) { focusTarget.focus({ preventScroll: true }); }
   }
+
+  listen("click", (event) => {
+    const back = event.target.closest("[data-grants-back]");
+    if (back) { grantsReturnFocus = back.dataset.author; return; }
+    const fromEditor = event.target.closest("[data-revoke-project-from-editor]");
+    if (!fromEditor) { return; }
+    const editor = document.getElementById("modal-edit-scopes");
+    const confirmDialog = document.getElementById("modal-confirm-revoke");
+    const trigger = document.createElement("button");
+    trigger.dataset.modalOpen = "modal-confirm-revoke";
+    trigger.dataset.revokeTarget = "project";
+    trigger.dataset.author = document.getElementById("edit-scopes-author").value;
+    trigger.dataset.project = document.getElementById("edit-scopes-project").value;
+    trigger.dataset.authorLabel = editor.dataset.authorLabel || trigger.dataset.author;
+    trigger.dataset.projectLabel = editor.dataset.projectLabel || trigger.dataset.project;
+    trigger.dataset.grantCount = editor.dataset.scopeCount || "0";
+    const returnFocus = dialogTriggerMap.get(editor);
+    closeModal(editor);
+    trigger.hidden = true;
+    document.getElementById("main").appendChild(trigger);
+    trigger.click();
+    trigger.remove();
+    if (returnFocus) { dialogTriggerMap.set(confirmDialog, returnFocus); }
+  });
 
   // 12. Common Codes Search + Group + State Filter — Korean IME-safe
   const codeToolbar = document.querySelector("[data-code-toolbar]");
@@ -1075,10 +1150,50 @@ function initializeAdminPage() {
       formatCount(group.querySelector("[data-oauth-chosen]"), chosen, boxes.length);
     }, { signal: pageListeners.signal });
   }
+  // OAuth: the credentials of a new client are shown once; the panel takes the focus, and a secret must be confirmed as
+  // stored before the panel can be closed.
+  const secretPanel = document.querySelector("[data-secret-once]");
+  if (secretPanel) {
+    const saved = secretPanel.querySelector("[data-secret-saved]");
+    const close = secretPanel.querySelector("[data-secret-close]");
+    if (saved) {
+      saved.addEventListener("change", () => { close.disabled = !saved.checked; }, { signal: pageListeners.signal });
+    }
+    close.addEventListener("click", () => {
+      if (close.disabled) { return; }
+      secretPanel.remove();
+      document.getElementById("oauth-clients-heading")?.focus();
+    }, { signal: pageListeners.signal });
+    if (!document.querySelector("dialog[open]")) { secretPanel.querySelector("h2")?.focus({ preventScroll: true }); }
+  }
+
   const oauthCompleteLink = document.getElementById("oauth-complete-link");
   if (oauthCompleteLink && oauthCompleteLink.href) {
     window.location.replace(oauthCompleteLink.href);
   }
+
+  // Completion without a passing verification: warn before sending, offer the waiver reason, and name the button after it.
+  const verificationNote = document.getElementById("status-verification-note");
+  const statusTarget = document.getElementById("status-to");
+  if (verificationNote && statusTarget) {
+    const waiverField = document.getElementById("status-waiver-field");
+    const waiver = document.getElementById("status-waiver");
+    const submit = document.getElementById("status-submit");
+    const sync = () => {
+      const completing = statusTarget.value === verificationNote.dataset.completionState;
+      verificationNote.hidden = !completing;
+      if (waiverField) { waiverField.hidden = !completing; }
+      if (submit) {
+        const waived = completing && waiver && waiver.value.trim() !== "";
+        submit.textContent = waived ? submit.dataset.labelWaived : submit.dataset.labelDefault;
+      }
+    };
+    statusTarget.addEventListener("change", sync, { signal: pageListeners.signal });
+    if (waiver) { waiver.addEventListener("input", sync, { signal: pageListeners.signal }); }
+    sync();
+  }
+  const verificationRefused = document.getElementById("status-verification-refused");
+  if (verificationRefused) { verificationRefused.focus(); }
 }
 
 function initializeMilestoneFilter(source) {

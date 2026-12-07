@@ -16,7 +16,7 @@
 # One-stop convenience usage (when --jars is omitted it downloads the release of the pinned version, verifies the SSH signature
 # of SHA256SUMS with the pinned release key and then the SHA-256 of every file, and installs nothing if either fails; it prompts
 # for missing required values when running in an interactive terminal without --stdin):
-#   sudo sh install.sh [--version=latest|v14.2.2] [--repo=jaeseongs95/veridger]
+#   sudo sh install.sh [--version=latest|v15.0.0] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
@@ -24,12 +24,18 @@
 # A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
 set -eu
 umask 022
+# Run as root: the programs (systemctl, curl, ssh-keygen, java without --java, ...) come from the system folders only, as
+# sudo and systemd set them, whatever PATH the caller had, and temporary files go below the sticky /tmp, whatever TMPDIR was.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+TMPDIR=/tmp
+export TMPDIR
 JVM_OPTS=-Duser.timezone=UTC
 
 NAME=
 JAVA=
 JARS=
-VERSION=v14.2.2
+VERSION=v15.0.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 DRIVER_JAR=
@@ -43,10 +49,11 @@ MCP_PORT_VAL=
 ADMIN_PORT_VAL=
 MCP_URL=
 TMP_JARS=
+DRIVER_STAGE=
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 die() { echo "install.sh: $*" >&2; exit 1; }
-cleanup() { [ -z "$TMP_JARS" ] || rm -rf "$TMP_JARS"; }
+cleanup() { [ -z "$TMP_JARS" ] || rm -rf "$TMP_JARS"; [ -z "$DRIVER_STAGE" ] || rm -rf "$DRIVER_STAGE"; }
 trap cleanup EXIT INT TERM
 # runuser: a Java process cannot become another user, so commands that touch secrets run as the service user.
 as_svc() { runuser -u "$SVC" -- "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" --ledger.secrets.instance="$NAME" "$@"; }
@@ -185,6 +192,30 @@ verify_local_release() {
   fi
 }
 
+# The JDBC driver is yours, and no signature of Veridger covers it. It is copied once, without following a link, into a new
+# folder that only root can open, and every later step installs and reads that copy; its SHA-256 is printed so that you can
+# compare it with the one its publisher gives.
+stage_driver() {
+  driver_name=${DRIVER_JAR##*/}
+  case $driver_name in
+    *.jar) ;;
+    *) die "the JDBC driver jar has to be a file whose name ends in .jar" ;;
+  esac
+  case ${driver_name%.jar} in
+    ''|*[!A-Za-z0-9._+-]*) die "the name of the JDBC driver jar has a character that is refused (letters, digits and . _ + - only)" ;;
+  esac
+  [ ! -L "$DRIVER_JAR" ] || die "the JDBC driver jar is a symbolic link: give the file itself"
+  [ -f "$DRIVER_JAR" ] || die "the JDBC driver jar is not a regular file"
+  DRIVER_STAGE=$(umask 077 && mktemp -d) || die "cannot create the folder for the copy of the JDBC driver"
+  # -R -P: a link or a special file that takes the place of the file is copied as what it is, never followed or read
+  cp -R -P -- "$DRIVER_JAR" "$DRIVER_STAGE/$driver_name" || die "cannot copy the JDBC driver jar"
+  [ ! -L "$DRIVER_STAGE/$driver_name" ] && [ -f "$DRIVER_STAGE/$driver_name" ] || die "the JDBC driver jar is not a regular file"
+  driver_sha256=$(sha256sum < "$DRIVER_STAGE/$driver_name" | awk '{print tolower($1)}')
+  [ -n "$driver_sha256" ] || die "cannot compute the SHA-256 of the JDBC driver jar"
+  echo "install.sh: the JDBC driver $driver_name that is installed has SHA-256 $driver_sha256. Check that it is the one its publisher gives."
+  DRIVER_JAR=$DRIVER_STAGE/$driver_name
+}
+
 for arg in "$@"; do
   shift
   case $arg in
@@ -229,6 +260,7 @@ fi
 for v in "$JARS" "$DRIVER_JAR" "$DRIVER_CLASS" "$OWNER" "$APP_ACCOUNT"; do
   [ -n "$v" ] || die "an option is missing: see the header of this file"
 done
+stage_driver
 
 if [ -z "$NAME" ]; then
   NAME=$("$JAVA" $JVM_OPTS -jar "$JARS/ledger-cli.jar" --ledger.secrets.home=/nonexistent install-default instance-name) || die "install-default instance-name failed"
