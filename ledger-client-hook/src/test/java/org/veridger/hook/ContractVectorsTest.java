@@ -105,13 +105,13 @@ class ContractVectorsTest {
     // ---------------------------------------------------------------- HK-043 tool names
 
     @Test
-    @DisplayName("HK-043 the write tools of the hook are exactly the thirteen write tool vectors and the five attachment tool vectors (ATA-021), in the same order")
+    @DisplayName("HK-043 the write tools of the hook are exactly the fourteen write tool vectors and the five attachment tool vectors (ATA-021), in the same order")
     void writeToolsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
         expected.addAll(texts(tools.path("attachment")));
         assertThat(Arrays.stream(WriteTool.values()).map(WriteTool::canonicalName).toList()).isEqualTo(expected);
-        assertThat(expected).hasSize(18);
+        assertThat(expected).hasSize(19);
     }
 
     @Test
@@ -130,19 +130,20 @@ class ContractVectorsTest {
     }
 
     @Test
-    @DisplayName("OPK-016 the contract vectors name the twelve ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the thirteen write vectors minus ledger_whoami) and false for whoami, the five attachment tools and every read tool")
-    void exactlyTheTwelveLedgerWriteToolsCarryTheOperationKey() {
+    @DisplayName("OPK-016 the contract vectors name the thirteen ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the fourteen write vectors minus ledger_whoami) and false for whoami, the five attachment tools and every read tool")
+    void exactlyTheKeyedLedgerWriteToolsCarryTheOperationKey() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
-        List<String> twelve = new ArrayList<>(texts(tools.path("write")));
-        assertThat(twelve.remove("ledger_whoami")).isTrue();
-        assertThat(twelve).containsExactly("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
+        List<String> keyed = new ArrayList<>(texts(tools.path("write")));
+        assertThat(keyed.remove("ledger_whoami")).isTrue();
+        assertThat(keyed).containsExactly("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
                 "ledger_transition", "ledger_record_deliverable", "ledger_record_case",
-                "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct");
-        for (String name : twelve) {
+                "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct",
+                "ledger_adr_save");
+        for (String name : keyed) {
             assertThat(WriteTool.ofName(name).orElseThrow().carriesOperationKey()).as(name).isTrue();
         }
         assertThat(Arrays.stream(WriteTool.values()).filter(WriteTool::carriesOperationKey).map(WriteTool::canonicalName))
-                .containsExactlyElementsOf(twelve);
+                .containsExactlyElementsOf(keyed);
         assertThat(WriteTool.WHOAMI.carriesOperationKey()).isFalse();
         for (String name : texts(tools.path("attachment"))) {
             assertThat(WriteTool.ofName(name).orElseThrow().carriesOperationKey()).as(name).isFalse();
@@ -163,8 +164,8 @@ class ContractVectorsTest {
         List<String> known = new ArrayList<>(texts(tools.path("write")));
         known.addAll(texts(tools.path("attachment")));
 
-        assertThat(claim).as("operationKeyClaim is in the file").hasSize(12).doesNotHaveDuplicates();
-        assertThat(argument).as("operationKeyArgument is in the file").hasSize(13).doesNotHaveDuplicates();
+        assertThat(claim).as("operationKeyClaim is in the file").hasSize(13).doesNotHaveDuplicates();
+        assertThat(argument).as("operationKeyArgument is in the file").hasSize(14).doesNotHaveDuplicates();
         assertThat(known).containsAll(claim).containsAll(argument);
         assertThat(claim).doesNotContain("ledger_whoami", "artifact_begin", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read");

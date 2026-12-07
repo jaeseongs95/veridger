@@ -23,7 +23,7 @@ import org.veridger.application.read.SearchService;
 import org.veridger.application.read.StatsService;
 
 /**
- * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the fifteen read tools.
+ * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the read tools.
  * Paginated lists carry {@code items}, {@code truncated}, and {@code next_cursor}; timestamps are UTC ISO-8601.
  */
 public final class ReadOutputs {
@@ -55,7 +55,8 @@ public final class ReadOutputs {
             @JsonProperty("issue_details") List<Issue> issueDetails,
             @JsonProperty("spec_details") List<Spec> specDetails,
             @JsonProperty("task_details") List<Task> taskDetails,
-            @JsonProperty("criterion_details") List<Criterion> criterionDetails) {
+            @JsonProperty("criterion_details") List<Criterion> criterionDetails,
+            @JsonProperty("adr_details") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<AdrOutputs.Adr> adrDetails) {
 
         public Got {
             items = items == null ? List.of() : List.copyOf(items);
@@ -283,7 +284,10 @@ public final class ReadOutputs {
     }
 
     public static Got got(GetWithDetailsService.Detailed detailed) {
-        return got(detailed.result(), detailed.details());
+        Got got = got(detailed.result(), detailed.details());
+        return detailed.adrs() == null ? got : new Got(got.items(), got.notFound(), got.issueDetails(),
+                got.specDetails(), got.taskDetails(), got.criterionDetails(),
+                detailed.adrs().stream().map(AdrOutputs::adr).toList());
     }
 
     public static Got got(GetService.Result result, DetailService.Details details) {
@@ -293,7 +297,7 @@ public final class ReadOutputs {
                 details == null || details.specs() == null ? null : details.specs().stream().map(ReadOutputs::spec).toList(),
                 details == null || details.tasks() == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(),
                 details == null || details.criteria() == null ? null
-                        : details.criteria().stream().map(ReadOutputs::criterion).toList());
+                        : details.criteria().stream().map(ReadOutputs::criterion).toList(), null);
     }
 
     private static LastChange lastChange(DetailService.LastChange last) {

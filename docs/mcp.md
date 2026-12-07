@@ -27,6 +27,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
+| `ledger_adr_save` | author | create or change an architecture decision record (`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`); see [Architecture decision records](#architecture-decision-records) |
 
 Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The file bytes do not pass through MCP: `artifact_begin` and `artifact_read` return signed tickets, and the `attachments-upload` and `attachments-download` CLI commands transfer the files over HTTP with them, resuming each file with its `uploadId`.
 
@@ -43,7 +44,7 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 
 | Tool | What |
 |---|---|
-| `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task or criterion IDs |
+| `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task, criterion or ADR IDs (the details of ADRs are in `adr_details`) |
 | `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` and recent history |
 | `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
 | `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes |
@@ -58,6 +59,8 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day |
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones) |
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive` |
+| `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones and the last 5 changes |
+| `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
 
 The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
 The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: use the read tools above.
@@ -164,6 +167,8 @@ Permissions apply to the current host session and project. Creation and editing 
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
 | `milestone_create` | Register a milestone with the batch `milestone` operation. |
 | `milestone_update` | Rename a milestone or change its description. |
+| `adr_create` | Propose an architecture decision record with `ledger_adr_save`. |
+| `adr_update` | Edit a proposed record, decide it (accept or reject), supersede or deprecate an accepted record, and manage its links. Creating a record that is decided at once, supersedes records or has links needs `adr_update` as well. |
 | `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. |
 
 For a cross-project relationship, grant the relationship's update permission in both projects. Moving a record checks its update permission in both projects. Merging issues requires `issue_update` in both projects. If the source is verified, withdrawing that verdict also requires `verify` in the source project. Linking an existing record to a milestone checks the record's update permission. Batch operations apply the same permissions as individual operations.
@@ -192,6 +197,24 @@ Project permission is checked against the current state, target state, and write
 | A transition reaches a rule that requires evidence without supplying it | `EVIDENCE_REQUIRED` |
 
 The session that opened an issue can review a fix made by someone else. An owner or a session that edited or resolved the issue, recorded a case, or recorded or amended its deliverables cannot act as its independent reviewer.
+
+## Architecture decision records
+
+An architecture decision record (ADR) keeps one decision of a project: its context, the decision, the alternatives and the consequences. The server issues its ID `<PROJECT_CODE>-ADR-NNNN`; a record never moves to another project.
+
+| Status | Moves to | What it means |
+|---|---|---|
+| `PROPOSED` | `ACCEPTED`, `REJECTED` | written and open for review; the title and the text may change |
+| `ACCEPTED` | `SUPERSEDED`, `DEPRECATED` | the decision in force; the title and the text never change again (`ADR_DECIDED`) |
+| `REJECTED` | none | decided against; it never opens again |
+| `SUPERSEDED` | none | replaced by the accepted record in `superseded_by` |
+| `DEPRECATED` | none | withdrawn without a replacement |
+
+- Deciding a record (`ACCEPTED` or `REJECTED`) records the time of the server as `decided_at`.
+- To replace a decision, accept the new record with `supersedes=[<old IDs>]`, or move the old record to `SUPERSEDED` with `superseded_by=<accepted ID>`. Either call writes both records and their history in one transaction. Only an `ACCEPTED` record of the same project can be superseded, and only by an `ACCEPTED` record; a record that was superseded already is refused with `ADR_NOT_ACCEPTED`, so a record is superseded once and no chain closes on itself.
+- Links to issues, specifications and tasks of the same project, and to milestones (`kind` `milestone` with the milestone name), may be added or removed (`remove=true`) in any status.
+- The owner may also accept, reject or deprecate a record in the admin console; writing and superseding records stay with the agents.
+- `ledger_get`, `ledger_search` (`kinds=["adr"]`) and `ledger_history` (`entity=adr` for records, `adr_link` for their links) include the records.
 
 ## Input, output, and errors
 

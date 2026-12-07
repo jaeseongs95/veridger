@@ -18,7 +18,7 @@ import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 
 /**
- * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the thirteen write tools.
+ * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the write tools.
  * Null fields are omitted to keep MCP tool responses concise; {@code Batched} hoists shared {@code status},
  * {@code author}, and {@code login} to the top level instead of repeating them on every result item.
  */
@@ -161,6 +161,7 @@ public final class WriteOutputs {
             case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null);
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
                     r.created(), r.linked(), r.unlinked());
+            case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null);
         };
     }
 
@@ -173,6 +174,7 @@ public final class WriteOutputs {
             case WriteResult.LinkResult r -> r.author();
             case WriteResult.CorrectResult r -> r.author();
             case WriteResult.MilestoneResult r -> r.author();
+            case WriteResult.AdrResult r -> r.author();
         };
     }
 
@@ -185,6 +187,7 @@ public final class WriteOutputs {
             case WriteResult.LinkResult r -> r.login();
             case WriteResult.CorrectResult r -> r.login();
             case WriteResult.MilestoneResult ignored -> null;
+            case WriteResult.AdrResult r -> r.login();
         };
     }
 

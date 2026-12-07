@@ -24,6 +24,7 @@
 | `ledger_batch` | author | 마일스톤 변경(`op=milestone`)을 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다 |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
+| `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
 
 첨부 도구. 업로드 시작, 번들 확정, 확정 번들 상태 조회와 본문 읽기에는 활성 권한이 있는 세션이 필요합니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 
@@ -40,7 +41,7 @@
 
 | 도구 | 내용 |
 |---|---|
-| `ledger_get` | 최대 200개 ID의 상태와 행 버전을 한 번에 조회합니다. `include_details=true`를 지정하면 최대 10개 ID의 이슈·명세·작업·기준 상세도 받습니다 |
+| `ledger_get` | 최대 200개 ID의 상태와 행 버전을 한 번에 조회합니다. `include_details=true`를 지정하면 최대 10개 ID의 이슈·명세·작업·기준·ADR 상세(ADR 상세는 `adr_details`)도 받습니다 |
 | `ledger_issue` | 이슈 하나와 산출물, 작업, 명세, 기준, 사례(병합된 이슈 포함), 관계, `owner_actor_id`, 최근 이력을 보여 줍니다 |
 | `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 기준, 최근 이력을 보여 줍니다 |
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다 |
@@ -55,6 +56,8 @@
 | `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다 |
 | `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `display_name`은 현재 표시명, `title`은 설명(`display_name`과 같으면 생략)입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함) |
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다 |
+| `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(현재 유효한 결정 `current` 포함), 연결, 마일스톤, 최근 5건 변경을 조회합니다 |
+| `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
 
 목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.
 1.x의 `execute_sql_reader`와 `search_objects_reader` 도구는 제거되었으므로 위의 읽기 도구를 사용합니다.
@@ -152,6 +155,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `deliverable_update` | 기존 산출물의 점검 정보나 감사 이력을 정정합니다. 대상의 상태는 유지됩니다. |
 | `milestone_create` | 일괄 요청의 `milestone` 연산으로 새 마일스톤을 등록합니다. |
 | `milestone_update` | 마일스톤의 이름과 설명을 바꿉니다. |
+| `adr_create` | `ledger_adr_save`로 아키텍처 결정 기록을 제안합니다. |
+| `adr_update` | 제안된 기록을 수정하고, 결정(승인·반려)하고, 승인된 기록을 대체·폐기하며, 연결을 관리합니다. 바로 결정된 기록, 다른 기록을 대체하는 기록, 연결이 있는 기록을 만들 때도 `adr_update`가 필요합니다. |
 | `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. |
 
 프로젝트가 다른 두 항목을 연결할 때는 관계에 해당하는 수정 권한을 양쪽 프로젝트에서 확인합니다. 항목을 옮길 때도 해당 유형의 수정 권한을 양쪽에서 확인합니다. 이슈 병합은 양쪽의 `issue_update`가 필요하며, 원본이 검증 상태이면 판정 철회에 원본 프로젝트의 `verify`도 필요합니다. 기존 항목을 마일스톤에 연결할 때는 해당 항목의 수정 권한을 확인합니다. 일괄 요청의 개별 연산에도 같은 규칙이 적용됩니다.
@@ -180,6 +185,24 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 근거가 필요한 상태 전이에서 상태 규칙에 전달된 근거가 비어 있음 | `EVIDENCE_REQUIRED` |
 
 이슈를 등록만 한 세션도 다른 세션이 해결한 이슈를 검증할 수 있습니다. 담당자, 이슈를 편집하거나 해결한 세션, 사례나 산출물을 기록하거나 산출물을 수정한 세션은 해당 이슈의 독립 검토를 맡을 수 없습니다.
+
+## 아키텍처 결정 기록
+
+아키텍처 결정 기록(ADR)은 프로젝트의 결정 하나를 배경, 결정, 대안, 결과로 남깁니다. ID `<PROJECT_CODE>-ADR-NNNN`은 서버가 부여하며, 기록은 다른 프로젝트로 옮겨지지 않습니다.
+
+| 상태 | 이동할 수 있는 상태 | 뜻 |
+|---|---|---|
+| `PROPOSED` | `ACCEPTED`, `REJECTED` | 작성되어 검토 중이며, 제목과 본문을 바꿀 수 있습니다 |
+| `ACCEPTED` | `SUPERSEDED`, `DEPRECATED` | 유효한 결정입니다. 제목과 본문은 다시 바뀌지 않습니다(`ADR_DECIDED`) |
+| `REJECTED` | 없음 | 채택하지 않은 결정이며, 다시 열리지 않습니다 |
+| `SUPERSEDED` | 없음 | `superseded_by`의 승인된 기록으로 대체되었습니다 |
+| `DEPRECATED` | 없음 | 대체 없이 폐기되었습니다 |
+
+- 기록을 결정하면(`ACCEPTED` 또는 `REJECTED`) 서버 시각이 `decided_at`으로 남습니다.
+- 결정을 바꾸려면 새 기록을 `supersedes=[<이전 ID>]`로 승인하거나, 이전 기록을 `superseded_by=<승인된 ID>`로 `SUPERSEDED`로 옮깁니다. 어느 호출이든 두 기록과 그 이력을 한 트랜잭션에서 씁니다. 같은 프로젝트의 `ACCEPTED` 기록만, `ACCEPTED` 기록으로만 대체할 수 있습니다. 이미 대체된 기록은 `ADR_NOT_ACCEPTED`로 거절되므로, 기록은 한 번만 대체되고 체인이 스스로 닫히지 않습니다.
+- 같은 프로젝트의 이슈·명세·작업, 그리고 마일스톤(`kind`가 `milestone`, `id`는 마일스톤 이름) 연결은 상태와 무관하게 추가하거나 `remove=true`로 제거할 수 있습니다.
+- 소유자는 관리 웹에서도 기록을 승인·반려·폐기할 수 있습니다. 기록 작성과 대체는 에이전트가 합니다.
+- `ledger_get`, `ledger_search`(`kinds=["adr"]`), `ledger_history`(기록은 `entity=adr`, 연결은 `adr_link`)가 기록을 포함합니다.
 
 ## 입력·출력·오류
 

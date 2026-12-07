@@ -189,7 +189,7 @@ class McpTokenOptimizationTest {
 
         JsonNode gotEmptyNotFound = MAPPER.valueToTree(new ReadOutputs.Got(
                 List.of(new ReadOutputs.GotItem("issue", "P-I-0001", "OPEN", 1L, "P", null)),
-                List.of(), null, null, null, null));
+                List.of(), null, null, null, null, null));
         assertThat(gotEmptyNotFound.has("not_found")).isFalse();
         assertThat(gotEmptyNotFound.path("items").get(0).has("merged_into")).isFalse();
         ReadOutputs.Got deserializedGot = MAPPER.readValue("{}", ReadOutputs.Got.class);

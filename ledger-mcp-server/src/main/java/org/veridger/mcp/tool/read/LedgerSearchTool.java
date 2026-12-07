@@ -32,7 +32,7 @@ public class LedgerSearchTool implements ToolAdapter {
     public ReadOutputs.Items<ReadOutputs.Hit> search(
             @McpToolParam(description = "param.project", required = false) String project,
             @McpToolParam(description = "param.search_kinds", required = false)
-            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) List<String> kinds,
+            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION", "ADR"}) List<String> kinds,
             @McpToolParam(description = "param.keywords", required = false) List<String> keywords,
             @McpToolParam(description = "param.match", required = false)
             @Choice(from = SearchMatch.class) String match,
