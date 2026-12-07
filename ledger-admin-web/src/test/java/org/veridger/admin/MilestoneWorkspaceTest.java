@@ -51,8 +51,7 @@ import org.veridger.testing.TestOwners;
 class MilestoneWorkspaceTest {
     private static final String MILESTONE = "6.0.0";
     private static final String TITLE = "Milestone workspace evidence";
-    private static final Pattern STATUS_FORM = Pattern.compile("<form [^>]*action=\"([^\"]*)\"[^>]*>(.*?)</form>",
-            Pattern.DOTALL);
+    private static final Pattern FORM_ACTION = Pattern.compile("action=\"([^\"]*+)\"");
     private static final Pattern ROW_BOX = Pattern.compile("class=\"milestone-select-box\"[^>]*? value=\"([^\"]*)\"");
     private static final Pattern MILESTONE_FIELD = Pattern.compile("name=\"milestoneId\" value=\"([^\"]*)\"");
     private static final Pattern STATUS_FIELD = Pattern.compile("name=\"status\" value=\"([^\"]*)\"");
@@ -670,12 +669,11 @@ class MilestoneWorkspaceTest {
         for (int i = 0; i < keys.size(); i++) {
             int end = i + 1 < starts.size() ? starts.get(i + 1) : page.length();
             List<String> forms = new ArrayList<>();
-            Matcher form = STATUS_FORM.matcher(page.substring(starts.get(i), end));
-            while (form.find()) {
+            for (PageForm form : forms(page.substring(starts.get(i), end))) {
                 // the form of the confirmation dialog gets its milestones from the script when it is opened
-                if (action.equals(form.group(1)) && !form.group(2).contains("data-ms-modal-inputs")) {
-                    Matcher id = MILESTONE_FIELD.matcher(form.group(2));
-                    Matcher target = STATUS_FIELD.matcher(form.group(2));
+                if (action.equals(form.action()) && !form.body().contains("data-ms-modal-inputs")) {
+                    Matcher id = MILESTONE_FIELD.matcher(form.body());
+                    Matcher target = STATUS_FIELD.matcher(form.body());
                     assertThat(id.find() && target.find()).as("a status form with its milestone and status").isTrue();
                     forms.add(target.group(1) + "=" + id.group(1));
                 }
@@ -683,6 +681,34 @@ class MilestoneWorkspaceTest {
             rows.put(keys.get(i), forms);
         }
         return rows;
+    }
+
+    /**
+     * The forms of a part of a page in their order, each as its action and the text between its tag and its end tag: a form is
+     * a {@code <form } tag that holds an action, up to the first {@code </form>} after it; a tag without an action or without an
+     * end tag is no form. The tag and the end tag are found by their text, so no pattern spans the body of a form.
+     */
+    private static List<PageForm> forms(String part) {
+        List<PageForm> forms = new ArrayList<>();
+        int start = part.indexOf("<form ");
+        while (start >= 0) {
+            int tagEnd = part.indexOf('>', start);
+            int close = tagEnd < 0 ? -1 : part.indexOf("</form>", tagEnd);
+            int next = start + 1;
+            if (close >= 0) {
+                Matcher action = FORM_ACTION.matcher(part.substring(start, tagEnd));
+                if (action.find()) {
+                    forms.add(new PageForm(action.group(1), part.substring(tagEnd + 1, close)));
+                    next = close + "</form>".length();
+                }
+            }
+            start = part.indexOf("<form ", next);
+        }
+        return forms;
+    }
+
+    /** A form of a page: its action and the text between its tag and its end tag. */
+    private record PageForm(String action, String body) {
     }
 
     private static String encode(String value) {

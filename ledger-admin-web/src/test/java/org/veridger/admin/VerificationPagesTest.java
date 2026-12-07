@@ -100,6 +100,12 @@ class VerificationPagesTest {
         return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
+    /** Whether a link of the list carries a cursor with a value: {@code cursor=} followed by at least one character. */
+    private static boolean hasCursor(String link) {
+        int cursor = link.indexOf("cursor=");
+        return cursor >= 0 && cursor + "cursor=".length() < link.length();
+    }
+
     private static ResultActions post(Browser browser, String page, String uri, String... fields) throws Exception {
         return browser.perform(browser.form(uri, Form.of(fields), browser.csrfOf(page)));
     }
@@ -160,11 +166,12 @@ class VerificationPagesTest {
         String third = record(project, "PASS", "task", task, "PASS").id();
         String first = page(browser, "/verifications?project=" + project.project() + "&limit=1");
         assertThat(first).contains(third).doesNotContain(recent);
-        java.util.regex.Matcher next = java.util.regex.Pattern.compile("href=\"(/verifications\\?[^\"]*cursor=[^\"]+)\"")
-                .matcher(first);
-        assertThat(next.find()).as("a link to the next page").isTrue();
+        // each link of the list is taken whole by one possessive class; the link to the next page is the one with a cursor
+        List<String> next = java.util.regex.Pattern.compile("href=\"(/verifications\\?[^\"]*+)\"").matcher(first).results()
+                .map(link -> link.group(1)).filter(VerificationPagesTest::hasCursor).toList();
+        assertThat(next).as("a link to the next page").isNotEmpty();
         seeds.tick();
-        String second = page(browser, next.group(1).replace("&amp;", "&"));
+        String second = page(browser, next.getFirst().replace("&amp;", "&"));
         assertThat(second).contains(recent).doesNotContain(third).doesNotContain(old);
     }
 
