@@ -80,7 +80,7 @@ curl -fsS https://mcp.example.com/.well-known/oauth-authorization-server
    resource is refused.
 2. Restart the admin web (`systemctl restart veridger-admin` on Linux, `Restart-Service veridger-admin` on Windows).
 
-**Check:** after you sign in, the menu has **OAuth clients** (`/oauth`), and the page shows the protected MCP resource
+**Check:** after you sign in, **OAuth clients** (`/oauth`) shows the OAuth screens of the admin web as on, and the protected MCP resource
 `https://mcp.example.com/mcp`.
 
 ## 3. Let the OAuth paths through the proxy
@@ -111,7 +111,7 @@ Choose one of the two ways.
 
 ### Register the client yourself
 
-1. Open **OAuth clients** (`/oauth`) in the admin web, enter the client name and its redirect URIs (one per line, at most 10), choose
+1. Open **OAuth clients** (`/oauth`) in the admin web, press **+ Register client**, enter the client name and its redirect URIs (one per line, at most 10), choose
    the token endpoint authentication, and press **Register client**. Or run on the server:
 
    ```sh
@@ -155,7 +155,7 @@ token until you approve it. The cleanup deletes a dynamically registered client 
 5. Press **Approve connection**, or **Deny**. The browser returns to the client.
 
 **Check:** the client calls `ledger_whoami`, and the answer names the session author you chose and its grants. The connection is
-listed under **Token families** on `/oauth` and by `ledger-cli oauth-grant-list`.
+listed under **Connections (token families)** on `/oauth` and by `ledger-cli oauth-grant-list`.
 
 ## 6. Change what a connection may do
 
@@ -169,9 +169,9 @@ that author and its grants. A `_hostAttestation` value sent by an OAuth client i
 
 ## 7. End a connection
 
-- Revoke one connection: press **Revoke** in its row under **Token families**, or run
+- Revoke one connection: press **Revoke…** in its row under **Connections (token families)** and confirm, or run
   `ledger-cli oauth-grant-list` and `ledger-cli oauth-grant-revoke <family-id>`.
-- Revoke a client and every connection it has: press **Revoke** in its row under **Registered clients**, or run
+- Revoke a client and every connection it has: press **Revoke…** in its row under **Registered clients** and type its name, or run
   `ledger-cli oauth-client-revoke <client-id>`.
 
 Both take effect at once for calls: the next read or write call of the connection is answered `401`. An event stream the

@@ -311,29 +311,32 @@ class ProjectFormErrorsTest {
                 .contains(">no-such-project</option>")
                 .doesNotContain("no-such-project (미사용)");
 
-        // 3. Grants page excludes inactive from #enrolled-project, session availableProjects, and active-project KPI
+        // 3. Grants page excludes inactive from #enrolled-project, session availableProjects, and the active-project count;
+        // the project filter and the permission table of a session keep them
         String grantsHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String enrolledSelect = selectBlockFor(grantsHtml, "enrolled-project");
-        String revokeSelect = selectBlockFor(grantsHtml, "revoke-project");
+        String filterSelect = selectBlockFor(grantsHtml, "grant-project-filter");
         assertThat(enrolledSelect).contains(activeName).contains(otherActiveName)
                 .doesNotContain(inactiveSeed.project()).doesNotContain(inactiveName);
-        assertThat(revokeSelect).contains(activeName).contains(inactiveSeed.project()).contains(inactiveName + " (미사용)");
+        assertThat(filterSelect).contains(activeName).contains(inactiveSeed.project()).contains(inactiveName + " (미사용)");
 
-        String limitedCard = sessionCardFor(grantsHtml, limitedAuthor);
-        assertThat(limitedCard).contains("data-available-projects=\"");
-        String availableCsv = attrValue(limitedCard, "data-available-projects");
+        String limitedDetail = browser.perform(browser.get("/grants").param("session", limitedAuthor)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        String availableCsv = attrValue(limitedDetail, "data-available-projects");
         assertThat(availableCsv.split(",")).contains(otherActiveSeed.project())
                 .doesNotContain(inactiveSeed.project());
 
-        String authorCard = sessionCardFor(grantsHtml, Seeds.AUTHOR);
-        assertThat(authorCard).contains("data-project-name=\"" + inactiveName + "\"")
-                .contains("title=\"" + inactiveSeed.project() + "\"");
+        String authorDetail = browser.perform(browser.get("/grants").param("session", Seeds.AUTHOR)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(authorDetail).contains("title=\"" + inactiveSeed.project() + "\">" + inactiveName + "<");
 
         long totalProjects = jdbc.sql("SELECT COUNT(*) FROM project").query(Long.class).single();
         long activeProjects = jdbc.sql("SELECT COUNT(*) FROM project WHERE active = 1").query(Long.class).single();
         assertThat(activeProjects).isLessThan(totalProjects);
-        assertThat(kpiValueFor(grantsHtml, "프로젝트")).isEqualTo(Long.toString(activeProjects));
+        assertThat(grantsHtml).contains("활성 프로젝트 " + activeProjects + "개");
 
         // 4. /api/overview JSON preserves all projects (active and inactive)
         String overviewJson = browser.perform(browser.get("/api/overview").accept(MediaType.APPLICATION_JSON))
@@ -398,23 +401,9 @@ class ProjectFormErrorsTest {
         return matcher.group();
     }
 
-    private static String sessionCardFor(String html, String author) {
-        Matcher matcher = Pattern.compile("<article\\b[^>]*\\bdata-session-id=\"" + Pattern.quote(author)
-                + "\"[^>]*>.*?</article>", Pattern.DOTALL).matcher(html);
-        assertThat(matcher.find()).as("session card for " + author + " exists").isTrue();
-        return matcher.group();
-    }
-
     private static String attrValue(String tagOrHtml, String attr) {
         Matcher matcher = Pattern.compile("\\b" + Pattern.quote(attr) + "=\"([^\"]*)\"").matcher(tagOrHtml);
         assertThat(matcher.find()).as("attribute " + attr + " exists").isTrue();
         return matcher.group(1);
-    }
-
-    private static String kpiValueFor(String html, String label) {
-        Matcher matcher = Pattern.compile("<span\\s+class=\"kpi-label\">" + Pattern.quote(label)
-                + "</span>\\s*<span\\s+class=\"kpi-value\">([^<]+)</span>", Pattern.DOTALL).matcher(html);
-        assertThat(matcher.find()).as("KPI card for " + label + " exists").isTrue();
-        return matcher.group(1).strip();
     }
 }

@@ -3,96 +3,127 @@
 <head th:replace="~{fragments :: head(#{oauth.title})}"></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth')}"></th:block>
-<main id="main">
+<main id="main" class="oauth-page">
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{oauth.title}">OAuth clients</h1>
-      <p class="hint" th:text="#{oauth.intro}">Manage dynamic and manually registered OAuth 2.1 MCP clients and revoke active token families immediately.</p>
+      <p class="hint" th:text="#{oauth.intro}">See whether OAuth is on, register clients and end connections.</p>
+    </div>
+    <div class="page-header-actions action-btn-group">
+      <button type="button" data-modal-open="modal-register-client" th:text="#{oauth.register.open}">+ Register client</button>
     </div>
   </div>
 
-  <p class="alert alert-info" role="status">
-    <span th:text="#{oauth.resource.label}">Protected MCP resource:</span>
-    <code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code>
-  </p>
-
-  <section th:if="${createdOAuthClient != null}" class="card" role="status" aria-labelledby="oauth-created-heading">
-    <div class="card-header">
-      <h2 id="oauth-created-heading" th:text="#{oauth.created.title}">Registered OAuth client credentials</h2>
-    </div>
-    <dl class="deliverable-facts">
+  <section th:if="${createdOAuthClient != null}" class="secret-once alert alert-warning" role="alert"
+           aria-labelledby="oauth-created-heading" data-secret-once>
+    <h2 id="oauth-created-heading" tabindex="-1" data-form-result data-grants-focus th:text="#{oauth.created.title}">Registered OAuth client credentials</h2>
+    <dl class="facts">
       <dt th:text="#{oauth.clients.name}">Client name</dt>
       <dd th:text="${createdOAuthClient.clientName()}">Client</dd>
       <dt th:text="#{oauth.clients.id}">Client ID</dt>
       <dd>
-        <span class="deliverable-ref-row">
+        <span class="oauth-id-row">
           <code id="created-oauth-client-id" th:text="${createdOAuthClient.clientId()}">oc_123</code>
-          <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdOAuthClient.clientId()}" th:text="#{common.copy}">Copy</button>
+          <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdOAuthClient.clientId()},aria-label=#{oauth.clients.copyId(${createdOAuthClient.clientId()})}" th:text="#{common.copy}">Copy</button>
         </span>
       </dd>
       <th:block th:if="${createdOAuthClient.clientSecret() != null}">
         <dt th:text="#{oauth.created.clientSecret}">Client secret</dt>
         <dd>
-          <span class="deliverable-ref-row">
+          <span class="oauth-id-row">
             <code id="created-oauth-client-secret" th:text="${createdOAuthClient.clientSecret()}">ocs_secret</code>
-            <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdOAuthClient.clientSecret()}" th:text="#{common.copy}">Copy</button>
+            <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdOAuthClient.clientSecret()},aria-label=#{oauth.created.copySecret}" th:text="#{common.copy}">Copy</button>
           </span>
         </dd>
       </th:block>
     </dl>
-    <p th:if="${createdOAuthClient.clientSecret() != null}" class="alert alert-warning" th:text="#{oauth.created.secretWarning}">
-      Copy this client secret now. Only its SHA-256 hash is stored in the database, so it will not be shown again.
+    <p th:if="${createdOAuthClient.clientSecret() != null}" th:text="#{oauth.created.secretWarning}">
+      Copy this client secret now. Only its SHA-256 hash is stored in the database, so it cannot be displayed again.
     </p>
+    <div class="secret-once-actions">
+      <label th:if="${createdOAuthClient.clientSecret() != null}" class="checkbox-label">
+        <input type="checkbox" data-secret-saved>
+        <span th:text="#{oauth.created.saved}">I have stored the secret in a safe place</span>
+      </label>
+      <button type="button" class="secondary btn-sm" data-secret-close
+              th:disabled="${createdOAuthClient.clientSecret() != null}" th:text="#{common.close}">Close</button>
+    </div>
   </section>
 
-  <section class="card" aria-labelledby="oauth-register-heading">
-    <div class="card-header">
-      <h2 id="oauth-register-heading" th:text="#{oauth.register.title}">Register client manually</h2>
+  <section class="card oauth-status" aria-labelledby="oauth-status-heading">
+    <h2 id="oauth-status-heading" th:text="#{oauth.status.title}">Status</h2>
+    <dl class="facts oauth-status-facts">
+      <dt th:text="#{oauth.status.adminWeb}">OAuth of the admin web</dt>
+      <dd>
+        <span th:if="${oauthEnabled}" class="badge badge-ACTIVE" th:text="#{oauth.status.on}">On</span>
+        <span th:unless="${oauthEnabled}" class="badge" th:text="#{oauth.status.off}">Off</span>
+        <code th:text="${enabledSetting + '=' + oauthEnabled}">ledger.admin.oauth.enabled=false</code>
+      </dd>
+      <dt th:text="#{oauth.resource.label}">Protected MCP resource</dt>
+      <dd><code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code> <span class="muted">(<code th:text="${resourceSetting}">ledger.admin.oauth.mcp-resource-url</code>)</span></dd>
+      <dt th:text="#{oauth.status.mcpServer}">OAuth of the MCP server</dt>
+      <dd>
+        <span th:text="#{oauth.status.mcpUnknown}">Cannot be checked from the admin web</span>
+        <details class="oauth-howto">
+          <summary th:text="#{oauth.status.mcpHowTo}">How to check</summary>
+          <p th:text="#{oauth.status.mcpHowToText}">The MCP server is another process. On the machine of the MCP server, ask its authorization metadata:</p>
+          <pre><code th:text="${mcpCheckCommand}">curl -s http://127.0.0.1:8765/.well-known/oauth-authorization-server</code></pre>
+          <p th:text="#{oauth.status.mcpHowToResult}">A JSON document means OAuth is on at the MCP server; 404 means it is off (ledger.mcp.oauth.enabled).</p>
+        </details>
+      </dd>
+    </dl>
+    <div th:unless="${oauthEnabled}" class="oauth-enable-steps">
+      <h3 th:text="#{oauth.enable.title}">How to switch OAuth on</h3>
+      <ol>
+        <li th:text="#{oauth.enable.step1}">Switch on the OAuth server of the MCP server (ledger.mcp.oauth.*).</li>
+        <li th:text="#{oauth.enable.step2}">Set ledger.admin.oauth.enabled=true and ledger.admin.oauth.mcp-resource-url for the admin web.</li>
+        <li th:text="#{oauth.enable.step3}">Restart both processes.</li>
+      </ol>
+      <p class="hint" th:text="#{oauth.enable.docs}">The guide: docs/remote-mcp-clients.md.</p>
+      <p class="alert alert-info" role="note" th:text="#{oauth.enable.preRegister}">You can register clients now; they can connect once OAuth is on.</p>
     </div>
-    <form method="post" th:action="@{/oauth/clients}" class="form-wide" id="oauth-manual-client-form">
-      <div class="form-field">
-        <label for="oauth-client-name" th:text="#{oauth.register.name}">Client name</label>
-        <input id="oauth-client-name" name="clientName" type="text" maxlength="200" required
-               th:value="${manualClientForm.clientName()}"
-               th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'true'"
-               th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'oauth-client-name-error'">
-        <p th:if="${fieldErrors != null and fieldErrors.containsKey('clientName')}" id="oauth-client-name-error"
-           class="field-error" th:text="${fieldErrors.get('clientName')}">Enter a client name.</p>
-      </div>
-      <div class="form-field">
-        <label for="oauth-redirect-uris" th:text="#{oauth.register.redirects}">Allowed redirect URIs</label>
-        <textarea id="oauth-redirect-uris" name="redirectUrisText" rows="3" required
-                  th:text="${manualClientForm.redirectUrisText()}"
-                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
-                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-redirects-hint oauth-redirects-error' : 'oauth-redirects-hint'"></textarea>
-        <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address, or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
-        <p th:if="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-redirects-error"
-           class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Enter at least one valid redirect URI.</p>
-      </div>
-      <div class="form-field">
-        <label for="oauth-auth-method" th:text="#{oauth.register.authMethod}">Token endpoint authentication</label>
-        <select id="oauth-auth-method" name="authMethod"
-                th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authMethod')} ? 'true'">
-          <option th:each="m : ${authMethods}" th:value="${m.wireValue()}"
-                  th:selected="${manualClientForm.authMethod() == m.wireValue()}"
-                  th:text="#{${'oauth.authMethod.' + m.wireValue()}}">none</option>
-        </select>
-      </div>
-      <div>
-        <button type="submit" th:text="#{oauth.register.submit}">Register client</button>
-      </div>
-    </form>
   </section>
 
-  <section class="card" aria-labelledby="oauth-clients-heading">
-    <div class="card-header">
-      <h2 id="oauth-clients-heading" th:text="#{oauth.clients.title}">Registered clients</h2>
+  <nav class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
+    <a href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (2)</a>
+    <a href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+  </nav>
+
+  <form method="get" th:action="@{/oauth}" class="filters oauth-filters" th:attr="aria-label=#{oauth.filter.label}">
+    <div class="filter-field">
+      <label for="oauth-clients-filter" th:text="#{oauth.filter.clients}">Clients</label>
+      <select id="oauth-clients-filter" name="clients">
+        <option value="" th:text="#{oauth.filter.live}">Active</option>
+        <option value="all" th:selected="${filter.allClients()}" th:text="#{oauth.filter.all}">All</option>
+      </select>
     </div>
-    <p th:if="${#lists.isEmpty(clients)}" class="hint" th:text="#{oauth.clients.none}">No OAuth clients have been registered yet.</p>
-    <p th:if="${!#lists.isEmpty(clients)}" class="results-count"
-       th:text="#{oauth.clients.count(${liveClientCount}, ${clients.size()})}">0 active of 0</p>
+    <div class="filter-field">
+      <label for="oauth-connections-filter" th:text="#{oauth.filter.connections}">Connections</label>
+      <select id="oauth-connections-filter" name="connections">
+        <option value="" th:text="#{oauth.filter.live}">Active</option>
+        <option value="all" th:selected="${filter.allConnections()}" th:text="#{oauth.filter.all}">All</option>
+      </select>
+    </div>
+    <div class="filter-field filter-field-sm">
+      <label for="oauth-limit" th:text="#{paging.size}">Rows per page</label>
+      <select id="oauth-limit" name="limit">
+        <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == clientPaging.limit()}">50</option>
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn-sm" th:text="#{common.search}">Search</button>
+    </div>
+  </form>
+
+  <section class="oauth-list" aria-labelledby="oauth-clients-heading">
+    <h2 id="oauth-clients-heading" tabindex="-1" th:text="#{oauth.clients.title}">Registered clients</h2>
+    <p class="results-count" th:text="#{oauth.clients.count(${liveClientCount}, ${clientTotal})}">0 active of 0</p>
+    <div th:if="${#lists.isEmpty(clients)}" class="empty-state">
+      <p class="empty-state-title" th:text="${clientTotal == 0} ? #{oauth.clients.none} : #{oauth.clients.noneLive}">No OAuth clients have been registered yet.</p>
+      <button th:if="${clientTotal == 0}" type="button" data-modal-open="modal-register-client" th:text="#{oauth.register.open}">+ Register client</button>
+    </div>
     <div th:if="${!#lists.isEmpty(clients)}" class="table-wrap" role="region" tabindex="0"
-         th:attr="aria-label=#{oauth.clients.title}">
+         aria-labelledby="oauth-clients-heading">
       <table class="oauth-table oauth-clients-table">
         <caption class="sr-only" th:text="#{oauth.clients.title}">Registered clients</caption>
         <thead>
@@ -100,15 +131,15 @@
             <th scope="col" class="col-name" th:text="#{oauth.clients.name}">Name</th>
             <th scope="col" class="col-id" th:text="#{oauth.clients.id}">Client ID</th>
             <th scope="col" class="col-kind oauth-optional" th:text="#{oauth.clients.kind}">Registration</th>
-            <th scope="col" class="col-redirects" th:text="#{oauth.clients.redirects}">Redirect URIs</th>
+            <th scope="col" class="col-redirects oauth-optional" th:text="#{oauth.clients.redirects}">Redirect URIs</th>
             <th scope="col" class="col-time oauth-optional" th:text="#{oauth.clients.created}">Registered</th>
             <th scope="col" class="col-status" th:text="#{oauth.clients.status}">Status</th>
-            <th scope="col" class="col-actions" th:text="#{common.actions}">Actions</th>
+            <th scope="col" class="col-actions"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          <tr th:each="c : ${clients}">
-            <td th:text="${c.clientName()}">Client</td>
+          <tr th:each="c : ${clients}" th:with="liveConnections=${liveFamiliesByClient.getOrDefault(c.clientId(), 0L)}">
+            <th scope="row" th:text="${c.clientName()}">Client</th>
             <td>
               <span class="oauth-id-row">
                 <span class="oauth-id" th:title="${c.clientId()}"><code th:text="${c.clientId()}">oc_1</code></span>
@@ -119,7 +150,7 @@
               <span class="badge" th:text="#{${'oauth.regKind.' + c.registrationKind().name()}}">DCR</span>
               <span class="oauth-auth-method" th:text="#{${'oauth.authMethod.' + c.authMethod().wireValue()}}">Public (PKCE)</span>
             </td>
-            <td class="oauth-redirects">
+            <td class="oauth-redirects oauth-optional">
               <ul>
                 <li th:each="u : ${c.redirectUris()}"><code th:text="${u}">http://127.0.0.1/cb</code></li>
               </ul>
@@ -130,28 +161,29 @@
               <span th:unless="${c.isLive()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
             </td>
             <td class="cell-actions">
-              <form th:if="${c.isLive()}" method="post" th:action="@{/oauth/clients/revoke}" class="form-inline">
-                <input type="hidden" name="clientId" th:value="${c.clientId()}">
-                <button type="submit" class="secondary btn-sm" th:text="#{oauth.clients.revoke}">Revoke</button>
-              </form>
+              <button th:if="${c.isLive()}" type="button" class="secondary danger-outline btn-sm"
+                      data-modal-open="modal-revoke-client"
+                      th:attr="data-client-id=${c.clientId()},data-client-name=${c.clientName()},data-live-connections=${liveConnections},aria-label=#{oauth.clients.revokeFor(${c.clientName()})}"
+                      th:text="#{oauth.clients.revokeAction}">Revoke…</button>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+    <nav th:replace="~{fragments :: pager(${clientPaging})}"></nav>
   </section>
 
-  <section class="card" aria-labelledby="oauth-families-heading">
-    <div class="card-header">
-      <h2 id="oauth-families-heading" th:text="#{oauth.families.title}">Token families</h2>
+  <section class="oauth-list" aria-labelledby="oauth-families-heading">
+    <h2 id="oauth-families-heading" tabindex="-1" th:text="#{oauth.families.title}">Connections (token families)</h2>
+    <p class="results-count" th:text="#{oauth.families.count(${liveFamilyCount}, ${familyTotal})}">0 active of 0</p>
+    <div th:if="${#lists.isEmpty(families)}" class="empty-state">
+      <p class="empty-state-title" th:text="${familyTotal == 0} ? #{oauth.families.none} : #{oauth.families.noneLive}">No connection has been approved yet.</p>
+      <p th:if="${familyTotal == 0}" class="hint" th:text="#{oauth.families.noneHelp}">A client connects once the owner approves it; see docs/remote-mcp-clients.md.</p>
     </div>
-    <p th:if="${#lists.isEmpty(families)}" class="hint" th:text="#{oauth.families.none}">No OAuth token families have been issued yet.</p>
-    <p th:if="${!#lists.isEmpty(families)}" class="results-count"
-       th:text="#{oauth.families.count(${liveFamilyCount}, ${families.size()})}">0 active of 0</p>
     <div th:if="${!#lists.isEmpty(families)}" class="table-wrap" role="region" tabindex="0"
-         th:attr="aria-label=#{oauth.families.title}">
+         aria-labelledby="oauth-families-heading">
       <table class="oauth-table oauth-families-table">
-        <caption class="sr-only" th:text="#{oauth.families.title}">Token families</caption>
+        <caption class="sr-only" th:text="#{oauth.families.title}">Connections</caption>
         <thead>
           <tr>
             <th scope="col" class="col-id" th:text="#{oauth.families.id}">Family ID</th>
@@ -161,11 +193,11 @@
             <th scope="col" class="col-time oauth-optional" th:text="#{oauth.families.refreshed}">Last token issue</th>
             <th scope="col" class="col-time" th:text="#{oauth.families.expires}">Expires at</th>
             <th scope="col" class="col-status" th:text="#{oauth.families.status}">Status</th>
-            <th scope="col" class="col-actions" th:text="#{common.actions}">Actions</th>
+            <th scope="col" class="col-actions"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          <tr th:each="f : ${families}" th:with="live=${familyLive.get(f.familyId())}">
+          <tr th:each="f : ${families}" th:with="live=${familyLive.get(f.familyId())},sessionLabel=${@sessionNames.label(f.authorId().value(), f.createdAt())},clientName=${clientNames.getOrDefault(f.clientId(), f.clientId())}">
             <td>
               <span class="oauth-id-row">
                 <span class="oauth-id" th:title="${f.familyId()}"><code th:text="${f.familyId()}">fam-1</code></span>
@@ -173,10 +205,10 @@
               </span>
             </td>
             <td class="oauth-author">
-              <a th:href="@{/grants(q=${f.authorId().value()})}"><code th:text="${@sessionNames.label(f.authorId().value(), f.createdAt())}">oauth:123</code></a>
+              <a th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
             </td>
             <td>
-              <span class="oauth-client-name" th:text="${clientNames.getOrDefault(f.clientId(), f.clientId())}">Client</span>
+              <span class="oauth-client-name" th:text="${clientName}">Client</span>
               <span class="oauth-id" th:title="${f.clientId()}"><code th:text="${f.clientId()}">oc_1</code></span>
             </td>
             <td class="oauth-scopes oauth-optional"><code th:each="scope : ${#strings.arraySplit(f.grantedScopes(), ' ')}" th:text="${scope}">mcp:tools</code></td>
@@ -190,16 +222,174 @@
                     th:text="#{oauth.status.expired}">Expired</span>
             </td>
             <td class="cell-actions">
-              <form th:if="${live}" method="post" th:action="@{/oauth/grants/revoke}" class="form-inline">
-                <input type="hidden" name="familyId" th:value="${f.familyId()}">
-                <button type="submit" class="secondary btn-sm" th:text="#{oauth.families.revoke}">Revoke</button>
-              </form>
+              <button th:if="${live}" type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-revoke-family"
+                      th:attr="data-family-id=${f.familyId()},data-session-label=${sessionLabel},data-client-name=${clientName},data-expires=${f.expiresAt()},aria-label=#{oauth.families.revokeFor(${sessionLabel})}"
+                      th:text="#{oauth.families.revokeAction}">Revoke…</button>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+    <nav th:replace="~{fragments :: pager(${connectionPaging})}"></nav>
   </section>
+
+  <dialog id="modal-register-client" class="modal-dialog modal-dialog-wide"
+          th:attr="data-open-on-load=${registerForm != null}" aria-labelledby="oauth-register-heading">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="oauth-register-heading" th:text="#{oauth.register.title}">Register client</h2>
+        <p class="hint" th:text="${oauthEnabled} ? #{oauth.register.help} : #{oauth.enable.preRegister}">The client gets its ID (and secret) once.</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${registerForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+      <form method="post" th:action="@{/oauth/clients}" class="form-wide" id="oauth-manual-client-form">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="form-field">
+          <label for="oauth-client-name" th:text="#{oauth.register.name}">Client name</label>
+          <input id="oauth-client-name" name="clientName" type="text" maxlength="200" required
+                 th:value="${manualClientForm.clientName()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'oauth-client-name-error'">
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('clientName')}" id="oauth-client-name-error"
+             class="field-error" th:text="${fieldErrors.get('clientName')}">Enter a client name.</p>
+        </div>
+        <div class="form-field">
+          <label for="oauth-redirect-uris" th:text="#{oauth.register.redirects}">Allowed redirect URIs</label>
+          <textarea id="oauth-redirect-uris" name="redirectUrisText" rows="3" required
+                    th:text="${manualClientForm.redirectUrisText()}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-redirects-hint oauth-redirects-error' : 'oauth-redirects-hint'"></textarea>
+          <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address, or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-redirects-error"
+             class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Line 3: not an allowed redirect URI.</p>
+        </div>
+        <fieldset class="form-field oauth-auth-methods"
+                  th:attr="aria-invalid=${fieldErrors != null and fieldErrors.containsKey('authMethod')} ? 'true'">
+          <legend th:text="#{oauth.register.authMethod}">Token endpoint authentication</legend>
+          <label th:each="m : ${authMethods}" class="radio-option">
+            <input type="radio" name="authMethod" th:value="${m.wireValue()}"
+                   th:checked="${manualClientForm.authMethod() == m.wireValue()}">
+            <span class="radio-option-text">
+              <span th:text="#{${'oauth.authMethod.' + m.wireValue()}}">Public client</span>
+              <span class="hint" th:text="#{${'oauth.authMethod.help.' + m.wireValue()}}">For desktop and command-line apps.</span>
+            </span>
+          </label>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('authMethod')}" class="field-error"
+             th:text="${fieldErrors.get('authMethod')}">Choose a method.</p>
+        </fieldset>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{oauth.register.submit}">Register client</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="modal-revoke-client" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          th:attr="data-open-on-load=${revokeClientForm != null}"
+          aria-labelledby="revoke-client-title" aria-describedby="revoke-client-impact">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="revoke-client-title" th:attr="data-title-pattern=#{oauth.confirm.clientTitle}"
+            th:text="#{oauth.confirm.clientTitle(${revokeClientForm != null ? revokeClientForm.clientId() : ''})}">Revoke the client?</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${revokeClientForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${fieldErrors != null and fieldErrors.containsKey('confirmName')} ? ${fieldErrors.get('confirmName')} : ${formErrorDetail}">Validation failed.</p>
+      </div>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+      <div class="modal-summary-box is-danger">
+        <p id="revoke-client-impact" th:attr="data-pattern=#{oauth.confirm.clientImpact}"
+           th:text="#{oauth.confirm.clientImpact('—')}">The client and its live connections end at once. This cannot be undone.</p>
+        <dl class="facts">
+          <dt th:text="#{oauth.clients.id}">Client ID</dt>
+          <dd><code id="revoke-client-id-label" th:text="${revokeClientForm != null ? revokeClientForm.clientId() : ''}">oc_1</code></dd>
+        </dl>
+      </div>
+      <form method="post" th:action="@{/oauth/clients/revoke}" class="form-wide" data-confirm-form>
+        <input type="hidden" id="revoke-client-id" name="clientId" th:value="${revokeClientForm != null ? revokeClientForm.clientId() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="form-field">
+          <label for="revoke-client-confirm" th:text="#{oauth.confirm.typeName}">Type the client name to confirm</label>
+          <input id="revoke-client-confirm" name="confirmName" type="text" autocomplete="off" required data-confirm-name
+                 aria-describedby="revoke-client-expected"
+                 th:attr="data-expected=${revokeClientExpected},aria-invalid=${revokeClientForm != null and formErrorDetail != null} ? 'true'">
+          <p id="revoke-client-expected" class="hint">
+            <span th:text="#{grants.confirm.typeNameHint}">Type exactly:</span>
+            <code id="revoke-client-expected-name" th:text="${revokeClientExpected}"></code>
+          </p>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" data-confirm-submit disabled th:text="#{oauth.clients.revoke}">Revoke client</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="modal-revoke-family" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          th:attr="data-open-on-load=${revokeFamilyForm != null}"
+          aria-labelledby="revoke-family-title" aria-describedby="revoke-family-impact">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="revoke-family-title" th:text="#{oauth.confirm.familyTitle}">End this connection?</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${revokeFamilyForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+      <div class="modal-summary-box is-danger">
+        <p id="revoke-family-impact" th:text="#{oauth.confirm.familyImpact}">The tokens of this connection stop working at once.</p>
+        <dl class="facts">
+          <dt th:text="#{oauth.families.author}">Author session</dt>
+          <dd id="revoke-family-session">—</dd>
+          <dt th:text="#{oauth.families.client}">Client</dt>
+          <dd id="revoke-family-client">—</dd>
+          <dt th:text="#{oauth.families.id}">Family ID</dt>
+          <dd><code id="revoke-family-id-label" th:text="${revokeFamilyForm != null ? revokeFamilyForm.familyId() : ''}">fam-1</code></dd>
+        </dl>
+      </div>
+      <form method="post" th:action="@{/oauth/grants/revoke}">
+        <input type="hidden" id="revoke-family-id" name="familyId" th:value="${revokeFamilyForm != null ? revokeFamilyForm.familyId() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" th:text="#{oauth.families.revoke}">End connection</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

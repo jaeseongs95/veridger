@@ -158,7 +158,7 @@ class AdminUiRedesignTest {
         String grantsPage = browser.perform(browser.get("/grants").param("q", Seeds.AUTHOR)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(grantsPage).contains("grant-project-filter", "session-search", "grant-host-filter", "grant-scope-filter",
-                "data-project-name=\"새 프로젝트명\"", "value=\"" + project.project() + "\">새 프로젝트명</option>");
+                "value=\"" + project.project() + "\">새 프로젝트명</option>");
         String taskId = seeds.task(project, "Task after rename");
         String specId = seeds.spec(project, "Specification after rename");
         String criterionId = seeds.criterion(project, "1", "rename test", "renamed");
@@ -348,9 +348,9 @@ class AdminUiRedesignTest {
         String grantsKo = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(grantsKo)
-                .contains("<option value=\"verify\">검증</option>")
-                .contains("<option value=\"deliverable_create\">산출물 등록</option>")
-                .contains("<option value=\"deliverable_update\">산출물 수정</option>");
+                .containsPattern("value=\"verify\"[^>]*>\\s*<span>검증</span>")
+                .containsPattern("value=\"deliverable_create\"[^>]*>\\s*<span>산출물 등록</span>")
+                .containsPattern("value=\"deliverable_update\"[^>]*>\\s*<span>산출물 수정</span>");
     }
 
     @Test

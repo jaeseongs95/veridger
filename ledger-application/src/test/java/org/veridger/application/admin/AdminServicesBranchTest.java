@@ -48,7 +48,11 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.LedgerSessionRepository.ListedSession;
+import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionFilter;
+import org.veridger.database.repository.SessionSort;
+import org.veridger.database.repository.SessionStatus;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -215,18 +219,27 @@ class AdminServicesBranchTest {
         service.deleteSession(AUTHOR.value(), 2L, OWNER);
         verify(sessions).end(active, true);
 
-        // sessionPage: truncated vs last page
+        // sessionPage: truncated vs last page; the next place is the key of the last session of the page in the order
         LedgerSession s1 = new LedgerSession("claude:a", 1L, null, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         LedgerSession s2 = new LedgerSession("claude:b", 1L, null, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
-        when(sessions.listedPage(SessionFilter.ALL, NOW, null, 2)).thenReturn(List.of(s1, s2));
-        SessionPage truncated = service.sessionPage(SessionFilter.ALL, null, 1);
-        assertThat(truncated.sessions()).containsExactly(s1);
-        assertThat(truncated.nextCursor()).isEqualTo("claude:a");
+        ListedSession l1 = new ListedSession(s1, NOW, null, "claude:a");
+        ListedSession l2 = new ListedSession(s2, null, null, "claude:b");
+        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, null, 2)).thenReturn(List.of(l1, l2));
+        SessionPage truncated = service.sessionPage(SessionFilter.ALL, SessionSort.RECENT, null, 1);
+        assertThat(truncated.sessions()).containsExactly(l1);
+        assertThat(truncated.next()).isEqualTo(new SessionKey(null, NOW, "claude:a"));
 
-        when(sessions.listedPage(SessionFilter.ALL, NOW, "claude:a", 2)).thenReturn(List.of(s2));
-        SessionPage last = service.sessionPage(SessionFilter.ALL, "claude:a", 1);
-        assertThat(last.sessions()).containsExactly(s2);
-        assertThat(last.nextCursor()).isNull();
+        SessionKey after = new SessionKey(null, NOW, "claude:a");
+        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, after, 2)).thenReturn(List.of(l2));
+        SessionPage last = service.sessionPage(SessionFilter.ALL, SessionSort.RECENT, after, 1);
+        assertThat(last.sessions()).containsExactly(l2);
+        assertThat(last.next()).isNull();
+
+        // listedSession: the one session of the author when the narrowing lets it through
+        when(sessions.listedPage(SessionFilter.ALL.forAuthor("claude:a"), NOW, SessionSort.ALIAS, null, 1))
+                .thenReturn(List.of(l1));
+        assertThat(service.listedSession(SessionFilter.ALL, "claude:a")).contains(l1);
+        assertThat(service.listedSession(SessionFilter.ALL, "claude:zz")).isEmpty();
 
         when(sessions.countListed(SessionFilter.ALL, NOW)).thenReturn(2);
         when(sessions.countListedByHost()).thenReturn(Map.of("claude", 2));
@@ -234,30 +247,10 @@ class AdminServicesBranchTest {
         assertThat(service.countSessions(SessionFilter.ALL)).isEqualTo(2);
         assertThat(service.sessionCountsByHost()).containsEntry("claude", 2);
         assertThat(service.liveOf(List.of("claude:a"))).isEmpty();
-
-        // activeScopeCount subtracts only overlaps where the part belongs to the bundle
-        when(state.countLiveByScope(NOW)).thenReturn(List.of(
-                new GrantStateRepository.ScopeCount(Scope.ISSUE, 1L),
-                new GrantStateRepository.ScopeCount(Scope.ISSUE_CREATE, 1L),
-                new GrantStateRepository.ScopeCount(Scope.TASK_CREATE, 1L)));
-        when(state.countLiveOverlaps(NOW)).thenReturn(List.of(
-                new GrantStateRepository.ScopeOverlap(Scope.ISSUE, Scope.ISSUE_CREATE, 1L),
-                new GrantStateRepository.ScopeOverlap(Scope.ISSUE, Scope.TASK_CREATE, 1L)));
-        assertThat(service.activeScopeCount()).isEqualTo(5);
-
-        // activeScopeCount skips countLiveOverlaps when no bundle scope has total > 0
-        GrantStateRepository noBundleState = mock(GrantStateRepository.class);
-        GrantService noBundleService = new GrantService(noBundleState, grants, sessions, projects, pinner, ids, audit, CLOCK);
-        when(noBundleState.countLiveByScope(NOW)).thenReturn(List.of(
-                new GrantStateRepository.ScopeCount(Scope.ISSUE, 0L),
-                new GrantStateRepository.ScopeCount(Scope.ISSUE_CREATE, 2L),
-                new GrantStateRepository.ScopeCount(Scope.TASK_CREATE, 1L)));
-        assertThat(noBundleService.activeScopeCount()).isEqualTo(3);
-        verify(noBundleState, never()).countLiveOverlaps(NOW);
     }
 
     @Test
-    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages")
+    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages; a cursor of another order or of an earlier edition starts at the first page")
     void grantScreensMatchingCountShortCircuit() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
@@ -266,6 +259,7 @@ class AdminServicesBranchTest {
         GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions);
 
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
+        ListedSession l1 = new ListedSession(s1, null, null, "a");
         List<ProjectView> mixedProjects = List.of(
                 new ProjectView("p1", "P1", "Active", "Active", true, 1L),
                 new ProjectView("p2", "P2", "Inactive", "Inactive", false, 1L));
@@ -273,31 +267,41 @@ class AdminServicesBranchTest {
         when(pageSessions.of(any())).thenReturn(List.of(s1));
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
-        when(grants.activeScopeCount()).thenReturn(1);
+        SessionFilter granted = SessionFilter.ALL.withStatus(SessionStatus.GRANTED);
+        when(grants.countSessions(granted)).thenReturn(1);
 
-        // Page 1 non-truncated (cursor null or blank, nextCursor == null) -> skips countSessions
-        when(grants.sessionPage(SessionFilter.ALL, null, 10)).thenReturn(new SessionPage(List.of(s1), null));
-        when(grants.sessionPage(SessionFilter.ALL, "  ", 10)).thenReturn(new SessionPage(List.of(s1), null));
-        GrantScreens.Access firstAccess = screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, null));
+        // Page 1 non-truncated (no cursor, or one that is not a cursor of this order) -> skips countSessions
+        when(grants.sessionPage(SessionFilter.ALL, SessionSort.ALIAS, null, 10)).thenReturn(new SessionPage(List.of(l1), null));
+        GrantScreens.Access firstAccess = screens.page(narrowing(10, null));
         assertThat(firstAccess.matchingCount()).isEqualTo(1);
+        assertThat(firstAccess.grantedCount()).isEqualTo(1);
+        assertThat(firstAccess.nextCursor()).isNull();
+        assertThat(firstAccess.selected()).isEmpty();
         assertThat(firstAccess.choice().projects()).extracting(ProjectView::id).containsExactly("p1");
         assertThat(firstAccess.allProjects()).extracting(ProjectView::id).containsExactly("p1", "p2");
         assertThat(firstAccess.projectNames()).containsEntry("p1", "Active").containsEntry("p2", "Inactive");
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "  ")).matchingCount())
+        assertThat(screens.page(narrowing(10, "claude:a")).matchingCount()).as("the cursor of an earlier edition")
                 .isEqualTo(1);
-        verify(grants, never()).countSessions(any());
+        assertThat(screens.page(narrowing(10, SessionCursor.encode(SessionSort.RECENT, new SessionKey(null, NOW,
+                "claude:a")))).matchingCount()).as("the cursor of another order").isEqualTo(1);
+        verify(grants, never()).countSessions(SessionFilter.ALL);
 
-        // Truncated page 1 -> calls countSessions
-        when(grants.sessionPage(SessionFilter.ALL, null, 1)).thenReturn(new SessionPage(List.of(s1), "claude:a"));
+        // Truncated page 1 -> calls countSessions and answers the cursor of the next page
+        SessionKey next = new SessionKey("a", null, "claude:a");
+        when(grants.sessionPage(SessionFilter.ALL, SessionSort.ALIAS, null, 1)).thenReturn(new SessionPage(List.of(l1), next));
         when(grants.countSessions(SessionFilter.ALL)).thenReturn(3);
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 1, null)).matchingCount())
-                .isEqualTo(3);
+        GrantScreens.Access truncated = screens.page(narrowing(1, null));
+        assertThat(truncated.matchingCount()).isEqualTo(3);
+        assertThat(SessionCursor.decode(truncated.nextCursor(), SessionSort.ALIAS)).contains(next);
 
-        // Page 2 (non-blank cursor, nextCursor == null) -> calls countSessions
-        when(grants.sessionPage(SessionFilter.ALL, "claude:a", 10)).thenReturn(new SessionPage(List.of(s1), null));
-        assertThat(screens.page(new GrantScreens.Narrowing(null, null, null, null, 10, "claude:a")).matchingCount())
-                .isEqualTo(3);
+        // Page 2 (a cursor of this order, nextCursor == null) -> calls countSessions
+        when(grants.sessionPage(SessionFilter.ALL, SessionSort.ALIAS, next, 10)).thenReturn(new SessionPage(List.of(l1), null));
+        assertThat(screens.page(narrowing(10, truncated.nextCursor())).matchingCount()).isEqualTo(3);
         verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionFilter.ALL);
+    }
+
+    private static GrantScreens.Narrowing narrowing(int limit, String cursor) {
+        return new GrantScreens.Narrowing(null, null, null, null, null, null, limit, cursor, null);
     }
 
     @Test

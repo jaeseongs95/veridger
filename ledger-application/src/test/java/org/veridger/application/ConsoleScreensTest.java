@@ -57,6 +57,8 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.database.repository.SessionStatus;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
@@ -473,59 +475,81 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-07: the access page lists the sessions with their live grants and the counts of the list, narrowed by the text, the host and the scopes; each change registers the first page with the session of the form named; sync, revoke and delete change the access")
+    @DisplayName("I0133-07: the access page lists the sessions with their live grants and the counts of the list, narrowed by the text, the host and the scopes; each change registers the page the owner was on (the same narrowing) with the session of the form named; sync, revoke and delete change the access, and a deletion needs the name of the session typed again")
     void i0133_07_grants(Scenario s) {
         GrantScreens screens = s.bean(GrantScreens.class);
         // a host that no other test uses: the sessions of the shared database do not decide the page that is asked for
         String host = "scr07";
         String author = host + ":one";
-        Narrowing mine = new Narrowing(null, host, null, null, 10, null);
+        Narrowing mine = narrowing(null, host, null);
         Registered<Access> granted = new Registered<>();
         Registered<Access> renamed = new Registered<>();
         Registered<Access> refused = new Registered<>();
         Registered<Access> synced = new Registered<>();
         Registered<Access> revoked = new Registered<>();
         Registered<Access> deleted = new Registered<>();
+        Registered<Access> unconfirmed = new Registered<>();
 
         screens.grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "first"), "Console seven",
-                TestOwners.OWNER, granted);
+                mine, TestOwners.OWNER, granted);
         Access page = screens.page(mine);
 
         assertThat(granted.shown()).isEqualTo(1);
         assertThat(granted.read().sessions()).extracting(LedgerSession::author).contains(author);
-        assertThat(page.page().sessions()).extracting(LedgerSession::author).containsExactly(author);
+        assertThat(granted.read().page()).extracting(row -> row.session().author()).as("the page the owner was on")
+                .containsExactly(author);
+        assertThat(page.page()).extracting(row -> row.session().author()).containsExactly(author);
         assertThat(page.live()).isNotEmpty();
         assertThat(page.hostCounts()).containsEntry(host, 1);
         assertThat(page.matchingCount()).isEqualTo(1);
-        assertThat(page.activeScopeCount()).isPositive();
+        assertThat(page.grantedCount()).isPositive();
         assertThat(page.projectNames()).containsKey(s.projectId());
         assertThat(page.choice().selected()).isNotNull();
         assertThat(page.sessions()).extracting(LedgerSession::author).contains(author);
+        Access selected = screens.page(new Narrowing(null, host, null, null, null, null, 10, null, author));
+        assertThat(selected.selected()).get().extracting(row -> row.session().author()).isEqualTo(author);
+        assertThat(screens.page(new Narrowing(null, host + "x", null, null, null, null, 10, null, author)).selected())
+                .as("a selected session the narrowing does not let through").isEmpty();
+        // the project is an ID; a text that is no ID is matched against the project names, as earlier links asked
+        assertThat(screens.page(narrowing(null, host, s.projectId())).matchingCount()).isEqualTo(1);
+        assertThat(screens.page(narrowing(null, host, "no project has this name")).matchingCount()).isZero();
         // the scopes of the narrowing are the assignable tokens the page offers (Scope.assignable); a session granted the
         // bundle "issue" holds issue_create, and no task scope
-        assertThat(screens.page(new Narrowing(host, null, null, List.of("issue_create"), 10, null)).matchingCount())
+        assertThat(screens.page(new Narrowing(host, null, null, List.of("issue_create"), null, null, 10, null, null))
+                .matchingCount()).isEqualTo(1);
+        assertThat(screens.page(narrowing("no-such-text", null, null)).matchingCount()).isZero();
+        assertThat(screens.page(narrowing(null, host + "x", null)).matchingCount()).isZero();
+        assertThat(screens.page(new Narrowing(null, host, null, List.of("task_create"), null, null, 10, null, null))
+                .matchingCount()).isZero();
+        assertThat(screens.page(new Narrowing(null, host, null, List.of(), null, null, 10, null, null)).matchingCount())
                 .isEqualTo(1);
-        assertThat(screens.page(new Narrowing("no-such-text", null, null, null, 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host + "x", null, null, 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of("task_create"), 10, null)).matchingCount()).isZero();
-        assertThat(screens.page(new Narrowing(null, host, null, List.of(), 10, null)).matchingCount()).isEqualTo(1);
-        screens.rename(author, "Console seven again", TestOwners.OWNER, renamed);
+        assertThat(screens.page(new Narrowing(null, host, null, null, SessionStatus.NONE, null, 10, null, null))
+                .matchingCount()).isZero();
+        screens.rename(author, "Console seven again", mine, TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
-        assertThatThrownBy(() -> screens.rename(author, "  ", TestOwners.OWNER, refused))
+        assertThatThrownBy(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused))
                 .isInstanceOf(LedgerException.class);
         assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
         SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue", "task"), null, null),
-                TestOwners.OWNER, synced);
+                mine, TestOwners.OWNER, synced);
         assertThat(result.added()).isPositive();
         assertThat(result.revoked()).isZero();
         assertThat(synced.read().sessions()).extracting(LedgerSession::author).contains(author);
         assertThat(screens.page(mine).live()).hasSizeGreaterThan(1);
-        screens.revoke(new RevokeCommand(author, s.projectId(), "task"), TestOwners.OWNER, revoked);
+        screens.revoke(new RevokeCommand(author, s.projectId(), "task"), mine, TestOwners.OWNER, revoked);
         assertThat(revoked.read().sessions()).extracting(LedgerSession::author).contains(author);
         assertThat(screens.page(mine).live()).hasSize(1);
-        long number = screens.page(mine).page().sessions().getFirst().number();
-        screens.deleteSession(author, number, TestOwners.OWNER, deleted);
-        assertThat(deleted.read().page().sessions()).extracting(LedgerSession::author).doesNotContain(author);
+        long number = screens.page(mine).page().getFirst().session().number();
+        assertThatThrownBy(() -> screens.deleteSession(author, number, "Console seven", mine, TestOwners.OWNER,
+                unconfirmed)).isInstanceOf(ValidationException.class);
+        assertThat(screens.page(mine).matchingCount()).as("a name that is not the name of the session deletes nothing")
+                .isEqualTo(1);
+        screens.deleteSession(author, number, " Console seven again ", mine, TestOwners.OWNER, deleted);
+        assertThat(deleted.read().page()).extracting(row -> row.session().author()).doesNotContain(author);
         assertThat(screens.page(mine).matchingCount()).isZero();
+    }
+
+    private static Narrowing narrowing(String q, String host, String project) {
+        return new Narrowing(q, host, project, null, null, null, 10, null, null);
     }
 }

@@ -342,8 +342,8 @@ class OAuthAdminWebFlowTest {
         MvcResult createdRedirect = owner.perform(owner.form("/oauth/clients", Form.of(
                         "clientName", "Confidential Studio",
                         "redirectUrisText", "https://studio.example.test/oauth/cb\nhttp://127.0.0.1:44123/cb",
-                        "authMethod", "client_secret_basic"), csrf))
-                .andExpect(redirectedUrl("/oauth"))
+                        "authMethod", "client_secret_basic", "returnTo", "https://evil.example/oauth"), csrf))
+                .andExpect(redirectedUrl("/oauth?limit=50"))
                 .andReturn();
 
         var flash = createdRedirect.getFlashMap();
@@ -380,13 +380,25 @@ class OAuthAdminWebFlowTest {
         assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).contains("fam-web-1", "fam-web-2");
 
         // Revoke single family
-        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", "fam-web-1"), csrf))
-                .andExpect(redirectedUrl("/oauth"));
+        owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", "fam-web-1",
+                        "returnTo", "/oauth?connections=all&limit=25"), csrf))
+                .andExpect(redirectedUrl("/oauth?connections=all&limit=25"));
         assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-1");
 
+        // A revocation of the client needs its name typed again: another name, or none, revokes nothing
+        for (String typed : new String[] {"Confidential", "confidential studio", ""}) {
+            String refusedPage = owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
+                            "confirmName", typed), csrf))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(refusedPage).contains("id=\"modal-revoke-client\"").contains("data-open-on-load=\"true\"")
+                    .contains("data-expected=\"Confidential Studio\"");
+        }
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).contains("fam-web-2");
+
         // Revoke client -> cascades to fam-web-2 immediately
-        owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId), csrf))
-                .andExpect(redirectedUrl("/oauth"));
+        owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
+                        "confirmName", " Confidential Studio "), csrf))
+                .andExpect(redirectedUrl("/oauth?limit=50"));
         assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-2");
         assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
@@ -439,7 +451,7 @@ class OAuthAdminWebFlowTest {
 
         String csrf = owner.csrfOf("/oauth");
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
-                .andExpect(redirectedUrl("/oauth"));
+                .andExpect(redirectedUrl("/oauth?limit=50"));
         String refused = owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
         assertThat(refused).contains("id=\"oauth-families-heading\"").contains("alert alert-danger");

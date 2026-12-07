@@ -49,26 +49,104 @@ public class LedgerSessionRepository {
     }
 
     /**
-     * The next {@code limit} listed sessions after {@code afterAuthor} in author order (a keyset page; {@code null} starts at the
-     * first), narrowed by {@code filter}. Each author has one listed row, so the author is the key of the page. A live grant is one
-     * that is not revoked and not expired at {@code now}.
+     * A listed session with what the list shows and sorts it by besides its row.
+     *
+     * @param session        the latest generation of the session
+     * @param lastUsedAt     the latest use of a grant of that generation, null when none was used
+     * @param earliestExpiry the earliest end of a live grant of the session, null when no live grant ends
+     * @param aliasKey       what the alias order compares, as the database computes it: the alias in lower case, or the
+     *                       author in lower case where there is no alias
      */
-    public List<LedgerSession> listedPage(SessionFilter filter, Instant now, String afterAuthor, int limit) {
+    public record ListedSession(LedgerSession session, Instant lastUsedAt, Instant earliestExpiry, String aliasKey) {
+
+        /** The place of this session in {@code sort}, for the keyset page that follows it. */
+        public SessionKey keyIn(SessionSort sort) {
+            return switch (sort) {
+                case ALIAS -> new SessionKey(aliasKey(), null, session.author());
+                case RECENT -> new SessionKey(null, lastUsedAt, session.author());
+                case EXPIRY -> new SessionKey(null, earliestExpiry, session.author());
+            };
+        }
+    }
+
+    /**
+     * The place a keyset page starts after: the value of the order ({@code text} for the alias order, {@code time} for the
+     * others, null for a session without a value) and the author.
+     */
+    public record SessionKey(String text, Instant time, String author) {
+    }
+
+    /** The latest use of a grant of each generation, and the earliest end of a live grant of each author. */
+    private static final String AGGREGATES = "FROM ledger_session s "
+            + "LEFT JOIN (SELECT ug.author_id, ug.session_no, MAX(ug.last_used_at) AS last_used FROM session_grant ug "
+            + "GROUP BY ug.author_id, ug.session_no) u ON u.author_id = s.author_id AND u.session_no = s.session_no "
+            + "LEFT JOIN (SELECT eg.author_id, MIN(eg.expires_at) AS earliest FROM session_grant eg "
+            + "WHERE eg.revoked_at IS NULL AND eg.expires_at > :now GROUP BY eg.author_id) e ON e.author_id = s.author_id "
+            + "WHERE s.del_yn = 'N' AND NOT EXISTS (SELECT 1 FROM ledger_session m WHERE m.author_id = s.author_id "
+            + "AND m.session_no > s.session_no)";
+    private static final String ALIAS_KEY = "LOWER(COALESCE(s.alias, s.author_id))";
+
+    /**
+     * The next {@code limit} listed sessions after {@code after} in the order {@code sort} (a keyset page; {@code null} starts
+     * at the first), narrowed by {@code filter}. Each author has one listed row and every order ends with the author, so the
+     * place of a session is its value of the order and its author. A live grant is one that is not revoked and not expired at
+     * {@code now}.
+     */
+    public List<ListedSession> listedPage(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,
+            int limit) {
         if (filter.matchesNothing()) {
             return List.of();
         }
-        StringBuilder statement = new StringBuilder("SELECT ").append(COLUMNS).append(' ').append(LISTED);
-        if (afterAuthor != null) {
-            statement.append(" AND s.author_id > :after");
-        }
+        StringBuilder statement = new StringBuilder("SELECT ").append(prefixed())
+                .append(", u.last_used, e.earliest, ").append(ALIAS_KEY).append(" AS alias_key ").append(AGGREGATES);
         appendNarrowing(statement, filter);
-        statement.append(" ORDER BY s.author_id");
-        JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(statement.toString(), ":row_count"))
-                .param("row_count", limit);
-        if (afterAuthor != null) {
-            spec = spec.param("after", afterAuthor);
+        if (after != null) {
+            statement.append(" AND ").append(keysetAfter(sort, after));
         }
-        return bindNarrowing(spec, filter, now).query(ROW).list();
+        statement.append(" ORDER BY ").append(order(sort));
+        JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(statement.toString(), ":row_count"))
+                .param("row_count", limit).param("now", UtcTime.toDb(now));
+        if (after != null) {
+            spec = spec.param("after_author", after.author());
+            if (sort == SessionSort.ALIAS) {
+                spec = spec.param("after_text", after.text());
+            } else if (after.time() != null) {
+                spec = spec.param("after_time", UtcTime.toDb(after.time()));
+            }
+        }
+        return bindNarrowing(spec, filter, now, false).query((rs, i) -> new ListedSession(ROW.mapRow(rs, i),
+                UtcTime.read(rs, "last_used"), UtcTime.read(rs, "earliest"), rs.getString("alias_key"))).list();
+    }
+
+    private static String prefixed() {
+        StringBuilder columns = new StringBuilder();
+        for (String column : COLUMNS.split(", ")) {
+            columns.append(columns.isEmpty() ? "" : ", ").append("s.").append(column);
+        }
+        return columns.toString();
+    }
+
+    /** The order of the page: a value first, sessions without one after every session with one, then the author. */
+    private static String order(SessionSort sort) {
+        return switch (sort) {
+            case ALIAS -> ALIAS_KEY + ", s.author_id";
+            case RECENT -> "CASE WHEN u.last_used IS NULL THEN 1 ELSE 0 END, u.last_used DESC, s.author_id";
+            case EXPIRY -> "CASE WHEN e.earliest IS NULL THEN 1 ELSE 0 END, e.earliest, s.author_id";
+        };
+    }
+
+    /** The sessions that come after {@code after} in the order of {@code sort}. */
+    private static String keysetAfter(SessionSort sort, SessionKey after) {
+        if (sort == SessionSort.ALIAS) {
+            return "(" + ALIAS_KEY + " > :after_text OR (" + ALIAS_KEY + " = :after_text AND s.author_id > :after_author))";
+        }
+        String value = sort == SessionSort.RECENT ? "u.last_used" : "e.earliest";
+        if (after.time() == null) {
+            return "(" + value + " IS NULL AND s.author_id > :after_author)";
+        }
+        String later = sort == SessionSort.RECENT ? " < " : " > ";
+        return "(" + value + " IS NULL OR " + value + later + ":after_time OR (" + value
+                + " = :after_time AND s.author_id > :after_author))";
     }
 
     /** How many listed sessions {@code filter} lets through (one aggregate over the whole list). */
@@ -78,7 +156,7 @@ public class LedgerSessionRepository {
         }
         StringBuilder statement = new StringBuilder("SELECT COUNT(*) ").append(LISTED);
         appendNarrowing(statement, filter);
-        return bindNarrowing(jdbc.sql(statement.toString()), filter, now).query(Integer.class).single();
+        return bindNarrowing(jdbc.sql(statement.toString()), filter, now, true).query(Integer.class).single();
     }
 
     /** The number of listed sessions of each host (the text before the colon of the author), by host name. */
@@ -112,10 +190,27 @@ public class LedgerSessionRepository {
             }
             statement.append(')');
         }
+        appendStatus(statement, filter.status());
+        if (filter.author() != null) {
+            statement.append(" AND s.author_id = :author");
+        }
     }
 
+    private static void appendStatus(StringBuilder statement, SessionStatus status) {
+        String live = "SELECT 1 FROM session_grant l WHERE l.author_id = s.author_id AND l.revoked_at IS NULL "
+                + "AND (l.expires_at IS NULL OR l.expires_at > :now)";
+        if (status == SessionStatus.GRANTED) {
+            statement.append(" AND EXISTS (").append(live).append(')');
+        } else if (status == SessionStatus.NONE) {
+            statement.append(" AND NOT EXISTS (").append(live).append(')');
+        } else if (status == SessionStatus.EXPIRING) {
+            statement.append(" AND EXISTS (").append(live).append(" AND l.expires_at <= :soon)");
+        }
+    }
+
+    /** Binds the narrowing; {@code bindNow} is false where the statement has bound {@code now} already. */
     private static JdbcClient.StatementSpec bindNarrowing(JdbcClient.StatementSpec spec, SessionFilter filter,
-            Instant now) {
+            Instant now, boolean bindNow) {
         JdbcClient.StatementSpec bound = spec;
         if (filter.search() != null) {
             bound = bound.param("search", LikePattern.contains(filter.search()));
@@ -123,8 +218,14 @@ public class LedgerSessionRepository {
         if (filter.host() != null) {
             bound = bound.param("host", LikePattern.startsWith(filter.host() + ":"));
         }
-        if (filter.needsLiveGrant()) {
+        if (bindNow && filter.needsNow()) {
             bound = bound.param("now", UtcTime.toDb(now));
+        }
+        if (filter.status() == SessionStatus.EXPIRING) {
+            bound = bound.param("soon", UtcTime.toDb(now.plus(SessionStatus.EXPIRING_WINDOW)));
+        }
+        if (filter.author() != null) {
+            bound = bound.param("author", filter.author());
         }
         if (filter.projects() != null) {
             bound = bound.param("projects", filter.projects());

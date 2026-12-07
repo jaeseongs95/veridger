@@ -70,7 +70,7 @@
 | `ledger.admin.update.repository` | 관리 웹 | 릴리스를 조회할 GitHub 저장소(`owner/repo`), 기본 `jaeseongs95/veridger` |
 | `ledger.admin.update.directory` | 관리 웹 | 검증된 업데이트 JAR와 `request.properties`를 호스트 업데이터용으로 스테이징하는 디렉터리, 기본 `/etc/veridger/update` |
 | `ledger.admin.update.schema-migration-marker` | 관리 웹 | 설치기가 설정하는 PostgreSQL 스키마 자동 마이그레이션 확인 파일 |
-| `ledger.admin.oauth.enabled` | 관리 웹 | 관리 웹이 OAuth 화면을 제공하는지 여부입니다. 인가 진입 `/oauth/authorize`, 동의·완료 화면, `/oauth` 화면과 그 메뉴가 해당하며 기본 false입니다. 꺼져 있으면 소유자에게 이 경로들은 `404`로 답하고, 로그인하지 않은 브라우저에 열리는 경로도 없습니다. `ledger.mcp.oauth.enabled`와 함께 켭니다 |
+| `ledger.admin.oauth.enabled` | 관리 웹 | 관리 웹이 OAuth 인가 화면을 제공하는지 여부입니다. 인가 진입 `/oauth/authorize`와 동의·완료 화면이 해당하며 기본 false입니다. 꺼져 있으면 이 경로들은 `404`로 답하고, 로그인하지 않은 브라우저에 열리는 경로도 없습니다. 소유자의 `/oauth` 화면은 그대로 있어 OAuth가 꺼져 있음과 켜는 방법을 알려 주고 클라이언트를 미리 등록할 수 있습니다. `ledger.mcp.oauth.enabled`와 함께 켭니다 |
 | `ledger.admin.oauth.mcp-resource-url` | 관리 웹 | 토큰을 발급하는 대상인 `/mcp`의 주소로, `ledger.mcp.oauth.public-url`과 같은 주소이며 기본 `http://127.0.0.1:8765/mcp`입니다. `https`를 쓰며 평문 `http`는 루프백 호스트에만 허용하고, 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없습니다. 다른 리소스를 요청하면 거부합니다 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
