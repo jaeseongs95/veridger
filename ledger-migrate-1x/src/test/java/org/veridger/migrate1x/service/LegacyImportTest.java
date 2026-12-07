@@ -214,6 +214,30 @@ class LegacyImportTest {
     // ---------------------------------------------------------------------------------------------- MIG-001 .. 004
 
     @Test
+    @DisplayName("MSO-15 the import makes one milestone per release of a project, numbered 1..n in the order of their names as a person reads them (1.x recorded no creation of a release), and every criterion refers to the milestone of its release by id")
+    void mso15_importedMilestonesAreNumberedAndReferredToById() {
+        LegacyLedger legacy = LegacyFixtures.rich();
+        for (String[] release : new String[][] {{"OLD-C-R10", "1.0.10"}, {"OLD-C-R9", "1.0.9"}, {"OLD-C-R2", "2.0"}}) {
+            legacy.insert("condition", "id", release[0], "project_id", "old", "release", release[1], "code", "R",
+                    "condition_text", "text", "state", "UNKNOWN", "version", 1, "created_by", LegacyFixtures.SEED);
+        }
+        withRig(legacy, rig -> {
+            rig.importAll();
+
+            assertThat(rig.rows("SELECT name, sort_order FROM milestone WHERE project_id = 'old' ORDER BY sort_order"))
+                    .extracting(row -> row.get("name") + "=" + row.get("sort_order"))
+                    .containsExactly("1.0.9=1", "1.0.10=2", "2.0=3", "old=4");
+            assertThat(rig.count("SELECT COUNT(*) FROM milestone WHERE sort_order <= 0")).isZero();
+            assertThat(rig.rows("SELECT c.id, m.name FROM milestone_criterion c JOIN milestone m ON m.project_id = "
+                    + "c.project_id AND m.id = c.milestone_id WHERE c.id IN ('OLD-C-R10', 'OLD-C-R9', 'OLD-C-1') "
+                    + "ORDER BY c.id")).extracting(row -> row.get("id") + "=" + row.get("name"))
+                    .containsExactly("OLD-C-1=old", "OLD-C-R10=1.0.10", "OLD-C-R9=1.0.9");
+            assertThat(rig.count("SELECT COUNT(*) FROM milestone_criterion c WHERE NOT EXISTS (SELECT 1 FROM milestone m "
+                    + "WHERE m.project_id = c.project_id AND m.id = c.milestone_id)")).isZero();
+        });
+    }
+
+    @Test
     @DisplayName("MIG-001 every table of the 1.x ledger that is copied (twelve: the request receipts are not, M1X-003) arrives with its row count, no extra rows; the report has one line per table")
     void mig001_everyRowIsCopied() {
         withRich(rig -> {

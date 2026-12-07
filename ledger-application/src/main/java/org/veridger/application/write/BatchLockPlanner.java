@@ -18,7 +18,6 @@ import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -40,7 +39,6 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
-import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
 
@@ -63,17 +61,15 @@ class BatchLockPlanner {
     private final WriteGate gate;
     private final CommonCodeRepository codes;
     private final EntityLookupRepository lookup;
-    private final MilestoneRepository milestones;
 
     BatchLockPlanner(Rows rows, ProjectRepository projects, CorrectOperation correctOperation, WriteGate gate,
-            CommonCodeRepository codes, EntityLookupRepository lookup, MilestoneRepository milestones) {
+            CommonCodeRepository codes, EntityLookupRepository lookup) {
         this.rows = rows;
         this.projects = projects;
         this.correctOperation = correctOperation;
         this.gate = gate;
         this.codes = codes;
         this.lookup = lookup;
-        this.milestones = milestones;
     }
 
     /**
@@ -98,21 +94,6 @@ class BatchLockPlanner {
         // Phase 1: acquire all entity locks in strict global order (Tiers 1..5)
         for (ProjectId p : projectIds) {
             rows.pinProject(p);
-        }
-        // Any milestone rename in the batch updates milestone_criterion.milestone_name for all criteria of that
-        // milestone; pre-pin those criteria at Tier 5 (before Tier 6 session_grant locks) to prevent AB-BA deadlocks.
-        // The names are normalized by the rule the rename itself applies (MilestoneService), so that the pre-pin finds the
-        // milestone that the rename finds.
-        for (BatchOpInput op : ops) {
-            if (op instanceof BatchOpInput.Milestone m && !Boolean.TRUE.equals(m.create())) {
-                Optional<String> originalName = milestoneName(m.originalName());
-                if (originalName.isPresent() && !Objects.equals(originalName, milestoneName(m.name()))) {
-                    projectId(m.projectId()).filter(projectIds::contains).ifPresent(project -> milestones
-                            .find(project.value(), originalName.orElseThrow())
-                            .ifPresent(stored -> milestones.criterionIds(project.value(), stored.id())
-                                    .forEach(cid -> criterionIds.add(CriterionId.of(cid)))));
-                }
-            }
         }
         Map<String, ProjectId> issueProjects = new HashMap<>();
         for (IssueId i : issueIds) {
@@ -263,7 +244,7 @@ class BatchLockPlanner {
             }
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE -> {
             }
         }
     }
@@ -284,7 +265,7 @@ class BatchLockPlanner {
             case TASK -> addTaskIfPresent(t.id(), taskIds);
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE -> {
             }
         }
     }
@@ -425,7 +406,7 @@ class BatchLockPlanner {
                         case TASK -> taskProjects.put(s.id(), p);
                         case CRITERION -> criterionProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                                ISSUE_CASE -> {
+                                ISSUE_CASE, MILESTONE -> {
                         }
                     }
                 }
@@ -440,7 +421,7 @@ class BatchLockPlanner {
             case SPEC -> resolveSpecProject(s.id(), specProjects);
             case TASK -> resolveTaskProject(s.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
                 Optional.empty();
         };
         current.ifPresent(p -> targets.add(new Target(p, scope)));
@@ -452,7 +433,7 @@ class BatchLockPlanner {
                 case TASK -> taskProjects.put(s.id(), dest);
                 case CRITERION -> criterionProjects.put(s.id(), dest);
                 case ISSUE, DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                        ISSUE_CASE -> {
+                        ISSUE_CASE, MILESTONE -> {
                 }
             }
         }
@@ -471,7 +452,7 @@ class BatchLockPlanner {
             case SPEC -> resolveSpecProject(t.id(), specProjects);
             case TASK -> resolveTaskProject(t.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
                 Optional.empty();
         };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)
@@ -626,15 +607,6 @@ class BatchLockPlanner {
         if (raw != null && !raw.isBlank()) {
             TaskId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findTask).ifPresent(row -> ids.add(row.id()));
         }
-    }
-
-    /**
-     * The milestone name as the milestone operation reads it ({@link TextRule#MILESTONE_NAME}: stripped of Unicode white space),
-     * or empty when it is absent or blank. Its length is not checked here: the operation refuses a name that is too long itself,
-     * with its position in the batch.
-     */
-    private static Optional<String> milestoneName(String raw) {
-        return Optional.ofNullable(TextRule.MILESTONE_NAME.normalized(raw));
     }
 
     private static Optional<ProjectId> mentionedProject(FieldsInput fields) {

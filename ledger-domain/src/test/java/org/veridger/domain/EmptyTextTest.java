@@ -58,13 +58,13 @@ class EmptyTextTest {
         Expect.invalid(withoutPurpose::requireCreatable);
         Expect.invalid(() -> IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
                 Patch.absent(), Patch.set("c"), Patch.absent()).requireCreatable());
-        Expect.invalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(), Patch.set("C1"),
-                Patch.absent()).requireCreatable());
+        Expect.invalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(), Patch.absent(),
+                Patch.set("C1"), Patch.absent()).requireCreatable());
         // a title and a milestone name are still required to have text
         Expect.invalid(() -> TaskFields.of(Patch.set("p1"), Patch.set(""), Patch.set("p"), Patch.set("s"),
                 Patch.absent(), Patch.absent(), Patch.absent()));
-        Expect.invalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set(""), Patch.absent(), Patch.set("C1"),
-                Patch.set("t")));
+        Expect.invalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set(""), Patch.absent(), Patch.absent(),
+                Patch.set("C1"), Patch.set("t")));
         assertThat(Expect.invalid(() -> SpecFields.of(Patch.set("p1"), Patch.absent(), Patch.set(""), Patch.set("s"),
                 Patch.set("ac"), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent()))).isNotNull();
     }
@@ -84,8 +84,8 @@ class EmptyTextTest {
         assertThat(spec.acceptanceCriteria()).isNull();
 
         CriterionFields criterion = CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(),
-                Patch.set("C1"), Patch.set(""));
-        Criterion open = Criterion.open(CriterionId.of("ags:c1"), criterion);
+                Patch.absent(), Patch.set("C1"), Patch.set(""));
+        Criterion open = Criterion.open(CriterionId.of("ags:c1"), criterion, "ms-1");
         assertThat(open.criterionText()).isNull();
     }
 

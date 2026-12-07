@@ -19,6 +19,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
@@ -80,15 +81,22 @@ class MilestoneBatchOperation {
     private MilestoneResult apply(BatchOpInput.Milestone change, MilestoneLinks links,
             WriteContext context, BatchBuffer batch) {
         links.items().forEach(item -> requirePinned(item, batch));
-        var result = milestones.applyAuthorizedChange(new MilestoneService.Change(change.projectId(), change.name(),
-                Boolean.TRUE.equals(change.create()), change.originalName(), change.description(), links.linked(),
+        var result = milestones.applyAuthorizedChange(new MilestoneService.Change(change.projectId(),
+                change.milestoneId(), change.name(), Boolean.TRUE.equals(change.create()), change.description(),
+                MilestoneService.Move.of(change.moveBeforeId(), change.moveAfterId(), change.moveTo()), links.linked(),
                 links.unlinked()));
+        if (!result.changes().isEmpty()) {
+            // one row of the milestone itself: its creation, or the change of its name, description or place
+            context.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.MILESTONE, result.id(),
+                    result.created() ? HistoryOp.CREATE : HistoryOp.EDIT, result.changes())
+                    .withProject(change.projectId()));
+        }
         result.linked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.LINK, null,
                 result.name()));
         result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.UNLINK,
                 result.name(), null));
         var response = new MilestoneResult(change.projectId(), result.id(), result.name(), result.created(),
-                result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
+                result.sortOrder(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
         batch.recordPendingReceipt(context.operationKey(), context.author(), response);
         return response;
     }

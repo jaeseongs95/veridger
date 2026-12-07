@@ -23,7 +23,7 @@ class ToolInputsTest {
 
     private static SaveFields titled(String title) {
         return new SaveFields(Patch.set("p1"), null, Patch.set(title), null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     @Test
@@ -31,14 +31,14 @@ class ToolInputsTest {
             + "they have is kept, a missing entry and a missing fields object stay missing, an empty list is empty")
     void batchInputs() {
         SaveFields fields = titled("t");
-        List<BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0"), null,
+        List<BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
-                new BatchOp.Save("TASK", null, null, null, null, null));
+                new BatchOp.Save("TASK", null, null, null, null, null, null));
 
         List<BatchOpInput> inputs = BatchOp.inputs(ops, "default");
 
         assertThat(inputs).containsExactly(
-                new BatchOpInput.Save("ISSUE", fields.toInput(), "default", "I-1", 3L, "1.0.0"), null,
+                new BatchOpInput.Save("ISSUE", fields.toInput(), "default", "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOpInput.Link("issue_task", "a", "b", "own reason", true),
                 new BatchOpInput.Correct(9L, "default", "att"),
                 new BatchOpInput.Save("TASK", null, "default", null, null, null));

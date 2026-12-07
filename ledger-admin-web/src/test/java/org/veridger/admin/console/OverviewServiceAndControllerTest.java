@@ -165,8 +165,8 @@ class OverviewServiceAndControllerTest {
     }
 
     @Test
-    @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest names compared as release numbers (v1.0.10 before v1.0.9, 10.0.0 before 9.0.0, 1.0.10 before 1.0.9), and the cap of six hides the oldest")
-    void awm07_overviewOrdersNamesAsReleaseNumbers() {
+    @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest by the order of the project (the highest sort order first, whatever the names), and the cap of six hides the oldest")
+    void awm07_overviewOrdersTheNewestFirstByTheOrderOfTheProject() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
@@ -177,23 +177,24 @@ class OverviewServiceAndControllerTest {
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, ISSUE_KINDS)).thenReturn(Map.of());
-        when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0"), ready("1.0.9"), ready("10.0.0"),
-                ready("v1.0.9"), blocked("b-blocked"), ready("1.0.10"), ready("v1.0.10")));
+        // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
+        when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
+                ready("10.0.0", 3), ready("v1.0.9", 4), blocked("b-blocked", 5), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
         Map<String, Object> model = new OverviewService(mcp, choices, milestones, stats, attention).pageModel("p1");
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
-                .containsExactly("b-blocked", "v1.0.10", "v1.0.9", "10.0.0", "9.0.0", "1.0.10");
+                .containsExactly("b-blocked", "v1.0.10", "1.0.10", "v1.0.9", "10.0.0", "1.0.9");
         assertThat(model).containsEntry("totalActiveMilestones", 7).containsEntry("hiddenMilestoneCount", 1);
     }
 
-    private static MilestoneService.Readiness ready(String name) {
+    private static MilestoneService.Readiness ready(String name, long sortOrder) {
         return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                MilestoneReadinessState.READY_TO_CLOSE);
+                MilestoneReadinessState.READY_TO_CLOSE, sortOrder);
     }
 
-    private static MilestoneService.Readiness blocked(String name) {
+    private static MilestoneService.Readiness blocked(String name, long sortOrder) {
         return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                MilestoneReadinessState.BLOCKED);
+                MilestoneReadinessState.BLOCKED, sortOrder);
     }
 }

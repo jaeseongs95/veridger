@@ -41,12 +41,13 @@ public sealed interface BatchOp {
     record Save(@JsonProperty("entity") String entity, @JsonProperty("fields") SaveFields fields,
             @JsonProperty("reason") String reason, @JsonProperty("id") String id,
             @JsonProperty("expected_version") Long expectedVersion,
-            @JsonProperty("milestone") String milestone) implements BatchOp {
+            @JsonProperty("milestone") String milestone,
+            @JsonProperty("milestone_id") String milestoneId) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
             return new BatchOpInput.Save(entity, fields == null ? null : fields.toInput(), reasonOr(defaultReason), id,
-                    expectedVersion, milestone);
+                    expectedVersion, milestone, milestoneId);
         }
     }
 
@@ -110,15 +111,18 @@ public sealed interface BatchOp {
 
     record Milestone(@JsonProperty("project_id") String projectId, @JsonProperty("name") String name,
             @JsonProperty("reason") String reason, @JsonProperty("create") Boolean create,
-            @JsonProperty("original_name") String originalName,
+            @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("description") String description,
             @JsonProperty("link_items") MilestoneItems linkItems,
-            @JsonProperty("unlink_items") MilestoneItems unlinkItems) implements BatchOp {
+            @JsonProperty("unlink_items") MilestoneItems unlinkItems,
+            @JsonProperty("move_before_id") String moveBeforeId,
+            @JsonProperty("move_after_id") String moveAfterId,
+            @JsonProperty("move_to") String moveTo) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
-            return new BatchOpInput.Milestone(projectId, name, reasonOr(defaultReason), create, originalName,
-                    description, linkItems, unlinkItems);
+            return new BatchOpInput.Milestone(projectId, name, reasonOr(defaultReason), create, milestoneId,
+                    description, linkItems, unlinkItems, moveBeforeId, moveAfterId, moveTo);
         }
     }
 }

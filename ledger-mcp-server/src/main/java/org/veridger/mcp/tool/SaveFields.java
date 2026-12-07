@@ -53,6 +53,8 @@ public record SaveFields(
         @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) Patch<String> originQuote,
         @JsonProperty("milestone") @JsonPropertyDescription("field.milestone")
         @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) Patch<String> milestone,
+        @JsonProperty("milestone_id") @JsonPropertyDescription("field.milestone_id")
+        @Schema(implementation = String.class) @JsonDeserialize(using = PatchText.class) Patch<String> milestoneId,
         @JsonProperty("goal_label") @JsonPropertyDescription("field.goal_label") @Schema(implementation = String.class)
         @JsonDeserialize(using = PatchText.class) Patch<String> goalLabel,
         @JsonProperty("code") @JsonPropertyDescription("field.code") @Schema(implementation = String.class)
@@ -63,6 +65,6 @@ public record SaveFields(
     public FieldsInput toInput() {
         return new FieldsInput(projectId, parentId, title, category, severity, symptom, rootCause, summary,
                 acceptanceCriteria, priority, ownerActorId, purpose, successCondition, originRef, originQuote,
-                milestone, goalLabel, code, criterionText);
+                milestone, goalLabel, code, criterionText, milestoneId);
     }
 }

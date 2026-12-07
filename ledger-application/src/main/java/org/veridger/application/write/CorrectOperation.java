@@ -162,6 +162,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 }
             }
             case CRITERION_LINK -> addCriterionLinkTargets(origin, scope, endpoints, parts);
+            // a milestone has no record of its own to correct: its rows are changed by a new operation on the milestone
+            case MILESTONE -> parts.add(Resolution.unresolved(ValidationException.invalid("history_id",
+                    ValidationReason.CANNOT_BE_SAVED, HistoryEntity.MILESTONE.token())));
         }
         return new ResolvedPlan(endpoints, combine(parts));
     }

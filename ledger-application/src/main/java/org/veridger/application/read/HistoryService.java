@@ -21,6 +21,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
@@ -45,7 +46,14 @@ public class HistoryService {
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
     public record HistoryQuery(@Size(max = MAX_IDS, message = "{reason.MUST_HOLD_ITEMS}") List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
             String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
-            Number maxRows, String cursor, String milestone) {
+            Number maxRows, String cursor, String milestone, String milestoneId) {
+
+        public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
+                String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
+                Number maxRows, String cursor, String milestone) {
+            this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
+                    cursor, milestone, null);
+        }
 
         public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
                 String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
@@ -63,6 +71,7 @@ public class HistoryService {
             atFrom = Texts.nullIfBlank(atFrom);
             atTo = Texts.nullIfBlank(atTo);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
+            milestoneId = MilestoneIds.optional(milestoneId);
         }
     }
 
@@ -116,19 +125,14 @@ public class HistoryService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
         String name = TextRule.MILESTONE_NAME.optional(rawMilestone);
-        if (name != null && filter.project() == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        if (MilestoneFilters.named(q.milestoneId(), name) && filter.project() == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
         }
-        Object criteriaKey = dates.cursorCriteria(name == null ? filter : List.of(filter, name));
+        Object criteriaKey = dates.cursorCriteria(!MilestoneFilters.named(q.milestoneId(), name) ? filter
+                : List.of(filter, MilestoneFilters.cursorKey(q.milestoneId(), name)));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> historyPosition(pos, dates));
-        String milestoneId = null;
-        if (name != null) {
-            var found = milestones.find(filter.project().value(), name);
-            if (found.isEmpty()) {
-                return new Page<>(List.of(), false, null, countMatches ? 0L : null);
-            }
-            milestoneId = found.orElseThrow().id();
-        }
+        String milestoneId = MilestoneFilters.resolve(milestones, filter.project(), q.milestoneId(), name);
         String selectedMilestoneId = milestoneId;
         var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, selectedMilestoneId))
                 .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedMilestoneId));

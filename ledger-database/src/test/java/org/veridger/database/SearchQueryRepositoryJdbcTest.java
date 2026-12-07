@@ -123,9 +123,11 @@ class SearchQueryRepositoryJdbcTest {
         jdbc.sql("INSERT INTO task (id, id_key, project_id, title, state, version, created_at, updated_at, created_by) "
                 + "VALUES ('P1-T-1', 'P1-T-1', 'P1', 'alpha task', 'PLANNED', 1, TIMESTAMP '2026-11-05 08:00:00', TIMESTAMP '2026-11-05 08:00:00', 'user:owner')")
                 .update();
-        jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, criterion_text, state, version, created_by) VALUES "
-                + "('P1-C-1', 'P1-C-1', 'P1', 'm1', 'C1', 'alpha c1', 'UNKNOWN', 1, 'user:owner'), "
-                + "('P1-C-2', 'P1-C-2', 'P1', 'm1', 'C2', 'alpha c2', 'UNKNOWN', 1, 'user:owner')")
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, status, sort_order) VALUES ('ms-m1', 'P1', 'm1', 'ACTIVE', 1)")
+                .update();
+        jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, criterion_text, state, version, created_by) VALUES "
+                + "('P1-C-1', 'P1-C-1', 'P1', 'ms-m1', 'C1', 'alpha c1', 'UNKNOWN', 1, 'user:owner'), "
+                + "('P1-C-2', 'P1-C-2', 'P1', 'ms-m1', 'C2', 'alpha c2', 'UNKNOWN', 1, 'user:owner')")
                 .update();
 
         Filter allKinds = new Filter(ProjectId.of("P1"), Set.of(Kind.values()), List.of("alpha"), KeywordMatch.ALL,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.console;
+package org.veridger.domain.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,7 +10,7 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** The order of milestone names that the overview reverses to show the newest first. */
+/** The order of milestone names that numbers upgraded milestones without a record of their creation. */
 class MilestoneNameOrderTest {
 
     @Test

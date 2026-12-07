@@ -213,7 +213,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 List.of(), List.of(), List.of(), List.of());
         TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
                 "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
-        CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "g", "c", "text", "UNKNOWN", 1L,
+        CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "ms-1", "g", "c", "text", "UNKNOWN", 1L,
                 "claude:a", null, List.of(), List.of(), List.of(), List.of(), T1);
 
         when(details.issue("PRJ-I-0001")).thenReturn(issueDetail);

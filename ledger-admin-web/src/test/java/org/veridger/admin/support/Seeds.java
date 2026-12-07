@@ -154,6 +154,12 @@ public class Seeds {
                 fieldsOf(fields), REASON)).id();
     }
 
+    /** The id of the milestone of {@code name} in the project. */
+    public String milestoneId(Seeded seeded, String name) {
+        return milestones.list(seeded.project(), true).stream().filter(m -> java.util.Objects.equals(name, m.name()))
+                .findFirst().orElseThrow().id();
+    }
+
     public void milestone(Seeded seeded, String name) {
         if (milestones.list(seeded.project(), true).stream().noneMatch(m -> java.util.Objects.equals(name, m.name()))) {
             milestones.add(seeded.project(), name, null);

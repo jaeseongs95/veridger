@@ -7,14 +7,20 @@ import org.veridger.domain.error.ValidationReason;
 
 /**
  * Create (expected version absent or 0) or edit (expected version of the row) an issue, specification, task, or
- * milestone criterion.
+ * milestone criterion. A new issue, specification or task can be linked to a milestone named by its name
+ * ({@code milestone}), its id ({@code milestoneId}) or both (which must then name the same milestone).
  */
 public record SaveCommand(String operationKey, String entity, String id, Long expectedVersion,
-        FieldsInput fields, String reason, String milestone) implements WriteCommand {
+        FieldsInput fields, String reason, String milestone, String milestoneId) implements WriteCommand {
 
     public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
             String reason) {
-        this(operationKey, entity, id, expectedVersion, fields, reason, null);
+        this(operationKey, entity, id, expectedVersion, fields, reason, null, null);
+    }
+
+    public SaveCommand(String operationKey, String entity, String id, Long expectedVersion, FieldsInput fields,
+            String reason, String milestone) {
+        this(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
     }
 
     public boolean isCreate() {

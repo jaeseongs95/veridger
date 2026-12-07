@@ -173,7 +173,8 @@ class ToolDescriptionsTest {
         for (String ops : List.of(en("param.ops"), ko("param.ops"))) {
             assertThat(ops).contains(Arrays.stream(BatchOpKind.values()).map(BatchOpKind::token).toList()
                     .toArray(new String[0]));
-            assertThat(ops).contains("original_name", "description", "milestone_update", "milestone_create");
+            assertThat(ops).contains("milestone_id", "description", "milestone_update", "milestone_create",
+                    "move_before_id", "move_after_id", "move_to").doesNotContain("original_name");
             assertThat(ops).contains(Integer.toString(BatchOpKind.MAX_OPS_PER_BATCH), "1000");
         }
         assertThat(en("param.ops")).contains("in total per direction", "name is the new name");
@@ -276,13 +277,15 @@ class ToolDescriptionsTest {
     // ------------------------------------------------------------------ read tools
 
     @Test
-    @DisplayName("MCR-014: keywords are required unless project and milestone are given; milestone needs project and answers an unregistered name with an empty page")
+    @DisplayName("MCR-014: keywords are required unless project and milestone are given; milestone needs project and answers an unregistered name with NOT_FOUND; milestone_id is described beside it")
     void searchRulesAreDescribed() {
         assertThat(en("param.keywords")).contains("Required unless both project and milestone are given",
                 "case-insensitively", "substrings");
         assertThat(ko("param.keywords")).contains("project", "milestone", "대소문자");
-        assertThat(en("param.milestone")).contains("ledger_search", "need project", "empty page");
-        assertThat(ko("param.milestone")).contains("ledger_search", "빈 결과");
+        assertThat(en("param.milestone")).contains("ledger_search", "need project", "NOT_FOUND");
+        assertThat(ko("param.milestone")).contains("ledger_search", "NOT_FOUND");
+        assertThat(en("param.milestone_filter_id")).contains("milestone_id", "same milestone", "NOT_FOUND");
+        assertThat(ko("param.milestone_filter_id")).contains("milestone_id", "같은 마일스톤", "NOT_FOUND");
         assertThat(en("tool.ledger_search")).contains("milestone needs project", "Omit project", "newest first",
                 "archived milestones", "no creation time");
     }

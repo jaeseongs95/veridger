@@ -79,8 +79,8 @@ public final class WriteOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MilestoneChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
-            @JsonProperty("created") boolean created, @JsonProperty("linked") int linked,
-            @JsonProperty("unlinked") int unlinked) implements Result {
+            @JsonProperty("created") boolean created, @JsonProperty("sort_order") Long sortOrder,
+            @JsonProperty("linked") int linked, @JsonProperty("unlinked") int unlinked) implements Result {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -160,7 +160,7 @@ public final class WriteOutputs {
             case WriteResult.LinkResult r -> new Linked(null, r.entity(), r.id(), r.removed(), r.historyId(), null, null);
             case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null);
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
-                    r.created(), r.linked(), r.unlinked());
+                    r.created(), r.sortOrder(), r.linked(), r.unlinked());
         };
     }
 

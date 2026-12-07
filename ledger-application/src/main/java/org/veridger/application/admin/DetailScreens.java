@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.ChangeSummary;
 import org.veridger.application.read.DetailService.DeliverableView;
+import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
@@ -154,7 +156,7 @@ public class DetailScreens {
                 issue.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("issue", issue);
-        putMilestones(model, issue.projectId(), issue.milestones());
+        putMilestones(model, issue.projectId(), MilestoneRef.names(issue.milestones()));
         model.put("attachedFiles", attachedFiles(Stream.concat(
                 issue.deliverables().stream().map(DeliverableView::attachmentId),
                 issue.cases().stream().map(DetailService.CaseView::attachmentId))));
@@ -168,7 +170,7 @@ public class DetailScreens {
                 spec.recentChanges().stream().map(ChangeSummary::author)).flatMap(authors -> authors));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("spec", spec);
-        putMilestones(model, spec.projectId(), spec.milestones());
+        putMilestones(model, spec.projectId(), MilestoneRef.names(spec.milestones()));
         model.put("attachedFiles", attachedFiles(spec.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
     }
@@ -179,13 +181,15 @@ public class DetailScreens {
                 task.deliverables().stream().map(DeliverableView::by)));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("task", task);
-        putMilestones(model, task.projectId(), task.milestones());
+        putMilestones(model, task.projectId(), MilestoneRef.names(task.milestones()));
         model.put("attachedFiles", attachedFiles(task.deliverables().stream().map(DeliverableView::attachmentId)));
         return new PageModel(model, sessions);
     }
 
     private void putMilestones(Map<String, Object> model, String projectId, List<String> linkedNames) {
-        List<MilestoneService.Milestone> all = milestones.list(projectId, true);
+        // the linked and the selectable milestones are listed by name, whatever the order of the project
+        List<MilestoneService.Milestone> all = milestones.list(projectId, true).stream()
+                .sorted(Comparator.comparing(MilestoneService.Milestone::name)).toList();
         model.put("linkedMilestones", all.stream().filter(m -> linkedNames.contains(m.name())).toList());
         model.put("availableMilestones",
                 all.stream().filter(m -> m.status().acceptsWork() && !linkedNames.contains(m.name())).toList());

@@ -186,9 +186,9 @@ class MigrateCommandTest {
         assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
         assertThat(run(cli, new RecordingOutput(), "project-add", "legacy", "LEG", "Carried milestones").exitCode()).isZero();
         String longName = "v".repeat(110);
-        database.update("INSERT INTO milestone (id, project_id, name, description, status) VALUES "
-                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE'), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE'), "
-                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE'), ('ms-d', 'legacy', ?, NULL, 'ACTIVE')", longName,
+        database.update("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                + "('ms-a', 'legacy', ?, NULL, 'ACTIVE', -1), ('ms-b', 'legacy', ' 1.0', NULL, 'ACTIVE', -2), "
+                + "('ms-c', 'legacy', '1.0', NULL, 'ACTIVE', -3), ('ms-d', 'legacy', ?, NULL, 'ACTIVE', -4)", longName,
                 " ev\u001b[2Jil");
         RecordingOutput output = new RecordingOutput();
 
@@ -210,5 +210,32 @@ class MigrateCommandTest {
         assertThat(run(cli, again, "migrate").exitCode()).isZero();
         assertThat(again.info()).doesNotContain("ms-a").contains("up to date");
         assertThat(database.rows("SELECT id FROM owner_audit WHERE operation = 'MILESTONE_RENAMED'")).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("MSO-06 migrate numbers the milestones an upgrade left without an order (by name when the ledger holds no record of their creation), prints one line for the project, and a second migrate numbers nothing")
+    void migrateNumbersTheMilestonesWithoutAnOrder(Cli cli) {
+        assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
+        assertThat(run(cli, new RecordingOutput(), "project-add", "ordered", "ORD", "Upgraded milestones").exitCode())
+                .isZero();
+        database.update("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                + "('ms-1', 'ordered', '1.0.10', NULL, 'ACTIVE', -1), ('ms-2', 'ordered', '1.0.9', NULL, 'CLOSED', -2), "
+                + "('ms-3', 'ordered', '2.0', NULL, 'ARCHIVED', 0)");
+        RecordingOutput output = new RecordingOutput();
+
+        assertThat(run(cli, output, "migrate").exitCode()).isZero();
+
+        assertThat(database.rows("SELECT id, sort_order FROM milestone WHERE project_id = 'ordered' ORDER BY sort_order"))
+                .extracting(row -> row.get("id") + "=" + row.get("sort_order"))
+                .containsExactly("ms-2=1", "ms-1=2", "ms-3=3");
+        assertThat(output.info()).contains("ordered").contains("3 milestone(s)").contains("0 by a record")
+                .contains("3 without one");
+
+        RecordingOutput again = new RecordingOutput();
+        assertThat(run(cli, again, "migrate").exitCode()).isZero();
+        assertThat(again.info()).doesNotContain("milestone(s)");
+        assertThat(database.rows("SELECT id, sort_order FROM milestone WHERE project_id = 'ordered' ORDER BY sort_order"))
+                .extracting(row -> row.get("id") + "=" + row.get("sort_order"))
+                .containsExactly("ms-2=1", "ms-1=2", "ms-3=3");
     }
 }

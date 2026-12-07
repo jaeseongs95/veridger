@@ -104,7 +104,7 @@ final class AttentionSql {
                     + " AND mi.item_kind = 'spec' AND mi.milestone_id = :milestoneId)";
             case TASK -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
                     + " AND mi.item_kind = 'task' AND mi.milestone_id = :milestoneId)";
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
                 throw new IllegalArgumentException("Unsupported attention entity: " + kind.entity());
         };
     }

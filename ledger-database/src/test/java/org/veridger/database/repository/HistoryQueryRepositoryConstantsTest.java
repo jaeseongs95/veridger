@@ -25,7 +25,8 @@ class HistoryQueryRepositoryConstantsTest {
                 .contains("'issue'", "'spec'", "'task'", "'SPEC_TASK'", "'#'");
         assertThat(OldAssembly.CRITERION_MILESTONES).startsWith("SELECT DISTINCT h.id, m.name FROM history h JOIN")
                 .contains("milestone_criterion", "'CRITERION_LINK'");
-        assertThat(OldAssembly.IN_MILESTONE).contains(":milestoneId", "h.owner_key IN (SELECT ref.item_id");
+        assertThat(OldAssembly.IN_MILESTONE).contains(":milestoneId", "h.owner_key IN (SELECT ref.item_id",
+                "h.entity = 'MILESTONE'");
 
         assertThat(HistoryQueryRepository.MILESTONES).isEqualTo(OldAssembly.MILESTONES);
         assertThat(HistoryQueryRepository.CRITERION_MILESTONES).isEqualTo(OldAssembly.CRITERION_MILESTONES);
@@ -188,7 +189,9 @@ class HistoryQueryRepositoryConstantsTest {
                 + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
                 + inMilestone("'spec'", "'SPEC'", MILESTONE_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
                 + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
-                + inCriterionMilestone() + ")";
+                + inCriterionMilestone() + " OR "
+                // the rows of the milestone itself (from 15.0.0)
+                + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId)" + ")";
 
         private static final String MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "
                 + "JOIN milestone_item ref ON " + MILESTONE_OWNER

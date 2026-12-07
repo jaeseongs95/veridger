@@ -63,6 +63,7 @@ import org.veridger.database.repository.SpecQueryRepository;
 import org.veridger.database.repository.SpecSummary;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.repository.TaskQueryRepository;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -100,7 +101,7 @@ class ReadServicesBranchTest {
     private static final Instant T2 = Instant.parse("2026-11-05T11:00:00Z");
 
     @Test
-    @DisplayName("AWM-01: a damaged or foreign cursor is refused by the criteria list as by its sibling lists, also when the milestone named does not exist; an unknown milestone with no cursor is still an empty page")
+    @DisplayName("AWM-01: a damaged or foreign cursor is refused by the criteria list as by its sibling lists, also when the milestone named does not exist; an unknown milestone with no cursor is NOT_FOUND")
     void criteriaCheckTheCursorBeforeAnUnknownMilestone() {
         CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
@@ -117,8 +118,10 @@ class ReadServicesBranchTest {
                     new CriteriaQuery("p1", null, "9.9.9", null, bad, false), DateQuery.NONE, true));
             assertThat(criteria).as("criteria refusal of cursor " + bad).isEqualTo(sibling).isNotNull();
         }
-        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false), DateQuery.NONE, true)
-                .items()).isEmpty();
+        // with no cursor, the unknown milestone itself is the refusal
+        assertThatThrownBy(() -> service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false),
+                DateQuery.NONE, true)).isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.args()).containsExactly("milestone", "9.9.9"));
         verify(criterionRepo, never()).page(any(), any(), any(), any(), any());
     }
 
@@ -130,7 +133,7 @@ class ReadServicesBranchTest {
         ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
                 mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo);
         when(milestoneRepo.find("p1", "old")).thenReturn(
-                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED)));
+                Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED, 1L)));
 
         service.milestoneRollups("p1", false, "old");
         service.milestoneRollups("p1", true, "old");
@@ -185,29 +188,24 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
-        // Missing milestone returns empty pages with matchingCount = 0 or null
+        // A milestone the project does not have is NOT_FOUND in every list and in the roll-ups
         when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
-        assertThat(service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
-                null, null, "9.9.9"), DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
-                null, null, "9.9.9"), DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"),
-                DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false),
-                DateQuery.NONE, true).matchingCount()).isZero();
-        assertThat(service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false),
-                DateQuery.NONE, false).matchingCount()).isNull();
-        assertThat(service.milestoneRollups("p1", false, "9.9.9")).isEmpty();
+        List<org.assertj.core.api.ThrowableAssert.ThrowingCallable> unknown = List.of(
+                () -> service.issues(new IssuesQuery("p1", null, null, null, null, null, null, null, null, null,
+                        null, null, "9.9.9"), DateQuery.NONE, true),
+                () -> service.specs(new SpecsQuery("p1", null, null, null, null, null, null, null, "9.9.9"),
+                        DateQuery.NONE, true),
+                () -> service.tasks(new TasksQuery("p1", null, null, null, null, null, "9.9.9"), DateQuery.NONE, true),
+                () -> service.criteria(new CriteriaQuery("p1", null, "9.9.9", null, null, false), DateQuery.NONE, true),
+                () -> service.milestoneRollups("p1", false, "9.9.9"));
+        for (var call : unknown) {
+            assertThatThrownBy(call).isInstanceOfSatisfying(LookupException.class,
+                    e -> assertThat(e.args()).containsExactly("milestone", "9.9.9"));
+        }
 
         // Resolved milestone with countMatches = true and full filter fields
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         IssueSummary mergedIssue = new IssueSummary(IssueId.of("PRJ-I-0001"), "merged", CodeValue.of("ARC"),
                 CodeValue.of("P1"), IssueStatus.MERGED, IssueId.of("PRJ-I-0002"), "claude:a", 2L, T1, T2);
         when(issueRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(IssueQueryRepository.Order.OLDEST_FIRST),
@@ -279,9 +277,9 @@ class ReadServicesBranchTest {
         // Criteria with DateQuery sort (both non-null createdAt and null createdAt) and cursor positioning
         DateQuery sortedByCreated = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);
         CriterionQueryRepository.CriterionSummary critDated = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-1"), "m1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
+                CriterionId.of("PRJ-C-1"), "m1", "ver-1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
         CriterionQueryRepository.CriterionSummary critNullDate = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-2"), "m1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
+                CriterionId.of("PRJ-C-2"), "m1", "ver-1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
         when(criterionRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(sortedByCreated), any()))
                 .thenReturn(new KeysetPage<>(List.of(critDated), true))
                 .thenReturn(new KeysetPage<>(List.of(critNullDate), true));
@@ -339,9 +337,9 @@ class ReadServicesBranchTest {
 
         // milestoneRollups (with version and without version) and criterionLinkCounts (null, empty, populated)
         when(criterionRepo.milestoneRollups(ProjectId.of("p1"), false, null))
-                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r1", 2, 1, 0, 1, 0, 0, 0)));
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("id-r1", "r1", 2, 1, 0, 1, 0, 0, 0)));
         when(criterionRepo.milestoneRollups(ProjectId.of("p1"), true, "ver-1"))
-                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("r2", 1, 1, 0, 0, 0, 0, 0)));
+                .thenReturn(List.of(new CriterionQueryRepository.MilestoneRollup("id-r2", "r2", 1, 1, 0, 0, 0, 0, 0)));
         assertThat(service.milestoneRollups("p1", false, null)).singleElement()
                 .satisfies(r -> assertThat(r.metPercent()).isEqualTo(50));
         assertThat(service.milestoneRollups("p1", true, "1.0.0")).singleElement()
@@ -396,16 +394,15 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
-        // Milestone-scoped search allows empty/null keywords; unknown milestone returns empty page
+        // Milestone-scoped search allows empty/null keywords; an unknown milestone is NOT_FOUND
         when(milestoneRepo.find("p1", "missing-v")).thenReturn(Optional.empty());
-        Page<Hit> missingVersionPage = service.search(new SearchQuery("p1", List.of("criterion"), null, null,
-                List.of(), null, null, 10, null, "missing-v"));
-        assertThat(missingVersionPage.items()).isEmpty();
-        assertThat(missingVersionPage.truncated()).isFalse();
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", List.of("criterion"), null, null,
+                List.of(), null, null, 10, null, "missing-v"))).isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.args()).containsExactly("milestone", "missing-v"));
 
         // Milestone-scoped search with known milestone and hit having null createdAt encodes EPOCH in cursor
         when(milestoneRepo.find("p1", "1.0.0"))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored("ver-1", "1.0.0", "d", MilestoneStatus.ACTIVE, 1L)));
         SearchQueryRepository.Hit nullDateHit = new SearchQueryRepository.Hit(SearchQueryRepository.Kind.CRITERION,
                 "PRJ-C-1", "p1", "title", "MET", null);
         when(searchRepo.page(any(), any(), isNull(), eq("ver-1")))
@@ -571,7 +568,7 @@ class ReadServicesBranchTest {
         }
         assertThat(catalog.codes(new CodesQuery("   ", null, 10, null)).items()).isEmpty();
 
-        // HistoryService: milestone without project -> REQUIRED_WHEN_SET; unknown milestone -> empty page with count 0 / null
+        // HistoryService: milestone without project -> REQUIRED_WHEN_SET; unknown milestone -> NOT_FOUND
         HistoryQueryRepository historyQueryRepo = mock(HistoryQueryRepository.class);
         HistoryRepository historyRepo = mock(HistoryRepository.class);
         HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, milestoneRepo);
@@ -588,12 +585,9 @@ class ReadServicesBranchTest {
         HistoryQuery withProject = new HistoryQuery(null, null, null, null, null, "p1", null, null, null, null,
                 null, 10, null);
         when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
-        Page<HistoryView> emptyCounted = history.history(withProject, DateQuery.NONE, true, "9.9.9");
-        assertThat(emptyCounted.items()).isEmpty();
-        assertThat(emptyCounted.matchingCount()).isZero();
-        Page<HistoryView> emptyUncounted = history.history(withProject, DateQuery.NONE, false, "9.9.9");
-        assertThat(emptyUncounted.items()).isEmpty();
-        assertThat(emptyUncounted.matchingCount()).isNull();
+        assertThatThrownBy(() -> history.history(withProject, DateQuery.NONE, true, "9.9.9"))
+                .isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.args()).containsExactly("milestone", "9.9.9"));
 
         // HistoryService historyPosition damaged cursor checks: sortKey mismatch against DateQuery.sort and invalid timestamp
         HistoryQueryRepository.Filter emptyFilter = HistoryQueryRepository.Filter.NONE;

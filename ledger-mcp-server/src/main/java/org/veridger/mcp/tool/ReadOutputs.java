@@ -115,7 +115,7 @@ public final class ReadOutputs {
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("cases") List<Case> cases, @JsonProperty("relations") List<Relation> relations,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
-            @JsonProperty("milestones") List<String> milestones) {
+            @JsonProperty("milestones") List<MilestoneRef> milestones) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -132,7 +132,7 @@ public final class ReadOutputs {
             @JsonProperty("child_specs") List<String> childSpecs, @JsonProperty("tasks") List<String> tasks,
             @JsonProperty("issues") List<String> issues, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
-            @JsonProperty("milestones") List<String> milestones) {
+            @JsonProperty("milestones") List<MilestoneRef> milestones) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -146,12 +146,13 @@ public final class ReadOutputs {
             @JsonProperty("completed_by") String completedBy,
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("issues") List<String> issues,
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
-            @JsonProperty("milestones") List<String> milestones) {
+            @JsonProperty("milestones") List<MilestoneRef> milestones) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Criterion(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone") String milestone, @JsonProperty("goal_label") String goalLabel,
+            @JsonProperty("milestone") String milestone, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("goal_label") String goalLabel,
             @JsonProperty("code") String code, @JsonProperty("criterion_text") String criterionText,
             @JsonProperty("state") String state, @JsonProperty("version") long version,
             @JsonProperty("created_by") String createdBy, @JsonProperty("last_change") LastChange lastChange,
@@ -213,7 +214,7 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CriterionRow(@JsonProperty("id") String id, @JsonProperty("milestone") String milestone,
-            @JsonProperty("goal_label") String goalLabel, @JsonProperty("code") String code,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("goal_label") String goalLabel, @JsonProperty("code") String code,
             @JsonProperty("criterion_text") String criterionText, @JsonProperty("state") String state,
             @JsonProperty("version") long version) {
     }
@@ -260,8 +261,17 @@ public final class ReadOutputs {
             @JsonProperty("milestones") List<MilestoneSummary> milestones) {
     }
 
+    /** A milestone that holds an issue, specification or task: its id (stable across renames) and its current name. */
+    public record MilestoneRef(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name) {
+    }
+
+    private static List<MilestoneRef> milestoneRefs(List<DetailService.MilestoneRef> refs) {
+        return refs.stream().map(ref -> new MilestoneRef(ref.milestoneId(), ref.name())).toList();
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record MilestoneSummary(@JsonProperty("name") String name, @JsonProperty("description") String description,
+    public record MilestoneSummary(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
+            @JsonProperty("sort_order") long sortOrder, @JsonProperty("description") String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
@@ -319,7 +329,7 @@ public final class ReadOutputs {
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
                         c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at(), c.attachmentId())).toList(),
                 d.relations().stream().map(r -> new Relation(r.kind(), r.other(), r.end().token())).toList(),
-                changes(d.recentChanges()), d.milestones());
+                changes(d.recentChanges()), milestoneRefs(d.milestones()));
     }
 
     public static Spec spec(DetailService.SpecDetail s) {
@@ -327,18 +337,18 @@ public final class ReadOutputs {
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
                 deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(), s.criteria(),
-                changes(s.recentChanges()), s.milestones());
+                changes(s.recentChanges()), milestoneRefs(s.milestones()));
     }
 
     public static Task task(DetailService.TaskDetail t) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
                 t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(), t.criteria(),
-                t.milestones());
+                milestoneRefs(t.milestones()));
     }
 
     public static Criterion criterion(DetailService.CriterionDetail c) {
-        return new Criterion(c.id(), c.projectId(), c.milestone(), c.goalLabel(), c.code(), c.criterionText(),
+        return new Criterion(c.id(), c.projectId(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(),
                 c.state(), c.version(), c.createdBy(), lastChange(c.lastChange()),
                 c.issues(), c.specs(), c.tasks(), changes(c.recentChanges()));
     }
@@ -384,7 +394,7 @@ public final class ReadOutputs {
     }
 
     public static CriterionRow criterionRow(ListService.CriterionItem c) {
-        return new CriterionRow(c.id(), c.milestone(), c.goalLabel(), c.code(), c.criterionText(), c.state(),
+        return new CriterionRow(c.id(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(), c.state(),
                 c.version());
     }
 
@@ -412,7 +422,8 @@ public final class ReadOutputs {
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {
         String distinctTitle = Objects.equals(p.title(), p.displayName()) ? null : p.title();
         return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, milestones == null ? null
-                : milestones.stream().map(m -> new MilestoneSummary(m.name(), m.description(), m.status(),
+                : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.sortOrder(),
+                        m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
                         m.totalTasks(), m.criteriaTotal(), m.criteriaMet(), m.criteriaNotMet(),
                         m.criteriaAwaitingVerification())).toList());

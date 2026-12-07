@@ -54,10 +54,11 @@ public class MilestoneScreens {
         milestones.add(project, name, description);
     }
 
-    public void update(String project, String originalName, String name, String description, Object input,
+    /** Renames the milestone of {@code milestoneId} or changes its description (the form names it by its id). */
+    public void update(String project, String milestoneId, String name, String description, Object input,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(pageModel(project, "ALL", "editForm", input)));
-        milestones.update(project, originalName, name, description);
+        milestones.update(project, milestoneId, name, description);
     }
 
     public MilestoneService.BulkStatusResult changeStatus(String project, String milestoneId, String status,
@@ -117,7 +118,8 @@ public class MilestoneScreens {
         model.put("choice", choice);
         model.put("statusTab", statusTab);
         if (choice.selected() != null) {
-            List<Readiness> all = milestones.readiness(choice.selected(), true);
+            // the list shows the newest first: the order of the project, the last one first
+            List<Readiness> all = milestones.readiness(choice.selected(), true).reversed();
             long activeCount = all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).count();
             long closedCount = all.stream().filter(m -> m.status() == MilestoneStatus.CLOSED).count();
             long archivedCount = all.stream().filter(m -> m.status() == MilestoneStatus.ARCHIVED).count();

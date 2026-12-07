@@ -153,7 +153,7 @@ class AggregateRepositoryTest {
         Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "C1");
         assertThat(criteria.findById(criterion.id())).hasValue(criterion);
         assertThat(criterion.state()).isEqualTo(CriterionState.UNKNOWN);
-        assertThat(criteria.findByProjectIdAndMilestoneAndCode(project.id(), "1.0", "C1")).isPresent();
+        assertThat(criteria.findByProjectIdAndMilestoneIdAndCode(project.id(), criterion.milestoneId(), "C1")).isPresent();
     }
 
     @DisplayName("REPO-006: created by is stamped on insert and never rewritten")

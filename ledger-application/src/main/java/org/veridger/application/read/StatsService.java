@@ -24,6 +24,7 @@ import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 
@@ -32,7 +33,11 @@ import org.veridger.domain.value.TextRule;
 @Transactional(readOnly = true)
 public class StatsService {
 
-    public record StatsQuery(String project, String bucket, String milestone) {
+    public record StatsQuery(String project, String bucket, String milestone, String milestoneId) {
+
+        public StatsQuery(String project, String bucket, String milestone) {
+            this(project, bucket, milestone, null);
+        }
 
         public StatsQuery(String project, String bucket) {
             this(project, bucket, null);
@@ -42,6 +47,7 @@ public class StatsService {
             project = Texts.nullIfBlank(project);
             bucket = Texts.nullIfBlank(bucket);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
+            milestoneId = MilestoneIds.optional(milestoneId);
         }
     }
 
@@ -84,8 +90,10 @@ public class StatsService {
 
     public Stats stats(StatsQuery q) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        if (q.milestone() != null && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
+        if (narrowed && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
         }
         boolean withDays = false;
         if (q.bucket() != null) {
@@ -96,12 +104,8 @@ public class StatsService {
         }
         String milestoneId = null;
         ReadinessSummary readiness = null;
-        if (q.milestone() != null && milestones != null) {
-            var found = milestones.find(project.value(), q.milestone());
-            if (found.isEmpty()) {
-                return emptyStats();
-            }
-            milestoneId = found.orElseThrow().id();
+        if (narrowed && milestones != null) {
+            milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {
                     readiness = new ReadinessSummary(r.name(), r.description(), r.status().name(),
@@ -162,15 +166,6 @@ public class StatsService {
         return queries.countCriteria(scope == null ? null : ProjectId.of(scope));
     }
 
-    private Stats emptyStats() {
-        return new Stats(0L, 0L, 0L, 0L,
-                fillEnum(IssueStatus.values(), Map.of()),
-                fillSeverities(Map.of()),
-                fillEnum(SpecStatus.values(), Map.of()),
-                fillEnum(TaskState.values(), Map.of()),
-                fillEnum(CriterionState.values(), Map.of()),
-                List.of(), null);
-    }
 
     private List<DayCount> buildDayCounts(ProjectId project, String milestoneId) {
         Map<LocalDate, Long> issues = milestoneId == null ? queries.issuesCreatedPerDay(project)

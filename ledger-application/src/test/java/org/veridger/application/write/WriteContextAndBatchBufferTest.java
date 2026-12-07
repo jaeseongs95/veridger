@@ -309,7 +309,7 @@ class WriteContextAndBatchBufferTest {
             buffer.recordPendingReceipt(kCorrect, author, new CorrectResult(WriteStatus.COMMITTED, issue.historyId(),
                     h8, Scenario.AUTHOR, Channel.AUTHOR.login()));
             buffer.recordPendingReceipt(kVersion, author, new MilestoneResult(s.projectId(), "v-1", "1.0.0",
-                    true, 0, 0, Scenario.AUTHOR, Scenario.REASON));
+                    true, 1L, 0, 0, Scenario.AUTHOR, Scenario.REASON));
             // Positive non-placeholder historyId passed directly through resolve()
             OperationKey kPositive = reserveReceipt(receipts, author, ReceiptOperation.SAVE, SaveResult.class);
             buffer.recordPendingReceipt(kPositive, author, new SaveResult(WriteStatus.COMMITTED, "issue", issue.id(),

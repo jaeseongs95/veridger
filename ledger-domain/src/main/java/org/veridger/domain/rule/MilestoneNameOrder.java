@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.console;
+package org.veridger.domain.rule;
 
 import java.util.Comparator;
 
@@ -8,11 +8,12 @@ import java.util.Comparator;
  * The order of milestone names as a person reads release names: a run of ASCII digits is compared by its number, so
  * {@code 1.0.9} comes before {@code 1.0.10} and {@code 9.0.0} before {@code 10.0.0}; every other character is compared as
  * it is. Names that the runs make equal ({@code 1.01} and {@code 1.1}) are told apart by their text, so the order is total and
- * the same names always come out in the same order. The overview shows the newest names first with the reverse of this order.
+ * the same names always come out in the same order. The numbering of upgraded milestones ({@code ledger-cli migrate}) orders
+ * by it the milestones that the ledger holds no record of the creation of; the screens order milestones by their sort order.
  */
-final class MilestoneNameOrder implements Comparator<String> {
+public final class MilestoneNameOrder implements Comparator<String> {
 
-    static final Comparator<String> ASCENDING = new MilestoneNameOrder();
+    public static final Comparator<String> ASCENDING = new MilestoneNameOrder();
 
     private MilestoneNameOrder() {
     }

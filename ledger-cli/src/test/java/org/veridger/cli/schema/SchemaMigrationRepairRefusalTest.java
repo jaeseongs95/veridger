@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -17,6 +18,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.application.admin.MilestoneNameRepairService;
+import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -85,9 +87,10 @@ class SchemaMigrationRepairRefusalTest {
         when(migrator.migrate()).thenReturn(List.of());
         MilestoneNameRepairService repair = mock(MilestoneNameRepairService.class);
         when(repair.repair(any())).thenThrow(failure);
+        MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider((PendingDriverAudit) null), provider(repair), mock(CliActor.class), new LedgerRefusals(),
-                new RecordingOutput(), mock(CliMessages.class));
+                provider((PendingDriverAudit) null), provider(repair), provider(backfill), mock(CliActor.class),
+                new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
 
         FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
 
@@ -95,5 +98,32 @@ class SchemaMigrationRepairRefusalTest {
         assertThat(failed.code()).isEqualTo(expected);
         assertThat(failed.getCause()).isSameAs(failure);
         assertThat(failed.arguments()).containsExactlyElementsOf(arguments);
+        verifyNoInteractions(backfill);
+    }
+
+    @ParameterizedTest(name = "{1} for {0}")
+    @MethodSource("failures")
+    @DisplayName("MSO-14: a failure of the numbering of milestones after the name repair ends migrate with a named failure as the repair does (LEDGER_REFUSED with the code, DATABASE_FAILED for the database); without the backfill bean nothing is numbered")
+    void backfillFailureEndsWithANamedFailure(RuntimeException failure, ErrorCode expected, List<String> arguments) {
+        SchemaMigrator migrator = mock(SchemaMigrator.class);
+        when(migrator.migrate()).thenReturn(List.of());
+        MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
+        when(backfill.backfill()).thenThrow(failure);
+        SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
+                provider((PendingDriverAudit) null), provider(mock(MilestoneNameRepairService.class)),
+                provider(backfill), mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(),
+                mock(CliMessages.class));
+
+        FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
+
+        assertThat(failed.code()).isEqualTo(expected);
+        assertThat(failed.getCause()).isSameAs(failure);
+        assertThat(failed.arguments()).containsExactlyElementsOf(arguments);
+
+        SchemaMigration without = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
+                provider((PendingDriverAudit) null), provider((MilestoneNameRepairService) null),
+                provider((MilestoneOrderBackfill) null), mock(CliActor.class), new LedgerRefusals(),
+                new RecordingOutput(), mock(CliMessages.class));
+        without.migrate();
     }
 }

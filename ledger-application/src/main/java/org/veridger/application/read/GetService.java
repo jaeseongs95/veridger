@@ -61,7 +61,7 @@ public class GetService {
                 case SPEC -> specs.put(tf.row().id(), tf.row());
                 case TASK -> tasks.put(tf.row().id(), tf.row());
                 case CRITERION -> criteria.put(tf.row().id(), tf.row());
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> {
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE -> {
                 }
             }
         }

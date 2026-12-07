@@ -147,7 +147,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                     .map(row -> target(entity, row.projectId(), row.state(), c, CriterionState.values(), channel))
                     .orElseGet(() -> Resolution.unresolved(Rows.notFound("criterion", id.value()))))
                     .orElseGet(() -> Resolution.unresolved(CriterionId.malformed()));
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
                 throw new IllegalStateException("STATEFUL has no such entity");
         }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("entity", c.entity(), STATEFUL))));
     }
@@ -229,7 +229,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment);
                 case CRITERION -> criterion(ctx, CriterionId.of(c.id()), version,
                         Tokens.parse("to", c.to(), CriterionState.values()), evidence, attachment);
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
                     throw new IllegalStateException("Tokens.parse refused it");
             };
         });
@@ -544,12 +544,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.CRITERION, pinnedProject, row.state(), to, reversal);
         Rows.requireVersion(HistoryEntity.CRITERION.token(), id.value(), expected, row.version());
+        MilestoneRepository.Stored stored = milestones.findById(row.projectId().value(), row.milestoneId())
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestoneId())));
         if (ctx.session().channel() == Channel.AUTHOR) {
-            MilestoneRepository.Stored stored = (row.milestoneId() != null
-                    ? milestones.findById(row.projectId().value(), row.milestoneId())
-                    : milestones.find(row.projectId().value(), row.milestone()))
-                    .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                            List.of("milestone", row.milestone())));
             if (!stored.status().acceptsWork()) {
                 throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
                         List.of(stored.name(), stored.status().name()));
@@ -575,7 +572,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         Criterion saved = rows.saveCriterion(row.transitioned(to));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.CRITERION, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
-                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row)).withAttachment(attachment)
+                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row, stored.name())).withAttachment(attachment)
                 .withProject(row.projectId().value()));
         return result(ctx, HistoryEntity.CRITERION, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);

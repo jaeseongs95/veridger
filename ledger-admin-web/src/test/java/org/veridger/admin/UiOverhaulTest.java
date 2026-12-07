@@ -172,7 +172,8 @@ class UiOverhaulTest {
         browser.perform(browser.form(detail + "/milestones", Form.of("name", "Review draft"), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attribute("flashKey", "milestones.itemLinkSaved"));
 
-        var edit = Form.of("project", project.project(), "originalName", "Review draft", "name", "Review final",
+        var edit = Form.of("project", project.project(), "milestoneId", seeds.milestoneId(project, "Review draft"),
+                "name", "Review final",
                 "description", "Ready for decision");
         browser.perform(browser.form(milestones + "/edit", edit, milestonesCsrf)).andExpect(status().is3xxRedirection());
         String filtered = browser.perform(browser.get("/issues").param("project", project.project())

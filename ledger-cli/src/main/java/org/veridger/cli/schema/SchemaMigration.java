@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.veridger.application.admin.MilestoneNameRepairService;
+import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
@@ -36,7 +37,9 @@ import org.springframework.transaction.TransactionException;
  * template of the application account when one is given. It is the one path that changes the schema; the server applications
  * only verify it. It does not check the schema first (a database that is not up to date is what it is for). Once the schema is
  * ready it also gives every milestone a name the name rule can address ({@link MilestoneNameRepairService}): names carried over
- * by the upgrade that unified project versions and milestones may not be, and each rename is printed and audited.
+ * by the upgrade that unified project versions and milestones may not be, and each rename is printed and audited. Then it
+ * numbers the milestones that have no place in the order of their project yet ({@link MilestoneOrderBackfill}): the upgrade
+ * that gave milestones an order leaves them a temporary one, and each numbered project is printed.
  */
 @Component
 public class SchemaMigration {
@@ -55,6 +58,7 @@ public class SchemaMigration {
     private final ObjectProvider<GrantApplier> grants;
     private final ObjectProvider<PendingDriverAudit> pendingDriver;
     private final ObjectProvider<MilestoneNameRepairService> milestoneNames;
+    private final ObjectProvider<MilestoneOrderBackfill> milestoneOrder;
     private final CliActor actor;
     private final LedgerRefusals refusals;
     private final CliOutput output;
@@ -62,11 +66,13 @@ public class SchemaMigration {
 
     SchemaMigration(ObjectProvider<SchemaMigrator> migrator, ObjectProvider<GrantApplier> grants,
             ObjectProvider<PendingDriverAudit> pendingDriver, ObjectProvider<MilestoneNameRepairService> milestoneNames,
-            CliActor actor, LedgerRefusals refusals, CliOutput output, CliMessages messages) {
+            ObjectProvider<MilestoneOrderBackfill> milestoneOrder, CliActor actor, LedgerRefusals refusals,
+            CliOutput output, CliMessages messages) {
         this.migrator = migrator;
         this.grants = grants;
         this.pendingDriver = pendingDriver;
         this.milestoneNames = milestoneNames;
+        this.milestoneOrder = milestoneOrder;
         this.actor = actor;
         this.refusals = refusals;
         this.output = output;
@@ -121,6 +127,7 @@ public class SchemaMigration {
         }
         recordPendingDriver();
         repairMilestoneNames();
+        numberMilestones();
     }
 
     /**
@@ -175,5 +182,29 @@ public class SchemaMigration {
             throw new FailureException(ErrorCode.GRANT_FAILED, failed);
         }
         output.info(messages.get("migrate.granted", appAccount));
+    }
+
+    /**
+     * The milestones that have no place in the order of their project yet (zero or below, left by the upgrade that gave
+     * milestones an order) are numbered 1..n per project in the order they were made, each project in a transaction of its
+     * own, and each numbered project is printed. A run that stopped part way is completed by the next one; a schema that has
+     * been through it changes nothing. Failures end the command as in {@link #repairMilestoneNames()}.
+     */
+    private void numberMilestones() {
+        MilestoneOrderBackfill backfill = milestoneOrder.getIfAvailable();
+        if (backfill == null) {
+            return;
+        }
+        try {
+            for (MilestoneOrderBackfill.Numbered numbered : backfill.backfill()) {
+                output.info(messages.get("migrate.milestones-ordered", numbered.projectId(),
+                        String.valueOf(numbered.milestones()), String.valueOf(numbered.byRecord()),
+                        String.valueOf(numbered.byName())));
+            }
+        } catch (LedgerException refused) {
+            throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
+        } catch (DataAccessException | TransactionException failure) {
+            throw new FailureException(ErrorCode.DATABASE_FAILED, failure);
+        }
     }
 }

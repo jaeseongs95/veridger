@@ -20,6 +20,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.MaxRows;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
@@ -63,7 +64,14 @@ public class SearchService {
     public record SearchQuery(String project, List<String> entities,
             @Size(max = MAX_KEYWORDS, message = "{reason.MUST_HOLD_ITEMS}") List<String> keywords,
             String match, List<String> excludeStates, String createdFrom, String createdTo,
-            Number maxRows, String cursor, String milestone) {
+            Number maxRows, String cursor, String milestone, String milestoneId) {
+
+        public SearchQuery(String project, List<String> entities, List<String> keywords, String match,
+                List<String> excludeStates, String createdFrom, String createdTo, Number maxRows, String cursor,
+                String milestone) {
+            this(project, entities, keywords, match, excludeStates, createdFrom, createdTo, maxRows, cursor, milestone,
+                    null);
+        }
 
         public SearchQuery(String project, List<String> entities, List<String> keywords, String match,
                 List<String> excludeStates, String createdFrom, String createdTo, Number maxRows, String cursor) {
@@ -76,6 +84,7 @@ public class SearchService {
             createdFrom = Texts.nullIfBlank(createdFrom);
             createdTo = Texts.nullIfBlank(createdTo);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
+            milestoneId = MilestoneIds.optional(milestoneId);
         }
     }
 
@@ -94,11 +103,13 @@ public class SearchService {
 
     public Page<Hit> search(@Valid SearchQuery q) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        if (q.milestone() != null && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET, "milestone");
+        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
+        if (narrowed && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
         }
         Set<SearchQueryRepository.Kind> kinds = parseKinds(q.entities());
-        List<String> keywords = validateKeywords(q.keywords(), q.milestone() != null);
+        List<String> keywords = validateKeywords(q.keywords(), narrowed);
         KeywordMatch match = q.match() == null ? KeywordMatch.ANY
                 : Tokens.parseName("match", q.match(), KeywordMatch.values());
         Set<String> excluded = parseExcludedStates(q.excludeStates());
@@ -108,18 +119,10 @@ public class SearchService {
 
         SearchQueryRepository.Filter filter = new SearchQueryRepository.Filter(project, kinds, keywords, match,
                 excluded, from, to);
-        Object criteriaKey = q.milestone() == null ? filter : List.of(filter, q.milestone());
+        Object criteriaKey = !narrowed ? filter
+                : List.of(filter, MilestoneFilters.cursorKey(q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.SEARCH, criteriaKey).map(SearchService::toPosition);
-        String milestoneId;
-        if (q.milestone() == null) {
-            milestoneId = null;
-        } else {
-            var milestone = milestones.find(project.value(), q.milestone());
-            if (milestone.isEmpty()) {
-                return new Page<>(List.of(), false, null);
-            }
-            milestoneId = milestone.orElseThrow().id();
-        }
+        String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = after.map(position -> queries.page(filter, maxRows, position, milestoneId))
                 .orElseGet(() -> queries.page(filter, maxRows, null, milestoneId));
         return cursors.page(page, PageCursor.Kind.SEARCH, criteriaKey,

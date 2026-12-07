@@ -32,11 +32,12 @@ public class LedgerAttentionTool implements ToolAdapter {
             @McpToolParam(description = "param.attention_filter", required = false)
             @Choice(from = AttentionKind.class) String kind,
             @McpToolParam(description = "param.milestone", required = false) String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.include_attention_context", required = false) Boolean include_context,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
         return ReadOutputs.page(attention.attentionPage(
-                new AttentionService.AttentionQuery(project, kind, milestone, max_rows, cursor), include_context),
+                new AttentionService.AttentionQuery(project, kind, milestone, max_rows, cursor, milestone_id), include_context),
                 ReadOutputs::attentionRow);
     }
 }
