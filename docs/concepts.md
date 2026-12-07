@@ -36,6 +36,13 @@
   deliverable or observation): the record goes back to `RESOLVED` or `COMPLETED`, or straight to `VERIFIED`, under the same independent
   session and evidence rules, without the worker reporting again. After any other change the worker reports again, and `OPEN` or
   `ACTIVE` never reaches `VERIFIED` otherwise.
+- **A completion needs a passing verification record.** A verification record (`ledger_record_verification`) says how the work
+  was checked: the method, numbered check items, the result, the environment and evidence. It fits any field (code, a manuscript, a
+  video) and is never edited; a mistaken one is retracted with `ledger_correct`. In a project that requires records (on by default,
+  existing projects included), an issue reaches `RESOLVED` and a task `COMPLETED` only when its latest standing record passed and is
+  newer than the last rework return; otherwise the completion is refused with `VERIFICATION_REQUIRED` unless the caller gives
+  `verification_waived_reason`, which is kept for the reviewer. A record is the worker's own check and does not replace the
+  independent review. See [verification records](mcp.md#verification-records).
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation

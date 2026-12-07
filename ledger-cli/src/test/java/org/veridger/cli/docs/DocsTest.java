@@ -773,9 +773,12 @@ class DocsTest {
         assertTitle(note(), "2.0.0");
     }
 
+    /** The read tools that later versions added: a published note is never rewritten, so 2.0.0 does not name them. */
+    private static final Set<String> READ_TOOLS_AFTER_2_0 = Set.of("ledger_verifications", "ledger_verification");
+
     static Stream<Arguments> noteTermCases() {
         List<String> terms = new ArrayList<>(NOTE_TERMS);
-        terms.addAll(ToolContract.READ);
+        ToolContract.READ.stream().filter(tool -> !READ_TOOLS_AFTER_2_0.contains(tool)).forEach(terms::add);
         return languageAnd(terms);
     }
 

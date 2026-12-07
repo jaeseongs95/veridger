@@ -385,9 +385,9 @@ class OperationKeyTest {
     }
 
     @Test
-    @DisplayName("OPK-022 (server): the vectors name the twelve keyed ledger write tools and artifact_begin as the tools "
+    @DisplayName("OPK-022 (server): the vectors name the thirteen keyed ledger write tools and artifact_begin as the tools "
             + "with an operationKey argument, and ledger_whoami, artifact_chunk, artifact_finish, artifact_status, "
-            + "artifact_read and artifact_download_chunk as the ones without; the claim list is the twelve without "
+            + "artifact_read and artifact_download_chunk as the ones without; the claim list is the thirteen without "
             + "artifact_begin")
     void theVectorListsNameTheTools() {
         List<String> argument = vector("operationKeyArgument");
@@ -395,7 +395,7 @@ class OperationKeyTest {
 
         assertThat(argument).containsExactlyInAnyOrder("ledger_issue_save", "ledger_spec_save", "ledger_task_save",
                 "ledger_criterion_save", "ledger_transition", "ledger_record_deliverable", "ledger_record_case",
-                "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct",
+                "ledger_record_verification", "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct",
                 "artifact_begin");
         assertThat(without).containsExactlyInAnyOrder("ledger_whoami", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read", "artifact_download_chunk");

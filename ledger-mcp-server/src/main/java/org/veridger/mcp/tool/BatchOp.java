@@ -21,7 +21,8 @@ import org.veridger.application.write.BatchOpInput.MilestoneItems;
     @JsonSubTypes.Type(value = BatchOp.RecordCase.class, name = "record_case"),
     @JsonSubTypes.Type(value = BatchOp.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOp.Correct.class, name = "correct"),
-    @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone")
+    @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone"),
+    @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification")
 })
 public sealed interface BatchOp {
 
@@ -54,12 +55,13 @@ public sealed interface BatchOp {
             @JsonProperty("expected_version") Long expectedVersion, @JsonProperty("to") String to,
             @JsonProperty("reason") String reason, @JsonProperty("evidence_uri") String evidenceUri,
             @JsonProperty("evidence_sha256") String evidenceSha256, @JsonProperty("merged_into") String mergedInto,
-            @JsonProperty("attachment_id") String attachmentId) implements BatchOp {
+            @JsonProperty("attachment_id") String attachmentId,
+            @JsonProperty("verification_waived_reason") String verificationWaivedReason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
             return new BatchOpInput.Transition(entity, id, expectedVersion, to, reasonOr(defaultReason), evidenceUri,
-                    evidenceSha256, mergedInto, attachmentId);
+                    evidenceSha256, mergedInto, attachmentId, verificationWaivedReason);
         }
     }
 
@@ -69,12 +71,31 @@ public sealed interface BatchOp {
             @JsonProperty("location") String location, @JsonProperty("summary") String summary,
             @JsonProperty("check_ref") String checkRef, @JsonProperty("check_result") String checkResult,
             @JsonProperty("checked_at") String checkedAt, @JsonProperty("mark_done") Boolean markDone,
-            @JsonProperty("attachment_id") String attachmentId) implements BatchOp {
+            @JsonProperty("attachment_id") String attachmentId,
+            @JsonProperty("verification_waived_reason") String verificationWaivedReason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
             return new BatchOpInput.RecordDeliverable(targetEntity, targetId, kind, deliverableRef,
-                    reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId);
+                    reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId,
+                    verificationWaivedReason);
+        }
+    }
+
+    /** {@code ledger_record_verification} inside a batch. */
+    record RecordVerification(@JsonProperty("project_id") String projectId,
+            @JsonProperty("targets") List<VerificationTarget> targets,
+            @JsonProperty("method_summary") String methodSummary,
+            @JsonProperty("items") List<VerificationItem> items, @JsonProperty("result") String result,
+            @JsonProperty("reason") String reason, @JsonProperty("performed_at") String performedAt,
+            @JsonProperty("environment") String environment,
+            @JsonProperty("attachment_ids") List<String> attachmentIds) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(String defaultReason) {
+            return new BatchOpInput.RecordVerification(projectId, VerificationTarget.inputs(targets), methodSummary,
+                    VerificationItem.inputs(items), result, reasonOr(defaultReason), performedAt, environment,
+                    attachmentIds);
         }
     }
 

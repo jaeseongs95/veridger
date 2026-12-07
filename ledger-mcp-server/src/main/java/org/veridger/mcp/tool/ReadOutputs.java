@@ -21,6 +21,7 @@ import org.veridger.application.read.ListService;
 import org.veridger.application.read.Page;
 import org.veridger.application.read.SearchService;
 import org.veridger.application.read.StatsService;
+import org.veridger.application.read.VerifiedDetailService;
 
 /**
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the fifteen read tools.
@@ -115,7 +116,8 @@ public final class ReadOutputs {
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("cases") List<Case> cases, @JsonProperty("relations") List<Relation> relations,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
-            @JsonProperty("milestones") List<String> milestones) {
+            @JsonProperty("milestones") List<String> milestones,
+            @JsonProperty("verification") VerificationOutputs.State verification) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -132,7 +134,8 @@ public final class ReadOutputs {
             @JsonProperty("child_specs") List<String> childSpecs, @JsonProperty("tasks") List<String> tasks,
             @JsonProperty("issues") List<String> issues, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
-            @JsonProperty("milestones") List<String> milestones) {
+            @JsonProperty("milestones") List<String> milestones,
+            @JsonProperty("verification") VerificationOutputs.State verification) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -146,7 +149,8 @@ public final class ReadOutputs {
             @JsonProperty("completed_by") String completedBy,
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("issues") List<String> issues,
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
-            @JsonProperty("milestones") List<String> milestones) {
+            @JsonProperty("milestones") List<String> milestones,
+            @JsonProperty("verification") VerificationOutputs.State verification) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -257,6 +261,7 @@ public final class ReadOutputs {
     public record ProjectRow(@JsonProperty("id") String id, @JsonProperty("code") String code,
             @JsonProperty("display_name") String displayName,
             @JsonProperty("title") String title,
+            @JsonProperty("verification_required") boolean verificationRequired,
             @JsonProperty("milestones") List<MilestoneSummary> milestones) {
     }
 
@@ -311,6 +316,11 @@ public final class ReadOutputs {
     }
 
     public static Issue issue(DetailService.IssueDetail d) {
+        return issue(d, null);
+    }
+
+    /** The issue with its verification state ({@code ledger_issue}); {@code ledger_get} details carry none. */
+    public static Issue issue(DetailService.IssueDetail d, VerificationOutputs.State verification) {
         return new Issue(d.id(), d.projectId(), d.title(), d.category(), d.severity(), d.status(), d.mergedInto(),
                 d.symptom(), d.rootCause(), d.ownerActorId(), d.version(), d.updatedAt(), d.createdBy(),
                 d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables()),
@@ -319,22 +329,44 @@ public final class ReadOutputs {
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
                         c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at(), c.attachmentId())).toList(),
                 d.relations().stream().map(r -> new Relation(r.kind(), r.other(), r.end().token())).toList(),
-                changes(d.recentChanges()), d.milestones());
+                changes(d.recentChanges()), d.milestones(), verification);
     }
 
     public static Spec spec(DetailService.SpecDetail s) {
+        return spec(s, null);
+    }
+
+    /** The specification with its verification state ({@code ledger_spec}). */
+    public static Spec spec(DetailService.SpecDetail s, VerificationOutputs.State verification) {
         return new Spec(s.id(), s.projectId(), s.parentId(), s.title(), s.summary(), s.acceptanceCriteria(),
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
                 deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(), s.criteria(),
-                changes(s.recentChanges()), s.milestones());
+                changes(s.recentChanges()), s.milestones(), verification);
     }
 
     public static Task task(DetailService.TaskDetail t) {
+        return task(t, null);
+    }
+
+    /** The task with its verification state ({@code ledger_task}). */
+    public static Task task(DetailService.TaskDetail t, VerificationOutputs.State verification) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
                 t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(), t.criteria(),
-                t.milestones());
+                t.milestones(), verification);
+    }
+
+    public static Issue issue(VerifiedDetailService.Issue v) {
+        return issue(v.detail(), VerificationOutputs.state(v.verification()));
+    }
+
+    public static Spec spec(VerifiedDetailService.Spec v) {
+        return spec(v.detail(), VerificationOutputs.state(v.verification()));
+    }
+
+    public static Task task(VerifiedDetailService.Task v) {
+        return task(v.detail(), VerificationOutputs.state(v.verification()));
     }
 
     public static Criterion criterion(DetailService.CriterionDetail c) {
@@ -411,7 +443,7 @@ public final class ReadOutputs {
 
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {
         String distinctTitle = Objects.equals(p.title(), p.displayName()) ? null : p.title();
-        return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, milestones == null ? null
+        return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, p.verificationRequired(), milestones == null ? null
                 : milestones.stream().map(m -> new MilestoneSummary(m.name(), m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
                         m.totalTasks(), m.criteriaTotal(), m.criteriaMet(), m.criteriaNotMet(),
