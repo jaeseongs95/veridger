@@ -64,7 +64,8 @@ public class MigrationDataCheckRepository {
     private static final Map<String, List<String>> TABLES = Map.of(
             "V32__unify_milestones.sql", List.of("milestone_archive", "milestone_criterion", "project", "project_version",
                     "project_version_item"),
-            "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"));
+            "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"),
+            "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V36__milestone_order_and_criterion_keys.sql", List.of(
