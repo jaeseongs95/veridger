@@ -136,12 +136,7 @@ class AdminSessionRepositoryTest {
 
         assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
         assertThat(repo.findFamily(fam1).orElseThrow().credentialBinding()).isNull();
-        // LKO-08: the lock of an unrotated token changes nothing; a rotated or unknown token is not locked
-        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(tokHash1))).isTrue();
-        assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isNull();
-        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(Sha256.ofText("unknown-" + fam1).hex()))).isFalse();
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(5)))).isTrue();
-        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(tokHash1))).isFalse();
         assertThat(ctx.tx(() -> repo.markTokenRotated(tokHash1, START.plusSeconds(6)))).isFalse();
         assertThat(repo.findToken(tokHash1).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
 
@@ -162,6 +157,26 @@ class AdminSessionRepositoryTest {
         assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner", "REVOKED_ALL")))
                 .isEqualTo(1);
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("LKO-08 the lock of an unrotated token answers true and leaves it unrotated; after its rotation and for an unknown token the lock answers false")
+    void lockUnrotatedTokenOnlyLocksAnUnrotatedToken() {
+        String family = UUID.randomUUID().toString();
+        String token = Sha256.ofText("raw-token-lock-" + family).hex();
+        ctx.tx(() -> {
+            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
+            repo.insertToken(new TokenRow(token, family, START, null));
+            return null;
+        });
+
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(token))).isTrue();
+        assertThat(repo.findToken(token).orElseThrow().rotatedAt()).isNull();
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(Sha256.ofText("unknown-" + family).hex()))).isFalse();
+        assertThat(ctx.tx(() -> repo.markTokenRotated(token, START.plusSeconds(5)))).isTrue();
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(token))).isFalse();
+        assertThat(repo.findToken(token).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
     }
 
     @Test
