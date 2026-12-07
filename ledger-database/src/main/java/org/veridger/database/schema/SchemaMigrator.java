@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -45,11 +47,14 @@ import org.springframework.transaction.TransactionException;
  *     tries again. The runners themselves never wait, poll or retry.
  * <li>A file that moves rows from one shape into another has data checks
  *     ({@link org.veridger.database.repository.MigrationDataCheckRepository}). They run inside its attempt, right after the claim
- *     and before the first statement of the file ({@link SchemaFileApplier}), so concurrent migration runs are serialized by the
+ *     and a lock of the tables they read against writes of other transactions, and before the first statement of the file
+ *     ({@link SchemaFileApplier}), so nothing is written between the checks and the file, and concurrent migration runs are serialized by the
  *     claim: a second runner checks the file only after the first has ended its attempt, and then gets the duplicate key. When a
  *     check finds rows the file would drop or orphan the run stops with {@code SCHEMA_DATA_CONFLICT}: the attempt is rolled back
  *     with its claim, nothing is changed and no row is added (a refused file is no attempt). Released files are never edited
  *     (their digest is recorded), so this is how a released file is kept from losing rows on data it was not written for.
+ * <li>A run whose files are all applied, whether it applied some or none, ends with the mark of the release line
+ *     ({@link ReleaseLine}): one row of the history that a later major release reads before it changes anything.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
  *     the long text type of the files is the one the dialect of {@link SqlBuilder} names (edition 4).
  * </ul>
@@ -97,6 +102,14 @@ public class SchemaMigrator {
      *         a file failed or the database cannot be reached
      */
     public List<Integer> migrate() {
+        return migrate(Decision.NONE);
+    }
+
+    /**
+     * As {@link #migrate()}, with what the operator decided for the links of 12.x release criteria to a version other than their
+     * own milestone ({@link CriterionVersionLinkRepository}): the attempt of V32 settles them before its data checks.
+     */
+    public List<Integer> migrate(Decision decision) {
         List<MigrationFile> files = MigrationFile.load(resolver, properties.location());
         MigrationFile.requireContiguous(files);
         try {
@@ -117,10 +130,11 @@ public class SchemaMigrator {
                 if (settle(history, file)) {
                     continue;
                 }
-                if (apply(file, history.nextAttemptOf(file.version()), longTextType)) {
+                if (apply(file, history.nextAttemptOf(file.version()), longTextType, decision)) {
                     applied.add(file.version());
                 }
             }
+            markReleaseLine(files);
             LOG.info("schema migration finished: applied={} total={}", applied, files.size());
             return applied;
         } catch (CannotGetJdbcConnectionException e) {
@@ -200,9 +214,9 @@ public class SchemaMigrator {
      * that refuses the file throws {@code SCHEMA_DATA_CONFLICT}, which is not caught here: its attempt was rolled back with the
      * claim and is not recorded.
      */
-    private boolean apply(MigrationFile file, int attempt, String longTextType) {
+    private boolean apply(MigrationFile file, int attempt, String longTextType, Decision decision) {
         try {
-            applier.apply(file, attempt, now(), longTextType);
+            applier.apply(file, attempt, now(), longTextType, decision);
             LOG.info("applied V{} {} (attempt {})", file.version(), file.fileName(), attempt);
             return true;
         } catch (DataAccessException | TransactionException e) {
@@ -238,6 +252,22 @@ public class SchemaMigrator {
             failure.addSuppressed(recording);
         }
         throw failure;
+    }
+
+    /**
+     * Every file is applied: the history gets the mark of this release ({@link ReleaseLine}), also when nothing was pending. A second
+     * runner that marks it at the same moment gets the duplicate key of the row; the history is read once, and the mark of the
+     * other runner is the mark, anything else is a failure.
+     */
+    private void markReleaseLine(List<MigrationFile> files) {
+        try {
+            applier.markReleaseLine(files, now());
+        } catch (DuplicateKeyException e) {
+            if (!ReleaseLine.isMarked(repository.rows())) {
+                throw e;
+            }
+            LOG.info("the release line was marked by another migration process", e);
+        }
     }
 
     /** Now, to the microsecond (what the column holds). */

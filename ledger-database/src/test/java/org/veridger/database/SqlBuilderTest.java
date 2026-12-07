@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -178,5 +179,20 @@ class SqlBuilderTest {
         SqlBuilder builder = new SqlBuilder(Reporting.of("Apache Derby").source());
         assertThatThrownBy(() -> builder.applyLimit("SELECT 1 FROM t ORDER BY 1", "?"))
                 .isInstanceOf(InfrastructureException.class);
+    }
+
+    @Test
+    @DisplayName("I0223-03 the write lock of a table: LOCK TABLE in EXCLUSIVE mode on PostgreSQL, Oracle and Db2, none on the products that have no such statement inside a transaction; the builder takes it for the product of the connection")
+    void theWriteLockOfEachProduct() throws SQLException {
+        for (Database database : List.of(Database.POSTGRESQL, Database.ORACLE, Database.DB2)) {
+            assertThat(SqlBuilder.generateWriteLock(database, "project_version")).as(database.name())
+                    .contains("LOCK TABLE project_version IN EXCLUSIVE MODE");
+        }
+        for (Database database : List.of(Database.SQLSERVER, Database.MARIADB, Database.MYSQL, Database.H2)) {
+            assertThat(SqlBuilder.generateWriteLock(database, "project_version")).as(database.name()).isEmpty();
+        }
+        assertThat(new SqlBuilder(Reporting.of("PostgreSQL").source()).generateWriteLock("milestone"))
+                .contains("LOCK TABLE milestone IN EXCLUSIVE MODE");
+        assertThat(new SqlBuilder(Reporting.of("MySQL").source()).generateWriteLock("milestone")).isEmpty();
     }
 }
