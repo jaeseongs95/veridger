@@ -380,6 +380,33 @@ class ResidentReplacementTest {
         }
     }
 
+    @Test
+    @DisplayName("RHS-23 the test helper that ends a real process returns only once the process has let go of the file that it held, whether it ends the process itself or finds it seen ended (on Windows that is the process object, not the exit code), so the file can be removed at once")
+    void theHelperThatEndsAProcessReturnsOnceItsFilesAreLetGo(@TempDir Path dir) throws Exception {
+        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "only Windows keeps a file held after the exit code is set");
+        for (int round = 0; round < 10; round++) {
+            Path held = Files.write(dir.resolve("held-" + round + ".jar"), new byte[64]);
+            Process holder = new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
+                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
+                    held.toString()).redirectErrorStream(true).start();
+            try (InputStream output = holder.getInputStream()) {
+                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
+                if (round % 2 == 1) {
+                    // a stub that is already seen ended (its exit code is set) when the helper comes to it
+                    holder.toHandle().destroyForcibly();
+                    while (holder.toHandle().isAlive()) {
+                        Thread.onSpinWait();
+                    }
+                }
+
+                ResidentLauncherLifecycleTest.terminatePid(holder.pid());
+                Files.delete(held);
+            } finally {
+                holder.destroyForcibly().waitFor();
+            }
+        }
+    }
+
     /** Holds the file named by its argument open, says so with one byte on its output, and waits to be ended. */
     public static final class FileHolder {
 
