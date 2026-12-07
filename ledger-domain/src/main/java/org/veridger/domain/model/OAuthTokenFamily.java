@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.veridger.domain.rule.OAuthRevocationReason;
@@ -31,5 +32,26 @@ public record OAuthTokenFamily(String familyId, String clientId, AuthorId author
     public boolean isLiveAt(Instant now) {
         Objects.requireNonNull(now, "now");
         return revokedAt == null && expiresAt.isAfter(now);
+    }
+
+    /**
+     * The end of the connection: the instant from which it can no longer authenticate. With a refresh token that is still
+     * unused ({@code refreshable}) that is its expiry; without one it can only use the last access token issued for it,
+     * which {@code refreshedAt} dates (the code exchange, or the last refresh), so it ends with that token
+     * ({@code refreshedAt + accessTokenTtl}) when that comes before the expiry.
+     */
+    public Instant endsAt(boolean refreshable, Duration accessTokenTtl) {
+        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
+        if (refreshable) {
+            return expiresAt;
+        }
+        Instant lastAccessExpiry = refreshedAt.plus(accessTokenTtl);
+        return lastAccessExpiry.isBefore(expiresAt) ? lastAccessExpiry : expiresAt;
+    }
+
+    /** True when the family is not revoked and the connection can still authenticate at {@code now} ({@link #endsAt}). */
+    public boolean isLiveAt(Instant now, boolean refreshable, Duration accessTokenTtl) {
+        Objects.requireNonNull(now, "now");
+        return revokedAt == null && endsAt(refreshable, accessTokenTtl).isAfter(now);
     }
 }

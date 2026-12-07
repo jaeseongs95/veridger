@@ -75,8 +75,8 @@ public final class McpSession implements AutoCloseable {
 
     /**
      * Waits until the server has the listening stream of this session. The client opens it after {@code initialize}
-     * returns, on its own; the server sends notifications only on that stream and drops one sent before it is open, so a
-     * change that a test makes before then would never be announced to this session.
+     * returns, on its own; the server sends notifications only on that stream (a list change made before it is open is
+     * sent when it opens), so a test that starts once it is open sees each of its changes announced in order.
      */
     private void awaitListening(Predicate<String> listening) {
         Awaitility.await("the listening stream of the session").atMost(TIMEOUT).pollInterval(Duration.ofMillis(10))

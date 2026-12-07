@@ -48,8 +48,8 @@
 | `ledger.mcp.oauth.dcr-enabled` | MCP 서버 | MCP 서버에 닿는 누구나 `POST /oauth/register`(동적 클라이언트 등록, RFC 7591)로 클라이언트를 등록할 수 있는지 여부, 기본 false. 꺼져 있으면 이 경로는 `404`로 답하고 메타데이터에 `registration_endpoint`가 없습니다. 소유자는 `/oauth` 화면이나 `ledger-cli oauth-client-add`로 클라이언트를 등록합니다 |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP 서버 | 동시에 살아 있을(해지되지 않은) 수 있는 동적 등록 클라이언트의 최대 수, 1부터 10000까지, 기본 100. 넘는 등록은 `503`과 `temporarily_unavailable`로 답합니다. 소유자가 등록한 클라이언트는 세지 않습니다 |
 | `ledger.mcp.oauth.access-token-ttl` | MCP 서버 | 액세스 토큰을 받아들이는 시간, 기본 15m, 양수. 은퇴한 서명 키가 자신이 서명한 토큰을 계속 검증하는 시간이기도 합니다 |
-| `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다 |
-| `ledger.mcp.oauth.prune-interval` | MCP 서버 | 만료되거나 해지된 인가 코드와 토큰 계열(그리고 쓰이지 않는 동적 등록 클라이언트)을 정리하는 주기, 기본 15m, 양수 |
+| `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다. 리프레시 토큰이 없는 연결(`offline_access` 없음)은 액세스 토큰이 유효한 동안만 유지됩니다 |
+| `ledger.mcp.oauth.prune-interval` | MCP 서버 | 만료되거나 해지된 인가 코드와 토큰 계열(그리고 쓰이지 않는 동적 등록 클라이언트)을 정리하는 주기, 기본 15m, 양수. 매 실행(첫 실행은 시작 시)마다, 쓰지 않은 리프레시 토큰이 없는 연결을 마지막 액세스 토큰이 만료될 때 끝냅니다 |
 | `ledger.mcp.oauth.prune-retention` | MCP 서버 | 만료되거나 해지된 코드와 토큰 계열을 정리 전까지 보관하는 기간이자, 쓰이지 않는 동적 등록 클라이언트를 삭제하기 전에 지나야 하는 기간, 기본 7d, 15m 이상 |
 | `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
 | `ledger.admin.agent-token` | 관리 웹 | 필수: 에이전트의 bearer 토큰으로 `ledger.mcp.token`과 같은 값이어야 하고 `ledger.admin.token`과는 달라야 합니다. 관리 웹은 이 토큰을 `AGENT_TOKEN_FORBIDDEN`으로 거절합니다(비밀) |
