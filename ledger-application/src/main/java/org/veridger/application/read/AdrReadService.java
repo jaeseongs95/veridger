@@ -85,8 +85,8 @@ public class AdrReadService {
     public record AdrDetail(String id, String projectId, long number, String title, String status, String context,
             String decision, String alternatives, String consequences, Instant decidedAt, String supersededBy,
             List<String> supersedes, String ownerActorId, String originRef, long version, Instant createdAt,
-            Instant updatedAt, String createdBy, List<LinkView> links, List<String> milestones, Chain chain,
-            List<DetailService.ChangeSummary> recentChanges) {
+            Instant updatedAt, String createdBy, List<LinkView> links, List<DetailService.MilestoneRef> milestones,
+            Chain chain, List<DetailService.ChangeSummary> recentChanges) {
     }
 
     private final AdrRepository adrs;
@@ -156,7 +156,10 @@ public class AdrReadService {
         List<LinkView> links = adrs.links(adr.id()).stream()
                 .filter(link -> Objects.equals(link.projectId(), adr.projectId().value()))
                 .map(link -> new LinkView(link.kind().token(), link.id(), link.title(), link.state())).toList();
-        List<String> names = milestones.namesForItem(adr.projectId().value(), HistoryEntity.ADR, adr.id().value());
+        List<DetailService.MilestoneRef> refs = milestones
+                .refsForItems(adr.projectId().value(), HistoryEntity.ADR, List.of(adr.id().value()))
+                .getOrDefault(adr.id().value(), List.of()).stream()
+                .map(ref -> new DetailService.MilestoneRef(ref.id(), ref.name())).toList();
         List<DetailService.ChangeSummary> recent = history
                 .newestSummariesOfEntity(HistoryEntity.ADR, adr.id().value(), false, DetailService.RECENT_CHANGES)
                 .stream().map(row -> new DetailService.ChangeSummary(row.id(), row.at(), row.authorId().value(),
@@ -166,7 +169,7 @@ public class AdrReadService {
                 adr.status().name(), Texts.orEmpty(adr.context()), Texts.orEmpty(adr.decision()),
                 Texts.orEmpty(adr.alternatives()), Texts.orEmpty(adr.consequences()), adr.decidedAt(),
                 adr.supersededByText(), supersedes, adr.ownerActorId(),
-                adr.originRef(), adr.version(), adr.createdAt(), adr.updatedAt(), adr.createdBy(), links, names,
+                adr.originRef(), adr.version(), adr.createdAt(), adr.updatedAt(), adr.createdBy(), links, refs,
                 chain(adr), recent);
     }
 

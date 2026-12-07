@@ -140,7 +140,7 @@
           </li>
           <li th:each="m : ${adr.milestones()}">
             <span class="badge" th:text="#{adr.milestones}">Milestone</span>
-            <a th:href="@{/milestones(project=${adr.projectId()})}" th:text="${m}">Milestone</a>
+            <a th:href="@{/milestones(project=${adr.projectId()})}" th:text="${m.name()}">Milestone</a>
           </li>
         </ul>
       </section>

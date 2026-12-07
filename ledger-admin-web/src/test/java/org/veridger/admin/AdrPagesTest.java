@@ -130,7 +130,7 @@ class AdrPagesTest {
                 .contains("This decision was superseded by " + b + ".")
                 .contains("href=\"/adrs/" + b + "\"");
         assertThat(html).contains("<ol class=\"adr-chain\">").contains("aria-current=\"true\"").contains("In force");
-        assertThat(html).contains("href=\"/issues/" + issue + "\"").contains("M-ADR");
+        assertThat(html).contains("href=\"/issues/" + issue + "\"").contains(">M-ADR</a>").doesNotContain("MilestoneRef");
         assertThat(html).contains("id=\"status-change\"").contains("This record has no other state to move to.");
         assertThat(html).contains("href=\"/history?project=" + project.project() + "&amp;entity=adr&amp;entityId=" + a);
 

@@ -60,7 +60,7 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day |
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones) |
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive` |
-| `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones and the last 5 changes |
+| `ledger_adr` | one architecture decision record with its text, status, `decided_at`, `supersedes`/`superseded_by`, the supersede `chain` (with `current`, the decision in force), links, milestones (`milestone_id` and `name`) and the last 5 changes |
 | `ledger_adrs` | the architecture decision records of a project, newest number first; `status` is `valid` (default: `PROPOSED` and `ACCEPTED`), `all` or one status, `query` matches the ID or title |
 | `ledger_verifications` | verification records and completions with a waiver reason of one project (or of all), newest first, with the count of each kind; filtered by target, target kind, `show` (`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), actor and recorded time; `latest_only` keeps the latest standing record of each target |
 | `ledger_verification` | one verification record with its targets, numbered check items, evidence and retraction |
@@ -115,7 +115,7 @@ with its `milestone_id`, `sort_order` and open/total item counts
 `CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
 without keywords. Every read that takes `milestone` also takes `milestone_id`; a milestone the project does not have is
 `NOT_FOUND`, and when both are given they must name the same milestone. Retrieve known IDs and their milestone links
-(`milestones` as `milestone_id` and `name` on issues, specs, tasks; `milestone` and `milestone_id` on criteria) with
+(`milestones` as `milestone_id` and `name` on issues, specs, tasks and ADRs; `milestone` and `milestone_id` on criteria) with
 `ledger_get(include_details=true)`.
 Use `ledger_link` for relationships between two ledger records.
 

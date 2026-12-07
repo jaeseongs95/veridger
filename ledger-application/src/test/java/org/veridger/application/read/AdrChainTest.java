@@ -47,7 +47,7 @@ class AdrChainTest {
 
     private static AdrReadService reads(AdrRepository adrs) {
         MilestoneRepository milestones = mock(MilestoneRepository.class);
-        when(milestones.namesForItem(anyString(), any(HistoryEntity.class), anyString())).thenReturn(List.of());
+        when(milestones.refsForItems(anyString(), any(HistoryEntity.class), any())).thenReturn(java.util.Map.of());
         HistoryQueryRepository history = mock(HistoryQueryRepository.class);
         when(history.newestSummariesOfEntity(any(HistoryEntity.class), anyString(), anyBoolean(), anyInt()))
                 .thenReturn(List.of());

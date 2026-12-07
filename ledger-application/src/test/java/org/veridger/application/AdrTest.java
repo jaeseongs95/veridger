@@ -16,6 +16,7 @@ import org.veridger.application.read.AdrReadService;
 import org.veridger.application.read.AdrReadService.AdrDetail;
 import org.veridger.application.read.AdrReadService.ChainEntry;
 import org.veridger.application.read.AdrReadService.ListQuery;
+import org.veridger.application.read.DetailService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -314,7 +315,8 @@ class AdrTest {
         assertThat(added.version()).isEqualTo(2);
         AdrDetail detail = s.bean(AdrReadService.class).detail(adr.id());
         assertThat(detail.links()).extracting(AdrReadService.LinkView::kind).containsExactly("issue", "spec", "task");
-        assertThat(detail.milestones()).containsExactly("M1");
+        assertThat(detail.milestones()).extracting(DetailService.MilestoneRef::name).containsExactly("M1");
+        assertThat(detail.milestones()).extracting(DetailService.MilestoneRef::milestoneId).doesNotContainNull();
         List<HistoryEntry> linkRows = s.bean(org.veridger.database.repository.HistoryRepository.class)
                 .findByEntityAndEntityIdOrderById(HistoryEntity.ADR_LINK, adr.id() + "|issue:" + issue);
         assertThat(linkRows).singleElement().satisfies(row -> {

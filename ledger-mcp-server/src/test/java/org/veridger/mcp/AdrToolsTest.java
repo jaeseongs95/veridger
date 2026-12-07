@@ -22,6 +22,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.tool.AdrOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.mcp.tool.WriteOutputs;
 
 /**
  * ADR-25 .. ADR-28: the tools of the architecture decision records over MCP: the contract of {@code ledger_adr_save} (a write
@@ -134,7 +135,7 @@ class AdrToolsTest {
     }
 
     @Test
-    @DisplayName("ADR-28: ledger_get returns a record with entity adr, its state and version, and its detail in adr_details; ledger_search finds it with kinds=[adr]; ledger_history filters entity=adr")
+    @DisplayName("ADR-28 / FUP-29: ledger_get returns a record with entity adr, its state and version, and its detail in adr_details; ledger_adr and adr_details give the milestones as {milestone_id, name}, the same objects as ledger_issue; ledger_search finds it with kinds=[adr]; ledger_history filters entity=adr")
     void theGeneralReadsSeeRecords(McpSession session, Scenario scenario) {
         scenario.bean(MilestoneService.class).add(scenario.projectId(), "M-ADR", null);
         AdrOutputs.AdrSaved adr = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "project_id",
@@ -147,7 +148,21 @@ class AdrToolsTest {
         assertThat(got.at("/items/0/state").asString()).isEqualTo("PROPOSED");
         assertThat(got.at("/items/0/version").asLong()).isEqualTo(1);
         assertThat(got.at("/adr_details/0/id").asString()).isEqualTo(adr.id());
-        assertThat(got.at("/adr_details/0/milestones/0").asString()).isEqualTo("M-ADR");
+        // the milestones of a record are {milestone_id, name} as on issues, specifications and tasks
+        String issue = session.ok("ledger_issue_save", Calls.IssueSave.create(scenario.projectId(), "milestone shape",
+                Scenario.AUTHOR), WriteOutputs.Saved.class).id();
+        session.ok("ledger_batch", Map.of("operationKey", Calls.freshKey(), "default_reason", Scenario.REASON,
+                "_hostAttestation", Scenario.AUTHOR, "ops", List.of(Map.of("op", "milestone", "project_id",
+                        scenario.projectId(), "name", "M-ADR", "link_items", Map.of("issue", List.of(issue))))),
+                JsonNode.class);
+        JsonNode issueMilestone = session.ok("ledger_issue", Map.of("id", issue), JsonNode.class).at("/milestones/0");
+        assertThat(issueMilestone.path("name").asString()).isEqualTo("M-ADR");
+        assertThat(issueMilestone.path("milestone_id").asString()).isNotBlank();
+        assertThat(got.at("/adr_details/0/milestones")).hasSize(1);
+        assertThat(got.at("/adr_details/0/milestones/0")).isEqualTo(issueMilestone);
+        JsonNode read = session.ok("ledger_adr", Map.of("id", adr.id()), JsonNode.class);
+        assertThat(read.at("/milestones")).hasSize(1);
+        assertThat(read.at("/milestones/0")).isEqualTo(issueMilestone);
 
         JsonNode found = session.ok("ledger_search", Map.of("project", scenario.projectId(), "kinds", List.of("adr"),
                 "keywords", List.of("quokka")), JsonNode.class);

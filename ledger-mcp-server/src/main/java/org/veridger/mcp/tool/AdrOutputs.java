@@ -60,7 +60,7 @@ public final class AdrOutputs {
             @JsonProperty("created_at") Instant createdAt, @JsonProperty("updated_at") Instant updatedAt,
             @JsonProperty("created_by") String createdBy,
             @JsonProperty("links") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Link> links,
-            @JsonProperty("milestones") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestones,
+            @JsonProperty("milestones") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ReadOutputs.MilestoneRef> milestones,
             @JsonProperty("chain") List<ChainEntry> chain,
             @JsonProperty("chain_truncated") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean chainTruncated,
             @JsonProperty("recent_changes") List<ReadOutputs.ChangeSummary> recentChanges) {
@@ -80,7 +80,8 @@ public final class AdrOutputs {
         return new Adr(d.id(), d.projectId(), d.title(), d.status(), d.context(), d.decision(), d.alternatives(),
                 d.consequences(), d.decidedAt(), d.supersededBy(), d.supersedes(), d.chain().current(),
                 d.ownerActorId(), d.originRef(), d.version(), d.createdAt(), d.updatedAt(), d.createdBy(),
-                d.links().stream().map(l -> new Link(l.kind(), l.id(), l.title(), l.state())).toList(), d.milestones(),
+                d.links().stream().map(l -> new Link(l.kind(), l.id(), l.title(), l.state())).toList(),
+                ReadOutputs.milestoneRefs(d.milestones()),
                 d.chain().entries().stream()
                         .map(e -> new ChainEntry(e.id(), e.title(), e.status(), e.decidedAt(), e.depth())).toList(),
                 d.chain().truncated(),
