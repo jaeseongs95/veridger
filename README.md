@@ -24,13 +24,13 @@ Track issues, specifications, tasks, and release readiness for each milestone. T
 
 ### Issue detail
 
-Review the symptom, cause, observations, linked evidence, and change history in one place.
+Review the symptom, cause, verification result, deliverables, observed cases, milestones, and change history in one place.
 
-![Issue detail with observations, evidence, and change history](docs/screenshots/issue-detail.png)
+![Issue detail with its verification result, deliverables, observed cases, and change history](docs/screenshots/issue-detail.png)
 
 ### Release criteria
 
-Review Go/No-Go evidence by milestone and check which criteria passed independent verification.
+Review the Go/No-Go criteria of each milestone: the progress of the milestone, the state of each criterion, and the work linked to it. An independent reviewer decides whether a criterion is met.
 
 ![Release criteria with milestone progress and verification states](docs/screenshots/release-criteria.png)
 
