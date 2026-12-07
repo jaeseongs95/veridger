@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.veridger.admin.console.AdrsController.AdrFilter;
 import org.veridger.admin.console.DeliverablesController.DeliverableFilter;
 import org.veridger.admin.console.HistoryController.HistoryFilter;
 import org.veridger.admin.console.IssuesController.IssueFilter;
@@ -13,12 +14,15 @@ import org.veridger.admin.console.TasksController.CriterionFilter;
 import org.veridger.admin.console.TasksController.TaskFilter;
 import org.veridger.application.admin.ListScreens.ListScreen;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.read.AdrReadService;
+import org.veridger.application.read.AdrReadService.AdrItem;
 import org.veridger.application.read.DeliverableService.DeliverableItem;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
@@ -85,6 +89,31 @@ public class ListPages {
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
             rows(model, screen, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+        }
+        return new PageModel(model, screen.sessions());
+    }
+
+    /**
+     * The decision record list: the status filter offers the records in force or proposed (the default, also for a blank
+     * value), all records, and each status; the list is ordered by number only, so it has no date filter or sort.
+     */
+    PageModel adrs(AdrFilter filter, ListScreen<AdrItem> screen) {
+        Map<String, Object> model = common(screen);
+        String status = StringUtils.hasText(filter.status()) ? filter.status() : AdrReadService.VALID;
+        model.put("statuses", AdrStatus.values());
+        model.put("statusValid", AdrReadService.VALID);
+        model.put("statusAll", AdrReadService.ALL);
+        model.put("selectedStatus", status);
+        model.put("hasFilters", hasAny(filter.q()) || !AdrReadService.VALID.equals(status));
+        model.put("resetHref", links.projectHref("/adrs", screen.choice().selected()));
+        if (screen.page() != null) {
+            Map<String, String> filters = new LinkedHashMap<>();
+            filters.put("project", screen.choice().selected());
+            filters.put("status", filter.status());
+            filters.put("q", filter.q());
+            model.put("page", screen.page());
+            model.put("paging", Paging.of("/adrs", filters, filter.limit(), filter.cursor(), filter.back(),
+                    screen.page().nextCursor()));
         }
         return new PageModel(model, screen.sessions());
     }

@@ -59,7 +59,7 @@ public class GrantPages {
         model.put("choice", access.choice());
         model.put("revokeProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
-        model.put("scopeGroups", List.of("issue", "spec", "task", "criterion", "deliverable", "milestone"));
+        model.put("scopeGroups", List.of("issue", "spec", "task", "criterion", "deliverable", "milestone", "adr"));
         return model;
     }
 }

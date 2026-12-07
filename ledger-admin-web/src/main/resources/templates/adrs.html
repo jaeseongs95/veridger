@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{adrs.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('adrs')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{adrs.title}">Decision records (ADR)</h1>
+    </div>
+  </div>
+
+  <div th:if="${choice.selected() == null}" class="empty-state">
+    <p class="empty-state-title"
+       th:text="${choice.hasInactiveProjects()} ? #{common.noActiveProject} : #{common.noProject}">Add a project first.</p>
+    <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
+  </div>
+
+  <th:block th:if="${choice.selected() != null}">
+    <form method="get" th:action="@{/adrs}" class="filters list-filters">
+      <div class="filter-grid">
+        <div class="filter-field">
+          <label for="project" th:text="#{common.project}">Project</label>
+          <select id="project" name="project">
+            <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
+                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    selected>Project</option>
+            <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
+                    th:text="${p.displayName()}"
+                    th:selected="${p.id() == choice.selected()}">p1</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="adr-query" th:text="#{adrs.query}">Title or number</label>
+          <input id="adr-query" name="q" type="search" th:value="${filter.q()}" maxlength="300">
+        </div>
+        <div class="filter-field">
+          <label for="status" th:text="#{common.status}">Status</label>
+          <select id="status" name="status">
+            <option th:value="${statusValid}" th:text="#{adrs.status.valid}" th:selected="${selectedStatus == statusValid}">In force or proposed</option>
+            <option th:value="${statusAll}" th:text="#{adrs.status.all}" th:selected="${selectedStatus == statusAll}">All</option>
+            <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${@labels.adrStatus(s.name())}"
+                    th:selected="${#strings.equalsIgnoreCase(s.name(), selectedStatus)}">Accepted</option>
+          </select>
+        </div>
+        <div class="filter-field filter-field-sm">
+          <label for="limit" th:text="#{paging.size}">Rows per page</label>
+          <select id="limit" name="limit">
+            <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${paging != null and n == paging.limit()}">50</option>
+          </select>
+        </div>
+      </div>
+      <div class="filter-controls">
+        <div class="filter-actions">
+          <button type="submit" th:text="#{common.search}">Search</button>
+          <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
+        </div>
+      </div>
+    </form>
+
+    <p th:replace="~{fragments :: listTotals(${page})}"></p>
+    <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table adr-table-wrap" role="region" tabindex="0" th:attr="aria-label=#{adrs.title}">
+      <table class="adrs-table">
+        <caption class="sr-only" th:text="#{adrs.title}">Decision records</caption>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{adrs.col.number}">Number</th>
+            <th scope="col" th:text="#{col.title}">Title</th>
+            <th scope="col" th:text="#{common.status}">Status</th>
+            <th scope="col" th:text="#{adrs.col.decided}">Decided</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="a : ${page.items()}" th:classappend="${a.supersededBy() != null} ? 'muted-row'">
+            <td class="cell-id"><a th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.id()}">ID</a></td>
+            <td class="cell-title" th:text="${a.title()}">Title</td>
+            <td class="cell-nowrap">
+              <span th:class="'badge badge-' + ${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
+              <a th:if="${a.supersededBy() != null}" class="code adr-successor" th:href="@{/adrs/{id}(id=${a.supersededBy()})}"
+                 th:text="|&rarr; ${a.supersededBy()}|" th:attr="aria-label=#{adrs.supersededBy(${a.supersededBy()})}">&rarr; ID</a>
+            </td>
+            <td class="cell-time">
+              <time th:replace="~{fragments :: time(${a.decidedAt()})}">t</time>
+              <span th:if="${a.decidedAt() == null}" class="muted" th:text="#{common.noneValue}">-</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <ul th:if="${!#lists.isEmpty(page.items())}" class="adr-cards" th:attr="aria-label=#{adrs.title}">
+      <li th:each="a : ${page.items()}" class="adr-card" th:classappend="${a.supersededBy() != null} ? 'muted-row'">
+        <p class="adr-card-meta">
+          <span class="code" th:text="${a.id()}">ID</span>
+          <span th:class="'badge badge-' + ${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
+          <time th:replace="~{fragments :: time(${a.decidedAt()})}">t</time>
+        </p>
+        <a class="adr-card-title" th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.title()}">Title</a>
+        <a th:if="${a.supersededBy() != null}" class="adr-card-successor" th:href="@{/adrs/{id}(id=${a.supersededBy()})}"
+           th:text="#{adrs.supersededByShort(${a.supersededBy()})}">Superseded: ID</a>
+      </li>
+    </ul>
+    <th:block th:if="${#lists.isEmpty(page.items()) and hasFilters}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
+    <div th:if="${#lists.isEmpty(page.items()) and !hasFilters}" class="empty-state">
+      <p class="empty-state-title" th:text="#{adrs.empty}">No decision records yet.</p>
+    </div>
+    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+  </th:block>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

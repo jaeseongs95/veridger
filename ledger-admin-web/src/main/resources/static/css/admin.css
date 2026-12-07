@@ -1445,22 +1445,22 @@ td.cell-actions {
 }
 
 /* Success */
-.badge-VERIFIED, .badge-MET, .badge-ACTIVE, .badge-READY_TO_CLOSE, .badge-UP, .badge-PASS, .badge-passed {
+.badge-VERIFIED, .badge-MET, .badge-ACTIVE, .badge-READY_TO_CLOSE, .badge-UP, .badge-PASS, .badge-passed, .badge-ACCEPTED {
   background: var(--success-bg);
   border-color: var(--success-border);
   color: var(--success-text);
 }
-.badge-VERIFIED::before, .badge-MET::before, .badge-ACTIVE::before, .badge-READY_TO_CLOSE::before, .badge-UP::before, .badge-PASS::before, .badge-passed::before {
+.badge-VERIFIED::before, .badge-MET::before, .badge-ACTIVE::before, .badge-READY_TO_CLOSE::before, .badge-UP::before, .badge-PASS::before, .badge-passed::before, .badge-ACCEPTED::before {
   background: var(--success-dot);
 }
 
 /* Info */
-.badge-IN_PROGRESS, .badge-APPROVED, .badge-RESOLVED, .badge-COMPLETED, .badge-DONE, .badge-PLANNED {
+.badge-IN_PROGRESS, .badge-APPROVED, .badge-RESOLVED, .badge-COMPLETED, .badge-DONE, .badge-PLANNED, .badge-PROPOSED {
   background: var(--info-bg);
   border-color: var(--info-border);
   color: var(--info-text);
 }
-.badge-IN_PROGRESS::before, .badge-APPROVED::before, .badge-RESOLVED::before, .badge-COMPLETED::before, .badge-DONE::before, .badge-PLANNED::before {
+.badge-IN_PROGRESS::before, .badge-APPROVED::before, .badge-RESOLVED::before, .badge-COMPLETED::before, .badge-DONE::before, .badge-PLANNED::before, .badge-PROPOSED::before {
   background: var(--info-dot);
 }
 
@@ -1485,7 +1485,8 @@ td.cell-actions {
 }
 
 /* Neutral */
-.badge-INACTIVE, .badge-EMPTY, .badge-CLOSED, .badge-ARCHIVED, .badge-DUPLICATE, .badge-WONT_FIX, .badge-NOT_AN_ISSUE, .badge-CANCELLED, .badge-cancelled, .badge-P2, .badge-P3, .badge-MERGED {
+.badge-INACTIVE, .badge-EMPTY, .badge-CLOSED, .badge-ARCHIVED, .badge-DUPLICATE, .badge-WONT_FIX, .badge-NOT_AN_ISSUE, .badge-CANCELLED, .badge-cancelled, .badge-P2, .badge-P3, .badge-MERGED,
+.badge-REJECTED, .badge-SUPERSEDED, .badge-DEPRECATED {
   background: var(--neutral-bg);
   border-color: var(--neutral-border);
   color: var(--neutral-text);
@@ -4300,5 +4301,67 @@ main.narrow.oauth-consent-page {
 @media (min-width: 1024px) and (max-width: 1199px), (max-width: 900px) {
   .oauth-table .oauth-optional {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Architecture decision records
+   ========================================================================== */
+
+.muted-row .cell-title,
+.muted-row .adr-card-title {
+  color: var(--text-muted);
+}
+
+.adr-successor {
+  margin-left: var(--space-2);
+}
+
+.adr-cards {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.adr-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.adr-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.adr-card-title {
+  font-weight: 600;
+}
+
+.adr-chain {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.adr-chain li {
+  margin: var(--space-1) 0;
+}
+
+.adr-chain li[aria-current="true"] {
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .adr-table-wrap {
+    display: none;
+  }
+
+  .adr-cards {
+    display: block;
   }
 }
