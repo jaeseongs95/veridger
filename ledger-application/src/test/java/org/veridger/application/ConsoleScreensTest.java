@@ -46,6 +46,7 @@ import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.IssueItem;
@@ -55,9 +56,7 @@ import org.veridger.application.read.ListService.TaskItem;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.database.repository.SessionStatus;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
@@ -93,7 +92,7 @@ class ConsoleScreensTest {
         }
     }
 
-    private static final DateQuery NO_DATES = DateQuery.NONE;
+    private static final DateRange NO_DATES = DateRange.NONE;
 
     @Test
     @DisplayName("I0133-01: the choice is the project asked for, else the first (a blank is none); the version filter lists the versions and says whether the selected one is among them; the codes are the active ones, all codes the retired too")
@@ -241,7 +240,7 @@ class ConsoleScreensTest {
         assertThat(legacyEmpty.selectedInactive()).isFalse();
 
         ListScreen<?> historyPage = listScreens.history(new HistoryRequest(inactiveId, null, null, null, null, null,
-                10, null), org.veridger.database.repository.DateQuery.NONE);
+                10, null), DateRange.NONE);
         assertThat(historyPage.choice().projects()).extracting(ProjectView::id).contains(activeId)
                 .doesNotContain(inactiveId);
         assertThat(historyPage.choice().selected()).isEqualTo(inactiveId);
@@ -527,7 +526,7 @@ class ConsoleScreensTest {
                 .matchingCount()).isZero();
         assertThat(screens.page(new Narrowing(null, host, null, List.of(), null, null, 10, null, null)).matchingCount())
                 .isEqualTo(1);
-        assertThat(screens.page(new Narrowing(null, host, null, null, SessionStatus.NONE, null, 10, null, null))
+        assertThat(screens.page(new Narrowing(null, host, null, null, org.veridger.application.admin.SessionListStatus.NONE, null, 10, null, null))
                 .matchingCount()).isZero();
         screens.rename(author, "Console seven again", mine, TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");

@@ -28,10 +28,10 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.admin.SessionCursor;
-import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
-import org.veridger.database.repository.SessionFilter;
-import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
+import org.veridger.application.admin.SessionListFilter;
+import org.veridger.application.admin.SessionListKey;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -177,8 +177,8 @@ class GrantsPagingTest {
 
         String earlier = list(browser, "host", host, "cursor", host + ":zzz");
         assertThat(cards(earlier)).as("a cursor of an earlier version starts at the first page").containsExactly(one, two);
-        String past = list(browser, "host", host, "cursor", SessionCursor.encode(SessionSort.ALIAS,
-                new SessionKey("zzz", null, host + ":zzz")));
+        String past = list(browser, "host", host, "cursor", SessionCursor.encode(SessionListSort.ALIAS,
+                new SessionListKey("zzz", null, host + ":zzz")));
         assertThat(cards(past)).isEmpty();
         assertThat(link(past, "next")).isNull();
         assertThat(link(past, "prev")).isNotNull();
@@ -299,11 +299,11 @@ class GrantsPagingTest {
         browser.perform(request(browser, "host", host, "limit", "1")).andExpect(status().isOk())
                 .andExpect(model().attribute("sessionTotal", sessions))
                 .andExpect(model().attribute("matchingCount", 2))
-                .andExpect(model().attribute("grantedCount", grants.countSessions(SessionFilter.ALL.withStatus(
-                        SessionStatus.GRANTED))))
-                .andExpect(model().attribute("noneCount", sessions - grants.countSessions(SessionFilter.ALL.withStatus(
-                        SessionStatus.GRANTED))));
-        assertThat(grants.countSessions(SessionFilter.ALL)).isEqualTo(sessions);
+                .andExpect(model().attribute("grantedCount", grants.countSessions(SessionListFilter.ALL.withStatus(
+                        SessionListStatus.GRANTED))))
+                .andExpect(model().attribute("noneCount", sessions - grants.countSessions(SessionListFilter.ALL.withStatus(
+                        SessionListStatus.GRANTED))));
+        assertThat(grants.countSessions(SessionListFilter.ALL)).isEqualTo(sessions);
     }
 
     @Test
@@ -311,8 +311,8 @@ class GrantsPagingTest {
     void t0022_06_summaryCountsSessionsWithAndWithoutLiveGrants() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
-        SessionFilter granted = SessionFilter.ALL.withStatus(SessionStatus.GRANTED);
-        SessionFilter none = SessionFilter.ALL.withStatus(SessionStatus.NONE);
+        SessionListFilter granted = SessionListFilter.ALL.withStatus(SessionListStatus.GRANTED);
+        SessionListFilter none = SessionListFilter.ALL.withStatus(SessionListStatus.NONE);
         int grantedBefore = grants.countSessions(granted);
         int noneBefore = grants.countSessions(none);
 

@@ -25,7 +25,6 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
@@ -144,26 +143,26 @@ class MilestoneReadsTest {
         assertThat(s.bean(ChoiceLists.class).milestoneNames(s.projectId())).containsExactly("a-second", "b-first");
 
         var screen = s.bean(ListScreens.class).issues(new IssueRequest(s.projectId(), null, null, null, null, null,
-                null, "gone", 50, null), DateQuery.NONE);
+                null, "gone", 50, null), DateRange.NONE);
         assertThat(screen.page().items()).isEmpty();
         assertThat(screen.page().matchingCount()).isZero();
         assertThat(screen.data().get("milestoneListed")).isEqualTo(false);
         ListScreens lists = s.bean(ListScreens.class);
         assertThat(lists.specs(new ListScreens.SpecRequest(s.projectId(), null, null, null, null, "gone", 50, null),
-                DateQuery.NONE).page().items()).isEmpty();
+                DateRange.NONE).page().items()).isEmpty();
         assertThat(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null, "gone", 50, null),
-                DateQuery.NONE).page().items()).isEmpty();
+                DateRange.NONE).page().items()).isEmpty();
         var criteria = lists.criteria(new ListScreens.CriterionRequest(s.projectId(), null, "gone", 50, null, false),
-                DateQuery.NONE);
+                DateRange.NONE);
         assertThat(criteria.page().items()).isEmpty();
         assertThat(criteria.data().get("customMilestone")).isEqualTo(true);
         var history = lists.history(new ListScreens.HistoryRequest(s.projectId(), null, null, null, null, "gone", 50,
-                null), DateQuery.NONE);
+                null), DateRange.NONE);
         assertThat(history.page().items()).isEmpty();
         assertThat(history.data().get("milestoneListed")).isEqualTo(false);
         // the history of a known milestone lists the rows of the milestone itself
         assertThat(lists.history(new ListScreens.HistoryRequest(s.projectId(), "milestone", null, null, null,
-                "a-second", 50, null), DateQuery.NONE).page().items()).extracting(HistoryService.HistoryView::entityId)
+                "a-second", 50, null), DateRange.NONE).page().items()).extracting(HistoryService.HistoryView::entityId)
                 .containsExactly(second);
         // the page of the history names the project and the current name of a milestone row; a row of a milestone that is
         // not there (written by hand) names neither
@@ -179,8 +178,8 @@ class MilestoneReadsTest {
         assertThat(meta.milestones()).containsExactly(java.util.Map.entry(row, List.of("a-second")));
         // without a project, a milestone is refused as before (the filter needs the project)
         Expect.failure(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
-                null), DateQuery.NONE), ValidationCode.VALIDATION_FAILED);
+                null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
         Expect.failure(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
-                null), DateQuery.NONE), ValidationCode.VALIDATION_FAILED);
+                null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
     }
 }

@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Optional;
-import org.veridger.database.repository.CreatedKey;
 
 /**
  * The cursor of a page of the OAuth console lists as the links carry it: an opaque text that holds the creation time and the
@@ -23,7 +22,7 @@ public final class CreatedCursor {
     }
 
     /** The cursor of the page that follows the row at {@code key}; null when there is no such page. */
-    public static String encode(CreatedKey key) {
+    public static String encode(CreatedPosition key) {
         if (key == null) {
             return null;
         }
@@ -32,7 +31,7 @@ public final class CreatedCursor {
     }
 
     /** The place the cursor names; empty for the first page (no cursor, or a text that is not a cursor). */
-    public static Optional<CreatedKey> decode(String cursor) {
+    public static Optional<CreatedPosition> decode(String cursor) {
         if (cursor == null || !cursor.startsWith(PREFIX)) {
             return Optional.empty();
         }
@@ -43,7 +42,7 @@ public final class CreatedCursor {
             if (separator < 0 || separator == plain.length() - 1) {
                 return Optional.empty();
             }
-            return Optional.of(new CreatedKey(Instant.parse(plain.substring(0, separator)), plain.substring(separator + 1)));
+            return Optional.of(new CreatedPosition(Instant.parse(plain.substring(0, separator)), plain.substring(separator + 1)));
         } catch (IllegalArgumentException | DateTimeParseException damaged) {
             return Optional.empty();
         }

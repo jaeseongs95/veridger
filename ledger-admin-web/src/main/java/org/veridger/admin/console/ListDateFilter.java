@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.veridger.database.repository.DateQuery;
-import org.veridger.database.repository.DateQuery.Column;
+import org.veridger.application.read.DateRange;
+import org.veridger.application.read.DateRange.Column;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -28,7 +28,7 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
         return dateFrom != null || dateTo != null;
     }
 
-    DateQuery query(boolean history) {
+    DateRange query(boolean history) {
         if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
             throw ValidationException.invalid("dateTo", ValidationReason.OUT_OF_RANGE, dateFrom.toString(), "9999-12-31");
         }
@@ -39,7 +39,7 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
             throw ValidationException.invalid("direction", ValidationReason.UNKNOWN_VALUE, List.of("asc", "desc"), direction);
         }
         ZoneId zone = hasRange() ? zone() : ZoneOffset.UTC;
-        return new DateQuery(rangeField, dateFrom == null ? null : dateFrom.atStartOfDay(zone).toInstant(),
+        return new DateRange(rangeField, dateFrom == null ? null : dateFrom.atStartOfDay(zone).toInstant(),
                 dateTo == null ? null : dateTo.plusDays(1).atStartOfDay(zone).toInstant(),
                 sortField, sortField != null && "asc".equals(direction));
     }

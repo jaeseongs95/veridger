@@ -15,11 +15,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.veridger.application.admin.GrantScreens;
-import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
 import org.veridger.application.admin.SessionAliasService;
-import org.veridger.database.repository.DateQuery;
-import org.veridger.database.repository.DateQuery.Column;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
+import org.veridger.application.read.DateRange;
+import org.veridger.application.read.DateRange.Column;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
@@ -96,19 +96,19 @@ class ConsoleFilterLinksAndSessionTest {
         // No range, no sort
         ListDateFilter empty = new ListDateFilter(null, null, null, null, null, null);
         assertThat(empty.hasRange()).isFalse();
-        assertThat(empty.query(false)).isEqualTo(DateQuery.NONE);
+        assertThat(empty.query(false)).isEqualTo(DateRange.NONE);
 
         // Only dateFrom with Asia/Seoul timezone and default dateField -> CREATED / OCCURRED
         ListDateFilter fromOnly = new ListDateFilter(null, may1, null, "Asia/Seoul", "created", "asc");
         assertThat(fromOnly.hasRange()).isTrue();
-        DateQuery fromQuery = fromOnly.query(false);
+        DateRange fromQuery = fromOnly.query(false);
         assertThat(fromQuery.field()).isEqualTo(Column.CREATED);
         assertThat(fromQuery.from()).isEqualTo(Instant.parse("2026-04-30T15:00:00Z"));
         assertThat(fromQuery.until()).isNull();
         assertThat(fromQuery.sort()).isEqualTo(Column.CREATED);
         assertThat(fromQuery.ascending()).isTrue();
 
-        DateQuery historyFromQuery = fromOnly.query(true);
+        DateRange historyFromQuery = fromOnly.query(true);
         assertThat(historyFromQuery.field()).isEqualTo(Column.OCCURRED);
         assertThat(historyFromQuery.sort()).isEqualTo(Column.OCCURRED);
         assertThat(historyFromQuery.ascending()).isTrue();
@@ -116,7 +116,7 @@ class ConsoleFilterLinksAndSessionTest {
         // Only dateTo with null timezone (defaults to UTC), updated dateField, and desc sort
         ListDateFilter toOnly = new ListDateFilter("updated", null, may3, null, "updated", "desc");
         assertThat(toOnly.hasRange()).isTrue();
-        DateQuery toQuery = toOnly.query(false);
+        DateRange toQuery = toOnly.query(false);
         assertThat(toQuery.field()).isEqualTo(Column.UPDATED);
         assertThat(toQuery.from()).isNull();
         assertThat(toQuery.until()).isEqualTo(Instant.parse("2026-05-04T00:00:00Z"));
@@ -125,7 +125,7 @@ class ConsoleFilterLinksAndSessionTest {
 
         // Same day range with direction=asc but null sort -> ascending remains false
         ListDateFilter sameDay = new ListDateFilter("created", may1, may1, "UTC", null, "asc");
-        DateQuery sameDayQuery = sameDay.query(false);
+        DateRange sameDayQuery = sameDay.query(false);
         assertThat(sameDayQuery.from()).isEqualTo(Instant.parse("2026-05-01T00:00:00Z"));
         assertThat(sameDayQuery.until()).isEqualTo(Instant.parse("2026-05-02T00:00:00Z"));
         assertThat(sameDayQuery.sort()).isNull();
@@ -213,8 +213,8 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(narrowing.host()).isEqualTo("codex");
         assertThat(narrowing.project()).isEqualTo("demo");
         assertThat(narrowing.scopes()).containsExactly("issue", "task", "spec");
-        assertThat(narrowing.status()).isEqualTo(SessionStatus.EXPIRING);
-        assertThat(narrowing.sort()).isEqualTo(SessionSort.RECENT);
+        assertThat(narrowing.status()).isEqualTo(SessionListStatus.EXPIRING);
+        assertThat(narrowing.sort()).isEqualTo(SessionListSort.RECENT);
         assertThat(narrowing.limit()).isEqualTo(20);
         assertThat(narrowing.cursor()).isEqualTo("cur-1");
         assertThat(narrowing.session()).isEqualTo("claude:s1");
@@ -223,8 +223,8 @@ class ConsoleFilterLinksAndSessionTest {
                 .containsEntry("project", "demo").containsEntry("scope", "issue,task,spec")
                 .containsEntry("status", "expiring").containsEntry("sort", "recent").containsEntry("session", "claude:s1");
         GrantsFilter unknown = new GrantsFilter(" ", "", null, null, "soon", "size", null, " ", null, " ");
-        assertThat(unknown.statusValue()).as("an unknown status is any").isEqualTo(SessionStatus.ANY);
-        assertThat(unknown.sortValue()).as("an unknown order is the alias order").isEqualTo(SessionSort.ALIAS);
+        assertThat(unknown.statusValue()).as("an unknown status is any").isEqualTo(SessionListStatus.ANY);
+        assertThat(unknown.sortValue()).as("an unknown order is the alias order").isEqualTo(SessionListSort.ALIAS);
         GrantScreens.Narrowing blank = unknown.narrowing();
         assertThat(blank.q()).isNull();
         assertThat(blank.host()).isNull();

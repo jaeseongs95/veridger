@@ -9,8 +9,6 @@ import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
-import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
-import org.veridger.database.repository.SessionSort;
 
 /**
  * The cursor of a page of the grants list as the links carry it: an opaque text that holds the order it was made for, the
@@ -30,9 +28,9 @@ public final class SessionCursor {
     }
 
     /** The cursor of the page that follows the session at {@code key} in {@code sort}. */
-    public static String encode(SessionSort sort, SessionKey key) {
+    public static String encode(SessionListSort sort, SessionListKey key) {
         String value;
-        if (sort == SessionSort.ALIAS) {
+        if (sort == SessionListSort.ALIAS) {
             value = TEXT + key.text();
         } else {
             value = key.time() == null ? String.valueOf(NONE) : TIME + key.time().toString();
@@ -42,7 +40,7 @@ public final class SessionCursor {
     }
 
     /** The place the cursor names in {@code sort}; empty for the first page (no cursor, or one that is not of this order). */
-    public static Optional<SessionKey> decode(String cursor, SessionSort sort) {
+    public static Optional<SessionListKey> decode(String cursor, SessionListSort sort) {
         if (cursor == null || !cursor.startsWith(PREFIX)) {
             return Optional.empty();
         }
@@ -66,19 +64,19 @@ public final class SessionCursor {
         return key(sort, value, author);
     }
 
-    private static Optional<SessionKey> key(SessionSort sort, String value, String author) {
+    private static Optional<SessionListKey> key(SessionListSort sort, String value, String author) {
         char kind = value.charAt(0);
-        if (sort == SessionSort.ALIAS) {
-            return kind == TEXT ? Optional.of(new SessionKey(value.substring(1), null, author)) : Optional.empty();
+        if (sort == SessionListSort.ALIAS) {
+            return kind == TEXT ? Optional.of(new SessionListKey(value.substring(1), null, author)) : Optional.empty();
         }
         if (kind == NONE && value.length() == 1) {
-            return Optional.of(new SessionKey(null, null, author));
+            return Optional.of(new SessionListKey(null, null, author));
         }
         if (kind != TIME) {
             return Optional.empty();
         }
         try {
-            return Optional.of(new SessionKey(null, Instant.parse(value.substring(1)), author));
+            return Optional.of(new SessionListKey(null, Instant.parse(value.substring(1)), author));
         } catch (DateTimeParseException damaged) {
             return Optional.empty();
         }
