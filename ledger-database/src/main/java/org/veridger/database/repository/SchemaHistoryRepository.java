@@ -162,6 +162,23 @@ public class SchemaHistoryRepository {
         jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE 1 = 0").query(Long.class).single();
     }
 
+    /**
+     * Who the connections are and where they are: the account the database reports and the schema the connection is in
+     * ({@code Connection.getSchema}), or {@code null} when the connection is in no schema. A connection is in the schema that
+     * was chosen for it only when its account may use that schema; on PostgreSQL a schema in the search path that the account
+     * may not use is skipped, so the connection then reports no schema (or another one).
+     *
+     * @param account the account name, as the database reports it
+     * @param schema  the schema of the connection, or {@code null}
+     */
+    public record Session(String account, String schema) {
+    }
+
+    /** The account and the schema of a connection of this data source. */
+    public Session session() {
+        return inspect(dataSource, metaData -> new Session(metaData.getUserName(), metaData.getConnection().getSchema()));
+    }
+
     /** The names of the tables in the schema of the connection, lower case. */
     public Set<String> tableNames() {
         return inspect(dataSource, metaData -> {
