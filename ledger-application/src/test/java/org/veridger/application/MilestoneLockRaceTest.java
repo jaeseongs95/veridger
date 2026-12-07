@@ -15,6 +15,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -25,6 +27,7 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
+import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -112,6 +115,43 @@ class MilestoneLockRaceTest {
 
         assertThat(outcome).contains(TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(criterionLinks(s, criterion.id())).as("a link was added to a criterion of a closed milestone").isZero();
+    }
+
+    // ---- the save paths that create a record in a milestone, against a close of that milestone ----
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"issue", "spec", "task"})
+    @DisplayName("I0239-01: a create that names a milestone and meets the close of that milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no record")
+    void createInAMilestoneWaitsForItsClose(String entity, Scenario s) throws Exception {
+        s.ensureMilestone(MILESTONE);
+        String title = "race-create-" + entity;
+        Map<String, Map<String, String>> fieldsOf = Map.of("issue", s.issueFields(title), "spec", s.specFields(title), "task",
+                s.taskFields(title));
+        Map<String, String> fields = fieldsOf.get(entity);
+        SaveService saves = s.bean(SaveService.class);
+
+        Optional<ErrorCode> outcome = whileClosing(s, () -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(),
+                entity, null, 0L, Fields.of(fields), Scenario.REASON, MILESTONE)));
+
+        assertThat(outcome).contains(TransitionCode.MILESTONE_NOT_ACTIVE);
+        assertThat(s.count("SELECT COUNT(*) FROM milestone_item WHERE milestone_id = ?", milestoneId(s)))
+                .as("a record was added to a closed milestone").isZero();
+        assertThat(s.count("SELECT COUNT(*) FROM " + entity + " WHERE project_id = ? AND title = ?", s.projectId(), title))
+                .as("the refused create stored its record").isZero();
+    }
+
+    @Test
+    @DisplayName("I0239-02: a criterion create that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no criterion")
+    void criterionCreateWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
+        s.ensureMilestone(MILESTONE);
+        SaveService saves = s.bean(SaveService.class);
+
+        Optional<ErrorCode> outcome = whileClosing(s, () -> saves.save(Scenario.AUTHOR, s.create("criterion",
+                s.criterionId("race-new"), s.criterionFields(MILESTONE, "G-NEW"))));
+
+        assertThat(outcome).contains(TransitionCode.MILESTONE_NOT_ACTIVE);
+        assertThat(s.count("SELECT COUNT(*) FROM milestone_criterion WHERE milestone_id = ?", milestoneId(s)))
+                .as("a criterion was added to a closed milestone").isZero();
     }
 
     // ---- a batch against a move of its criterion to a project that the batch did not pin ----

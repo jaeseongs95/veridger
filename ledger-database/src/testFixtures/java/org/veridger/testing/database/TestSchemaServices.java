@@ -7,6 +7,9 @@ import java.time.Instant;
 import javax.sql.DataSource;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
+import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -80,7 +83,10 @@ public final class TestSchemaServices {
             SqlBuilder sqlBuilder) {
         SchemaHistoryRepository history = history(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource))));
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder),
+                new ProjectVersionIdRepair(JdbcClient.create(dataSource)),
+                new CriterionVersionLinkRepository(JdbcClient.create(dataSource),
+                        new IdAllocator(JdbcClient.create(dataSource)))));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);

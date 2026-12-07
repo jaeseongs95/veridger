@@ -272,6 +272,35 @@ public class SqlBuilder {
         };
     }
 
+    /** The statement that keeps other transactions from writing {@code table} until this one ends, on the actual database; see {@link #generateWriteLock(Database, String)}. */
+    public Optional<String> generateWriteLock(String table) {
+        return generateWriteLock(database(), table);
+    }
+
+    /**
+     * The statement that locks the table {@code table} against every write of another transaction until the transaction that runs
+     * it ends, while reads go on; empty for a product that has no such statement inside a transaction. The migrator takes it on the
+     * tables whose rows a schema file moves before it checks them, so that no row can be written between the check and the file.
+     * The table name is one of the fixed names of the migrator, never a value from outside.
+     */
+    public static Optional<String> generateWriteLock(Database database, String table) {
+        // PostgreSQL: EXCLUSIVE conflicts with ROW EXCLUSIVE (INSERT, UPDATE, DELETE) and allows ACCESS SHARE (SELECT), held to the
+        //   end of the transaction: https://www.postgresql.org/docs/current/sql-lock.html
+        //   https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
+        // Oracle: LOCK TABLE ... IN EXCLUSIVE MODE allows queries and prohibits any other activity, until the transaction ends; a DDL
+        //   statement ends it there (Oracle commits before and after DDL):
+        //   https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/LOCK-TABLE.html
+        // Db2: LOCK TABLE ... IN EXCLUSIVE MODE, released at the end of the unit of work:
+        //   https://www.ibm.com/docs/en/db2/11.5?topic=statements-lock-table
+        // SQL Server has no LOCK TABLE statement (a table hint locks only inside a query); MariaDB and MySQL end the transaction with
+        //   LOCK TABLES and with every DDL statement: https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html; H2 is refused as
+        //   the ledger database. None of these has been run here: the module tests run on PostgreSQL.
+        return switch (database) {
+            case POSTGRESQL, ORACLE, DB2 -> Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");
+            case SQLSERVER, MARIADB, MYSQL, H2 -> Optional.empty();
+        };
+    }
+
     /** Appends the dialect's row limit to an otherwise complete query (it must end with an ORDER BY). */
     public String applyLimit(String statement, String parameter) {
         return statement + " " + generateLimit(parameter);
