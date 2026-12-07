@@ -95,7 +95,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 `ledger_review`에서 대상 프로젝트의 권한과 검수 독립성을 검사합니다.
 
 공통코드가 바뀌면 서버가 `notifications/tools/list_changed`를 보내므로, 연결된 클라이언트는 재시작 없이 도구 정의를 다시 읽습니다. 다른 프로세스(관리 웹, `ledger-cli`)가
-바꾼 내용은 `ledger.mcp.code-poll-interval` 안에 감지합니다. 새 도구는 서버가 시작될 때 등록됩니다.
+바꾼 내용은 `ledger.mcp.code-poll-interval` 안에 감지합니다. 새 도구는 서버가 시작될 때 등록됩니다. 알림은 세션의 수신용 스트림(`GET /mcp`)으로
+보내며, 도구가 바뀔 때 수신용 스트림이 없던 세션은 스트림을 여는 즉시 알림을 받습니다.
 
 `ledger_record_case`는 `issue_id`, `observation`(1자에서 4000자), `reason`을 받고, 선택으로 `evidence`, `source_quote`, `observed_at`(`Z` 또는 오프셋이 붙은 ISO-8601)을 받습니다.
 `ledger_batch`에서는 같은 인자를 연산 `{"op": "record_case", ...}`에 넣습니다.

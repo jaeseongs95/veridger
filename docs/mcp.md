@@ -101,7 +101,9 @@ session. The project grant and reviewer independence are checked by `ledger_revi
 
 When a common code changes, the server sends `notifications/tools/list_changed`, so a connected client reloads the tool
 definitions without a restart. A change made by another process (the admin web, `ledger-cli`) is noticed within
-`ledger.mcp.code-poll-interval`. A new tool is registered when the server starts.
+`ledger.mcp.code-poll-interval`. A new tool is registered when the server starts. The notification goes on the listening
+stream of the session (`GET /mcp`); a session that has no listening stream when the tools change gets it as soon as it
+opens one.
 
 `ledger_record_case` takes `issue_id`, `observation` (1 to 4000 characters) and `reason`, and optionally `evidence`,
 `source_quote` and `observed_at` (ISO-8601 with `Z` or an offset). In `ledger_batch` the same arguments go in an operation
