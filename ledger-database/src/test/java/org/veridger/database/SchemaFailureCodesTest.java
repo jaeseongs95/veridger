@@ -27,6 +27,9 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.MigrationDataCheckRepository;
+import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
@@ -207,7 +210,10 @@ class SchemaFailureCodesTest {
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         UncreatableHistory history = new UncreatableHistory(dataSource);
         SchemaMigrator migrator = new SchemaMigrator(history, new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource))),
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder),
+                new ProjectVersionIdRepair(JdbcClient.create(dataSource)),
+                new CriterionVersionLinkRepository(JdbcClient.create(dataSource),
+                        new IdAllocator(JdbcClient.create(dataSource)))),
                 new PathMatchingResourcePatternResolver(), new SchemaProperties(locationOf(directory), true, null),
                 Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
 

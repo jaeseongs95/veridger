@@ -5,6 +5,8 @@ package org.veridger.database.repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -24,12 +26,25 @@ import org.springframework.stereotype.Repository;
  *     link it cannot carry (a criterion link counts only when it names another milestone than the criterion's own), and an
  *     archive flag of a project that does not exist. Rows that hold no item or no version (a link without item id or version id)
  *     carry nothing and are not counted.
+ *     A version id in two projects or with two names is given ids of their own first ({@link ProjectVersionIdRepair}, in the same
+ *     attempt), so those two checks count only what that repair could not reach. A link of a release criterion to a version
+ *     other than its own milestone is settled first when the operator decided so ({@link CriterionVersionLinkRepository}); without
+ *     a decision {@code not_carried} counts it.
  * <li>{@code V33__milestone_project_keys.sql} makes a milestone link and a release criterion refer to a milestone of their own
  *     project. The checks count the rows that already refer to a milestone of another project, which the new keys would refuse.
  * </ul>
+ *
+ * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
+ * the checks the migrator locks those tables against writes of other transactions ({@link #lockTablesOf}), inside the attempt of the
+ * file, and the lock is held until the attempt ends: a service of an earlier release that still runs waits for the attempt, and a
+ * row it wrote before the lock is committed before the checks read. A product without a write lock inside a transaction
+ * ({@link SqlBuilder#generateWriteLock(SqlBuilder.Database, String)}) is not locked; there the services have to be stopped, as the
+ * installer and the host updater do.
  */
 @Repository
 public class MigrationDataCheckRepository {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MigrationDataCheckRepository.class);
 
     /** A check that found rows: its name and how many. */
     public record Conflict(String check, long rows) {
@@ -37,6 +52,15 @@ public class MigrationDataCheckRepository {
 
     private record Check(String name, String sql) {
     }
+
+    /**
+     * The tables whose rows the checks of each file read (in one fixed order, so that two runners would lock them in the same
+     * order).
+     */
+    private static final Map<String, List<String>> TABLES = Map.of(
+            "V32__unify_milestones.sql", List.of("milestone_archive", "milestone_criterion", "project", "project_version",
+                    "project_version_item"),
+            "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V32__unify_milestones.sql", List.of(
@@ -108,9 +132,28 @@ public class MigrationDataCheckRepository {
                             """)));
 
     private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
 
-    public MigrationDataCheckRepository(JdbcClient jdbc) {
+    public MigrationDataCheckRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
+    }
+
+    /**
+     * Locks the tables that the checks of the schema file of this name read against writes of other transactions, until the
+     * transaction of the caller ends (nothing for most files). Reads of other transactions go on. A product without such a lock is
+     * not locked.
+     */
+    public void lockTablesOf(String fileName) {
+        List<String> tables = TABLES.getOrDefault(fileName, List.of());
+        if (tables.isEmpty()) {
+            return;
+        }
+        if (sqlBuilder.generateWriteLock(tables.getFirst()).isEmpty()) {
+            LOG.warn("{}: this database has no write lock inside a transaction; stop the services before migrate", fileName);
+            return;
+        }
+        tables.forEach(table -> sqlBuilder.generateWriteLock(table).ifPresent(lock -> jdbc.sql(lock).update()));
     }
 
     /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */
