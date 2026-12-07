@@ -42,10 +42,10 @@ import org.veridger.domain.value.ProjectId;
  * <p>The links come from one of two sources:
  * <ul>
  * <li>the history of the ledger ({@link #historyLinks}): the rows that the decision {@code keep} of the upgrade wrote
- *     ({@link SourceKind#HISTORY_KEEP}, every link of that upgrade), and the 12.x rows that linked a criterion to a version
- *     with no later row that unlinked it ({@link SourceKind#HISTORY}). The 12.x admin console changed such links without a
+ *     ({@link Source#HISTORY_KEEP}, every link of that upgrade), and the 12.x rows that linked a criterion to a version
+ *     with no later row that unlinked it ({@link Source#HISTORY}). The 12.x admin console changed such links without a
  *     history row, so the second kind can miss links: it is marked as incomplete;</li>
- * <li>a copy of the database from before the upgrade ({@link #backupLinks}, {@link SourceKind#BACKUP}): every link, as stored.</li>
+ * <li>a copy of the database from before the upgrade ({@link #backupLinks}, {@link Source#BACKUP}): every link, as stored.</li>
  * </ul>
  *
  * <p>Each link is matched to the milestone that its version became ({@link #plan}): the milestone of the same id and name, else
@@ -72,8 +72,18 @@ public class CriterionVersionLinkService {
     private static final String LINK = "LINK";
     private static final String NONE = "none";
 
+    /** Where a link was read: the archive keeps the same name ({@code source_kind}). */
+    public enum Source {
+        /** A copy of the database from before the upgrade. */
+        BACKUP,
+        /** A history row of the upgrade decision {@code keep}. */
+        HISTORY_KEEP,
+        /** A 12.x history row that linked the criterion to the version. */
+        HISTORY
+    }
+
     /** One link of a criterion to a version name of its project, with where it was read. */
-    public record Link(String projectId, String criterionId, String versionId, String versionName, SourceKind source,
+    public record Link(String projectId, String criterionId, String versionId, String versionName, Source source,
             Long historyId) {
     }
 
@@ -176,7 +186,7 @@ public class CriterionVersionLinkService {
             Change decision = changes.get(DECISION_FIELD);
             boolean kept = decision != null && KEEP.equals(decision.after());
             latest.put(key, new Link(row.projectId(), row.criterionId(), id == null ? null : id.after(), name,
-                    kept ? SourceKind.HISTORY_KEEP : SourceKind.HISTORY, row.id()));
+                    kept ? Source.HISTORY_KEEP : Source.HISTORY, row.id()));
         }
         return sorted(latest.values());
     }
@@ -184,12 +194,18 @@ public class CriterionVersionLinkService {
     /**
      * The links that a copy of the database from before the upgrade holds, of one project or of all ({@code project} null). It
      * reads the copy only, over a connection of its own; the read-only transaction of the ledger around it reads nothing.
+     *
+     * @param url      the JDBC URL of the copy (without a password)
+     * @param account  the account that reads the copy
+     * @param password its password, which the caller clears after the call
+     * @param schema   the schema of the copy
      */
     @Transactional(readOnly = true)
-    public BackupLinks backupLinks(CriterionVersionBackupRepository.Access access, String project) {
-        CriterionVersionBackupRepository.Read read = backup.read(access, project);
+    public BackupLinks backupLinks(String url, String account, char[] password, String schema, String project) {
+        CriterionVersionBackupRepository.Read read = backup.read(
+                new CriterionVersionBackupRepository.Access(url, account, password, schema), project);
         List<Link> links = read.links().stream().map(link -> new Link(link.projectId(), link.criterionId(),
-                link.versionId(), link.versionName(), SourceKind.BACKUP, null)).toList();
+                link.versionId(), link.versionName(), Source.BACKUP, null)).toList();
         return new BackupLinks(read.schemaVersion(), read.beforeUpgrade(), sorted(links));
     }
 
@@ -210,7 +226,7 @@ public class CriterionVersionLinkService {
         for (Entry entry : written) {
             Link link = entry.link();
             archive.insert(new Archived(link.projectId(), link.criterionId(), link.versionName(), link.versionId(),
-                    entry.milestoneId(), link.source(), link.historyId(), now, actor.value()));
+                    entry.milestoneId(), SourceKind.valueOf(link.source().name()), link.historyId(), now, actor.value()));
         }
         written.forEach(entry -> audit.record(actor, OwnerAction.CRIT_LINK_RESTORED, subject(entry.link()), detail(entry)));
         return new Result(entries, written.size());

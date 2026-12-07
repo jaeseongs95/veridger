@@ -44,6 +44,7 @@ import org.veridger.application.admin.CriterionVersionLinkService.Entry;
 import org.veridger.application.admin.CriterionVersionLinkService.Link;
 import org.veridger.application.admin.CriterionVersionLinkService.Match;
 import org.veridger.application.admin.CriterionVersionLinkService.Result;
+import org.veridger.application.admin.CriterionVersionLinkService.Source;
 import org.veridger.application.admin.CriterionVersionLinkService.Status;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.DetailService;
@@ -141,13 +142,13 @@ class CriterionVersionLinkServiceTest {
         List<Link> links = service(s).historyLinks(p);
 
         assertThat(links).containsExactly(
-                new Link(p, c1, null, "1.0", SourceKind.HISTORY, own),
-                new Link(p, c1, null, "2.0", SourceKind.HISTORY, twoZero),
-                new Link(p, c2, "ID-2", "2.0", SourceKind.HISTORY_KEEP, kept),
-                new Link(p, c4, "ID-4", "4.0", SourceKind.HISTORY, notKept));
+                new Link(p, c1, null, "1.0", Source.HISTORY, own),
+                new Link(p, c1, null, "2.0", Source.HISTORY, twoZero),
+                new Link(p, c2, "ID-2", "2.0", Source.HISTORY_KEEP, kept),
+                new Link(p, c4, "ID-4", "4.0", Source.HISTORY, notKept));
         assertThat(service(s).historyLinks(null)).filteredOn(link -> List.of(p, q).contains(link.projectId()))
                 .containsExactly(links.get(0), links.get(1), links.get(2), links.get(3),
-                        new Link(q, "Q-C-1", null, "5.0", SourceKind.HISTORY, other));
+                        new Link(q, "Q-C-1", null, "5.0", Source.HISTORY, other));
     }
 
     @Test
@@ -163,14 +164,14 @@ class CriterionVersionLinkServiceTest {
         String c = s.criterionId("m");
         criterion(s, p, c, "m1-" + u);
         List<Link> links = List.of(
-                new Link(p, c, "m2-" + u, "2.0", SourceKind.BACKUP, null),
-                new Link(p, c, "gone-" + u, "1.5", SourceKind.BACKUP, null),
-                new Link(p, c, "m3-" + u, "3.0", SourceKind.BACKUP, null),
-                new Link(p, c, "m3-" + u, "3.0-rc", SourceKind.BACKUP, null),
-                new Link(p, c, null, "9.9", SourceKind.HISTORY, 1L),
-                new Link(p, c, null, "1.0", SourceKind.HISTORY, 2L),
-                new Link(p, s.criterionId("absent"), null, "1.5", SourceKind.HISTORY, 3L),
-                new Link(p, "not a valid id \u0001", null, "1.5", SourceKind.HISTORY, 4L));
+                new Link(p, c, "m2-" + u, "2.0", Source.BACKUP, null),
+                new Link(p, c, "gone-" + u, "1.5", Source.BACKUP, null),
+                new Link(p, c, "m3-" + u, "3.0", Source.BACKUP, null),
+                new Link(p, c, "m3-" + u, "3.0-rc", Source.BACKUP, null),
+                new Link(p, c, null, "9.9", Source.HISTORY, 1L),
+                new Link(p, c, null, "1.0", Source.HISTORY, 2L),
+                new Link(p, s.criterionId("absent"), null, "1.5", Source.HISTORY, 3L),
+                new Link(p, "not a valid id \u0001", null, "1.5", Source.HISTORY, 4L));
         // the link of 9.9 was given up before, through the product's own path
         service(s).discard(List.of(links.get(4)), TestOwners.OWNER);
         long auditBefore = s.count("SELECT COUNT(*) FROM owner_audit");
@@ -201,10 +202,10 @@ class CriterionVersionLinkServiceTest {
         milestone(s, p, "m2-" + u, "2.0");
         String c = s.criterionId("r");
         criterion(s, p, c, "m1-" + u);
-        Link backup = new Link(p, c, "m2-" + u, "2.0", SourceKind.BACKUP, null);
-        Link kept = new Link(p, c, null, "2.0-rc", SourceKind.HISTORY_KEEP, 77L);
-        Link none = new Link(p, c, null, "9.9", SourceKind.HISTORY, 78L);
-        Link own = new Link(p, c, null, "1.0", SourceKind.HISTORY, 79L);
+        Link backup = new Link(p, c, "m2-" + u, "2.0", Source.BACKUP, null);
+        Link kept = new Link(p, c, null, "2.0-rc", Source.HISTORY_KEEP, 77L);
+        Link none = new Link(p, c, null, "9.9", Source.HISTORY, 78L);
+        Link own = new Link(p, c, null, "1.0", Source.HISTORY, 79L);
         milestone(s, p, "m2rc-" + u, "2.0-rc");
         service(s).discard(List.of(kept), TestOwners.OWNER);
         Instant now = s.ctx().clock().instant();
@@ -253,12 +254,12 @@ class CriterionVersionLinkServiceTest {
         milestone(s, p, "m3-" + u, "3.0");
         String c = s.criterionId("d");
         criterion(s, p, c, "m1-" + u);
-        Link restored = new Link(p, c, "m3-" + u, "3.0", SourceKind.BACKUP, null);
+        Link restored = new Link(p, c, "m3-" + u, "3.0", Source.BACKUP, null);
         service(s).restore(List.of(restored), TestOwners.OWNER);
-        Link open = new Link(p, c, "m2-" + u, "2.0", SourceKind.BACKUP, null);
-        Link none = new Link(p, c, null, "9.9", SourceKind.HISTORY, 5L);
-        Link absent = new Link(p, s.criterionId("absent"), null, "2.0", SourceKind.HISTORY, 6L);
-        Link own = new Link(p, c, "m1-" + u, "1.0", SourceKind.BACKUP, null);
+        Link open = new Link(p, c, "m2-" + u, "2.0", Source.BACKUP, null);
+        Link none = new Link(p, c, null, "9.9", Source.HISTORY, 5L);
+        Link absent = new Link(p, s.criterionId("absent"), null, "2.0", Source.HISTORY, 6L);
+        Link own = new Link(p, c, "m1-" + u, "1.0", Source.BACKUP, null);
         List<Archived> archiveBefore = s.bean(CriterionVersionArchiveRepository.class).archived(p);
 
         Result first = service(s).discard(List.of(restored, open, none, absent, own), TestOwners.OWNER);
@@ -297,8 +298,8 @@ class CriterionVersionLinkServiceTest {
         milestone(s, p, "m3-" + u, "3.0");
         String c = s.criterionId("w");
         criterion(s, p, c, "m1-" + u);
-        Link first = new Link(p, c, "m2-" + u, "2.0", SourceKind.BACKUP, null);
-        Link second = new Link(p, c, "m3-" + u, "3.0", SourceKind.BACKUP, null);
+        Link first = new Link(p, c, "m2-" + u, "2.0", Source.BACKUP, null);
+        Link second = new Link(p, c, "m3-" + u, "3.0", Source.BACKUP, null);
         CountDownLatch pinned = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
         AtomicInteger holder = new AtomicInteger();
@@ -400,14 +401,14 @@ class CriterionVersionLinkServiceTest {
             jdbc.sql("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) VALUES "
                     + "('b1', 'v-2', 'criterion', 'B1-C-1')").update();
 
-            CriterionVersionLinkService.BackupLinks read = service.backupLinks(new CriterionVersionBackupRepository.Access(
-                    database.settings().url(), database.settings().user(),
-                    database.settings().ownerPassword().orElseThrow().toCharArray(), copy.name()), null);
+            CriterionVersionLinkService.BackupLinks read = service.backupLinks(database.settings().url(),
+                    database.settings().user(), database.settings().ownerPassword().orElseThrow().toCharArray(), copy.name(),
+                    null);
 
             assertThat(read.schemaVersion()).isEqualTo(31);
             assertThat(read.beforeUpgrade()).isTrue();
-            assertThat(read.links()).containsExactly(new Link("b1", "B1-C-1", "v-2", "2.0", SourceKind.BACKUP, null),
-                    new Link("b1", "B1-C-1", "v-2", "2.0-rc", SourceKind.BACKUP, null));
+            assertThat(read.links()).containsExactly(new Link("b1", "B1-C-1", "v-2", "2.0", Source.BACKUP, null),
+                    new Link("b1", "B1-C-1", "v-2", "2.0-rc", Source.BACKUP, null));
         }
     }
 
@@ -420,7 +421,7 @@ class CriterionVersionLinkServiceTest {
         milestone(s, p, "four-" + u, "4.0");
         String c = s.criterionId("r");
         criterion(s, p, c, "own-" + u);
-        Link byName = new Link(p, c, null, "4.0", SourceKind.HISTORY, 1L);
+        Link byName = new Link(p, c, null, "4.0", Source.HISTORY, 1L);
         service(s).restore(List.of(byName), TestOwners.OWNER);
         s.ctx().jdbc().sql("UPDATE milestone SET name = '4.0.0' WHERE project_id = :p AND id = :id")
                 .param("p", p).param("id", "four-" + u).update();

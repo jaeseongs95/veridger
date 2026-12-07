@@ -30,8 +30,6 @@ import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.driver.RegisteredDriver;
-import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
-import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
@@ -136,7 +134,7 @@ public class CriterionVersionLinksCommand implements Command {
         CriterionVersionLinkService links = target.criterionVersionLinks();
         List<Link> found = backupOptions == null ? target.call(() -> links.historyLinks(project))
                 : readBackup(target, links, backupOptions, project, stdin);
-        if (!backup && found.stream().anyMatch(link -> link.source() == SourceKind.HISTORY)) {
+        if (!backup && found.stream().anyMatch(link -> link.source() == CriterionVersionLinkService.Source.HISTORY)) {
             output.warn(messages.get("criterion-version-links.history-incomplete"));
         }
         List<Entry> entries;
@@ -215,11 +213,9 @@ public class CriterionVersionLinksCommand implements Command {
             if (password == null || password.length == 0) {
                 throw new FailureException(ErrorCode.EMPTY_SECRET);
             }
-            CriterionVersionBackupRepository.Access access =
-                    new CriterionVersionBackupRepository.Access(options.url(), options.account(), password, schema);
             CriterionVersionLinkService.BackupLinks read = target.call(() -> {
                 try {
-                    return links.backupLinks(access, project);
+                    return links.backupLinks(options.url(), options.account(), password, schema, project);
                 } catch (InfrastructureException unreadable) {
                     // the copy, not the ledger, failed: the reason names the URL without a password and the kind of the
                     // failure; the cause is in the log
