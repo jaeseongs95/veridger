@@ -50,7 +50,7 @@ public final class HookProcess {
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectInput(in.toFile())
                 .redirectOutput(out.toFile()).redirectError(err.toFile());
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
-        builder.environment().put("LEDGER_HOOK_KEY_DIR", keys.toString());
+        ChildEnvironment.put(builder.environment(), "LEDGER_HOOK_KEY_DIR", keys.toString());
         Process process = builder.start();
         try {
             if (!process.waitFor(60, TimeUnit.SECONDS)) {

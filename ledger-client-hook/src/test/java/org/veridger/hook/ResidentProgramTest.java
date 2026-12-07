@@ -53,6 +53,7 @@ import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The resident program and its light client as processes (D-0096, user decision of 2026-11-22): what the hosts get when they run
@@ -194,7 +195,7 @@ class ResidentProgramTest {
         List<String> command = enclosingCommand(target.command());
         ProcessBuilder relayBuilder = new ProcessBuilder(command).directory(cwd.toFile());
         relayBuilder.environment().clear();
-        relayBuilder.environment().putAll(target.environment());
+        ChildEnvironment.putAll(relayBuilder.environment(), target.environment());
 
         ExecutorService readers = Executors.newFixedThreadPool(2);
         Process relay = null;

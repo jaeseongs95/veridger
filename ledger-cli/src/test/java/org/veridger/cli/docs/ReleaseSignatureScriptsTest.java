@@ -949,7 +949,7 @@ class ReleaseSignatureScriptsTest {
     private static String installCmdDownload(Path script, Path release, Path tmp) throws Exception {
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString(), "--download").redirectErrorStream(true);
         builder.redirectInput(ProcessBuilder.Redirect.from(Path.of("NUL").toFile()));
-        builder.environment().put("FAKE_RELEASE", release.toString());
+        ChildEnvironment.put(builder.environment(), "FAKE_RELEASE", release.toString());
         ChildEnvironment.put(builder.environment(), "TEMP",
                 Files.createDirectories(tmp.resolve("temp-" + release.getFileName())).toString());
         ChildEnvironment.remove(builder.environment(), "PSModulePath");

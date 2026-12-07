@@ -56,8 +56,8 @@ final class ResidentProbe implements AutoCloseable {
         ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile());
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
-        builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
-        builder.environment().putAll(env);
+        ChildEnvironment.put(builder.environment(), HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
+        ChildEnvironment.putAll(builder.environment(), env);
         Process process = builder.start();
         process.getOutputStream().close();
         return new ResidentProbe(process, state);

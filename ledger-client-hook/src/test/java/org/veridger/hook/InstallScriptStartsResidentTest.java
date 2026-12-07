@@ -84,15 +84,15 @@ class InstallScriptStartsResidentTest {
         ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
                 .redirectOutput(out.toFile());
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
-        builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
-        builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
+        ChildEnvironment.put(builder.environment(), HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
+        ChildEnvironment.put(builder.environment(), "LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
         if (windows) {
             ChildEnvironment.put(builder.environment(), "USERPROFILE", workspace.home().toString());
             ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", workspace.root().resolve("local").toString());
             sandbox.apply(builder);
         } else {
-            builder.environment().put("HOME", workspace.home().toString());
-            builder.environment().put("XDG_DATA_HOME", workspace.root().resolve("data").toString());
+            ChildEnvironment.put(builder.environment(), "HOME", workspace.home().toString());
+            ChildEnvironment.put(builder.environment(), "XDG_DATA_HOME", workspace.root().resolve("data").toString());
         }
         Process process = builder.start();
         if (!process.waitFor(120, TimeUnit.SECONDS)) {

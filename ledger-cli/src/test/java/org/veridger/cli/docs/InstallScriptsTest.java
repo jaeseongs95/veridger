@@ -502,7 +502,7 @@ class InstallScriptsTest {
     private static void isolateHookInstaller(ProcessBuilder builder, InstallerSandbox sandbox, java.nio.file.Path tmp)
             throws IOException {
         sandbox.apply(builder);
-        builder.environment().put("CLAUDE_CODE_GIT_BASH_PATH", tmp.resolve("no-git-bash/bash.exe").toString());
+        ChildEnvironment.put(builder.environment(), "CLAUDE_CODE_GIT_BASH_PATH", tmp.resolve("no-git-bash/bash.exe").toString());
         GitBashIsolation.apply(builder, tmp);
     }
 
@@ -523,8 +523,8 @@ class InstallScriptsTest {
         for (String hosts : List.of("codexx", "claude,cursor", "opencode", "claude, opencode")) {
             ProcessBuilder builder = new ProcessBuilder("sh", script.toString(), "--hosts=" + hosts,
                     "--jars=" + tmp, "--java=" + tmp.resolve("no-java")).redirectErrorStream(true);
-            builder.environment().put("HOME", tmp.resolve("home").toString());
-            builder.environment().put("XDG_DATA_HOME", tmp.resolve("data").toString());
+            ChildEnvironment.put(builder.environment(), "HOME", tmp.resolve("home").toString());
+            ChildEnvironment.put(builder.environment(), "XDG_DATA_HOME", tmp.resolve("data").toString());
             Process process = builder.start();
             String out = process.inputReader(StandardCharsets.UTF_8).lines()
                     .collect(java.util.stream.Collectors.joining("\n"));

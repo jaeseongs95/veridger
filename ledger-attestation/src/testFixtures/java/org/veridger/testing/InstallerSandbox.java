@@ -97,10 +97,10 @@ public final class InstallerSandbox {
             environment.remove(name);
         }
         environment.put(kept, folder + ";" + inherited);
-        environment.put(LOG_VARIABLE, log.toString());
-        environment.put(CREATE_VARIABLE, Integer.toString(createExit));
-        environment.put(QUERY_VARIABLE, Integer.toString(queryExit));
-        environment.put(HOOK_VARIABLE, folder.resolve("schtasks.cmd").toString());
+        ChildEnvironment.put(environment, LOG_VARIABLE, log.toString());
+        ChildEnvironment.put(environment, CREATE_VARIABLE, Integer.toString(createExit));
+        ChildEnvironment.put(environment, QUERY_VARIABLE, Integer.toString(queryExit));
+        ChildEnvironment.put(environment, HOOK_VARIABLE, folder.resolve("schtasks.cmd").toString());
     }
 
     /** The arguments of every call of schtasks so far, one line each (echo leaves a space at the end of the line); empty when none was made. */

@@ -121,10 +121,10 @@ final class HookJar {
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
-        builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
+        ChildEnvironment.put(builder.environment(), KEY_DIR_VARIABLE, keyDirectory.toString());
         // the start line of every resident program (INFO) is how the tests count the starts (Residents.startsOf)
-        builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
-        builder.environment().putAll(env);
+        ChildEnvironment.put(builder.environment(), "LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
+        ChildEnvironment.putAll(builder.environment(), env);
         return builder;
     }
 
@@ -211,7 +211,7 @@ final class HookJar {
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile());
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
-        builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
+        ChildEnvironment.put(builder.environment(), KEY_DIR_VARIABLE, keyDirectory.toString());
         Process process = builder.start();
         process.getOutputStream().close();
         AddressFile addressFile = new AddressFile(state.addressFile());

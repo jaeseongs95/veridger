@@ -107,7 +107,7 @@ class InstallHookShTest {
         ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile())
                 .redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
-        builder.environment().putAll(env);
+        ChildEnvironment.putAll(builder.environment(), env);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
