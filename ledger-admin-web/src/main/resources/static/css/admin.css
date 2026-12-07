@@ -1019,8 +1019,9 @@ form.list-filters {
   min-width: 48rem;
 }
 
+/* The automatic table layout: a column is never narrower than the longest word of its heading or its cells (see the wrapping of
+   the cells below), so no word is cut; the widths of the headings are the shares the columns start from. */
 .results-table :is(.criteria-table, .history-table, .issues-table, .attention-table, .specs-table, .tasks-table) {
-  table-layout: fixed;
   min-width: 54rem;
 }
 
@@ -1237,6 +1238,12 @@ form.list-filters {
   vertical-align: middle;
 }
 
+/* With the automatic layout the history has ten columns of their own smallest widths: the reason and the changes (a button
+   that opens them) start narrower than in the other lists, so that the table fits beside the menu at 1440 pixels. */
+.history-table :is(.cell-reason, .cell-changes) {
+  min-width: 9rem;
+}
+
 .history-table .cell-changes button {
   white-space: normal;
   text-align: start;
@@ -1258,7 +1265,14 @@ form.list-filters {
 .specs-table th:nth-child(6) { width: 12%; }
 .specs-table th:nth-child(7) { width: 11%; }
 
+/* A heading or a cell wraps between words only. A token, which has no space to wrap at (an id, an author, code), may break
+   anywhere (as may the recorded values of a change), so that a long one does not widen its column; a word or token longer than its column still breaks (break-word)
+   rather than reach out of the cell. */
 .results-table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.results-table :is(.cell-id, .cell-owner, .cell-changes, code) {
   overflow-wrap: anywhere;
 }
 
@@ -1268,7 +1282,7 @@ form.list-filters {
 
 .results-table .badge {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: normal;
 }
 
