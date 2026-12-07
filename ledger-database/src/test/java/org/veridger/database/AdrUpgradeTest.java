@@ -51,7 +51,7 @@ class AdrUpgradeTest {
 
     /** The history entities that a database before V37 holds (MILESTONE is the one the file before adds). */
     private static final List<String> EARLIER_ENTITIES = List.of("ISSUE", "SPEC", "TASK", "CRITERION", "DELIVERABLE",
-            "ISSUE_TASK", "ISSUE_SPEC", "SPEC_TASK", "ISSUE_RELATION", "CRITERION_LINK", "ISSUE_CASE");
+            "ISSUE_TASK", "ISSUE_SPEC", "SPEC_TASK", "ISSUE_RELATION", "CRITERION_LINK", "ISSUE_CASE", "MILESTONE");
 
     private static final List<String> EARLIER_SCOPES = List.of("ISSUE", "SPEC", "TASK", "DELIVERABLE", "VERIFY",
             "ISSUE_CREATE", "ISSUE_UPDATE", "SPEC_CREATE", "SPEC_UPDATE", "TASK_CREATE", "TASK_UPDATE",
@@ -182,7 +182,7 @@ class AdrUpgradeTest {
 
             long id = 1_000;
             List<String> entities = new ArrayList<>(EARLIER_ENTITIES);
-            entities.addAll(List.of("MILESTONE", "ADR", "ADR_LINK"));
+            entities.addAll(List.of("ADR", "ADR_LINK"));
             for (String entity : entities) {
                 assertThat(insertHistory(jdbc, id++, entity)).as(entity).isEqualTo(1);
             }
