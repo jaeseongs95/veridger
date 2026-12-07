@@ -181,7 +181,15 @@ final class HookJar {
 
     /** {@link #prepareResident()} with these variables in the environment of the program ({@link #startResident(Map)}). */
     void prepareResident(Map<String, String> env) throws IOException {
-        Run started = startResident(env);
+        prepareResident(List.of(), env);
+    }
+
+    /**
+     * {@link #prepareResident()} by a light client with these JVM options and these variables: the program that a call of that
+     * client would start gets the environment of that client, and so does the program that its word {@code start} starts.
+     */
+    void prepareResident(List<String> jvmArgs, Map<String, String> env) throws IOException {
+        Run started = start(JAVA, jvmArgs, env, new byte[0], "start").run();
         if (started.exit() != 0) {
             throw new AssertionError("the word start did not start the resident program (exit " + started.exit() + "): "
                     + started.err());

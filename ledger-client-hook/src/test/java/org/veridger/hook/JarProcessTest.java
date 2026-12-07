@@ -40,8 +40,9 @@ class JarProcessTest {
 
     private static final int HOST_LIMIT_MILLIS = 5_000;
     /**
-     * The tag of the tests that assert the wall time of real calls (HK-014, HK-017, REM-008): the Gradle task hookTimingTest
-     * runs them alone, outside test and check (build.gradle.kts of the module).
+     * The tag of the tests that assert the wall time of real calls (HK-014, HK-017, REM-008), or whose subject is what a call
+     * alone does inside the deadline of a host call (cases of R9-D0096-I, R9-D0096-K and R9-D0096-P): the Gradle task
+     * hookTimingTest runs them alone, outside test and check (build.gradle.kts of the module).
      */
     static final String HOST_TIMING = "host-timing";
     private static final JsonNode KOREAN_INPUT =
@@ -106,8 +107,11 @@ class JarProcessTest {
         // an own operation key (the hook generates none: the answer carries it unchanged)
         JsonNode input = Json.tree(Map.of("note", "한글 😀 é", "operationKey", "req-15"));
         byte[] stdin = host.echoEvent("issue_save", input);
-        // the first call starts the resident program, which gets the environment of this call: LC_ALL=C and LANG=C
-        Run other = jar.start(HookJar.JAVA, NON_DEFAULT_JVM, Map.of("LC_ALL", "C", "LANG", "C"), stdin, host.client().argument()).run();
+        // the word start of a client with these defaults starts the resident program, which gets the environment of that
+        // client (LC_ALL=C and LANG=C) as a program that a call of it starts would; the call then finds the program ready
+        Map<String, String> cLocale = Map.of("LC_ALL", "C", "LANG", "C");
+        jar.prepareResident(NON_DEFAULT_JVM, cLocale);
+        Run other = jar.start(HookJar.JAVA, NON_DEFAULT_JVM, cLocale, stdin, host.client().argument()).run();
         assertThat(other.err()).as("stderr").isEmpty();
         assertThat(other.exit()).isZero();
         assertThat(other.stdout()).contains(bytes("한글 😀 é"));

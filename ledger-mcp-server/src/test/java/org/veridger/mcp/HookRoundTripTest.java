@@ -85,6 +85,7 @@ class HookRoundTripTest {
         Path keys = work.resolve("keys");
         residentWork = work;
         residentKeys = keys;
+        HookProcess.start(work, keys);
         String hostId = "rt" + UUID.randomUUID().toString().substring(0, 8);
         String author = "claude:" + hostId;
 
@@ -147,6 +148,7 @@ class HookRoundTripTest {
         Path keys = work.resolve("keys");
         residentWork = work;
         residentKeys = keys;
+        HookProcess.start(work, keys);
         String hostId = "rg" + UUID.randomUUID().toString().substring(0, 8);
         String author = "claude:" + hostId;
         scenario.grant(author, "issue");

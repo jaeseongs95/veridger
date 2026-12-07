@@ -193,7 +193,8 @@ fun Test.startsTheRealJars() {
 }
 
 // The host-call timing tests (JUnit tag "host-timing": HK-014, HK-017, REM-008, the relay case of R9-D0096-I) assert the wall time of real calls against the
-// host limit. They are not part of test (and so not of check): a wall time measured while other test JVMs, compilers and
+// host limit; with them are the cases of R9-D0096-K and R9-D0096-P whose subject is what a call alone does inside the deadline of
+// a host call (it replaces a broken program, it sees the program it started end). They are not part of test (and so not of check): a wall time measured while other test JVMs, compilers and
 // mutation runs of a parallel build share the processor says more about the scheduler than about the code. hookTimingTest runs
 // them alone; CI runs it in a step of its own with --no-parallel, after the full check. The load-independent signal of what a
 // cold start costs stays in test: ColdStartCostTest counts the classes that a start loads.

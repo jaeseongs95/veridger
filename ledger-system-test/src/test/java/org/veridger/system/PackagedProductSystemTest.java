@@ -306,6 +306,10 @@ class PackagedProductSystemTest {
 
         // the hook of this PC prints the host key for the server name of the host (ledger); the owner compares the fingerprint
         // and registers the key. Every session of this PC is proven by it, the grants decide what a session may do
+        // the installation starts the resident program of the hook (the word start) before the first call, which then finds it
+        // running: no step depends on how long a cold start takes on a loaded machine
+        JavaProcess.Result started = hook(keys, "", "start");
+        assertThat(started.exit()).as(started.streams()).isZero();
         JavaProcess.Result printed = hook(keys, "", "host-key", "ledger");
         assertThat(printed.exit()).as(printed.streams()).isZero();
         String publicKey = printedLine(printed.out(), "public-key: ");
@@ -1270,7 +1274,7 @@ class PackagedProductSystemTest {
     }
 
     /**
-     * The hook as a host starts it: the light client, whose first call starts the resident program of this test. The home folder
+     * The hook as a host starts it: the light client, whose word start starts the resident program of this test. The home folder
      * of the process is a folder of the test, so the real home folder is never touched and the program is found again by the next
      * call; {@link #cleanUp} ends it.
      */
