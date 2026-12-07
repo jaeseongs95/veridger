@@ -39,13 +39,15 @@ final class BatchDigest {
                     .text("entity", t.entity()).text("id", t.id()).text("expected_version", text(t.expectedVersion()))
                     .text("to", t.to()).text("reason", t.reason()).text("evidence_uri", t.evidenceUri())
                     .text("evidence_sha256", t.evidenceSha256()).text("merged_into", t.mergedInto())
-                    .text("attachment_id", t.attachmentId());
+                    .text("attachment_id", t.attachmentId())
+                    .text("verification_waived_reason", t.verificationWaivedReason());
             case BatchOpInput.RecordDeliverable d -> CanonicalPayload.Fields.empty().text("op", "record_deliverable")
                     .text("target_entity", d.targetEntity()).text("target_id", d.targetId()).text("kind", d.kind())
                     .text("deliverable_ref", d.deliverableRef()).text("reason", d.reason())
                     .text("location", d.location()).text("summary", d.summary()).text("check_ref", d.checkRef())
                     .text("check_result", d.checkResult()).text("checked_at", d.checkedAt())
-                    .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId());
+                    .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId())
+                    .text("verification_waived_reason", d.verificationWaivedReason());
             case BatchOpInput.RecordCase c -> CanonicalPayload.Fields.empty().text("op", "record_case")
                     .text("issue_id", c.issueId()).text("observation", c.observation()).text("reason", c.reason())
                     .text("evidence", c.evidence()).text("source_quote", c.sourceQuote())
@@ -56,7 +58,24 @@ final class BatchDigest {
                     .text("history_id", text(c.historyId())).text("reason", c.reason())
                     .text("attachment_id", c.attachmentId());
             case BatchOpInput.Milestone m -> milestonePayload(m);
+            case BatchOpInput.RecordVerification v -> verificationPayload(v);
         };
+    }
+
+    private static CanonicalPayload.Fields verificationPayload(BatchOpInput.RecordVerification v) {
+        CanonicalPayload.Items targets = v.targets() == null ? null : new CanonicalPayload.Items(v.targets().stream()
+                .<CanonicalPayload>map(t -> t == null ? new CanonicalPayload.Items(List.of())
+                        : CanonicalPayload.Fields.empty().text("entity", t.entity()).text("id", t.id()))
+                .toList());
+        CanonicalPayload.Items items = v.items() == null ? null : new CanonicalPayload.Items(v.items().stream()
+                .<CanonicalPayload>map(i -> i == null ? new CanonicalPayload.Items(List.of())
+                        : CanonicalPayload.Fields.empty().text("what", i.what()).text("how", i.how())
+                                .text("expected", i.expected()).text("actual", i.actual()).text("outcome", i.outcome()))
+                .toList());
+        return CanonicalPayload.Fields.empty().text("op", "record_verification").text("project_id", v.projectId())
+                .with("targets", targets).text("method_summary", v.methodSummary()).with("items", items)
+                .text("result", v.result()).text("reason", v.reason()).text("performed_at", v.performedAt())
+                .text("environment", v.environment()).with("attachment_ids", ids(v.attachmentIds()));
     }
 
     private static CanonicalPayload.Fields milestonePayload(BatchOpInput.Milestone input) {

@@ -61,6 +61,21 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
         }
     }
 
+    /**
+     * Holds the row of an issue and returns its project: inside a batch the planner pinned it (Tier 2), else it is pinned
+     * here. An issue never moves to another project, so the project read after the pin is the one it stays in.
+     */
+    ProjectId pinIssue(Rows rows, IssueId id) {
+        if (batch == null) {
+            if (!rows.pinIssue(id)) {
+                throw Rows.notFound(HistoryEntity.ISSUE.token(), id.value());
+            }
+        } else {
+            requirePinnedIssue(id);
+        }
+        return rows.issue(id).projectId();
+    }
+
     ProjectId pinSpec(Rows rows, SpecId id) {
         if (batch == null) {
             return rows.pinSpec(id);

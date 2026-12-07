@@ -164,7 +164,11 @@ class ConsoleScreensTest {
 
         PageModel page = screens.page();
 
-        assertThat(page.attributes()).containsOnlyKeys("projects", "activeProjectCount", "inactiveProjectCount");
+        assertThat(page.attributes()).containsOnlyKeys("projects", "activeProjectCount", "inactiveProjectCount",
+                "verificationOff");
+        // the scenario project does not require verification records; the page names it among those whose rule is off
+        assertThat(page.attributes().get("verificationOff")).asInstanceOf(
+                org.assertj.core.api.InstanceOfAssertFactories.collection(String.class)).contains(s.projectId());
         assertThat(page.sessions()).isNull();
         assertThatThrownBy(() -> screens.add(addCommand, TestOwners.OWNER, add)).isInstanceOf(LedgerException.class);
         assertThatThrownBy(() -> screens.rename(renameCommand, TestOwners.OWNER, rename))

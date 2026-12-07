@@ -8,7 +8,14 @@ package org.veridger.application.write;
  */
 public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
         String deliverableRef, String reason, String location, String summary, String checkRef, String checkResult,
-        String checkedAt, Boolean markDone, String attachmentId) implements WriteCommand {
+        String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) implements WriteCommand {
+
+    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+            String deliverableRef, String reason, String location, String summary, String checkRef,
+            String checkResult, String checkedAt, Boolean markDone, String attachmentId) {
+        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+                checkResult, checkedAt, markDone, attachmentId, null);
+    }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
             String deliverableRef, String reason, String location, String summary, String checkRef,

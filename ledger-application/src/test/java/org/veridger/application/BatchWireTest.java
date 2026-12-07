@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.application.support.Fields;
 import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.domain.model.BatchOpKind;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,9 +26,9 @@ class BatchWireTest {
         return switch (kind) {
             case SAVE -> new BatchOpInput.Save("issue", Fields.of("title", "x"), "reason", "id", 0L, "2.0.0");
             case TRANSITION -> new BatchOpInput.Transition("issue", "id", 1L, "OPEN", "reason", "uri", "sha",
-                    "target", "attachment");
+                    "target", "attachment", "waiver");
             case RECORD_DELIVERABLE -> new BatchOpInput.RecordDeliverable("issue", "id", "code_change", "ref", "reason",
-                    "loc", "summary", "check", "passed", "time", true, "attachment");
+                    "loc", "summary", "check", "passed", "time", true, "attachment", "waiver");
             case RECORD_CASE -> new BatchOpInput.RecordCase("issue", "seen", "reason", "evidence", "quote", "time",
                     "attachment");
             case LINK -> new BatchOpInput.Link("kind", "a", "b", "reason", false);
@@ -36,6 +37,10 @@ class BatchWireTest {
                     "description",
                     new BatchOpInput.MilestoneItems(List.of("P-I-0001"), List.of("P-S-0001"), null),
                     new BatchOpInput.MilestoneItems(List.of("P-I-0002"), null, List.of("P-T-0001")));
+            case RECORD_VERIFICATION -> new BatchOpInput.RecordVerification("project",
+                    List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "method",
+                    List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",
+                    "reason", "time", "environment", List.of("attachment"));
         };
     }
 

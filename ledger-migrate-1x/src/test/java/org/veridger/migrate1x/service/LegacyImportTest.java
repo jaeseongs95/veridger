@@ -46,6 +46,8 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -55,6 +57,7 @@ import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WhoamiService.GrantView;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
+import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.AttachmentRepository;
@@ -891,7 +894,7 @@ class LegacyImportTest {
     // ---------------------------------------------------------------------------------------------- MIG-018 .. 019
 
     @Test
-    @DisplayName("MIG-018 after the import the ledger works on the imported data: create (ids continue), edit with the imported version, record a deliverable and a case, move to RESOLVED and verify; versions continue, new history, deliverable and case ids exceed every imported id, no key collides")
+    @DisplayName("MIG-018 after the import the ledger works on the imported data: create (ids continue), edit with the imported version, record a deliverable, a case and a passing verification record, move to RESOLVED and verify; versions continue, new history, deliverable and case ids exceed every imported id, no key collides")
     void mig018_writesContinue() {
         withRich(rig -> {
             rig.importAll();
@@ -921,6 +924,15 @@ class LegacyImportTest {
                     "OLD-D-0001", "seen again after the import", Scenario.REASON, null, null, null));
             assertThat(observed.caseId()).isEqualTo(6);
 
+            // an imported project requires a passing verification record before a completion, like any project after the
+            // upgrade; its records are numbered from 1
+            RecordVerificationResult checked = ctx.bean(RecordVerificationService.class).recordVerification(SEED,
+                    new RecordVerificationCommand(Scenario.uuid(), "old",
+                            List.of(new RecordVerificationCommand.TargetInput("issue", "OLD-D-0001")), "ran the fix",
+                            List.of(new RecordVerificationCommand.ItemInput("the fix", null, null, null, "PASS")), "PASS",
+                            Scenario.REASON, null, null, null));
+            assertThat(checked.id()).isEqualTo("OLD-VER-0001");
+
             RecordDeliverableResult fixed = ctx.bean(RecordDeliverableService.class).recordDeliverable(SEED,
                     new RecordDeliverableCommand(Scenario.uuid(), "issue", "OLD-D-0001", "code_change", "d".repeat(40),
                             Scenario.REASON, "repo/old", "fix after import", null, null, null, true,
@@ -942,9 +954,9 @@ class LegacyImportTest {
             // or a collision, and they are exactly the ones the calls returned (the deliverable also moved the issue to
             // RESOLVED, which is a second history row of its own)
             List<Long> returned = List.of(created.historyId(), task.historyId(), edited.historyId(), observed.historyId(),
-                    fixed.historyId(), fixed.transitionHistoryId(), verified.historyId(), moved.historyId());
+                    checked.historyId(), fixed.historyId(), fixed.transitionHistoryId(), verified.historyId(), moved.historyId());
             assertThat(rig.ctx().jdbc().sql("SELECT id FROM history WHERE id > 57 ORDER BY id").query(Long.class).list())
-                    .containsExactlyInAnyOrderElementsOf(returned).containsExactly(58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L);
+                    .containsExactlyInAnyOrderElementsOf(returned).containsExactly(58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L, 66L);
             assertThat(rig.count("SELECT COUNT(*) FROM history")).isEqualTo(10 + returned.size());
         });
     }

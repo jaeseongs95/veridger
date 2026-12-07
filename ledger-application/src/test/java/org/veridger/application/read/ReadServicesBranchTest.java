@@ -546,11 +546,15 @@ class ReadServicesBranchTest {
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         Cursors cursors = new Cursors();
-        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo);
+        org.veridger.database.repository.VerificationRepository verificationRepo =
+                mock(org.veridger.database.repository.VerificationRepository.class);
+        when(verificationRepo.projectsWithoutVerification()).thenReturn(java.util.Set.of());
+        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo);
 
-        // ProjectView 5-arg convenience constructor sets active=true
+        // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);
         assertThat(defaultActiveView.active()).isTrue();
+        assertThat(defaultActiveView.verificationRequired()).isTrue();
         assertThat(defaultActiveView.version()).isEqualTo(3L);
 
         // projectName fallback and display-name filter on projects()

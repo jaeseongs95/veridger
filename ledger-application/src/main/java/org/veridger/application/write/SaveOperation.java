@@ -126,8 +126,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             case SPEC -> rows.spec(SpecId.of(id)).projectId();
             case TASK -> rows.task(TaskId.of(id)).projectId();
             case CRITERION -> rows.criterion(CriterionId.of(id)).projectId();
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
-                throw new IllegalStateException("entity() refused it");
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
+                    VERIFICATION -> throw new IllegalStateException("entity() refused it");
         };
         String moved = c.mentionedProject();
         if (entity == HistoryEntity.ISSUE || moved == null || moved.isBlank() || Objects.equals(moved, current.value())) {

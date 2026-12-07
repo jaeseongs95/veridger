@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
 
 /**
  * Result of a write operation, persisted in {@code request_receipt} and replayed idempotently.
@@ -40,6 +41,14 @@ public sealed interface WriteResult {
 
     record CorrectResult(WriteStatus status, long corrects, long historyId, String author, String login)
             implements WriteResult {
+    }
+
+    record RecordVerificationResult(WriteStatus status, String id, String projectId, String result,
+            List<String> targets, long historyId, String author, String login) implements WriteResult {
+
+        public RecordVerificationResult {
+            targets = List.copyOf(targets);
+        }
     }
 
     record MilestoneResult(String projectId, String milestoneId, String name, boolean created, int linked,

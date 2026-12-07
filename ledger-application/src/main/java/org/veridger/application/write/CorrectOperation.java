@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -24,6 +26,9 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.VerificationRepository;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CriterionLink;
@@ -60,9 +65,12 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private final HistoryWriter history;
     private final AttachmentLinks attachments;
     private final LedgerJson json;
+    private final VerificationRepository verifications;
+    private final Clock clock;
 
     public CorrectOperation(WriteGate gate, ReceiptService receipts, Rows rows, HistoryRepository historyRows,
-            LinkRepository links, HistoryWriter history, AttachmentLinks attachments, LedgerJson json) {
+            LinkRepository links, HistoryWriter history, AttachmentLinks attachments, LedgerJson json,
+            VerificationRepository verifications, Clock clock) {
         super(gate, receipts, ReceiptOperation.CORRECT, CorrectResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -71,6 +79,8 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         this.history = history;
         this.attachments = attachments;
         this.json = json;
+        this.verifications = verifications;
+        this.clock = clock;
     }
 
     sealed interface EndpointRef {
@@ -162,8 +172,24 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 }
             }
             case CRITERION_LINK -> addCriterionLinkTargets(origin, scope, endpoints, parts);
+            case VERIFICATION -> addVerificationTargets(origin, scope, endpoints, parts);
         }
         return new ResolvedPlan(endpoints, combine(parts));
+    }
+
+    /**
+     * The targets of a verification record: a correction of the record retracts it, and is made holding the rows of its targets,
+     * as the record was written and as their completion is decided ({@link VerificationGate}).
+     */
+    private void addVerificationTargets(HistoryEntry origin, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
+        // a record is written with at least one target in the transaction of its CREATE row
+        for (VerificationRepository.Target target : verifications.targets(origin.entityId())) {
+            switch (HistoryEntity.valueOf(target.entity())) {
+                case ISSUE -> addIssue(target.id(), scope, endpoints, parts);
+                case SPEC -> addSpec(target.id(), scope, endpoints, parts);
+                default -> addTask(target.id(), scope, endpoints, parts);
+            }
+        }
     }
 
     private void addIssue(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -510,13 +536,36 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             if (plan.resolution() instanceof Resolution.Unresolved u) {
                 throw u.failure();
             }
-            String primaryProject = pinAndAuthorize(ctx, plan.endpoints());
+            boolean retraction = row.entity() == HistoryEntity.VERIFICATION;
+            String primaryProject = pinAndAuthorize(ctx, plan.endpoints(), retraction);
+            if (retraction && (verifications.retraction(row.entityId()).isPresent()
+                    || (ctx.isBatched() && !ctx.batch().claimRetraction(row.entityId())))) {
+                // a retracted record stays retracted: a new check is a new record
+                throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
+            }
             String projectId = row.projectId() != null ? row.projectId() : primaryProject;
+            ChangeSet changes = retraction ? ChangeSet.empty().with("retracted", null, "true") : ChangeSet.empty();
             long newId = ctx.appendHistory(history, HistoryWriter.Entry.of(row.entity(), row.entityId(),
-                    HistoryOp.CORRECT, ChangeSet.empty()).correcting(id).withAttachment(c.attachmentId())
+                    HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
                     .withOwner(row.ownerKey()).withProject(projectId));
+            if (retraction) {
+                retract(ctx, row.entityId(), newId);
+            }
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
+    }
+
+    /** Writes the retraction of a verification record by the correction row {@code historyId} (a slot inside a batch). */
+    private void retract(WriteContext ctx, String verificationId, long historyId) {
+        String reason = ctx.reason().text();
+        String by = ctx.author().value();
+        Instant now = clock.instant();
+        if (ctx.isBatched()) {
+            ctx.batch().afterHistory(historyId, realId -> verifications.insertRetraction(
+                    new VerificationRepository.Retraction(verificationId, realId, reason, by, now)));
+        } else {
+            verifications.insertRetraction(new VerificationRepository.Retraction(verificationId, historyId, reason, by, now));
+        }
     }
 
     /**
@@ -524,7 +573,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
      * every pinned {@code (project, scope)} once in canonical {@code session_grant} order so concurrent project moves
      * cannot slip past authorization or deadlock on {@code session_grant}.
      */
-    private String pinAndAuthorize(WriteContext ctx, List<Endpoint> endpoints) {
+    private String pinAndAuthorize(WriteContext ctx, List<Endpoint> endpoints, boolean holdIssues) {
         Endpoint primary = endpoints.isEmpty() ? null : endpoints.getFirst();
         List<Endpoint> ordered = new ArrayList<>(endpoints);
         ordered.sort(Comparator.comparingInt(CorrectOperation::orderRank)
@@ -535,6 +584,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         for (Endpoint endpoint : ordered) {
             ProjectId project = switch (endpoint) {
                 case Endpoint.IssueEnd e -> {
+                    if (holdIssues) {
+                        yield ctx.pinIssue(rows, e.id());
+                    }
                     ctx.requirePinnedIssue(e.id());
                     yield rows.issue(e.id()).projectId();
                 }
@@ -547,7 +599,10 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 primaryProject = project.value();
             }
         }
-        ctx.authorize(gate, targets);
+        // the owner at the admin console holds no grants: the console is the owner's own door, not an agent session
+        if (!ctx.session().console()) {
+            ctx.authorize(gate, targets);
+        }
         return primaryProject;
     }
 
