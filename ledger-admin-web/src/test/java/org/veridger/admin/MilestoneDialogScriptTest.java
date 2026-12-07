@@ -13,7 +13,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -23,12 +26,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.MultiValueMap;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -64,6 +71,11 @@ class MilestoneDialogScriptTest {
               const body = options && options.body ? [...new URLSearchParams(options.body).entries()] : [];
               window.awm.posts.push({ via: "fetch", method: (options && options.method) || "GET",
                 path: new URL(String(url), window.location.href).pathname, fields: body.map(([k, v]) => k + "=" + v) });
+              if (window.awm.answer !== undefined) {
+                const page = window.awm.answer;
+                window.awm.answer = undefined;
+                return Promise.resolve({ url: window.location.href, redirected: true, text: () => Promise.resolve(page) });
+              }
               return new Promise(() => {});
             };
             window.addEventListener("submit", (event) => {
@@ -244,21 +256,134 @@ class MilestoneDialogScriptTest {
         assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=CLOSED", "force=false");
     }
 
+    @Test
+    @DisplayName("AWF-06: in the browser, after a status change from the bottom of a long milestone list (one milestone, and a selection through the confirmation), the page keeps its place and the result of the change is shown in view in the live region of the page, which keeps its node and announces the text of the result")
+    void awf06_aChangeThatKeepsThePlaceShowsItsResultInView() throws Exception {
+        var project = seeds.project();
+        for (int i = 0; i < 30; i++) {
+            milestones.add(project.project(), String.format(Locale.ROOT, "m-%02d", i), null);
+        }
+        List<String> archived = new ArrayList<>();
+        for (String name : List.of("z-archived-1", "z-archived-2", "z-archived-3")) {
+            archived.add(milestone(project, name));
+        }
+        milestones.changeStatuses(project.project(), archived, MilestoneStatus.ARCHIVED, true, TestOwners.OWNER);
+        String page = "/milestones?project=" + project.project() + "&status=ALL";
+        String scenario = """
+                (async () => {
+                  try {
+                    const r = {};
+                    const region = awm.q("#ui-toast");
+                    r.regionBefore = region.textContent;
+                    r.live = [];
+                    new MutationObserver(() => r.live.push(region.textContent))
+                      .observe(region, { childList: true, subtree: true, characterData: true });
+                    window.scrollTo(0, document.documentElement.scrollHeight);
+                    r.before = window.scrollY;
+                    const replaced = new Promise((resolve) => document.addEventListener("veridger:page",
+                      () => window.setTimeout(resolve, 0), { once: true }));
+                    awm.change(awm.input);
+                    await replaced;
+                    r.after = window.scrollY;
+                    r.regionKept = region.isConnected && region === awm.q("#ui-toast");
+                    r.politeness = region.getAttribute("aria-live");
+                    const inView = (element) => {
+                      const box = element.getBoundingClientRect();
+                      return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+                    };
+                    const toasts = [...region.querySelectorAll(".toast")];
+                    r.toasts = toasts.map((toast) => toast.textContent);
+                    r.toastsInView = toasts.map(inView);
+                    const alert = document.querySelector(".global-alerts .alert-success");
+                    r.alert = alert ? alert.textContent : null;
+                    r.alertInView = alert ? inView(alert) : null;
+                    r.posts = awm.posts.length;
+                    awm.done(r);
+                  } catch (failure) {
+                    awm.done({ scenarioError: String((failure && failure.stack) || failure) });
+                  }
+                })();
+                """;
+        String single = """
+                const awm = window.awm;
+                awm.change = ([id]) => [...document.querySelectorAll("form")]
+                  .find((form) => form.querySelector("input[name='milestoneId']")?.value === id
+                    && form.querySelector("input[name='status']").value === "ACTIVE")
+                  .querySelector("button[type='submit']").click();
+                """;
+        String bulk = """
+                const awm = window.awm;
+                awm.change = (ids) => {
+                  for (const id of ids) {
+                    [...document.querySelectorAll("input.milestone-select-box")].find((box) => box.value === id).click();
+                  }
+                  awm.q("[data-milestone-bulk-action='ACTIVE']").click();
+                  awm.q("[data-ms-modal-submit]").click();
+                };
+                """;
+
+        JsonNode one = run(page, List.of(archived.get(2)), single + scenario,
+                () -> answer(page, "/milestones/status", Form.of("project", project.project(), "milestoneId",
+                        archived.get(2), "status", "ACTIVE", "force", "false", "tab", "ALL")));
+        var selection = Form.of("project", project.project(), "status", "ACTIVE", "force", "false", "tab", "ALL");
+        selection.add("milestoneIds", archived.get(0));
+        selection.add("milestoneIds", archived.get(1));
+        JsonNode several = run(page, archived.subList(0, 2), bulk + scenario,
+                () -> answer(page, "/milestones/status/bulk", selection));
+
+        for (var outcome : List.of(Map.entry(one, "Milestone status updated."),
+                Map.entry(several, "Activated 2 milestones."))) {
+            JsonNode result = outcome.getKey();
+            assertThat(result.get("posts").asInt()).isEqualTo(1);
+            assertThat(result.get("before").asDouble()).as("the list is longer than the window").isGreaterThan(1000);
+            assertThat(result.get("after").asDouble()).as("the place is kept").isEqualTo(result.get("before").asDouble());
+            assertThat(result.get("alert").asString()).isEqualTo(outcome.getValue());
+            assertThat(result.get("alertInView").asBoolean()).as("the result at the top of the page is out of view").isFalse();
+            assertThat(texts(result.get("toasts"))).containsExactly(outcome.getValue());
+            assertThat(result.get("toastsInView").get(0).asBoolean()).as("the result in the live region is in view").isTrue();
+            assertThat(result.get("regionBefore").asString()).isEmpty();
+            assertThat(result.get("regionKept").asBoolean()).isTrue();
+            assertThat(result.get("politeness").asString()).isEqualTo("polite");
+            assertThat(texts(result.get("live"))).contains(outcome.getValue());
+        }
+    }
+
+    /** What the browser is sent to after the form is posted: the page of the redirect, with the result of the change. */
+    private String answer(String page, String action, MultiValueMap<String, String> fields) throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        var sent = owner.perform(owner.form(action, fields, owner.csrfOf(page)))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        return owner.perform(owner.get(sent.getResponse().getRedirectedUrl()).flashAttrs(sent.getFlashMap()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
     /** Renders the milestone page of the project, runs the page with the scenario in the browser and answers its results. */
     private JsonNode run(Seeds.Seeded project, List<String> input, String scenario) throws Exception {
+        return run("/milestones?project=" + project.project(), input, scenario, null);
+    }
+
+    /**
+     * Renders the page, runs it with the scenario in the browser and answers its results. With an answer, the page that the
+     * answer gives after the page was rendered (it may change the ledger) is what the first request of the scripts receives,
+     * as a browser receives the page a write is redirected to; without one, no request of the scripts is answered.
+     */
+    private JsonNode run(String path, List<String> input, String scenario, Callable<String> answer) throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = owner.perform(owner.get("/milestones?project=" + project.project())).andExpect(status().isOk())
+        String html = owner.perform(owner.get(path)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        Files.createDirectories(work.resolve("js"));
-        Files.createDirectories(work.resolve("css"));
+        String answered = answer == null ? "" : "window.awm.answer = " + JSON.writeValueAsString(answer.call()) + ";\n";
+        Path dir = Files.createTempDirectory(work, "page");
+        Files.createDirectories(dir.resolve("js"));
+        Files.createDirectories(dir.resolve("css"));
         for (String script : SCRIPTS) {
-            copy("static/js/" + script, work.resolve("js").resolve(script));
+            copy("static/js/" + script, dir.resolve("js").resolve(script));
         }
         for (String style : STYLES) {
-            copy("static/css/" + style, work.resolve("css").resolve(style));
+            copy("static/css/" + style, dir.resolve("css").resolve(style));
         }
-        Files.writeString(work.resolve("before.js"), BEFORE + "window.awm.input = " + JSON.writeValueAsString(input) + ";\n");
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
+        Files.writeString(dir.resolve("before.js"), BEFORE + "window.awm.input = " + JSON.writeValueAsString(input) + ";\n"
+                + answered);
+        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
@@ -267,7 +392,7 @@ class MilestoneDialogScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("src=\"js/admin-ui.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Path file = work.resolve("milestones.html");
+        Path file = dir.resolve("milestones.html");
         Files.writeString(file, page);
         JsonNode results = JSON.readTree(results(file));
         assertThat(results.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
@@ -282,14 +407,14 @@ class MilestoneDialogScriptTest {
      * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#run}).
      */
     private String results(Path page) throws IOException, InterruptedException {
-        Path out = work.resolve("dom.html");
-        Path err = work.resolve("browser.log");
+        Path out = page.getParent().resolve("dom.html");
+        Path err = page.getParent().resolve("browser.log");
         // --no-sandbox: the page is the test's own file, and the sandbox of a headless browser is not available on every
         // runner (unprivileged user namespaces); nothing from the network is loaded.
         HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--user-data-dir=" + work.resolve("profile"), "--virtual-time-budget=5000", "--dump-dom",
-                page.toUri().toString()), out, err, work.resolve("profile"), Duration.ofSeconds(120));
+                "--user-data-dir=" + page.getParent().resolve("profile"), "--virtual-time-budget=5000", "--dump-dom",
+                page.toUri().toString()), out, err, page.getParent().resolve("profile"), Duration.ofSeconds(120));
         String dom = Files.readString(out, StandardCharsets.UTF_8);
         Matcher matcher = RESULTS.matcher(dom);
         assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))

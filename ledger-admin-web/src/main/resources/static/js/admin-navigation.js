@@ -79,12 +79,13 @@
     outcome.focus.focus({ preventScroll: true });
   }
 
+  // Answers whether the page showed what the sent form came back with (then the page is at that, not at the given place).
   function focusPage(url, position, sent) {
     const main = document.getElementById("main");
     const outcome = sent && formOutcome(main);
     if (outcome) {
       showOutcome(outcome);
-      return;
+      return true;
     }
     if (!main.contains(document.activeElement)) {
       const heading = main.querySelector("h1") || main;
@@ -95,7 +96,28 @@
     if (position) { window.scrollTo(...position); }
     else if (anchor) { anchor.scrollIntoView(); }
     else if (!main.querySelector("dialog[open]")) { window.scrollTo(0, 0); }
+    return false;
   }
+
+  // A write that keeps the place of the page leaves the result at the top of the page out of view, and a status that is
+  // inserted with its text already in it may not be read out: the result is repeated in the live region of the page, which
+  // stays in view and keeps its node across pages, so a change of its text is announced.
+  const resultToasts = new Set();
+  function announceResult() {
+    const region = document.getElementById("ui-toast");
+    const results = [...document.querySelectorAll(".global-alerts .alert-success[role='status']")];
+    if (!region || results.length === 0) { return; }
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = results.map((result) => result.textContent.trim()).join(" ");
+    region.appendChild(toast);
+    resultToasts.add(toast);
+    window.setTimeout(() => { toast.remove(); resultToasts.delete(toast); }, 8000);
+  }
+  document.addEventListener("veridger:before-page", () => {
+    resultToasts.forEach((toast) => toast.remove());
+    resultToasts.clear();
+  });
 
   function decodeFragment(fragment) {
     try { return decodeURIComponent(fragment); } catch { return fragment; }
@@ -147,7 +169,8 @@
       displayed = destination;
       const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
         : (response.redirected ? preservedScroll : undefined);
-      focusPage(destination, restoreScroll, Boolean(body));
+      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body));
+      if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
     } catch (failure) {
       if (pending !== request || failure.name === "AbortError") { return; }
       if (body) {
