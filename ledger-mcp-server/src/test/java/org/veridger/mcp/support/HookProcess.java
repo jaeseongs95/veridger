@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The built client hook ({@code java -jar ledger-client-hook.jar ...}, the light client; the resident program lies next to
@@ -48,8 +49,7 @@ public final class HookProcess {
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectInput(in.toFile())
                 .redirectOutput(out.toFile()).redirectError(err.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")
-                .forEach(builder.environment()::remove);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         builder.environment().put("LEDGER_HOOK_KEY_DIR", keys.toString());
         Process process = builder.start();
         try {

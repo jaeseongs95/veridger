@@ -83,7 +83,7 @@ class InstallScriptStartsResidentTest {
         Path out = workspace.root().resolve("install-" + System.nanoTime() + ".out");
         ProcessBuilder builder = new ProcessBuilder(command).directory(workspace.work().toFile()).redirectErrorStream(true)
                 .redirectOutput(out.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         builder.environment().put(HookJar.KEY_DIR_VARIABLE, workspace.keys().toString());
         builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
         if (windows) {

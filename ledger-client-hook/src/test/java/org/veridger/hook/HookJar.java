@@ -16,6 +16,7 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentJar;
 import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The light client jar of the staged plugin folder (the resident program lies next to it), started the way a host starts it:
@@ -119,7 +120,7 @@ final class HookJar {
         command.add(clientJar.toString());
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
         // the start line of every resident program (INFO) is how the tests count the starts (Residents.startsOf)
         builder.environment().put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_RESIDENT", "INFO");
@@ -209,7 +210,7 @@ final class HookJar {
         Path log = Files.createTempFile(work, "resident", ".log");
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         builder.environment().put(KEY_DIR_VARIABLE, keyDirectory.toString());
         Process process = builder.start();
         process.getOutputStream().close();

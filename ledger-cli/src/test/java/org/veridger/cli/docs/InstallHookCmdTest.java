@@ -385,8 +385,7 @@ class InstallHookCmdTest {
         builder.redirectError(errors.toFile());
         Map<String, String> env = builder.environment();
         // Windows PowerShell started from PowerShell 7 would take its module path
-        env.remove("PSModulePath");
-        env.remove("CLAUDE_CODE_GIT_BASH_PATH");
+        ChildEnvironment.remove(env, "PSModulePath", "CLAUDE_CODE_GIT_BASH_PATH");
         if (variable != null) {
             env.put("CLAUDE_CODE_GIT_BASH_PATH", variable);
         }
@@ -648,7 +647,7 @@ class InstallHookCmdTest {
         String psPathKey = psBuilder.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
                 .orElse("Path");
         psBuilder.environment().put(psPathKey, decoyDir + ";" + psBuilder.environment().getOrDefault(psPathKey, ""));
-        psBuilder.environment().remove("VERIDGER_TEST_SCHTASKS");
+        ChildEnvironment.remove(psBuilder.environment(), "VERIDGER_TEST_SCHTASKS");
         Process psProc = psBuilder.start();
         String psOut = psProc.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
         assertThat(psProc.waitFor(30, TimeUnit.SECONDS)).as(psOut).isTrue();

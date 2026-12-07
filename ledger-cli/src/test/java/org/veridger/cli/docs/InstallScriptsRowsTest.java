@@ -453,7 +453,7 @@ class InstallScriptsRowsTest {
         if (!answer.isEmpty()) {
             builder.environment().put("FAKE_ANSWER", answer);
         } else {
-            builder.environment().remove("FAKE_ANSWER");
+            ChildEnvironment.remove(builder.environment(), "FAKE_ANSWER");
         }
         builder.environment().put("FAKE_STATUS", String.valueOf(status));
         Process process = builder.start();

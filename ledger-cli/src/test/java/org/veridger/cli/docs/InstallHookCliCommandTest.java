@@ -86,7 +86,7 @@ class InstallHookCliCommandTest {
                 "--no-autostart"));
         command.addAll(List.of(options));
         ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true);
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         builder.environment().put("HOME", base.resolve("home").toString());
         builder.environment().put("XDG_DATA_HOME", base.resolve("data").toString());
         builder.environment().put("XDG_CONFIG_HOME", base.resolve("config").toString());

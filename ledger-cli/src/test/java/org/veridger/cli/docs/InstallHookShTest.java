@@ -25,6 +25,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * I-0119, I-0102 and I-0124 on Linux and macOS: {@code deploy/install-hook.sh} run by {@code sh}, with a jar that plays the hook
@@ -105,7 +106,7 @@ class InstallHookShTest {
         command.addAll(List.of(options));
         ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile())
                 .redirectErrorStream(true);
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").forEach(builder.environment()::remove);
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         builder.environment().putAll(env);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
