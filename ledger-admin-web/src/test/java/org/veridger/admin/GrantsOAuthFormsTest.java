@@ -40,7 +40,7 @@ import org.veridger.testing.TestOwners;
 class GrantsOAuthFormsTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
-    private static final Pattern CLIENT_ID = Pattern.compile("data-client-id=\"(oc_[^\"]+)\"");
+    private static final Pattern CLIENT_ID = Pattern.compile("data-client-id=\"(oc_[^\"]++)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -204,9 +204,11 @@ class GrantsOAuthFormsTest {
                 "https://forms.example.test/cb", "authMethod", "none"), csrf)).andExpect(status().is3xxRedirection());
         String first = owner.perform(owner.get("/oauth").param("limit", "1")).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString();
-        Matcher next = Pattern.compile("href=\"(/oauth\\?[^\"]*cursor=c1\\.[^\"]*)\" rel=\"next\"").matcher(first);
+        Matcher next = Pattern.compile("href=\"(/oauth\\?[^\"]*+)\" rel=\"next\"").matcher(first);
         boolean hasNext = next.find();
         assertThat(hasNext).as("a next page of the clients").isTrue();
+        assertThat(next.group(1)).as("the next page carries a cursor of the clients")
+                .containsPattern("[?;]cursor=c1\\.");
         String second = owner.perform(owner.get(next.group(1).replace("&amp;", "&"))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(CLIENT_ID.matcher(second).results().map(found -> found.group(1)).toList()).hasSize(1)
@@ -226,11 +228,13 @@ class GrantsOAuthFormsTest {
                 "/oauth?connections=all"), csrf)).andExpect(status().isNotFound());
     }
 
+    /** The client id of the revoke button of the client named {@code name}: the button's tag holds both attributes. */
     private static String clientIdOf(String page, String name) {
-        Matcher matcher = Pattern.compile("data-client-id=\"(oc_[^\"]+)\",?[^>]*data-client-name=\"" + Pattern.quote(name)
-                + "\"").matcher(page);
-        boolean found = matcher.find();
-        assertThat(found).as("the row of %s", name).isTrue();
-        return matcher.group(1);
+        String named = "data-client-name=\"" + name + "\"";
+        List<String> ids = CLIENT_ID.matcher(page).results()
+                .filter(found -> page.substring(found.end(), page.indexOf('>', found.end())).contains(named))
+                .map(found -> found.group(1)).toList();
+        assertThat(ids).as("the row of %s", name).hasSize(1);
+        return ids.getFirst();
     }
 }
