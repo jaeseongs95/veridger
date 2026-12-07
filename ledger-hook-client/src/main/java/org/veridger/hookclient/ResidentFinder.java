@@ -27,9 +27,14 @@ public final class ResidentFinder {
     }
 
     private final AddressFile addressFile;
-    private final ResidentProcess processes;
+    private final ResidentLauncher.ProcessControl processes;
 
     public ResidentFinder(AddressFile addressFile, ResidentProcess processes) {
+        this(addressFile, (ResidentLauncher.ProcessControl) processes);
+    }
+
+    /** A finder that asks {@code processes} whether the process of an address lives (a fake one in the unit tests). */
+    ResidentFinder(AddressFile addressFile, ResidentLauncher.ProcessControl processes) {
         this.addressFile = addressFile;
         this.processes = processes;
     }

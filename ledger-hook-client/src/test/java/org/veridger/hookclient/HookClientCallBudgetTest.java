@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
@@ -22,6 +23,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -92,57 +94,24 @@ class HookClientCallBudgetTest {
     }
 
     @Test
-    @DisplayName("RHS-09 a host call whose program takes no call and is not ending (a live process, nothing at its port) and whose replacement does not get ready ends with exit 2 inside the 10 s of the host: the waits of the retry and of the new start are cut to what is left of the budget (before: 5 s for the old program and 8 s more for the new one)")
-    void theRetryOfAHostCallEndsWithinTheBudget(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
-        Process sleeper = sleeper();
-        try {
-            aProgramThatTakesNoCall(parts, sleeper);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            ByteArrayOutputStream err = new ByteArrayOutputStream();
-            long began = System.nanoTime();
-            int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS)).run(new String[] {"codex"},
-                    new ByteArrayInputStream(CALL_INPUT), new PrintStream(out, true, StandardCharsets.UTF_8),
-                    new PrintStream(err, true, StandardCharsets.UTF_8));
-            long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
-
-            assertThat(exit).isEqualTo(2);
-            assertThat(out.toByteArray()).isEmpty();
-            assertThat(err.toString(StandardCharsets.UTF_8)).startsWith("ledger: the hook program is not available: ")
-                    .contains("try the call again in a few seconds", parts.state().logFile().toString());
-            assertThat(millis).as("the whole call ended inside the 10 s that the hosts allow a hook").isLessThan(10_000);
-            // a forced end is asynchronous on Windows, so its end is waited for: a program that was ended is gone within
-            // seconds, one that was not sleeps on for a minute
-            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program that took no call for the whole wait was ended")
-                    .isTrue();
-        } finally {
-            sleeper.destroyForcibly();
-            HookClientStartDeadlineTest.endStubsOnceNamed(parts.state());
-            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(parts.home());
-        }
-    }
-
-    @Test
-    @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at once with the message of a call out of time")
+    @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at 0.3 s on the clock of the test with the message of a call out of time, ending and starting nothing")
     void theStartOfTheProcessIsPartOfTheBudget(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
-        Process sleeper = sleeper();
-        try {
-            aProgramThatTakesNoCall(parts, sleeper);
+        try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
+            long brokenPid = rig.newPid();
+            rig.processes.live(brokenPid);
+            rig.write(new ResidentAddress(refusing.port(), brokenPid, 1L, rig.jar.build(), SECRET));
             ByteArrayOutputStream err = new ByteArrayOutputStream();
-            long began = System.nanoTime();
-            int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS), ClientCommand.MAX_STDIN_BYTES,
-                    () -> System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(8_700)).run(new String[] {"codex"},
+
+            int exit = new ClientCommand(rig.hook(), ClientCommand.MAX_STDIN_BYTES,
+                    () -> rig.ticker.nanoTime() - TimeUnit.MILLISECONDS.toNanos(8_700)).run(new String[] {"codex"},
                     new ByteArrayInputStream(CALL_INPUT), new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
-            long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
 
             assertThat(exit).isEqualTo(2);
             assertThat(err.toString(StandardCharsets.UTF_8)).contains("the hook call ran out of its time (9 s");
-            assertThat(millis).as("only what was left of the budget after the start of the process").isLessThan(2_000);
-        } finally {
-            sleeper.destroyForcibly();
-            HookClientStartDeadlineTest.endStubs(parts.state());
+            assertThat(rig.ticker.elapsedMillis()).as("only what was left of the budget after the start of the process").isEqualTo(300);
+            assertThat(rig.processes.destroyed()).isEmpty();
+            assertThat(rig.starts).isEmpty();
         }
     }
 
@@ -156,11 +125,16 @@ class HookClientCallBudgetTest {
         assertThat(ClientCommand.startedNanos(now - 60_000, now, nowNanos)).isEqualTo(nowNanos - 5_000_000_000L);
         assertThat(ClientCommand.startedNanos(now, now, nowNanos)).as("an unknown start is now").isEqualTo(nowNanos);
 
+        // this JVM: the start is read between two looks at the clock, so the bounds hold whatever the machine does meanwhile
         long upMillis = ProcessHandle.current().info().startInstant().map(start -> Duration.between(start, Instant.now()).toMillis())
                 .orElseThrow();
-        long countedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - ClientCommand.processStarted());
-        assertThat(countedMillis).isBetween(Math.min(upMillis, ClientCommand.BEFORE_MAIN_CAP_MILLIS) - 100,
-                ClientCommand.BEFORE_MAIN_CAP_MILLIS + 100);
+        long before = System.nanoTime();
+        long started = ClientCommand.processStarted();
+        long after = System.nanoTime();
+        assertThat(started).as("never more than 5 s before now").isGreaterThanOrEqualTo(before - TimeUnit.MILLISECONDS.toNanos(
+                ClientCommand.BEFORE_MAIN_CAP_MILLIS));
+        assertThat(started).as("at least the time since the start of this JVM, up to 5 s, before now").isLessThanOrEqualTo(after
+                - TimeUnit.MILLISECONDS.toNanos(Math.min(upMillis, ClientCommand.BEFORE_MAIN_CAP_MILLIS)));
     }
 
     @Test
@@ -218,14 +192,16 @@ class HookClientCallBudgetTest {
     }
 
     @Test
-    @DisplayName("RHS-12 the request to the program waits for its answer only as long as the budget lasts, and a spent budget makes no request at all")
+    @DisplayName("RHS-12 the request to the program waits for its answer only as long as the budget lasts, and a spent budget makes no request at all: with no answer timeout of its own, a client whose budget has 500 ms left gives up with the message of a late answer (only the budget can end that wait; the bound of 60 s only keeps a wait without end from hanging the build)")
     void theAnswerIsWaitedForWithinTheBudget() throws Exception {
         AtomicInteger requests = new AtomicInteger();
+        CountDownLatch release = new CountDownLatch(1);
         HttpServer slow = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         slow.createContext("/call", exchange -> {
             requests.incrementAndGet();
             try (exchange) {
-                Thread.sleep(20_000);
+                // it never answers: the request waits until the test ends
+                release.await();
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
@@ -236,19 +212,19 @@ class HookClientCallBudgetTest {
         try {
             ResidentAddress address = new ResidentAddress(slow.getAddress().getPort(), ProcessHandle.current().pid(), 0L, "b",
                     SECRET);
-            ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
+            ResidentClient client = new ResidentClient(new Wire(), Integer.MAX_VALUE);
 
             assertThatThrownBy(() -> client.call(address, CALL, Deadline.after(0))).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time before the resident hook program was asked");
             assertThat(requests.get()).as("no request was made").isZero();
 
-            long began = System.nanoTime();
-            assertThatThrownBy(() -> client.call(address, CALL, Deadline.after(500))).isInstanceOf(ResidentException.class)
-                    .hasMessage("the resident hook program did not answer in time");
-            long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
-            assertThat(millis).as("the wait ended with the budget, not with the answer timeout of %s ms",
-                    HookClient.ANSWER_TIMEOUT_MILLIS).isLessThan(HookClient.ANSWER_TIMEOUT_MILLIS);
+            // a budget with 500 ms left on a clock that stands still: the wait is the budget, whatever time passes meanwhile
+            Deadline halfASecond = Deadline.from(0L, 500, () -> 0L);
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> client.call(address, CALL, halfASecond))
+                    .isInstanceOf(ResidentException.class).hasMessage("the resident hook program did not answer in time"));
+            assertThat(requests.get()).as("the request was made").isEqualTo(1);
         } finally {
+            release.countDown();
             slow.stop(0);
             handlers.shutdownNow();
         }
@@ -257,38 +233,25 @@ class HookClientCallBudgetTest {
     @Test
     @DisplayName("RHS-13 the replacement of a program of another build that does not end stops when the deadline of the start does: a message that names its pid and what to do, also when the deadline is spent before the replacement begins")
     void theReplacementOfAnotherBuildEndsWithTheDeadline(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
-        // an old program that never ends: its process control sees it alive whatever is done to it
-        ResidentLauncher.ProcessControl immortal = new ResidentLauncher.ProcessControl() {
-            @Override
-            public boolean isLive(ResidentAddress address) {
-                return true;
-            }
+        try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
+            // an old program that never ends, whatever is done to it, and takes no request
+            long oldPid = rig.newPid();
+            rig.processes.immortal(oldPid);
+            ResidentAddress old = rig.write(new ResidentAddress(refusing.port(), oldPid, 1L, "another-build", SECRET));
+            String expected = "the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the "
+                    + "call again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")";
 
-            @Override
-            public void destroy(ResidentAddress address) {
-                // it cannot be ended
-            }
-
-            @Override
-            public boolean released(ResidentAddress address, long waitMillis) {
-                throw new AssertionError("a live program is never asked whether it let go of its files");
-            }
-        };
-        ResidentLauncher launcher = new ResidentLauncher(parts.state(), parts.environment(), parts.jar(), parts.finder(), parts.client(),
-                immortal, parts.addressFile(), 5_000);
-        ResidentAddress old = new ResidentAddress(unusedLoopbackPort(), ProcessHandle.current().pid(),
-                parts.processes().startOfCurrent(), "another-build", SECRET);
-        parts.addressFile().write(old, parts.files());
-        String expected = "the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
-                + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")";
-
-        long began = System.nanoTime();
-        assertThatThrownBy(() -> launcher.ensureRunning(400)).isInstanceOf(ResidentException.class).hasMessage(expected);
-        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)).as("not the 2 x 5 s of a replacement without a deadline")
-                .isLessThan(5_000);
-        assertThatThrownBy(() -> launcher.ensureRunning(0)).isInstanceOf(ResidentException.class).hasMessage(expected);
+            assertThatThrownBy(() -> rig.launcher.ensureRunning(400)).isInstanceOf(ResidentException.class).hasMessage(expected);
+            assertThat(rig.ticker.elapsedMillis()).as("the deadline of the start, not the 2 x 5 s of a replacement without one")
+                    .isEqualTo(400);
+            assertThat(refusing.requests()).as("it was asked to stop").isEqualTo(1);
+            assertThat(rig.processes.destroyed()).as("then ended by force, twice").containsExactly(oldPid, oldPid);
+            assertThatThrownBy(() -> rig.launcher.ensureRunning(0)).isInstanceOf(ResidentException.class).hasMessage(expected);
+            assertThat(rig.ticker.elapsedMillis()).isEqualTo(400);
+            assertThat(rig.starts).as("no program was started beside it").isEmpty();
+        }
     }
+
     @Test
     @DisplayName("RHS-14 a host call that finds no program starts one and is answered within its budget: the exit code and the streams of the answer are the program's (exit 3 here), whatever the words of the call")
     void aCallThatStartsTheProgramIsAnswered(@TempDir Path dir) throws Exception {

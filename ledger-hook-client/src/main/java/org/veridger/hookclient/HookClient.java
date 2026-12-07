@@ -43,8 +43,9 @@ public final class HookClient {
     private final ResidentFinder finder;
     private final ResidentClient client;
     private final ResidentLauncher launcher;
-    private final ResidentProcess processes;
+    private final ResidentLauncher.ProcessControl processes;
     private final long callBudgetMillis;
+    private final Ticker ticker;
 
     HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
             ResidentProcess processes) {
@@ -53,12 +54,19 @@ public final class HookClient {
 
     HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
             ResidentProcess processes, long callBudgetMillis) {
+        this(jar, finder, client, launcher, processes, callBudgetMillis, Ticker.SYSTEM);
+    }
+
+    /** @param ticker the clock of the budget of a host call (the launcher has its own for the waits of a start) */
+    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
+            ResidentLauncher.ProcessControl processes, long callBudgetMillis, Ticker ticker) {
         this.jar = jar;
         this.finder = finder;
         this.client = client;
         this.launcher = launcher;
         this.processes = processes;
         this.callBudgetMillis = callBudgetMillis;
+        this.ticker = ticker;
     }
 
     /**
@@ -80,12 +88,12 @@ public final class HookClient {
 
     /** The answer of the resident program to this call, within a budget that begins now. */
     public HookAnswer call(HookCall call) throws ResidentException, IOException {
-        return call(call, Deadline.after(callBudgetMillis));
+        return call(call, Deadline.after(callBudgetMillis, ticker));
     }
 
     /** The answer of the resident program to this call, within a budget that began at {@code beganNanos} ({@link System#nanoTime}). */
     HookAnswer call(HookCall call, long beganNanos) throws ResidentException, IOException {
-        return call(call, Deadline.from(beganNanos, callBudgetMillis));
+        return call(call, Deadline.from(beganNanos, callBudgetMillis, ticker));
     }
 
     /** The answer of the resident program to this call, within the budget given. */

@@ -49,15 +49,22 @@ public final class AddressFile {
     private final Path file;
     private final long moveWaitLimitMillis;
     private final Move move;
+    private final Ticker ticker;
 
     public AddressFile(Path file) {
         this(file, MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace);
     }
 
     AddressFile(Path file, long moveWaitLimitMillis, Move move) {
+        this(file, moveWaitLimitMillis, move, Ticker.SYSTEM);
+    }
+
+    /** @param ticker the pause between the tries of a replacement */
+    AddressFile(Path file, long moveWaitLimitMillis, Move move, Ticker ticker) {
         this.file = file;
         this.moveWaitLimitMillis = moveWaitLimitMillis;
         this.move = move;
+        this.ticker = ticker;
     }
 
     /** The one step that puts the new file over the old one; a seam for the tests of the wait. */
@@ -117,9 +124,9 @@ public final class AddressFile {
         }
     }
 
-    private static void pauseBeforeRetry(long millis, AccessDeniedException cause) throws IOException {
+    private void pauseBeforeRetry(long millis, AccessDeniedException cause) throws IOException {
         try {
-            Thread.sleep(millis);
+            ticker.sleep(millis);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             cause.addSuppressed(interrupted);

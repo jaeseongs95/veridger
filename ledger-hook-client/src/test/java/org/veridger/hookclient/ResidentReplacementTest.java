@@ -8,15 +8,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -78,6 +76,34 @@ class ResidentReplacementTest {
             ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
             return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
                     addressFile, goneWaitMillis);
+        }
+
+        /**
+         * A launcher whose waits run on the clock of the test and whose program of this build never gets ready (a fake: no
+         * process is started); {@code starts} counts the starts.
+         */
+        ResidentLauncher launcher(ResidentLauncher.ProcessControl processes, FakeTicker ticker, AtomicInteger starts) {
+            ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
+            return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
+                    addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, command -> {
+                        starts.incrementAndGet();
+                        return new ResidentLauncher.StartedResident() {
+                            @Override
+                            public boolean isAlive() {
+                                return true;
+                            }
+
+                            @Override
+                            public int exitValue() {
+                                throw new IllegalStateException("it runs");
+                            }
+
+                            @Override
+                            public void close() {
+                                // a fake holds no handle
+                            }
+                        };
+                    });
         }
     }
 
@@ -146,11 +172,14 @@ class ResidentReplacementTest {
         Path oldCopy = parts.oldCopy();
         ResidentAddress old = parts.oldProgram();
         ResidentProcess real = new ResidentProcess();
-        CountDownLatch letGo = new CountDownLatch(1);
+        FakeTicker ticker = new FakeTicker();
+        AtomicInteger starts = new AtomicInteger();
         AtomicBoolean ended = new AtomicBoolean();
+        AtomicLong letGoAt = new AtomicLong(-1L);
         RandomAccessFile held = new RandomAccessFile(oldCopy.toFile(), "r");
-        try (ScheduledExecutorService later = Executors.newSingleThreadScheduledExecutor()) {
-            // the old program: seen ended at once when it is ended, but it holds the copy of its jar 400 ms longer
+        try {
+            // the old program: seen ended at once when it is ended, but it holds the copy of its jar 400 ms longer (on the clock
+            // of the test)
             ResidentLauncher.ProcessControl endingProcess = new ResidentLauncher.ProcessControl() {
                 @Override
                 public boolean isLive(ResidentAddress address) {
@@ -164,11 +193,14 @@ class ResidentReplacementTest {
                         return;
                     }
                     ended.set(true);
-                    later.schedule(() -> {
-                        held.close();
-                        letGo.countDown();
-                        return null;
-                    }, 400, TimeUnit.MILLISECONDS);
+                    ticker.at(400, () -> {
+                        try {
+                            held.close();
+                        } catch (IOException failure) {
+                            throw new UncheckedIOException(failure);
+                        }
+                        letGoAt.set(ticker.elapsedMillis());
+                    });
                 }
 
                 @Override
@@ -176,24 +208,25 @@ class ResidentReplacementTest {
                     if (!old.equals(address)) {
                         return real.released(address, waitMillis);
                     }
-                    try {
-                        return letGo.await(waitMillis, TimeUnit.MILLISECONDS);
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        return false;
+                    // the wait of the product: it looks until the process lets go, or its time is up
+                    for (long waited = 0; waited < waitMillis && letGoAt.get() < 0; waited += 10) {
+                        ticker.advance(10);
                     }
+                    return letGoAt.get() >= 0;
                 }
             };
 
-            assertThatThrownBy(() -> parts.launcher(endingProcess).ensureRunning(2_000)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> parts.launcher(endingProcess, ticker, starts).ensureRunning(2_000))
+                    .isInstanceOf(ResidentException.class)
                     .hasMessageStartingWith("the resident hook program did not get ready in time");
 
             assertThat(ended).as("the old program was ended").isTrue();
+            assertThat(letGoAt).as("it let go of its files 400 ms after its end").hasValue(400);
             assertThat(oldCopy.getParent()).as("the copy of the old build is removed").doesNotExist();
-            assertThat(parts.state().logFile()).as("the program of this build was started after it").exists();
+            assertThat(starts).as("the program of this build was started after it").hasValue(1);
+            assertThat(ticker.elapsedMillis()).as("the start waited the rest of the deadline").isEqualTo(2_000);
         } finally {
             held.close();
-            HookClientStartDeadlineTest.endStubsOnceNamed(parts.state());
         }
     }
 
@@ -204,8 +237,11 @@ class ResidentReplacementTest {
         Path oldCopy = parts.oldCopy();
         ResidentAddress old = parts.oldProgram();
         ResidentProcess real = new ResidentProcess();
+        FakeTicker ticker = new FakeTicker();
+        AtomicInteger starts = new AtomicInteger();
         AtomicLong endingSince = new AtomicLong();
-        // the old program: it ends 3 s after it is asked to (the stop finds no listener, so the client ends the process)
+        // the old program: it ends 3 s after it is asked to (the stop finds no listener, so the client ends the process), on
+        // the clock of the test
         ResidentLauncher.ProcessControl slowToEnd = new ResidentLauncher.ProcessControl() {
             @Override
             public boolean isLive(ResidentAddress address) {
@@ -213,13 +249,13 @@ class ResidentReplacementTest {
                     return real.isLive(address);
                 }
                 long since = endingSince.get();
-                return since == 0L || System.nanoTime() - since < TimeUnit.SECONDS.toNanos(3);
+                return since == 0L || ticker.nanoTime() - since < TimeUnit.SECONDS.toNanos(3);
             }
 
             @Override
             public void destroy(ResidentAddress address) {
                 if (old.equals(address)) {
-                    endingSince.compareAndSet(0L, System.nanoTime());
+                    endingSince.compareAndSet(0L, ticker.nanoTime());
                 } else {
                     real.destroy(address);
                 }
@@ -233,16 +269,15 @@ class ResidentReplacementTest {
         String expected = "the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
                 + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")";
         try {
-            long began = System.nanoTime();
-            assertThatThrownBy(() -> parts.launcher(slowToEnd).ensureRunning(1_000)).isInstanceOf(ResidentException.class)
-                    .hasMessage(expected);
+            assertThatThrownBy(() -> parts.launcher(slowToEnd, ticker, starts).ensureRunning(1_000))
+                    .isInstanceOf(ResidentException.class).hasMessage(expected);
 
-            assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)).as("it gave up with the deadline")
-                    .isLessThan(2_500);
+            assertThat(ticker.elapsedMillis()).as("it gave up with the deadline").isEqualTo(1_000);
             assertThat(endingSince.get()).as("the old program was asked to end").isNotZero();
             assertThat(parts.addressFile().read()).as("the address file still names the old program").contains(old);
             assertThat(oldCopy).as("the copy of the old build stays while its program runs").exists();
             assertThat(parts.state().logFile()).as("no program of this build was started beside it").doesNotExist();
+            assertThat(starts).hasValue(0);
         } finally {
             HookClientStartDeadlineTest.endStubs(parts.state());
         }
@@ -339,6 +374,33 @@ class ResidentReplacementTest {
                 assertThat(processes.released(address, 10_000)).as("the ended holder let go within the wait").isTrue();
                 Files.delete(held);
                 assertThat(processes.released(address, 0)).as("a process that is gone in full").isTrue();
+            } finally {
+                holder.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("RHS-23 the test helper that ends a real process returns only once the process has let go of the file that it held, whether it ends the process itself or finds it seen ended (on Windows that is the process object, not the exit code), so the file can be removed at once")
+    void theHelperThatEndsAProcessReturnsOnceItsFilesAreLetGo(@TempDir Path dir) throws Exception {
+        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "only Windows keeps a file held after the exit code is set");
+        for (int round = 0; round < 10; round++) {
+            Path held = Files.write(dir.resolve("held-" + round + ".jar"), new byte[64]);
+            Process holder = new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
+                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
+                    held.toString()).redirectErrorStream(true).start();
+            try (InputStream output = holder.getInputStream()) {
+                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
+                if (round % 2 == 1) {
+                    // a stub that is already seen ended (its exit code is set) when the helper comes to it
+                    holder.toHandle().destroyForcibly();
+                    while (holder.toHandle().isAlive()) {
+                        Thread.onSpinWait();
+                    }
+                }
+
+                ResidentLauncherLifecycleTest.terminatePid(holder.pid());
+                Files.delete(held);
             } finally {
                 holder.destroyForcibly().waitFor();
             }
