@@ -13,9 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,6 +51,11 @@ import org.veridger.testing.TestOwners;
 class MilestoneWorkspaceTest {
     private static final String MILESTONE = "6.0.0";
     private static final String TITLE = "Milestone workspace evidence";
+    private static final Pattern STATUS_FORM = Pattern.compile("<form [^>]*action=\"([^\"]*)\"[^>]*>(.*?)</form>",
+            Pattern.DOTALL);
+    private static final Pattern ROW_BOX = Pattern.compile("class=\"milestone-select-box\"[^>]*? value=\"([^\"]*)\"");
+    private static final Pattern MILESTONE_FIELD = Pattern.compile("name=\"milestoneId\" value=\"([^\"]*)\"");
+    private static final Pattern STATUS_FIELD = Pattern.compile("name=\"status\" value=\"([^\"]*)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -543,6 +552,90 @@ class MilestoneWorkspaceTest {
                         tuple("victim", MilestoneStatus.ACTIVE),
                         tuple(victimId, MilestoneStatus.CLOSED));
         html(browser, "/milestones?project=" + project.project() + "&status=ACTIVE");
+    }
+
+    @Test
+    @DisplayName("AWF-01: every status form of the milestone list (close, archive, activate) and of the milestone workspace posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; the archive posted from such a row changes that row only")
+    void awf01_everyStatusFormNamesItsMilestoneByIdentifier() throws Exception {
+        var project = seeds.project();
+        String activeVictim = milestoneNamed(project, "victim-active");
+        String activeDecoy = milestoneNamed(project, activeVictim);
+        String closedVictim = milestoneNamed(project, "victim-closed");
+        String closedDecoy = milestoneNamed(project, closedVictim);
+        milestones.changeStatuses(project.project(), List.of(closedDecoy), MilestoneStatus.CLOSED, true,
+                TestOwners.OWNER);
+        Browser browser = Browser.signedIn(mvc);
+
+        var rows = statusFormsByRow(html(browser, "/milestones?project=" + project.project() + "&status=ALL"),
+                "/milestones/status");
+        assertThat(rows).containsOnlyKeys(activeVictim, activeDecoy, closedVictim, closedDecoy);
+        for (String active : List.of(activeVictim, activeDecoy, closedVictim)) {
+            assertThat(rows.get(active)).as("the forms of the active row %s", active)
+                    .containsExactly("CLOSED=" + active, "ARCHIVED=" + active);
+        }
+        assertThat(rows.get(closedDecoy)).as("the forms of the closed decoy row")
+                .containsExactly("ARCHIVED=" + closedDecoy, "ACTIVE=" + closedDecoy);
+
+        assertThat(statusFormsByRow(html(browser, "/milestones/workspace?milestoneId=" + encode(activeDecoy) + "&project="
+                + project.project()), "/milestones/workspace/status").values())
+                .containsExactly(List.of("CLOSED=" + activeDecoy, "ARCHIVED=" + activeDecoy));
+        assertThat(statusFormsByRow(html(browser, "/milestones/workspace?milestoneId=" + encode(closedDecoy) + "&project="
+                + project.project()), "/milestones/workspace/status").values())
+                .containsExactly(List.of("ARCHIVED=" + closedDecoy, "ACTIVE=" + closedDecoy));
+
+        String posted = rows.get(activeDecoy).get(1).substring("ARCHIVED=".length());
+        browser.perform(browser.form("/milestones/status", Form.of("project", project.project(), "milestoneId", posted,
+                "status", "ARCHIVED", "force", "true", "tab", "ALL"), browser.csrfOf("/milestones?project="
+                + project.project())))
+                .andExpect(status().is3xxRedirection());
+        assertThat(milestones.list(project.project(), true)).extracting(MilestoneService.Milestone::id,
+                MilestoneService.Milestone::status).containsExactlyInAnyOrder(
+                        tuple(activeVictim, MilestoneStatus.ACTIVE),
+                        tuple(activeDecoy, MilestoneStatus.ARCHIVED),
+                        tuple(closedVictim, MilestoneStatus.ACTIVE),
+                        tuple(closedDecoy, MilestoneStatus.CLOSED));
+    }
+
+    private String milestoneNamed(Seeds.Seeded project, String name) {
+        milestones.add(project.project(), name, null);
+        return milestones.list(project.project(), true).stream().filter(m -> name.equals(m.name())).findFirst()
+                .orElseThrow().id();
+    }
+
+    /**
+     * The status forms of a page by the milestone of their row ({@code status=milestoneId} in the order of the page): the
+     * row of the milestone list starts at its selection box; the workspace page has one milestone, kept under the empty key.
+     * The form of the confirmation dialog is not one of them.
+     */
+    private static Map<String, List<String>> statusFormsByRow(String page, String action) {
+        List<Integer> starts = new ArrayList<>();
+        List<String> keys = new ArrayList<>();
+        Matcher box = ROW_BOX.matcher(page);
+        while (box.find()) {
+            starts.add(box.start());
+            keys.add(box.group(1));
+        }
+        if (keys.isEmpty()) {
+            starts.add(0);
+            keys.add("");
+        }
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (int i = 0; i < keys.size(); i++) {
+            int end = i + 1 < starts.size() ? starts.get(i + 1) : page.length();
+            List<String> forms = new ArrayList<>();
+            Matcher form = STATUS_FORM.matcher(page.substring(starts.get(i), end));
+            while (form.find()) {
+                // the form of the confirmation dialog gets its milestones from the script when it is opened
+                if (action.equals(form.group(1)) && !form.group(2).contains("data-ms-modal-inputs")) {
+                    Matcher id = MILESTONE_FIELD.matcher(form.group(2));
+                    Matcher target = STATUS_FIELD.matcher(form.group(2));
+                    assertThat(id.find() && target.find()).as("a status form with its milestone and status").isTrue();
+                    forms.add(target.group(1) + "=" + id.group(1));
+                }
+            }
+            rows.put(keys.get(i), forms);
+        }
+        return rows;
     }
 
     private static String encode(String value) {
