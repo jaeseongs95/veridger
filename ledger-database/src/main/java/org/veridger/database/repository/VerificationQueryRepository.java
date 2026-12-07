@@ -126,8 +126,10 @@ public class VerificationQueryRepository {
         if (after != null) {
             conditions.add(after.waiver() ? "v.recorded_at <= :at" : "(v.recorded_at < :at OR (v.recorded_at = :at AND v.id < :key))");
         }
-        String sql = RECORDS + where(conditions) + " ORDER BY v.recorded_at DESC, v.id DESC";
-        JdbcClient.StatementSpec spec = bindRecords(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
+        StringBuilder sql = new StringBuilder(RECORDS);
+        appendWhere(sql, conditions);
+        sql.append(" ORDER BY v.recorded_at DESC, v.id DESC");
+        JdbcClient.StatementSpec spec = bindRecords(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
                 .param("row_count", maxRows.value() + 1), filter, filter.show());
         if (after != null) {
             spec = spec.param("at", UtcTime.toDb(after.at()));
@@ -149,8 +151,10 @@ public class VerificationQueryRepository {
                 conditions.add("w.waived_at < :at");
             }
         }
-        String sql = WAIVERS + where(conditions) + " ORDER BY w.waived_at DESC, w.history_id DESC";
-        JdbcClient.StatementSpec spec = bindWaivers(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
+        StringBuilder sql = new StringBuilder(WAIVERS);
+        appendWhere(sql, conditions);
+        sql.append(" ORDER BY w.waived_at DESC, w.history_id DESC");
+        JdbcClient.StatementSpec spec = bindWaivers(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
                 .param("row_count", maxRows.value() + 1), filter);
         if (after != null) {
             spec = spec.param("at", UtcTime.toDb(after.at()));
@@ -162,13 +166,15 @@ public class VerificationQueryRepository {
     }
 
     private long countRecords(Filter filter, VerificationShow show) {
-        return bindRecords(jdbc.sql("SELECT COUNT(*) FROM verification v" + where(recordConditions(filter, show))), filter,
-                show).query(Long.class).single();
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM verification v");
+        appendWhere(sql, recordConditions(filter, show));
+        return bindRecords(jdbc.sql(sql.toString()), filter, show).query(Long.class).single();
     }
 
     private long countWaivers(Filter filter) {
-        return bindWaivers(jdbc.sql("SELECT COUNT(*) FROM verification_waiver w" + where(waiverConditions(filter))), filter)
-                .query(Long.class).single();
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM verification_waiver w");
+        appendWhere(sql, waiverConditions(filter));
+        return bindWaivers(jdbc.sql(sql.toString()), filter).query(Long.class).single();
     }
 
     private static List<String> recordConditions(Filter filter, VerificationShow show) {
@@ -237,8 +243,11 @@ public class VerificationQueryRepository {
         return conditions;
     }
 
-    private static String where(List<String> conditions) {
-        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+    /** Appends the conditions, each one of the fixed fragments above, joined with AND; nothing when there is none. */
+    private static void appendWhere(StringBuilder sql, List<String> conditions) {
+        if (!conditions.isEmpty()) {
+            sql.append(" WHERE ").append(String.join(" AND ", conditions));
+        }
     }
 
     private static JdbcClient.StatementSpec bindRecords(JdbcClient.StatementSpec spec, Filter filter, VerificationShow show) {

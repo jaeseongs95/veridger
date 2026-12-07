@@ -71,6 +71,18 @@ public class VerificationRepository {
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na "
             + "FROM verification v JOIN verification_target t ON t.verification_id = v.id WHERE ";
 
+    /** The fixed statement that adds the target row of each target kind. */
+    private static final Map<String, String> TARGET_INSERTS = Map.of(
+            "ISSUE", "INSERT INTO verification_target (link_key, verification_id, issue_id) VALUES (:key, :ver, :target)",
+            "SPEC", "INSERT INTO verification_target (link_key, verification_id, spec_id) VALUES (:key, :ver, :target)",
+            "TASK", "INSERT INTO verification_target (link_key, verification_id, task_id) VALUES (:key, :ver, :target)");
+
+    /** The fixed statement that counts the target rows of one target of each target kind. */
+    private static final Map<String, String> TARGET_COUNTS = Map.of(
+            "ISSUE", "SELECT COUNT(*) FROM verification_target WHERE issue_id = :target",
+            "SPEC", "SELECT COUNT(*) FROM verification_target WHERE spec_id = :target",
+            "TASK", "SELECT COUNT(*) FROM verification_target WHERE task_id = :target");
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -93,6 +105,12 @@ public class VerificationRepository {
         throw new IllegalArgumentException("not a verification target kind: " + entity);
     }
 
+    /** The fixed statement of a target kind; a kind that is none of the three is refused as by {@link #column(String)}. */
+    private static String ofKind(Map<String, String> statements, String entity) {
+        column(entity);
+        return statements.get(entity);
+    }
+
     /** Writes a record with its targets, items and evidence attachments. */
     public void insert(Stored record, List<Target> targets, List<Item> items, Collection<String> attachmentIds) {
         jdbc.sql("INSERT INTO verification (id, project_id, ver_no, verdict, method_summary, environment, performed_at, "
@@ -103,8 +121,7 @@ public class VerificationRepository {
                 .param("environment", record.environment()).param("performed", UtcTime.toDb(record.performedAt()))
                 .param("recorded", UtcTime.toDb(record.recordedAt())).param("by", record.createdBy()).update();
         for (Target target : targets) {
-            String column = column(target.entity());
-            jdbc.sql("INSERT INTO verification_target (link_key, verification_id, " + column + ") VALUES (:key, :ver, :target)")
+            jdbc.sql(ofKind(TARGET_INSERTS, target.entity()))
                     .param("key", record.id() + "|" + target.id()).param("ver", record.id()).param("target", target.id())
                     .update();
         }
@@ -189,7 +206,7 @@ public class VerificationRepository {
 
     /** How many records a target has, retracted ones included. */
     public long countFor(String entity, String targetId) {
-        return jdbc.sql("SELECT COUNT(*) FROM verification_target WHERE " + column(entity) + " = :target")
+        return jdbc.sql(ofKind(TARGET_COUNTS, entity))
                 .param("target", targetId).query(Long.class).single();
     }
 
