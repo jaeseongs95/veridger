@@ -439,15 +439,40 @@ class InstallCmdJavaOptionTest {
         return cmd(tmp, script, Map.of("VI_TRUST_FILE", file), "");
     }
 
-    /** The SID of the account that runs the test, as Windows PowerShell names it. */
-    private static String currentSid() throws Exception {
-        Process process = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0",
-                "powershell.exe").toString(), "-NoProfile", "-Command",
-                "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value").redirectErrorStream(true).start();
-        String sid = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining()).strip();
+    /**
+     * The non-administrator SIDs that own or may change {@code file} or any of its ancestor folders under the same masks that
+     * {@code :check_trusted_file} checks. Different Windows hosts (such as a developer PC and a CI runner's temporary drive)
+     * grant access to different non-administrator accounts on temporary paths, so reading the real ACLs on the path lets the
+     * control run prove that those accounts — and nothing else — caused the refusal.
+     */
+    private static List<String> nonAdminAccountsOnPath(Path file) throws Exception {
+        String ps = "$t = @('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'); "
+                + "$strict = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000; "
+                + "$above = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000; "
+                + "$found = New-Object System.Collections.Generic.HashSet[string]; "
+                + "$item = [System.IO.Path]::GetFullPath($env:VI_PROBE_FILE); $n = 0; "
+                + "while ($item) { "
+                + "$acl = Get-Acl -LiteralPath $item; "
+                + "$own = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; "
+                + "if ($t -notcontains $own) { [void]$found.Add($own) }; "
+                + "$mask = if ($n -le 2) { $strict } else { $above }; "
+                + "foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) { "
+                + "if ($r.AccessControlType -eq 'Allow' -and -not ($r.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) "
+                + "-and $t -notcontains $r.IdentityReference.Value -and (([long]$r.FileSystemRights) -band $mask)) { "
+                + "[void]$found.Add($r.IdentityReference.Value) } }; "
+                + "$item = [System.IO.Path]::GetDirectoryName($item); $n++ }; "
+                + "$found | Sort-Object";
+        ProcessBuilder pb = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0",
+                "powershell.exe").toString(), "-NoProfile", "-Command", ps).redirectErrorStream(true);
+        ChildEnvironment.putAll(pb.environment(),
+                Map.of("PSModulePath", "", "VI_PROBE_FILE", file.toAbsolutePath().toString()));
+        Process process = pb.start();
+        List<String> sids = process.inputReader(StandardCharsets.UTF_8).lines().map(String::strip)
+                .filter(line -> !line.isEmpty()).toList();
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(sid).matches("S-1-5-[0-9-]+");
-        return sid;
+        assertThat(process.exitValue()).as("probe output: %s", sids).isZero();
+        assertThat(sids).isNotEmpty().allSatisfy(sid -> assertThat(sid).matches("S-1-[0-9-]+"));
+        return sids;
     }
 
     @Test
@@ -467,8 +492,8 @@ class InstallCmdJavaOptionTest {
         Run windows = trusted(tmp, system, "");
         Run user = trusted(tmp, own.toString(), "");
         Run throughJunction = trusted(tmp, link.resolve("cmd.exe").toString(), "");
-        // the user and the accounts every signed-in user has (Authenticated Users, Users): with them trusted the same file passes
-        Run userTrusted = trusted(tmp, own.toString(), currentSid() + " S-1-5-11 S-1-5-32-545");
+        // trust the actual non-administrator accounts present on this temporary path: with them trusted the same file passes
+        Run userTrusted = trusted(tmp, own.toString(), String.join(" ", nonAdminAccountsOnPath(own)));
 
         assertThat(windows.exit()).as(windows.output()).isZero();
         assertThat(windows.output()).contains("TRUSTED");
