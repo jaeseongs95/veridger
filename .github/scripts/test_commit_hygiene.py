@@ -101,6 +101,44 @@ class CommitHygieneTest(unittest.TestCase):
                       "docs: see https://example.com/d/gemini/guide and src/cygdrive/c/Users/x"):
             self.assertEqual([], commit_hygiene.check_message(clean), clean)
 
+    def test_detects_any_drive_path_outside_the_documented_locations(self) -> None:
+        samples = [
+            # a working folder on a drive, whatever its name
+            ("Checked out to D:\\claude\\audit\\repo.", "D:\\claude"),
+            ("Built in D:\\codex\\veridger.", "D:\\codex"),
+            ("Worktree D:\\veridger-wt\\ci-updater-hygiene.", "D:\\veridger-wt"),
+            ("Wrote E:\\work\\tmp\\x.", "E:\\work"),
+            ("Used D:/codex/build/tools/jdk-25.0.5+8, then left.", "D:/codex"),
+            # the same folders through a drive mount
+            ("Ran in /d/claude/audit.", "/d/claude"),
+            ("Ran in /mnt/d/claude/x.", "/mnt/d/claude"),
+            ("Ran in /cygdrive/e/work/tmp.", "/cygdrive/e/work"),
+        ]
+        for message, token in samples:
+            findings = commit_hygiene.check_message(message)
+            self.assertEqual(
+                [commit_hygiene.Finding(category="workstation path", token=token)],
+                findings,
+                f"{message!r} gave {findings!r}",
+            )
+
+    def test_documented_drive_locations_and_non_paths_stay_clean(self) -> None:
+        clean_messages = [
+            "docs: the installer uses C:\\ProgramData\\<name> and C:/ProgramData/veridger/etc",
+            "docs: accept C:\\Program Files (x86)\\Java\\jdk-25\\bin\\java.exe and C:\\Java\\jdk-25",
+            "docs: /c/ProgramData/veridger, /mnt/c/Program Files and /cygdrive/c/Java are product folders",
+            "docs: placeholders such as C:\\<name> and D:/<home> stay generic",
+            "docs: see https://example.com/a/b and file names like a/b/c",
+            "fix: TODO:/ and note:\\ are not drives; nor is an a:b ratio",
+        ]
+        for msg in clean_messages:
+            self.assertEqual([], commit_hygiene.check_message(msg), msg)
+        # a documented folder name does not admit a longer name that only starts with it
+        self.assertEqual(
+            [commit_hygiene.Finding(category="workstation path", token="C:\\ProgramData-old")],
+            commit_hygiene.check_message("Moved C:\\ProgramData-old\\x."),
+        )
+
     def test_documented_locations_are_not_host_paths(self) -> None:
         clean_messages = [
             "fix(deploy): call %SystemRoot%\\System32\\schtasks.exe instead of a PATH lookup",
