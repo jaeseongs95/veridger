@@ -22,7 +22,9 @@ class HookCallTest {
         assertThat(call).isEqualTo(same).hasSameHashCodeAs(same);
         assertThat(call).isNotEqualTo(new HookCall(List.of("claude"), new byte[] {'{', '}'}))
                 .isNotEqualTo(new HookCall(List.of("codex"), new byte[] {'{'}))
-                .isNotEqualTo("codex").isNotEqualTo(null);
+                .isNotEqualTo(null);
+        Object anotherType = "codex";
+        assertThat(call.equals(anotherType)).as("a value of another type").isFalse();
         assertThat(call).hasToString("HookCall[arguments=[codex], stdin=[123, 125]]");
     }
 }
