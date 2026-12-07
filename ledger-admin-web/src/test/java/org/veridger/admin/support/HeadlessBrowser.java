@@ -18,14 +18,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -37,10 +40,10 @@ import java.util.stream.Collectors;
  * fails, times out or is interrupted; the first failure is the one reported.
  *
  * <p>On Windows a child keeps the id of its parent after the parent has ended, so the processes of the tree are found by
- * reading the children of the stopped ones again. Elsewhere a child whose parent ends is handed to another process and is
- * no longer a child of anything the run knows; there the browser is started in a process group of its own (a new session,
- * through {@code setsid}, or through {@code perl} where there is no {@code setsid}), every process it starts is in that
- * group unless it leaves it, and every process of the group is stopped until none is left in it.
+ * reading the children of each stopped one once it has ended. Elsewhere a child whose parent ends is handed to another
+ * process and is no longer a child of anything the run knows; there the browser is started in a process group of its own
+ * (a new session, through {@code setsid}, or through {@code perl} where there is no {@code setsid}), every process it
+ * starts is in that group unless it leaves it, and every process of the group is stopped until none is left in it.
  */
 public final class HeadlessBrowser {
 
@@ -193,7 +196,7 @@ public final class HeadlessBrowser {
      */
     static void run(List<String> started, boolean ownGroup, Path out, Path err, Path profile, Duration timeout)
             throws IOException, InterruptedException {
-        Set<ProcessHandle> tree = new LinkedHashSet<>();
+        Tree tree = new Tree(Instant::now);
         long group = 0;
         Throwable failure = null;
         try {
@@ -208,7 +211,7 @@ public final class HeadlessBrowser {
                 }
             }
             // The helpers of the browser outlive it for a moment and close the files of the profile; they may end on their own.
-            for (ProcessHandle helper : tree) {
+            for (ProcessHandle helper : tree.handles()) {
                 helper.onExit().completeOnTimeout(helper, GRACE.toSeconds(), TimeUnit.SECONDS).join();
             }
         } catch (IOException | InterruptedException | AssertionError thrown) {
@@ -219,7 +222,7 @@ public final class HeadlessBrowser {
                 if (group > 0) {
                     stopGroup(group);
                 }
-                stop(tree);
+                stop(tree, GRACE);
                 if (Files.exists(profile, LinkOption.NOFOLLOW_LINKS)) {
                     deleteTree(profile);
                 }
@@ -264,36 +267,80 @@ public final class HeadlessBrowser {
     }
 
     /**
-     * Stops every process of the tree (with the descendants it has now) and waits for each to end; then reads again which
-     * children the stopped processes have and stops those too, until a round finds none. A process may start a child after
-     * the tree was read and before it is stopped itself, and on Windows such a child outlives its stopped parent and keeps
-     * open what it inherited, the output files of the run among them; once every process read is seen to have ended, none of
-     * them can start another, so reading their children again finds the last ones. A child whose start comes after its
-     * parent was seen to have ended belongs to another process that was given the same id, and is left alone.
+     * Stops every process of the tree and waits, for at most {@code grace} in each round, until each is seen to end; then
+     * reads which children each process that ended has and stops those too, until a round finds none. A process may start
+     * a child after the tree was read and before it is stopped itself, and on Windows such a child outlives its stopped
+     * parent and keeps open what it inherited, the output files of the run among them; a process that has ended starts no
+     * other, so reading its children once, after it ended, finds the last ones. The children of a process are read only
+     * once, and only against the moment that process itself was seen to end: a child whose start comes after that moment
+     * belongs to another process that was given the same id, and is left alone. A process still alive when the grace has
+     * passed is not stopped: the stop fails and names it.
      */
-    private static void stop(Set<ProcessHandle> tree) throws IOException {
-        Set<ProcessHandle> stopped = new LinkedHashSet<>();
-        Set<ProcessHandle> found = new LinkedHashSet<>(tree);
-        for (ProcessHandle handle : tree) {
-            handle.descendants().forEach(found::add);
-        }
+    static void stop(Tree tree, Duration grace) throws IOException {
+        List<ProcessHandle> found = tree.handles();
+        List<ProcessHandle> alive = new ArrayList<>();
         for (int round = 0; !found.isEmpty(); round++) {
             if (round == STOP_ROUNDS) {
                 throw new IOException("the browser still started processes after " + STOP_ROUNDS + " rounds of stopping its "
                         + "tree: " + found);
             }
             found.forEach(ProcessHandle::destroyForcibly);
+            long deadline = System.nanoTime() + grace.toNanos();
+            List<ProcessHandle> next = new ArrayList<>();
             for (ProcessHandle handle : found) {
-                handle.onExit().completeOnTimeout(handle, GRACE.toSeconds(), TimeUnit.SECONDS).join();
-            }
-            stopped.addAll(found);
-            Instant ended = Instant.now();
-            found = new LinkedHashSet<>();
-            for (ProcessHandle handle : stopped) {
-                handle.descendants().filter(child -> !stopped.contains(child))
+                long left = Math.max(0, deadline - System.nanoTime());
+                Instant ended = tree.end(handle).completeOnTimeout(null, left, TimeUnit.NANOSECONDS).join();
+                if (ended == null) {
+                    alive.add(handle);
+                    continue;
+                }
+                handle.descendants().filter(child -> !tree.contains(child))
                         .filter(child -> child.info().startInstant().map(start -> !start.isAfter(ended)).orElse(false))
-                        .forEach(found::add);
+                        .forEach(child -> {
+                            tree.add(child);
+                            next.add(child);
+                        });
             }
+            found = next;
+        }
+        if (!alive.isEmpty()) {
+            throw new IOException("processes of the browser were still alive " + grace.toSeconds() + " seconds after they "
+                    + "were stopped: " + alive);
+        }
+    }
+
+    /**
+     * The processes of a run, each with the moment it was seen to end: the clock is read when the process ends (when the
+     * system reports it, not when the run looks), so the moment is not later than needed, also for a process that ends
+     * while the run waits for another. A process added after it ended is seen to end when it is added. Used by the thread of
+     * the run only; the clock is read by the thread that reports an end.
+     */
+    static final class Tree {
+
+        private final Supplier<Instant> clock;
+        private final Map<ProcessHandle, CompletableFuture<Instant>> ends = new LinkedHashMap<>();
+
+        Tree(Supplier<Instant> clock) {
+            this.clock = clock;
+        }
+
+        /** Adds the process (once) and starts watching for its end. */
+        void add(ProcessHandle handle) {
+            ends.computeIfAbsent(handle, added -> added.onExit().thenApply(ended -> clock.get()));
+        }
+
+        boolean contains(ProcessHandle handle) {
+            return ends.containsKey(handle);
+        }
+
+        /** The processes in the order they were added. */
+        List<ProcessHandle> handles() {
+            return List.copyOf(ends.keySet());
+        }
+
+        /** The moment the process was seen to end, once it has. */
+        private CompletableFuture<Instant> end(ProcessHandle handle) {
+            return ends.get(handle);
         }
     }
 

@@ -9,8 +9,10 @@ import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.mcp.oauth.ConditionalOnOAuth;
 
 /**
- * Periodically prunes expired OAuth authorization codes and expired or revoked OAuth token families past the
- * configured retention grace.
+ * Periodically ends the OAuth connections without an unused refresh token whose last access token has expired (their
+ * expiry is brought forward to it), then prunes expired OAuth authorization codes and expired or revoked OAuth token
+ * families past the configured retention grace. The first run is at the start, so connections stored by an earlier
+ * version are ended then.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnOAuth
@@ -26,7 +28,9 @@ public class OAuthPruneSchedule implements SchedulingConfigurer {
 
     @Override
     public void configureTasks(ScheduledTaskRegistrar registrar) {
-        registrar.addFixedDelayTask(() -> pruner.prune(properties.oauth().pruneRetention()),
-                properties.oauth().pruneInterval());
+        registrar.addFixedDelayTask(() -> {
+            pruner.endConnectionsWithoutRefreshToken(properties.oauth().accessTokenTtl());
+            pruner.prune(properties.oauth().pruneRetention());
+        }, properties.oauth().pruneInterval());
     }
 }

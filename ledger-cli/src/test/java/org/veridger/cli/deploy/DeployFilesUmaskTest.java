@@ -19,6 +19,7 @@ import org.veridger.files.FileModes;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * Regression tests ensuring {@link DeployFiles} always produces {@code rw-r--r--} (0644) files on POSIX file systems even
@@ -46,7 +47,7 @@ class DeployFilesUmaskTest {
                 java.toString(), "-Duser.timezone=UTC", UmaskProbe.class.getName(), work.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(probeLog.toFile());
-        builder.environment().put("CLASSPATH", System.getProperty("java.class.path"));
+        ChildEnvironment.put(builder.environment(), "CLASSPATH", System.getProperty("java.class.path"));
 
         Process process = builder.start();
         boolean finished = process.waitFor(30, TimeUnit.SECONDS);

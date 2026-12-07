@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * I-0124 on POSIX hosts: the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
@@ -99,7 +100,7 @@ class ResidentDetachTest {
     private static Process runDetached(Path program, String path) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(ResidentLauncher.detached(List.of(program.toString())))
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        builder.environment().put("PATH", path);
+        ChildEnvironment.put(builder.environment(), "PATH", path);
         return builder.start();
     }
 

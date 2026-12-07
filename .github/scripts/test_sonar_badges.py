@@ -21,6 +21,7 @@ import sonar_badges as badges
 VALUES = ("passed", "A", "B", "C", "91.3%", "0%", "38k")
 MEASURES = ("OK", "1.0", "2.0", "3.0", "91.3", "0.0", "38945")
 SHA = "a" * 40
+BASE = "c" * 40
 PROJECT = "veridger-release"
 
 
@@ -39,7 +40,7 @@ class PublicationTest(unittest.TestCase):
         self.enterContext(patch.object(badges, "BADGE_DIR", self.checkout))
         self.enterContext(patch.object(badges, "readme_additions", return_value=[]))
         self.github = Mock()
-        self.github.head.return_value = SHA
+        self.github.head.return_value = BASE
         self.github.publish.return_value = True
         self.sonar = badges.Sonar(
             urllib.parse.urlsplit("https://sonar.example.invalid"), "analysis-token", "read-token", PROJECT,
@@ -49,7 +50,7 @@ class PublicationTest(unittest.TestCase):
         self.gate = "OK"
         self.failure_metric = None
         self.queue = []
-        self.current = {"analysisId": "analysis", "status": "SUCCESS"}
+        self.current = {"id": "task", "analysisId": "analysis", "status": "SUCCESS"}
         self.measures = [
             {"metric": metric[0], "value": value}
             for metric, value in zip(badges.BADGES.values(), MEASURES, strict=True)
@@ -93,13 +94,13 @@ class PublicationTest(unittest.TestCase):
                 self.fail("Unexpected endpoint")
 
     def refresh(self):
-        badges.refresh(self.sonar, self.github, "task", SHA, self.staging)
+        badges.refresh(self.sonar, self.github, "task", SHA, BASE, self.staging)
 
     def test_all_seven_badges_in_one_commit(self):
         self.refresh()
         self.github.publish.assert_called_once()
         parent, additions = self.github.publish.call_args.args
-        self.assertEqual(parent, SHA)
+        self.assertEqual(parent, BASE, "the commit goes on the develop commit that was compared, not on the analyzed one")
         self.assertEqual(len(additions), 7)
         for name, addition in zip(badges.BADGES, additions, strict=True):
             self.assertEqual(Path(addition["path"]).name, f"{name}.svg")
@@ -249,6 +250,41 @@ class PublicationTest(unittest.TestCase):
         self.refresh()
         self.github.publish.assert_not_called()
 
+    def test_current_task_is_the_idle_successful_analysis_of_the_merged_commit(self):
+        self.assertEqual(self.sonar.current_task(SHA), "task")
+
+    def test_current_task_of_a_branch_analysis_checks_the_latest_analysis_of_that_branch(self):
+        def response(*args, **kwargs):
+            value = self.response(*args, **kwargs)
+            if args[1] == "api/ce/task":
+                value["task"]["branch"] = "retained"
+            if args[1] == "api/project_analyses/search":
+                self.assertEqual(kwargs["params"]["branch"], "retained")
+            return value
+
+        self.request.side_effect = response
+        self.assertEqual(self.sonar.current_task(SHA), "task")
+        searched = [call for call in self.request.call_args_list if call.args[1] == "api/project_analyses/search"]
+        self.assertEqual(len(searched), 1)
+
+    def test_current_task_is_none_unless_sonarqube_confirms_the_merged_commit(self):
+        cases = (
+            ("another commit", {}, [{"key": "analysis", "revision": "b" * 40}], []),
+            ("a queued task", {}, None, [{"id": "next-task", "status": "PENDING"}]),
+            ("a failed task", {"status": "FAILED"}, None, []),
+            ("no task id", {"id": None}, None, []),
+            ("an invalid task id", {"id": "task/../x"}, None, []),
+        )
+        for name, current, latest, queue in cases:
+            with self.subTest(case=name):
+                self.request.reset_mock()
+                self.current = {"id": "task", "analysisId": "analysis", "status": "SUCCESS", **current}
+                self.latest = latest if latest is not None else [{"key": "analysis", "revision": SHA}]
+                self.queue = queue
+                self.assertIsNone(self.sonar.current_task(SHA))
+        self.current = {}
+        self.assertIsNone(self.sonar.current_task(SHA))
+
     def test_branch_and_analysis_id_are_both_checked(self):
         def response(*args, **kwargs):
             value = self.response(*args, **kwargs)
@@ -375,14 +411,16 @@ class CliTest(unittest.TestCase):
     def setUp(self):
         self.env = {
             "SONAR_HOST_URL": "https://sonar.example.invalid:9443/base",
-            "GITHUB_REF": "refs/heads/release/v1.2.3",
+            "GITHUB_REF": "refs/heads/main",
             "SONAR_PROJECT_KEY": PROJECT,
             "SONAR_TOKEN": "test-token",
             "SONAR_BADGE_READ_TOKEN": "read-token",
             "GITHUB_REPOSITORY": "owner/repo",
             "GH_TOKEN": "gh-token",
             "SONAR_CE_TASK_ID": "ce-task",
-            "GITHUB_SHA": SHA,
+            "GITHUB_SHA": "d" * 40,
+            "RELEASE_SHA": SHA,
+            "BADGE_BASE_SHA": BASE,
             "RUNNER_TEMP": "temporary",
         }
 
@@ -395,19 +433,58 @@ class CliTest(unittest.TestCase):
             "::add-mask::sonar.example.invalid:9443",
         ))
 
-    def test_publish_selects_the_release_branch(self):
+    def test_publish_runs_on_main_and_commits_the_merged_release_badges_to_develop(self):
         with patch.dict(os.environ, self.env), patch.object(sys, "argv", ["script", "publish"]):
             with patch.object(badges, "refresh") as refresh:
                 badges.main()
-        sonar, github, task, sha, staging = refresh.call_args.args
-        self.assertEqual((task, sha, staging), ("ce-task", SHA, "temporary"))
+        sonar, github, task, sha, base, staging = refresh.call_args.args
+        self.assertEqual((task, sha, base, staging), ("ce-task", SHA, BASE, "temporary"))
         self.assertEqual(sonar.project, PROJECT)
-        self.assertEqual(github.branch, "release/v1.2.3")
+        self.assertEqual(github.branch, "develop")
+        self.assertNotEqual(github.branch, "main")
+
+    def test_release_task_writes_the_task_and_the_revision_of_the_merged_release(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        output = Path(directory) / "output"
+        output.write_text("earlier=1\n", encoding="utf-8")
+        env = self.env | {"GITHUB_OUTPUT": str(output)}
+        with patch.dict(os.environ, env), patch.object(sys, "argv", ["script", "release-task", SHA]):
+            with patch.object(badges.Sonar, "current_task", return_value="ce-task") as current:
+                badges.main()
+        current.assert_called_once_with(SHA)
+        self.assertEqual(output.read_text(encoding="utf-8"), f"earlier=1\ntask-id=ce-task\nrevision={SHA}\n")
+
+    def test_release_task_writes_nothing_without_a_confirmed_release_analysis(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        output = Path(directory) / "output"
+        env = self.env | {"GITHUB_OUTPUT": str(output)}
+        for merged, task in (("", "ce-task"), ("not-a-sha", "ce-task"), (SHA, None)):
+            with self.subTest(merged=merged, task=task), patch.dict(os.environ, env):
+                with patch.object(sys, "argv", ["script", "release-task", merged]):
+                    with patch.object(badges.Sonar, "current_task", return_value=task) as current:
+                        with contextlib.redirect_stdout(io.StringIO()) as printed:
+                            badges.main()
+                self.assertFalse(output.exists())
+                self.assertIn("Existing badges preserved", printed.getvalue())
+                if merged != SHA:
+                    current.assert_not_called()
+        for ref in ("refs/heads/release/v1.2.3", "refs/heads/develop"):
+            with self.subTest(ref=ref), patch.dict(os.environ, env | {"GITHUB_REF": ref}):
+                with patch.object(sys, "argv", ["script", "release-task", SHA]):
+                    with patch.object(badges.Sonar, "current_task") as current:
+                        with self.assertRaisesRegex(badges.BadgeError, "only on main"):
+                            badges.main()
+                current.assert_not_called()
+                self.assertFalse(output.exists())
 
     def test_invalid_arguments_and_configuration_exit_safely(self):
         cases = [
-            (self.env, "invalid", "Expected mask-host or publish."),
-            (self.env | {"GITHUB_REF": "refs/heads/develop"}, "publish", "Badge publication is limited to release branches."),
+            (self.env, "invalid", "Expected mask-host, release-task <commit> or publish."),
+            (self.env | {"GITHUB_REF": "refs/heads/release/v1.2.3"}, "publish", "Badge publication runs only on main, after a release is merged."),
+            (self.env | {"GITHUB_REF": "refs/heads/develop"}, "publish", "Badge publication runs only on main, after a release is merged."),
+            (self.env, "release-task", "Expected mask-host, release-task <commit> or publish."),
+            (self.env | {"RELEASE_SHA": "a" * 39}, "publish", "The merged release commit or the develop commit is invalid."),
+            (self.env | {"BADGE_BASE_SHA": "A" * 40}, "publish", "The merged release commit or the develop commit is invalid."),
             (self.env | {"SONAR_HOST_URL": "http://private.invalid"}, "publish", "SonarQube requires a valid HTTPS endpoint."),
             ({}, "publish", "Badge publication stopped because required data was unavailable."),
         ]

@@ -324,7 +324,7 @@ class InstallScriptsRowsTest {
                 + "echo \"NAME=$NAME MCP=$MCP_PORT_VAL ADMIN=$ADMIN_PORT_VAL\"\n";
         Path script = Files.writeString(tmp.resolve("defaults-" + System.nanoTime() + ".sh"), harness, StandardCharsets.UTF_8);
         ProcessBuilder builder = new ProcessBuilder("sh", script.toString());
-        builder.environment().putAll(environment);
+        ChildEnvironment.putAll(builder.environment(), environment);
         Process process = builder.start();
         String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         String err = process.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
@@ -451,11 +451,11 @@ class InstallScriptsRowsTest {
         ChildEnvironment.put(builder.environment(), "TEMP", tmp.toString());
         ChildEnvironment.put(builder.environment(), "TMP", tmp.toString());
         if (!answer.isEmpty()) {
-            builder.environment().put("FAKE_ANSWER", answer);
+            ChildEnvironment.put(builder.environment(), "FAKE_ANSWER", answer);
         } else {
-            builder.environment().remove("FAKE_ANSWER");
+            ChildEnvironment.remove(builder.environment(), "FAKE_ANSWER");
         }
-        builder.environment().put("FAKE_STATUS", String.valueOf(status));
+        ChildEnvironment.put(builder.environment(), "FAKE_STATUS", String.valueOf(status));
         Process process = builder.start();
         String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();

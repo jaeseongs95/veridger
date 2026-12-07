@@ -37,6 +37,9 @@ class HookClientStartDeadlineTest {
     /** How long the stub takes, after its JVM is up, until it is ready: more than a host call may wait. */
     static final long STUB_READY_AFTER_MILLIS = HookClient.START_DEADLINE_MILLIS + 1_500;
 
+    /** The input of the host call: not blank, so the call needs the program (a blank one is answered without it). */
+    private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
+
     private static Path currentJavaExecutable() {
         return Path.of(ProcessHandle.current().info().command().orElseThrow());
     }
@@ -78,7 +81,7 @@ class HookClientStartDeadlineTest {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
             long callBegan = System.nanoTime();
-            int exit = new ClientCommand(hook).run(new String[] {"codex"}, new ByteArrayInputStream(new byte[0]),
+            int exit = new ClientCommand(hook).run(new String[] {"codex"}, new ByteArrayInputStream(CALL_INPUT),
                     new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8));
             long callMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - callBegan);
             boolean startDoneWhenTheCallEnded = start.isDone();
@@ -125,11 +128,7 @@ class HookClientStartDeadlineTest {
                     .hasMessage("the resident hook program did not get ready in time; it goes on starting: try the call again "
                             + "in a few seconds (the log of the resident hook program is " + state.logFile() + ")");
         } finally {
-            long named = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-            while (!hasStub(state) && System.nanoTime() < named) {
-                Thread.sleep(20L);
-            }
-            endStubs(state);
+            endStubsOnceNamed(state);
             ResidentLauncherLifecycleTest.awaitRuntimeCleanup(home);
         }
     }
@@ -138,6 +137,19 @@ class HookClientStartDeadlineTest {
         try (var entries = Files.list(state.directory())) {
             return entries.anyMatch(path -> path.getFileName().toString().startsWith("stub-"));
         }
+    }
+
+    /**
+     * {@link #endStubs}, after the stub that a start spawned has named itself (up to 30 s): the log file is made just before a
+     * program is spawned, and a stub whose JVM has not reached its first line yet (a loaded machine) would otherwise be missed,
+     * outlive the test and hold the copy of its jar in the temporary folder of the test.
+     */
+    static void endStubsOnceNamed(StateFolder state) throws IOException, InterruptedException {
+        long named = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (Files.exists(state.logFile()) && !hasStub(state) && System.nanoTime() < named) {
+            Thread.sleep(20L);
+        }
+        endStubs(state);
     }
 
     /** Ends every stub that was started for this state folder (each one names itself in a file of the folder). */

@@ -3,7 +3,9 @@
 package org.veridger.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -94,5 +96,40 @@ class OAuthDomainModelTest {
 
         OAuthRefreshToken token = new OAuthRefreshToken("t".repeat(64), "fam-1", now, null);
         assertThat(token.isUnrotated()).isTrue();
+    }
+
+    @Test
+    @DisplayName("MSC-08: a connection with an unused refresh token ends at its expiry; without one it ends with its last access token (refreshedAt + the access-token lifetime), never after its expiry, and a revoked one is never live")
+    void aConnectionWithoutARefreshTokenEndsWithItsLastAccessToken() {
+        Instant created = Instant.parse("2026-12-01T00:00:00Z");
+        Instant refreshed = created.plusSeconds(3600);
+        Duration access = Duration.ofMinutes(15);
+        AuthorId author = AuthorId.of("oauth:ends");
+        OAuthTokenFamily family = new OAuthTokenFamily("fam-ends", "cid-1", author, "https://mcp.example.test/mcp",
+                "mcp:tools", "passkey:owner", created, refreshed, created.plus(Duration.ofDays(30)), null, null, null);
+
+        assertThat(family.endsAt(true, access)).isEqualTo(created.plus(Duration.ofDays(30)));
+        assertThat(family.endsAt(false, access)).isEqualTo(refreshed.plus(access));
+        assertThat(family.isLiveAt(refreshed.plus(access).minusNanos(1), false, access)).isTrue();
+        assertThat(family.isLiveAt(refreshed.plus(access), false, access)).isFalse();
+        assertThat(family.isLiveAt(refreshed.plus(access), true, access)).isTrue();
+        assertThat(family.isLiveAt(created.plus(Duration.ofDays(30)), true, access)).isFalse();
+
+        OAuthTokenFamily nearEnd = new OAuthTokenFamily("fam-near", "cid-1", author, "https://mcp.example.test/mcp",
+                "mcp:tools", "passkey:owner", created, created.plus(Duration.ofDays(30)).minusSeconds(60),
+                created.plus(Duration.ofDays(30)), null, null, null);
+        assertThat(nearEnd.endsAt(false, access)).as("never after the expiry").isEqualTo(created.plus(Duration.ofDays(30)));
+        OAuthTokenFamily exact = new OAuthTokenFamily("fam-exact", "cid-1", author, "https://mcp.example.test/mcp",
+                "mcp:tools", "passkey:owner", created, created, created.plus(access), null, null, null);
+        assertThat(exact.endsAt(false, access)).isEqualTo(created.plus(access));
+
+        OAuthTokenFamily revoked = new OAuthTokenFamily("fam-gone", "cid-1", author, "https://mcp.example.test/mcp",
+                "mcp:tools", "passkey:owner", created, refreshed, created.plus(Duration.ofDays(30)), refreshed,
+                "passkey:owner", OAuthRevocationReason.TOKEN_REVOKED);
+        assertThat(revoked.isLiveAt(refreshed.plusSeconds(1), true, access)).isFalse();
+        assertThatThrownBy(() -> family.endsAt(true, null)).isInstanceOf(NullPointerException.class)
+                .hasMessage("accessTokenTtl");
+        assertThatThrownBy(() -> family.isLiveAt(null, true, access)).isInstanceOf(NullPointerException.class)
+                .hasMessage("now");
     }
 }

@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * I-0135 (SEC-02): the Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
@@ -602,7 +603,7 @@ class WindowsUpdaterHandlesTest {
 
     private static List<String> powershell(Path harness, String... arguments) throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(powershellCommand(harness, arguments)).redirectErrorStream(true);
-        builder.environment().remove("PSModulePath");
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
         Process process = builder.start();
         List<String> output = process.inputReader(StandardCharsets.UTF_8).lines().toList();
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(String.join("\n", output)).isTrue();

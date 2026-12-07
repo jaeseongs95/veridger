@@ -14,6 +14,7 @@ Every release of veridger has one release note. This file defines its format; th
 - Both parts state the same facts. Code (tool names, commands, setting keys, error tokens, values, schema numbers such as `V28`) is written in code spans or code blocks and is identical in both parts. Formal wording is used; no colloquial expressions. The notes are written for the user: they are selected and summarised, and are not a list of commits.
 - What a note does not tell (the rule of disclosure). A published note is read by the users of the versions that are not yet fixed, so a note about a security change says what boundary is checked or isolated more strictly and recommends the upgrade, and it never tells how the former behavior could be used. A note never contains:
   - an attack path, the steps to reproduce a weakness, or an input that gets around a check;
+  - how a former concurrency defect came about (an order of locks, a deadlock, a race): a fix of such a defect states the symptom that is gone, at the level of what a user does;
   - the name of a file, a line, a class, a method or a variable of the code that had the weakness, or the missing check;
   - an internal tracking id (an id of the ledger such as `I-0131`, `S-0008`, `T-0014` or `D-0080`, an id of a row of the test catalogue such as `ARC-021`, an audit mark such as `SEC-01`) and a raw severity such as `CRITICAL`;
   - a rule or a suppression of the tools of the build: `SonarQube`, `@SuppressWarnings` and `java:S<number>`.
@@ -57,6 +58,7 @@ veridger의 모든 릴리스에는 릴리스 노트가 하나 있습니다. 이 
 - 두 부분은 같은 사실을 적습니다. 코드(도구 이름, 명령, 설정 키, 오류 토큰, 값, `V28` 같은 스키마 번호)는 코드 스팬이나 코드 블록으로 쓰며 두 부분에서 동일합니다. 공식적인 표현을 쓰고 구어체 표현은 쓰지 않습니다. 노트는 사용자를 위해 쓰며, 커밋 목록이 아니라 고르고 요약한 글입니다.
 - 노트에 적지 않는 것(공개 범위 규칙). 공개한 노트는 아직 고치지 않은 버전의 사용자도 읽습니다. 그래서 보안 변경의 노트는 어떤 경계를 더 엄격히 검증하거나 격리했는지를 적고 업그레이드를 권하며, 이전 동작을 어떻게 악용할 수 있었는지는 적지 않습니다. 노트에는 다음을 쓰지 않습니다.
   - 공격 경로, 약점을 재현하는 절차, 검사를 우회하는 입력
+  - 예전 동시성 결함이 생긴 경위(잠금 순서, 교착, 경합). 그런 결함의 수정은 사라진 증상을 사용자가 하는 작업 수준으로 적습니다.
   - 약점이 있던 코드의 파일, 줄, 클래스, 메서드, 변수의 이름과 빠져 있던 검사
   - 내부 추적 ID(`I-0131`, `S-0008`, `T-0014`, `D-0080` 같은 장부 ID, `ARC-021` 같은 시험 사례서의 행 ID, `SEC-01` 같은 감사 표기)와 `CRITICAL` 같은 원시 심각도
   - 빌드 도구의 규칙과 억제: `SonarQube`, `@SuppressWarnings`, `java:S<number>`

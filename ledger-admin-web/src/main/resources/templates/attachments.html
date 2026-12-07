@@ -49,7 +49,8 @@
     <!-- the result of a storage form is shown in the block of the form that sent it, between its heading and its input -->
     <div class="settings-block" role="group" aria-labelledby="attachment-storage-select-heading">
       <h3 id="attachment-storage-select-heading" th:text="#{attachments.storage.select.title}">Switch to a prepared location</h3>
-      <p th:if="${storageMessage != null and storageForm != 'create'}" id="attachment-storage-select-message" class="alert"
+      <p th:if="${storageMessage != null and storageForm != 'create'}" data-form-result tabindex="-1"
+         id="attachment-storage-select-message" class="alert"
          th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
@@ -73,7 +74,8 @@
 
     <div class="settings-block" role="group" aria-labelledby="attachment-storage-new-heading">
       <h3 id="attachment-storage-new-heading" th:text="#{attachments.storage.new.title}">Create a new location</h3>
-      <p th:if="${storageMessage != null and storageForm == 'create'}" id="attachment-storage-new-message" class="alert"
+      <p th:if="${storageMessage != null and storageForm == 'create'}" data-form-result tabindex="-1"
+         id="attachment-storage-new-message" class="alert"
          th:classappend="${storageFailed} ? 'alert-warning' : 'alert-success'"
          th:attr="role=${storageFailed} ? 'alert' : 'status'"
          th:text="#{${storageMessage}}">Storage settings updated.</p>
@@ -104,7 +106,8 @@
     <div class="card-header">
       <h2 id="attachment-limit-heading" th:text="#{attachments.limit.title}">Upload limit</h2>
     </div>
-    <p th:if="${uploadLimitSaved != null}" id="attachment-limit-message" class="alert"
+    <p th:if="${uploadLimitSaved != null}" data-form-result tabindex="-1"
+       id="attachment-limit-message" class="alert"
        th:classappend="${limitFailed} ? 'alert-warning' : 'alert-success'"
        th:attr="role=${limitFailed} ? 'alert' : 'status'"
        th:text="${limitFailed} ? #{attachments.limit.invalid} : #{attachments.limit.saved}">Upload limit saved.</p>

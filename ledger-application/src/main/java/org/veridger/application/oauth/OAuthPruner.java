@@ -27,6 +27,19 @@ public class OAuthPruner {
         this.clock = clock;
     }
 
+    /**
+     * Ends the live connections without an unused refresh token whose last access token has expired, by storing that
+     * end as their expiry (see {@link OAuthPruneService#endConnectionsWithoutRefreshToken}); one batch of
+     * {@link OAuthPruneService#PRUNE_BATCH_SIZE}, the latest expiry first, per call.
+     */
+    public int endConnectionsWithoutRefreshToken(Duration accessTokenTtl) {
+        if (accessTokenTtl == null || accessTokenTtl.isNegative() || accessTokenTtl.isZero()) {
+            throw new IllegalArgumentException("accessTokenTtl must be positive");
+        }
+        return pruneService.endConnectionsWithoutRefreshToken(clock.instant(), accessTokenTtl,
+                OAuthPruneService.PRUNE_BATCH_SIZE);
+    }
+
     public Run prune(Duration retention) {
         return prune(retention, OAuthPruneService.PRUNE_BATCH_SIZE, OAuthPruneService.PRUNE_MAX_BATCHES);
     }
@@ -44,7 +57,10 @@ public class OAuthPruner {
         int refreshTokens = 0;
         int clients = 0;
         for (int batch = 1; batch <= maxBatches; batch++) {
-            BatchPruneResult step = pruneService.pruneBatch(cutoff, batchSize);
+            // two transactions: the clients are deleted after the codes and families of the batch committed
+            BatchPruneResult tokens = pruneService.pruneCodesAndFamilies(cutoff, batchSize);
+            BatchPruneResult step = new BatchPruneResult(tokens.deletedCodes(), tokens.deletedFamilies(),
+                    tokens.deletedRefreshTokens(), pruneService.pruneUnusedClients(cutoff, batchSize));
             codes += step.deletedCodes();
             families += step.deletedFamilies();
             refreshTokens += step.deletedRefreshTokens();
