@@ -194,7 +194,7 @@ class MigrateCommandTest {
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.UPGRADE_PATH_REFUSED);
         assertThat(result.refusal().orElseThrow().arguments()).containsExactly("34", "14.2.2", "35");
-        assertThat(captured.getAll()).contains("Upgrade step by step").contains("14.2.2");
+        assertThat(captured.getAll()).contains("Run the migrate of 14.2.2 once first").contains("14.2.2");
         assertThat(database.rows(HISTORY)).as("nothing was applied").isEqualTo(before);
     }
 

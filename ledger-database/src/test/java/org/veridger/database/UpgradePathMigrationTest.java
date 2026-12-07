@@ -154,14 +154,78 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("CMP-14 a database of the last release of the previous major version (V35) is migrated by this release to its newest version, and keeps its data")
+    @DisplayName("CMP-14 a database of 14.2.2 (V35 and the mark of its release line) is migrated by this release to its newest version and keeps its data; the mark stays as it was, V35 stays intact for the start check, and the new versions are recorded as usual")
     void theLastReleaseOfThePreviousMajorIsUpgraded(Databases databases) {
         TestSchema schema = databases.newSchema();
         upTo(schema, 35).migrate();
+        TestSchemaServices.markAs1422(schema.dataSource(), T0);
         project(schema.dataSource());
+        List<String> mark = marks(schema.dataSource());
+        assertThat(mark).containsExactly("35/2/release-line:14.2.2/SUCCEEDED/" + SHIPPED.get(34).digest().hex());
 
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(36, NEWEST).boxed().toList());
         assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
+        assertThat(marks(schema.dataSource())).isEqualTo(mark);
+        assertThat(shipped(schema).migrate()).isEmpty();
+        TestSchemaServices.verifier(schema.dataSource(),
+                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name())).verify();
+        assertThat(history(schema.dataSource())).filteredOn(row -> row.startsWith("36/")).containsExactly(
+                "36/1/SUCCEEDED/" + SHIPPED.get(35).digest().hex());
+    }
+
+    @Test
+    @DisplayName("CMP-26 a database with ledger data at V35 without the mark (14.2.0, 14.2.1, or a 14.2.2 run that stopped before the mark) is refused before any change, naming 14.2.2 and that its migrate is to be run once first")
+    void aV35DatabaseWithoutTheMarkIsRefused(Databases databases) {
+        TestSchema schema = databases.newSchema();
+        upTo(schema, 35).migrate();
+        project(schema.dataSource());
+        List<String> historyBefore = history(schema.dataSource());
+        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
+
+        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
+
+        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
+        assertThat(refused.args()).containsExactly("35", "14.2.2", "35");
+        assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
+        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
+        assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
+    }
+
+    @Test
+    @DisplayName("CMP-26 a mark whose digest is not the digest of the V35 file, or whose outcome is FAILED, or that names another release line, is no mark: the database is refused before any change")
+    void aMarkOfAnotherFormIsNoMark(Databases databases) {
+        Sha256 other = SHIPPED.get(33).digest();
+        Sha256 v35 = SHIPPED.get(34).digest();
+        for (Row mark : List.of(new Row(35, 2, "release-line:14.2.2", other, T0, Outcome.SUCCEEDED),
+                new Row(35, 2, "release-line:14.2.2", v35, T0, Outcome.FAILED),
+                new Row(35, 2, "release-line:14.2.1", v35, T0, Outcome.SUCCEEDED))) {
+            TestSchema schema = databases.newSchema();
+            upTo(schema, 35).migrate();
+            TestSchemaServices.history(schema.dataSource()).append(mark);
+            project(schema.dataSource());
+            List<String> historyBefore = history(schema.dataSource());
+
+            assertThatThrownBy(shipped(schema)::migrate).as(mark.toString()).isInstanceOfSatisfying(
+                    InfrastructureException.class, refused -> assertThat(refused.args()).containsExactly("35", "14.2.2", "35"));
+            assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-26 a database at V35 without the mark and without ledger data is migrated like a new installation")
+    void aV35DatabaseWithoutDataIsMigrated(Databases databases) {
+        TestSchema schema = databases.newSchema();
+        upTo(schema, 35).migrate();
+
+        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(36, NEWEST).boxed().toList());
+        assertThat(marks(schema.dataSource())).isEmpty();
+    }
+
+    /** The rows of the history that are no file attempt: the marks of a release line. */
+    private static List<String> marks(DataSource dataSource) {
+        return JdbcClient.create(dataSource).sql("SELECT version, attempt, script, outcome, digest FROM schema_history "
+                + "WHERE script LIKE 'release-line:%' ORDER BY version, attempt").query((rs, n) -> rs.getInt(1) + "/"
+                        + rs.getInt(2) + "/" + rs.getString(3) + "/" + rs.getString(4) + "/" + rs.getString(5)).list();
     }
 
     @Test
@@ -169,6 +233,7 @@ class UpgradePathMigrationTest {
     void thisMajorVersionAndANewDatabaseAreMigrated(Databases databases) {
         TestSchema partial = databases.newSchema();
         upTo(partial, 35).migrate();
+        TestSchemaServices.markAs1422(partial.dataSource(), T0);
         upTo(partial, 36).migrate();
         assertThat(shipped(partial).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(37, NEWEST).boxed().toList());
         assertThat(shipped(partial).migrate()).isEmpty();
@@ -187,7 +252,7 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("CMP-16 the rule as a value: no applied version, or a run whose newest file is the minimum or below, passes; an applied version below the minimum is refused only when the run goes beyond it and the database holds data, which is asked only then; FAILED attempts do not count; the path needs a version and a release")
+    @DisplayName("CMP-16 the rule as a value: no applied version, a run whose newest file is the minimum or below, a database beyond the minimum or at it with the mark of the release, passes; a database below the minimum or at it without the mark is refused only when the run goes beyond it and the database holds data, which is asked only then; FAILED attempts do not count; the path needs a version and a release")
     void theRule() {
         UpgradePath path = new UpgradePath(35, "14.2.2");
         Sha256 digest = SHIPPED.getFirst().digest();
@@ -196,7 +261,12 @@ class UpgradePathMigrationTest {
         SchemaHistory none = new SchemaHistory(List.of());
         SchemaHistory at34 = new SchemaHistory(List.of(new Row(34, 1, "V34", digest, T0, Outcome.SUCCEEDED),
                 new Row(35, 1, "V35", digest, T0, Outcome.FAILED), new Row(36, 1, "V36", digest, T0, Outcome.FAILED)));
-        SchemaHistory at35 = new SchemaHistory(List.of(new Row(35, 1, "V35", digest, T0, Outcome.SUCCEEDED)));
+        Sha256 v35 = SHIPPED.get(34).digest();
+        SchemaHistory at35 = new SchemaHistory(List.of(new Row(35, 1, "V35", v35, T0, Outcome.SUCCEEDED)));
+        SchemaHistory marked = new SchemaHistory(List.of(new Row(35, 1, "V35", v35, T0, Outcome.SUCCEEDED),
+                new Row(35, 2, "release-line:14.2.2", v35, T0, Outcome.SUCCEEDED)));
+        SchemaHistory at36 = new SchemaHistory(List.of(new Row(35, 1, "V35", v35, T0, Outcome.SUCCEEDED),
+                new Row(36, 1, "V36", digest, T0, Outcome.SUCCEEDED)));
         SchemaHistory onlyFailed = new SchemaHistory(List.of(new Row(1, 1, "V1", digest, T0, Outcome.FAILED)));
 
         assertThat(path.guards(beyond)).isTrue();
@@ -209,8 +279,14 @@ class UpgradePathMigrationTest {
         path.require(onlyFailed, beyond, notAsked);
         path.require(at34, to35, notAsked);
         path.require(at34, List.of(), notAsked);
-        path.require(at35, beyond, notAsked);
+        path.require(marked, beyond, notAsked);
+        path.require(at36, beyond, notAsked);
+        path.require(at35, to35, notAsked);
+        path.require(at35, beyond, () -> false);
         path.require(at34, beyond, () -> false);
+        assertThatThrownBy(() -> path.require(at35, beyond, () -> true)).isInstanceOfSatisfying(InfrastructureException.class,
+                refused -> assertThat(refused.args()).containsExactly("35", "14.2.2", "35"));
+        assertThat(path.markScript()).isEqualTo("release-line:14.2.2");
         assertThat(at34.highestApplied()).isEqualTo(34);
         assertThat(none.highestApplied()).isZero();
         assertThatThrownBy(() -> path.require(at34, beyond, () -> true)).isInstanceOfSatisfying(InfrastructureException.class,

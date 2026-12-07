@@ -3,13 +3,17 @@
 package org.veridger.testing.database;
 
 import java.time.Clock;
+import java.time.Instant;
 import javax.sql.DataSource;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
+import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -41,6 +45,21 @@ public final class TestSchemaServices {
 
     public static SchemaHistoryRepository history(DataSource dataSource) {
         return new SchemaHistoryRepository(JdbcClient.create(dataSource), dataSource);
+    }
+
+    /**
+     * Adds the mark that a completed {@code migrate} of 14.2.2 leaves on a database at V35, as that release writes it: one row of
+     * {@code schema_history} with version 35, the attempt after the highest one of V35, the script {@code release-line:14.2.2},
+     * the digest of the shipped V35 file and the outcome SUCCEEDED. A database made by the shipped files up to V35 and this mark
+     * is the database that 14.2.2 leaves; this release only reads the mark ({@code UpgradePath}).
+     */
+    public static void markAs1422(DataSource dataSource, Instant at) {
+        SchemaHistoryRepository history = history(dataSource);
+        int attempt = history.rows().stream().filter(row -> row.version() == 35).mapToInt(Row::attempt).max().orElse(0) + 1;
+        MigrationFile v35 = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)
+                .stream().filter(file -> file.version() == 35).findFirst().orElseThrow();
+        // the script as the contract of 14.2.2 fixes it, written out here and not taken from the code that reads it
+        history.append(new Row(35, attempt, "release-line:14.2.2", v35.digest(), at, Outcome.SUCCEEDED));
     }
 
     /** The encoding probes of the dialect that the {@code sqlBuilder} reports, over the data source. */

@@ -24,33 +24,39 @@ release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 ## Upgrade path
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 15.x upgrades from
-14.2.2 or a later 14.x release; 14.2.2 is the last release of 14.x. Within one major version every release upgrades from every earlier
-one of that major version.
+14.2.2, the last release of 14.x: **run the `migrate` of 14.2.2 once before the upgrade**, also when the schema is already current
+(an installation on 14.2.0 or 14.2.1 has the same schema version, but not the mark that only a completed `migrate` of 14.2.2
+leaves). Within one major version every release upgrades from every earlier one of that major version.
 
 | Database last migrated by | 15.x `migrate` |
 |---|---|
 | no release (a new, empty database) | creates the schema |
-| 14.2.x (schema version `V35`) | upgrades it |
+| 14.2.2 (schema version `V35` and the mark of its `migrate`) | upgrades it |
 | a 15.x release | upgrades it |
+| 14.2.0 or 14.2.1, or a `migrate` of 14.2.2 that did not complete (schema version `V35` without the mark), with ledger data (a project) | refuses, before it changes anything |
 | a release before 14.2 (schema version `V34` or lower), with ledger data (a project) | refuses, before it changes anything |
 
 `migrate` reads the highest schema version that was applied successfully (table `schema_history`). When it is lower than the schema
-version of the last release of the previous major version, the run would apply a file of this major version and the database holds
-ledger data (a project; every record belongs to one), `migrate` stops with
+version of the last release of the previous major version, or equal to it without the mark of that release, the run would apply a file
+of this major version and the database holds ledger data (a project; every record belongs to one), `migrate` stops with
 `UPGRADE_PATH_REFUSED` (`ledger-cli`; the code of the database module is `SCHEMA_UPGRADE_PATH`) before it changes anything: no table is
 created and no file is applied. The message names the version of the database, the release to install first and its schema version.
 
 Upgrade step by step:
 
 1. Back up the database.
-2. Install 14.2.2 and run its `ledger-cli migrate` (the installer of 14.2.2 does that).
+2. Install 14.2.2 and run its `ledger-cli migrate` once (the installer of 14.2.2 does that); on an installation that is already on
+   14.2.2, run it once more if you are not sure that it completed.
 3. Check that both services start and work.
 4. Install the 15.x release and run its `ledger-cli migrate`.
 
-The schema version is the marker because the database holds no other trace of the release that migrated it: 14.2.0, 14.2.1 and
-14.2.2 all leave schema version `V35`, and their databases are the same, so each of them is an accepted start of the upgrade.
+14.2.0, 14.2.1 and 14.2.2 all leave schema version `V35`, so the schema version alone cannot tell them apart. A `migrate` (or `setup`)
+of 14.2.2 that completes, also one that applies nothing, adds one row to `schema_history`: version `V35`, the script
+`release-line:14.2.2`, the digest of the `V35` file and the outcome `SUCCEEDED`. It is the mark that 15.x looks for; it adds no schema
+version, and every release still reads `V35` as applied. Only the DDL account can write the table, so the services cannot add or remove
+the mark, and 15.x only reads it.
 
-A database below `V35` without a project holds nothing that the upgrade could carry wrongly, and its history looks the same as the one
+A database below `V35`, or at `V35` without the mark, without a project holds nothing that the upgrade could carry wrongly, and its history looks the same as the one
 of a new installation that `migrate` is still building (for example while a second `migrate` runs at the same time, or after a first
 run that stopped early). It is migrated like a new installation, by the same files in the same order.
 
