@@ -59,7 +59,9 @@ import org.veridger.domain.value.Tokens;
 /**
  * Validates OAuth 2.1 authorization requests, records owner consent with initial project grants in canonical
  * {@code GrantService} lock order ({@code project -> ledger_session -> session_grant -> SESSION_GRANT ->
- * OAUTH_AUTH_CODE -> OWNER_AUDIT}), and executes single-use plaintext-free handoff completion.
+ * OAUTH_AUTH_CODE -> OWNER_AUDIT}, and then the live {@code oauth_client} row before the code that refers to it, as the
+ * owner's operations on the clients lock it after {@code OWNER_AUDIT}), and executes single-use plaintext-free handoff
+ * completion.
  */
 @Service
 @Transactional
@@ -155,6 +157,10 @@ public class OAuthConsentService {
      * Approves an OAuth 2.1 authorization request, opens/reuses the {@code ledger_session}, issues any selected
      * initial project grants in canonical lock order, stores only {@code handoff_hash} in {@code oauth_auth_code}, and
      * writes {@code OAUTH_GRANT_ISSUED} as the last counter allocation of the transaction.
+     *
+     * @throws LookupException NOT_FOUND {@code oauth_client} when the client is no longer live once its row is locked
+     *                         (revoked, or removed by the retention cleanup, after the request was checked); nothing is
+     *                         written
      */
     public ApprovalHandoff approve(ApproveCommand command, OwnerIdentity actor) {
         if (command == null) {
@@ -212,17 +218,23 @@ public class OAuthConsentService {
                 now.plus(AUTH_CODE_TTL),
                 null,
                 null);
-        authCodes.insertHandoff(handoffRow);
 
-        // 5. LAST counter lock: OwnerAuditWriter (Counter.OWNER_AUDIT)
+        // 5. LAST counter lock: OwnerAuditWriter (Counter.OWNER_AUDIT), then the live client row, then the code that
+        // refers to it: a cleanup that deletes the client either commits first (the client is not live any more and the
+        // consent is refused) or waits for this transaction and then sees the code
         String grantSummary = orderedProjects.stream()
                 .map(p -> p.value() + ":" + plannedGrants.get(p).stream().map(Scope::token)
                         .collect(Collectors.joining(",")))
                 .collect(Collectors.joining(";"));
-        audit.record(actor, OwnerAction.OAUTH_GRANT_ISSUED,
-                author.value() + "|" + checked.client().clientId(),
-                "client_name=" + checked.client().clientName() + " grants=" + issuedIds.size()
-                        + (grantSummary.isEmpty() ? "" : " scopes=" + grantSummary));
+        String clientId = checked.client().clientId();
+        audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_ISSUED, author.value() + "|" + clientId, () -> {
+            if (!clients.lockLive(clientId)) {
+                throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId));
+            }
+            authCodes.insertHandoff(handoffRow);
+            return handoffRow.id();
+        }, ignored -> "client_name=" + checked.client().clientName() + " grants=" + issuedIds.size()
+                + (grantSummary.isEmpty() ? "" : " scopes=" + grantSummary));
 
         return new ApprovalHandoff(rawHandoff, author, issuedIds.size());
     }

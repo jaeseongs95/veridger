@@ -11,7 +11,8 @@ package org.veridger.database.repository;
  * {@code DELIVERABLE}, {@code ISSUE_CASE}, {@code HISTORY} (the writes and the batch), and {@code SESSION_GRANT},
  * {@code SESSION_KEY}, {@code SESSION_TOKEN}, {@code HOST_KEY}, {@code OAUTH_SIGNING_KEY}, {@code OAUTH_AUTH_CODE},
  * {@code OWNER_AUDIT} (the owner's operations; OAuth consent takes {@code SESSION_GRANT} and {@code OAUTH_AUTH_CODE}, then writes
- * its audit row). The audit row of the owner is always the last number of its transaction.
+ * its audit row, and only then locks the live client row it writes its code for). The audit row of the owner is always the
+ * last number of its transaction.
  *
  * <p>The exceptions are the owner's operations on the passkeys ({@code PasskeyService}), on the admin sessions
  * ({@code AdminSessionService}), and standalone OAuth client/family administration ({@code OAuthAdminService}): they take no other
