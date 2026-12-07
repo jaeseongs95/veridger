@@ -37,6 +37,14 @@ public class OAuthClientRepository {
             + "WHERE oauth_auth_code.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_token_family "
             + "WHERE oauth_token_family.client_id = oauth_client.client_id)";
 
+    /** Deletes a dynamically registered client that nothing refers to (used once its live row is locked). */
+    private static final String DELETE_UNREFERENCED = "DELETE FROM oauth_client WHERE client_id = :id "
+            + "AND reg_kind = :regKind AND " + UNREFERENCED;
+
+    /** Deletes a dynamically registered client that nothing refers to, only while it is revoked. */
+    private static final String DELETE_REVOKED_UNREFERENCED = "DELETE FROM oauth_client WHERE client_id = :id "
+            + "AND reg_kind = :regKind AND revoked_at IS NOT NULL AND " + UNREFERENCED;
+
     /** The order in which the cleanup locks client rows: the order of their ids. */
     static final Comparator<String> CLIENT_LOCK_ORDER = Comparator.naturalOrder();
 
@@ -119,9 +127,8 @@ public class OAuthClientRepository {
         for (String clientId : clientIds.stream().sorted(CLIENT_LOCK_ORDER).toList()) {
             // a live client: locked, then its references read by the statement after the lock; one that is not live any
             // more: only while it is revoked (a client that is gone deletes nothing)
-            String state = lockLive(clientId) ? "" : "revoked_at IS NOT NULL AND ";
-            deleted += jdbc.sql("DELETE FROM oauth_client WHERE client_id = :id AND reg_kind = :regKind AND " + state
-                    + UNREFERENCED)
+            String delete = lockLive(clientId) ? DELETE_UNREFERENCED : DELETE_REVOKED_UNREFERENCED;
+            deleted += jdbc.sql(delete)
                     .param("id", clientId)
                     .param("regKind", OAuthRegistrationKind.DCR.name())
                     .update();
