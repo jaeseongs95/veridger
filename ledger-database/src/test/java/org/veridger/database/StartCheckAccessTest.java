@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
+import org.veridger.database.schema.SchemaGuard;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.database.TestDatabase;
+import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
+
+/**
+ * The start check of the application account on a schema of all the files of this build (the check the MCP server and the admin
+ * web run through {@link SchemaGuard}, and that the command line tool runs on demand): every table of the grant template must be
+ * readable.
+ */
+@ExtendWith(LedgerDatabaseExtension.class)
+class StartCheckAccessTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-07T09:00:00Z");
+
+    private static SchemaProperties properties(String schema) {
+        return new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
+    }
+
+    /** A schema of every file of this build, with the grants of the template given to the application account. */
+    private static TestSchema migratedAndGranted(TestDatabase database) {
+        TestSchema schema = database.newSchema();
+        TestSchemaServices.migrator(schema.dataSource(), properties(schema.name()), Clock.fixed(T0, ZoneOffset.UTC))
+                .migrate();
+        new GrantApplier(schema.dataSource()).apply(database.settings().appUser());
+        return schema;
+    }
+
+    private static InfrastructureException refusal(Runnable check) {
+        Throwable thrown = catchThrowable(check::run);
+        assertThat(thrown).isInstanceOf(InfrastructureException.class);
+        return (InfrastructureException) thrown;
+    }
+
+    private static SchemaGuard guard(DataSource app, String schema) {
+        return new SchemaGuard(TestSchemaServices.verifier(app, properties(schema)),
+                TestSchemaServices.utcCheck(app, Clock.systemUTC()), properties(schema));
+    }
+
+    @Test
+    @DisplayName("FUP-30: on a schema of every file, the start check of the application account stops with SCHEMA_TABLE_NOT_GRANTED naming each table of the grant template whose read is refused to it, one table at a time, the tables 15.0.0 added included; with every grant it passes")
+    void everyTableOfTheTemplateIsChecked() {
+        TestDatabase database = TestDatabase.shared();
+        String account = database.settings().appUser();
+        try (TestSchema schema = migratedAndGranted(database)) {
+            schema.allowUsage(account);
+            DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
+            guard(app, schema.name()).afterPropertiesSet();
+
+            List<String> tables = GrantTemplate.packaged().tables();
+            assertThat(tables).contains("adr", "adr_link", "verification", "verification_waiver");
+            for (String table : tables) {
+                database.execute("REVOKE SELECT ON " + schema.name() + "." + table + " FROM " + account);
+                try {
+                    InfrastructureException refused = refusal(guard(app, schema.name())::afterPropertiesSet);
+                    assertThat(refused.code()).as(table).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
+                    assertThat(refused.args()).as(table).containsExactly(table);
+                } finally {
+                    schema.grantSelect(account, table);
+                }
+            }
+            guard(app, schema.name()).afterPropertiesSet();
+        }
+    }
+}

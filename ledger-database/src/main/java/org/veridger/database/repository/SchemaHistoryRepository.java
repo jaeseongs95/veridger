@@ -8,8 +8,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.veridger.database.time.UtcTime;
@@ -52,7 +54,8 @@ public class SchemaHistoryRepository {
     }
 
     private static final Pattern SIMPLE_NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
-    private static final String TABLE = "schema_history";
+    /** The name of the history table. */
+    public static final String HISTORY_TABLE = "schema_history";
 
     private final DataSource dataSource;
     private final JdbcClient jdbc;
@@ -159,12 +162,27 @@ public class SchemaHistoryRepository {
         jdbc.sql("SELECT COUNT(*) FROM " + table + " WHERE 1 = 0").query(Long.class).single();
     }
 
+    /** The names of the tables in the schema of the connection, lower case. */
+    public Set<String> tableNames() {
+        return inspect(dataSource, metaData -> {
+            Connection connection = metaData.getConnection();
+            Set<String> names = new HashSet<>();
+            try (ResultSet rs = metaData.getTables(connection.getCatalog(),
+                    exactPattern(metaData, connection.getSchema()), "%", new String[] {"TABLE"})) {
+                while (rs.next()) {
+                    names.add(rs.getString("TABLE_NAME").toLowerCase(Locale.ROOT));
+                }
+            }
+            return Set.copyOf(names);
+        });
+    }
+
     public boolean tableExists() {
-        return tableExists(TABLE);
+        return tableExists(HISTORY_TABLE);
     }
 
     /** Whether the schema of the connection holds the table {@code table} (a plain name the caller fixes). */
-    public boolean tableExists(String table) {
+    private boolean tableExists(String table) {
         return inspect(dataSource, metaData -> {
             Connection connection = metaData.getConnection();
             try (ResultSet rs = metaData.getTables(connection.getCatalog(),

@@ -2,8 +2,6 @@
 
 package org.veridger.database.schema;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +11,6 @@ import javax.sql.DataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.init.DatabasePopulatorUtils;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -54,7 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class GrantApplier {
 
     /** The class path location of the template. */
-    public static final String TEMPLATE = "db-templates/dml-grants.sql";
+    public static final String TEMPLATE = GrantTemplate.LOCATION;
 
     /** A plain unquoted identifier: a letter, then letters, digits or underscores, at most 30 characters in all. */
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
@@ -65,7 +62,6 @@ public class GrantApplier {
      * would give every role of the database the rights of the template.
      */
     private static final Set<String> NOT_AN_ACCOUNT = Set.of("PUBLIC", "CURRENT_USER", "SESSION_USER", "CURRENT_ROLE");
-    private static final String PLACEHOLDER = "${dml_account}";
 
     private final DataSource dataSource;
 
@@ -95,13 +91,7 @@ public class GrantApplier {
         if (!isAccountName(account)) {
             throw new IllegalArgumentException("not an account name");
         }
-        String sql;
-        try {
-            sql = new ClassPathResource(TEMPLATE, GrantApplier.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8).replace(PLACEHOLDER, account);
-        } catch (IOException e) {
-            throw new UncheckedIOException("the grant template " + TEMPLATE + " cannot be read", e);
-        }
+        String sql = GrantTemplate.packaged().textFor(account);
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
                 new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         try {
