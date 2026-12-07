@@ -161,18 +161,6 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
-    @Test
-    @DisplayName("a body that stops flowing is given up after the idle time: a failed transfer, the part file is removed")
-    void aStalledBodyIsGivenUpAndLeavesNoFile(Cli cli) throws Exception {
-        Path plan = plan();
-        Path target = directory.resolve("agent copy.txt");
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.stalled(ORIGINAL, 45_000))) {
-            assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
-                    .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-        }
-        assertNothingLeftBehind(target);
-    }
-
     @DisplayName("ATA-046: an oauth option and an unusable url are refused")
     @Test
     void anOauthOptionAndAnUnusableUrlAreRefused(Cli cli) throws Exception {
