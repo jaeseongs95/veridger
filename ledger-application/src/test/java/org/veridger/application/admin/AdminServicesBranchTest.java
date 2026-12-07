@@ -357,16 +357,20 @@ class AdminServicesBranchTest {
         assertThatThrownBy(() -> service.add("p1", "1.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
-        service.update("p1", "1.0.0", "1.0.0", "Updated");
+        when(milestones.findById("p1", "mid-1")).thenReturn(Optional.of(m1));
+        service.update("p1", "mid-1", "1.0.0", "Updated");
         verify(milestones).update("p1", "mid-1", "1.0.0", "Updated");
+        // no change is no write and no history row
+        service.update("p1", "mid-1", "1.0.0", "First");
+        verify(milestones, never()).update("p1", "mid-1", "1.0.0", "First");
 
         when(milestones.find("p1", "2.0.0"))
                 .thenReturn(Optional.of(new MilestoneRepository.Stored("mid-2", "2.0.0", null, MilestoneStatus.ACTIVE, 1L)));
-        assertThatThrownBy(() -> service.update("p1", "1.0.0", "2.0.0", null))
+        assertThatThrownBy(() -> service.update("p1", "mid-1", "2.0.0", null))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
         when(milestones.find("p1", "1.1.0")).thenReturn(Optional.empty());
-        service.update("p1", "1.0.0", "1.1.0", "Renamed");
+        service.update("p1", "mid-1", "1.1.0", "Renamed");
         verify(milestones).update("p1", "mid-1", "1.1.0", "Renamed");
 
         // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
@@ -483,32 +487,33 @@ class AdminServicesBranchTest {
         verify(milestones, org.mockito.Mockito.times(2)).linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
         verify(milestones, org.mockito.Mockito.times(2)).unlinkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1");
 
-        // applyAuthorizedChange: create with originalName rejected; edit with no change skips update; edit rename preserves description
+        // applyAuthorizedChange: create with a milestone id rejected; edit with no change skips update; edit rename preserves description
         ItemRef ref = new ItemRef(HistoryEntity.ISSUE, "PRJ-I-0001");
         when(lookup.findAny(List.of())).thenReturn(List.of());
         when(lookup.findAny(List.of("PRJ-I-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
                 HistoryEntity.ISSUE, new EntityLookupRepository.Found("PRJ-I-0001", "p1", "OPEN", 1L, null))));
         assertThatThrownBy(() -> service.applyAuthorizedChange(
-                new Change("p1", "3.0.0", true, "1.0.0", null, Set.of(), Set.of())))
+                new Change("p1", "mid-1", "3.0.0", true, null, null, Set.of(), Set.of())))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
 
         when(milestones.linkItem("p1", HistoryEntity.ISSUE, "PRJ-I-0001", "mid-1")).thenReturn(true);
         Outcome unchangedEdit = service.applyAuthorizedChange(
-                new Change("p1", "1.0.0", false, null, null, Set.of(ref), Set.of()));
+                new Change("p1", null, "1.0.0", false, null, null, Set.of(ref), Set.of()));
         assertThat(unchangedEdit.linked()).containsExactly(ref);
         verify(milestones, never()).update("p1", "mid-1", "1.0.0", "First");
 
         when(milestones.find("p1", "1.2.0")).thenReturn(Optional.empty());
         Outcome renamedEdit = service.applyAuthorizedChange(
-                new Change("p1", "1.2.0", false, "1.0.0", null, Set.of(), Set.of()));
+                new Change("p1", "mid-1", "1.2.0", false, null, null, Set.of(), Set.of()));
         assertThat(renamedEdit.name()).isEqualTo("1.2.0");
         verify(milestones).update("p1", "mid-1", "1.2.0", "First");
 
         // validateSelection rejects unknown item
         when(lookup.findAny(List.of("PRJ-I-9999"))).thenReturn(List.of());
         assertThatThrownBy(() -> service.applyAuthorizedChange(
-                new Change("p1", "1.0.0", false, null, null, Set.of(new ItemRef(HistoryEntity.ISSUE, "PRJ-I-9999")), Set.of())))
+                new Change("p1", null, "1.0.0", false, null, null, Set.of(new ItemRef(HistoryEntity.ISSUE, "PRJ-I-9999")),
+                        Set.of())))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 

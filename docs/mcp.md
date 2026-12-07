@@ -70,28 +70,47 @@ Use `structured_only=true` when the client consumes MCP `structuredContent`. The
 For author writes sharing a reason, provide `default_reason` once in `ledger_batch`. Items can override it with
 their own `reason`. For attachment text through MCP, request `["data","size","totalBytes"]` from `artifact_download_chunk` with the needed byte range (`data` is the base64 page); `artifact_read` returns no file content, only the plan and the `downloadTicket`.
 
-Use `ledger_batch` with `op=milestone` and `milestone_create` to register a milestone. Renaming it or changing its
-description requires `milestone_update`. Closing, archiving, or restoring a milestone is an owner-only operation in the
+Use `ledger_batch` with `op=milestone` and `milestone_create` to register a milestone. Renaming it, changing its
+description, or moving it requires `milestone_update`. Closing, archiving, or restoring a milestone is an owner-only operation in the
 admin web. For existing records, pass `link_items` or `unlink_items` grouped by kind (`issue`, `spec`, `task`):
 
 ```json
 {"op":"milestone","project_id":"studio","name":"Review 2","link_items":{"spec":["STUDIO-S-0001"],"task":["STUDIO-T-0001"]}}
 ```
 
-Use `create=true` to register the milestone, or `original_name` to rename it. Each direction accepts at most 200 record IDs
+Use `create=true` to register the milestone; a new milestone is placed last in the order of its project. To change an
+existing milestone, name it by `milestone_id` (from `ledger_projects(include_milestones=true)`; then `name`, if given, is
+its new name) or by its current `name`. The id stays the same when another agent renames the milestone, so prefer it
+when you have it. Each direction accepts at most 200 record IDs
 from the same project. Linking requires `issue_update`, `spec_update`, or `task_update` for the respective record type and
 an `ACTIVE` milestone (`CLOSED` or `ARCHIVED` milestones return `MILESTONE_NOT_ACTIVE`). Supply `reason` on the operation
 or `default_reason` on the batch. To create a record and attach it to an `ACTIVE` milestone at once, pass `milestone` on
 `ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`. Every release criterion belongs
-to one milestone set via `milestone` on `ledger_criterion_save`.
+to one milestone set via `milestone` or `milestone_id` on `ledger_criterion_save` (when both are given they must name the same
+milestone, else `VALIDATION_FAILED` on `milestone_id` with the current name).
 
-Use `ledger_projects(project=..., include_milestones=true)` to list active milestones with their open/total item counts
+The milestones of a project have an order (`sort_order`, 1 for the first). To move one, pass `milestone_id` and exactly one
+of `move_before_id` or `move_after_id` (the id of another milestone of the project) or `move_to` (`first` or `last`); the
+project is numbered 1..n again and the answer carries the new `sort_order`. Moving needs `milestone_update` and works for
+`CLOSED` and `ARCHIVED` milestones too:
+
+```json
+{"op":"milestone","project_id":"studio","milestone_id":"<id>","move_after_id":"<other id>"}
+```
+
+Creating, renaming, describing, and moving a milestone each write one history row of the milestone (`entity=milestone`
+in `ledger_history`); the milestones moved aside by a move get none.
+
+Use `ledger_projects(project=..., include_milestones=true)` to list active milestones in the order of the project, each
+with its `milestone_id`, `sort_order` and open/total item counts
 (`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) and criterion readiness summaries
 (add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). Use `ledger_stats` and
 `ledger_attention` with `project` and `milestone` to inspect readiness and blockers (`CRITERION_NOT_MET`,
 `CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
-without keywords. Retrieve known IDs and their milestone links (`milestones` on issues, specs, tasks; `milestone` on
-criteria) with `ledger_get(include_details=true)`.
+without keywords. Every read that takes `milestone` also takes `milestone_id`; a milestone the project does not have is
+`NOT_FOUND`, and when both are given they must name the same milestone. Retrieve known IDs and their milestone links
+(`milestones` as `milestone_id` and `name` on issues, specs, tasks; `milestone` and `milestone_id` on criteria) with
+`ledger_get(include_details=true)`.
 Use `ledger_link` for relationships between two ledger records.
 
 Use `ledger_search` to find unknown records, `ledger_get` for known IDs, and `ledger_attention` for the follow-up
@@ -163,7 +182,7 @@ Permissions apply to the current host session and project. Creation and editing 
 | `deliverable_create` | Register a deliverable. On a new entry, `mark_done=true` can also resolve the issue or complete the specification or task. |
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
 | `milestone_create` | Register a milestone with the batch `milestone` operation. |
-| `milestone_update` | Rename a milestone or change its description. |
+| `milestone_update` | Rename a milestone, change its description, or move it in the order of its project. |
 | `verify` | Record independent verdicts, return reported work for rework, withdraw earlier verdicts, or correct review history. |
 
 For a cross-project relationship, grant the relationship's update permission in both projects. Moving a record checks its update permission in both projects. Merging issues requires `issue_update` in both projects. If the source is verified, withdrawing that verdict also requires `verify` in the source project. Linking an existing record to a milestone checks the record's update permission. Batch operations apply the same permissions as individual operations.

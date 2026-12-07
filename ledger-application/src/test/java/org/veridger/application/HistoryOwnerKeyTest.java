@@ -230,11 +230,11 @@ class HistoryOwnerKeyTest {
         rowsB.add(amend(s, "task", longTask, "zzz"));
         BatchService batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "6.0.0",
-                Scenario.REASON, false, null, null,
+                Scenario.REASON, false, null,
                 items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask)),
                 null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "7.0.0", Scenario.REASON,
-                false, null, null,
+                false, null,
                 items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask)),
                 null)));
 
@@ -298,9 +298,9 @@ class HistoryOwnerKeyTest {
         long otherLongDeliverable = deliver(s, "spec", specOther, "zzz");
 
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, false, null, null,
+                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, false, null,
                         items(List.of(issue1), List.of(spec), List.of(task)), null),
-                new BatchOpInput.Milestone(other, "9.0.0", Scenario.REASON, true, null, null,
+                new BatchOpInput.Milestone(other, "9.0.0", Scenario.REASON, true, null,
                         items(null, List.of(specOther), null), null)));
 
         HistoryService historyService = s.bean(HistoryService.class);
@@ -375,7 +375,7 @@ class HistoryOwnerKeyTest {
         // Batch: deferred RecordCase + Milestone link/unlink
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
                 new BatchOpInput.RecordCase(issue, "batched case", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Milestone(s.projectId(), "10.0.0", Scenario.REASON, true, null, null,
+                new BatchOpInput.Milestone(s.projectId(), "10.0.0", Scenario.REASON, true, null,
                         items(List.of(issue), null, null), null)));
         assertThat(s.ctx().jdbc().sql("SELECT project_id FROM history WHERE entity = 'ISSUE_CASE' AND entity_id LIKE :key")
                 .param("key", issue + "|%").query(String.class).list()).containsOnly(s.projectId());

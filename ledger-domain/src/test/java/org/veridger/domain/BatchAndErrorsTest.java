@@ -47,7 +47,12 @@ class BatchAndErrorsTest {
                 "record_case", "link", "correct", "milestone");
         assertThat(BatchOpKind.SAVE.requiredKeys()).containsExactlyInAnyOrder("entity", "fields", "reason");
         assertThat(BatchOpKind.SAVE.allowedKeys()).containsExactlyInAnyOrder("entity", "fields", "reason", "id",
-                "expected_version", "milestone", "op");
+                "expected_version", "milestone", "milestone_id", "op");
+        // a milestone operation names its milestone by milestone_id or by name, so neither is required; it moves one with
+        // exactly one of the move keys
+        assertThat(BatchOpKind.MILESTONE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
+        assertThat(BatchOpKind.MILESTONE.allowedKeys()).contains("name", "milestone_id", "move_before_id",
+                "move_after_id", "move_to").doesNotContain("original_name");
         // OPK-005: an operation of a batch carries no key of its own; its key is derived from the batch key
         for (BatchOpKind kind : BatchOpKind.values()) {
             assertThat(kind.allowedKeys()).doesNotContain("request_id", "operationKey", "operation_key");

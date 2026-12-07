@@ -126,7 +126,9 @@ class ReadListTest {
                     + "entity_id IN (SELECT id FROM spec WHERE project_id = ?)", s.projectId()) + s.count(
                     "SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)",
                     s.projectId()) + s.count("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM "
-                    + "milestone_criterion WHERE project_id = ?)", s.projectId());
+                    + "milestone_criterion WHERE project_id = ?)", s.projectId())
+                    // the rows of the milestones themselves (their creation)
+                    + s.count("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?", s.projectId());
             case SEARCH -> 3L * ROWS;
             case PROJECTS -> s.count("SELECT COUNT(*) FROM project");
             case CODES -> s.count("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND'");

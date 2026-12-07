@@ -30,9 +30,14 @@ public sealed interface BatchOpInput {
 
     record Save(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) FieldsInput fields,
             @NotNull(message = REQUIRED) String reason, String id, Long expectedVersion,
-            String milestone) implements BatchOpInput {
+            String milestone, String milestoneId) implements BatchOpInput {
         public Save(String entity, FieldsInput fields, String reason, String id, Long expectedVersion) {
-            this(entity, fields, reason, id, expectedVersion, null);
+            this(entity, fields, reason, id, expectedVersion, null, null);
+        }
+
+        public Save(String entity, FieldsInput fields, String reason, String id, Long expectedVersion,
+                String milestone) {
+            this(entity, fields, reason, id, expectedVersion, milestone, null);
         }
     }
 
@@ -63,9 +68,22 @@ public sealed interface BatchOpInput {
             String attachmentId) implements BatchOpInput {
     }
 
-    record Milestone(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String name,
-            @NotNull(message = REQUIRED) String reason, Boolean create, String originalName, String description,
-            MilestoneItems linkItems, MilestoneItems unlinkItems) implements BatchOpInput {
+    /**
+     * A change of one milestone: {@code create} makes it (last in the order of its project); otherwise it is the milestone of
+     * {@code milestoneId}, whose name becomes {@code name} when one is given, or else the milestone named {@code name}. At
+     * most one of {@code moveBeforeId}, {@code moveAfterId} (milestone ids of the project) and {@code moveTo}
+     * ({@code first} or {@code last}) moves it in that order.
+     */
+    record Milestone(@NotNull(message = REQUIRED) String projectId, String name,
+            @NotNull(message = REQUIRED) String reason, Boolean create, String milestoneId, String description,
+            MilestoneItems linkItems, MilestoneItems unlinkItems, String moveBeforeId, String moveAfterId,
+            String moveTo) implements BatchOpInput {
+
+        /** A creation, a change by name or a change of links, without a milestone id and without a move. */
+        public Milestone(String projectId, String name, String reason, Boolean create, String description,
+                MilestoneItems linkItems, MilestoneItems unlinkItems) {
+            this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null);
+        }
     }
 
     record MilestoneItems(List<String> issue, List<String> spec, List<String> task) {

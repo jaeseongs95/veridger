@@ -34,7 +34,8 @@ final class BatchDigest {
         return switch (op) {
             case BatchOpInput.Save s -> CanonicalPayload.Fields.empty().text("op", "save").text("entity", s.entity())
                     .with("fields", fields(s.fields())).text("reason", s.reason()).text("id", s.id())
-                    .text("expected_version", text(s.expectedVersion())).text("milestone", s.milestone());
+                    .text("expected_version", text(s.expectedVersion())).text("milestone", s.milestone())
+                    .text("milestone_id", s.milestoneId());
             case BatchOpInput.Transition t -> CanonicalPayload.Fields.empty().text("op", "transition")
                     .text("entity", t.entity()).text("id", t.id()).text("expected_version", text(t.expectedVersion()))
                     .text("to", t.to()).text("reason", t.reason()).text("evidence_uri", t.evidenceUri())
@@ -62,8 +63,9 @@ final class BatchDigest {
     private static CanonicalPayload.Fields milestonePayload(BatchOpInput.Milestone input) {
         return CanonicalPayload.Fields.empty().text("op", "milestone").text("project_id", input.projectId())
                 .text("name", input.name()).text("reason", input.reason()).text("create", text(input.create()))
-                .text("original_name", input.originalName())
-                .text("description", input.description())
+                .text("milestone_id", input.milestoneId()).text("description", input.description())
+                .text("move_before_id", input.moveBeforeId()).text("move_after_id", input.moveAfterId())
+                .text("move_to", input.moveTo())
                 .with("link_items", milestoneItems(input.linkItems())).with("unlink_items", milestoneItems(input.unlinkItems()));
     }
 

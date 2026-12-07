@@ -117,7 +117,7 @@ class MilestoneNameRepairServiceTest {
         // every carried milestone is now reached by its name: filtered, renamed, given a criterion
         assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(project, null, "1.0 (3)", 50, null)).items())
                 .extracting(ListService.CriterionItem::id).containsExactly(carried);
-        service.update(project, "1.0 (3)", "1.0-legacy", null);
+        service.update(project, "ms-ws-lead", "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");
         assertThat(s.criterionMilestone(carried)).isEqualTo("1.0-legacy");
         assertThat(s.criterionMilestone(s.newCriterion("long", cutLong, "GATE-L").id())).isEqualTo(cutLong);

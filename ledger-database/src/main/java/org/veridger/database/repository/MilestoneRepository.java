@@ -37,6 +37,9 @@ public class MilestoneRepository {
 
     public record Stored(String id, String name, String description, MilestoneStatus status, long sortOrder) {}
 
+    /** A milestone as an item names it: its id and its current name. */
+    public record Ref(String id, String name) {}
+
     /** The place of one milestone in the order of its project. */
     public record Placement(String id, String name, long sortOrder) {}
 
@@ -176,20 +179,26 @@ public class MilestoneRepository {
     }
 
     public Map<String, List<String>> namesForItems(String project, HistoryEntity kind, Collection<String> ids) {
+        return refsForItems(project, kind, ids).entrySet().stream().collect(Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, e -> e.getValue().stream().map(Ref::name).toList()));
+    }
+
+    /** The milestones (id and current name, by name) that hold each item of {@code ids} of the project. */
+    public Map<String, List<Ref>> refsForItems(String project, HistoryEntity kind, Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return Map.of();
         }
         requireLinkableKind(kind);
-        Map<String, List<String>> out = new HashMap<>();
+        Map<String, List<Ref>> out = new HashMap<>();
         String kindToken = kind.token();
         for (List<String> chunk : InLists.chunks(ids)) {
             jdbc.sql("""
-                    SELECT mi.item_id, m.name FROM milestone m
+                    SELECT mi.item_id, m.id, m.name FROM milestone m
                     JOIN milestone_item mi ON mi.project_id = m.project_id AND mi.milestone_id = m.id
                     WHERE mi.project_id = :project AND mi.item_kind = :kind AND mi.item_id IN (:ids)
                     ORDER BY m.name
                     """).param("project", project).param("kind", kindToken).param("ids", chunk)
-                    .query((rs, row) -> Map.entry(rs.getString(1), rs.getString(2)))
+                    .query((rs, row) -> Map.entry(rs.getString(1), new Ref(rs.getString(2), rs.getString(3))))
                     .list().forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));
         }
@@ -241,9 +250,6 @@ public class MilestoneRepository {
 
     /** The current names of the milestones of {@code ids} (by id); an id without a milestone is left out. */
     public Map<String, String> names(Collection<String> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return Map.of();
-        }
         Map<String, String> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(ids)) {
             jdbc.sql("SELECT id, name FROM milestone WHERE id IN (:ids)").param("ids", chunk)

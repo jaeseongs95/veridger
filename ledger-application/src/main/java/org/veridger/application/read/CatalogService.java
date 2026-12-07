@@ -53,9 +53,10 @@ public class CatalogService {
         }
     }
 
-    public record MilestoneView(String name, String description, String status, long openIssues, long totalIssues,
-            long openSpecs, long totalSpecs, long openTasks, long totalTasks, long criteriaTotal, long criteriaMet,
-            long criteriaNotMet, long criteriaAwaitingVerification) {}
+    /** A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first. */
+    public record MilestoneView(String milestoneId, String name, long sortOrder, String description, String status,
+            long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, List<MilestoneView> milestones) {
@@ -84,7 +85,8 @@ public class CatalogService {
                 .entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey,
                         e -> e.getValue().stream()
-                                .map(r -> new MilestoneView(r.name(), r.description(), r.status().name(),
+                                .map(r -> new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(),
+                                        r.status().name(),
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
                                         r.openTasks(), r.totalTasks(), r.criteriaTotal(), r.criteriaMet(),
                                         r.criteriaNotMet(), r.criteriaAwaitingVerification()))

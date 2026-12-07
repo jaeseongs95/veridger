@@ -182,6 +182,28 @@ class LegacyRowMapperAndImportBoundaryTest {
                         "condition_text", "txt", "state", "MET", "version", 1L, "created_by", "owner:admin"),
                 permissiveRules(LegacyTable.RELEASE_CONDITION), counters);
         assertThat(condValidState.violations()).isEmpty();
+        assertThat(condValidState.row().text("milestone_id")).isEqualTo("ms:p1:v1");
+
+        // RELEASE_CONDITION: a release longer than a milestone name is reported once, on milestone_name; without a release
+        // there is no milestone id, and the release is REQUIRED on milestone_name
+        LegacyRowMapper.Mapped condLongRelease = mapper.map(LegacyTable.RELEASE_CONDITION,
+                row("id", "C-1", "project_id", "p1", "release", "r".repeat(201), "goal_label", null, "code", "c",
+                        "condition_text", "txt", "state", "MET", "version", 1L, "created_by", "owner:admin"),
+                permissiveRules(LegacyTable.RELEASE_CONDITION), counters);
+        assertThat(condLongRelease.violations()).extracting(LegacyViolation::column, LegacyViolation::reason)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("milestone_name",
+                        ValidationReason.MUST_BE_AT_MOST_CHARS));
+        Map<String, ColumnRule> strictMilestone = permissiveRules(LegacyTable.RELEASE_CONDITION);
+        strictMilestone.put("milestone_id", new ColumnRule(false, 0));
+        LegacyRowMapper.Mapped condNoRelease = mapper.map(LegacyTable.RELEASE_CONDITION,
+                row("id", "C-1", "project_id", "p1", "release", null, "goal_label", null, "code", "c",
+                        "condition_text", "txt", "state", "MET", "version", 1L, "created_by", "owner:admin"),
+                strictMilestone, counters);
+        assertThat(condNoRelease.violations()).extracting(LegacyViolation::column, LegacyViolation::reason)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("milestone_name", ValidationReason.REQUIRED));
+        assertThat(LegacyRowMapper.importedMilestoneId(null, "v1")).isNull();
+        assertThat(LegacyRowMapper.importedMilestoneId("p1", null)).isNull();
+        assertThat(LegacyRowMapper.importedMilestoneId("p1", "")).isNull();
 
         // CONDITION_LINK: null criterion, valid task link, valid criterion with both targets null
         LegacyRowMapper.Mapped clNullCrit = mapper.map(LegacyTable.CONDITION_LINK,

@@ -23,7 +23,6 @@ import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.MilestoneNameOrder;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -187,8 +186,8 @@ public class OverviewService {
     }
 
     /**
-     * Blocked milestones first, then the newest names first: names are compared as release names (digits by their number,
-     * {@link MilestoneNameOrder}), so {@code 1.0.10} is ahead of {@code 1.0.9} and the newest stays within the cap.
+     * Blocked milestones first, then the newest first by the order of the project (the highest sort order is the one made or
+     * moved last), so the newest stays within the cap whatever the milestones are named.
      */
     private static List<MilestoneService.Readiness> sortForOverview(List<MilestoneService.Readiness> entries) {
         return entries.stream()
@@ -196,7 +195,7 @@ public class OverviewService {
                         .comparingInt((MilestoneService.Readiness m) -> m.readinessState() == MilestoneReadinessState.BLOCKED
                                 ? 0
                                 : 1)
-                        .thenComparing(MilestoneService.Readiness::name, MilestoneNameOrder.ASCENDING.reversed()))
+                        .thenComparing(Comparator.comparingLong(MilestoneService.Readiness::sortOrder).reversed()))
                 .toList();
     }
 

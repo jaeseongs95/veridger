@@ -157,7 +157,7 @@ public class BatchService {
         return switch (op) {
             case BatchOpInput.Save s -> save.run(actor, boundKey, Channel.AUTHOR,
                     new SaveCommand(id, s.entity(), s.id(), s.expectedVersion(), s.fields(), s.reason(),
-                            s.milestone()), batch);
+                            s.milestone(), s.milestoneId()), batch);
             case BatchOpInput.Transition t -> transition.run(actor, boundKey, Channel.AUTHOR,
                     new TransitionCommand(id, t.entity(), t.id(), t.expectedVersion(), t.to(), t.reason(),
                             t.evidenceUri(), t.evidenceSha256(), t.mergedInto(), t.attachmentId()), batch);

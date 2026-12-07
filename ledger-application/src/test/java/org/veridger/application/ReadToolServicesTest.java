@@ -125,7 +125,7 @@ class ReadToolServicesTest {
     void i0132_04_projectListingWithAndWithoutMilestones(Scenario s) {
         String creator = s.actorWith("milestone_create");
         s.bean(BatchService.class).batch(creator, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
-                s.projectId(), "1.0.0", Scenario.REASON, true, null, "First milestone", null, null)));
+                s.projectId(), "1.0.0", Scenario.REASON, true, "First milestone", null, null)));
         CatalogService catalog = s.bean(CatalogService.class);
         ProjectsQuery mine = new ProjectsQuery(1000, null, s.projectId(), null);
         CatalogService.ProjectView project = catalog.projects(mine).items().getFirst();

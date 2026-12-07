@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -54,14 +55,14 @@ class CriterionMilestoneIdTest {
     }
 
     @Test
-    @DisplayName("MSO-08: after another caller renamed the milestone, a create and a move by its id still reach it, the old name is NOT_FOUND, and an id with a name that is not its current name is VALIDATION_FAILED on milestone_id naming the current name; without either the milestone is REQUIRED")
+    @DisplayName("MSO-08: after another caller renamed the milestone, a create and a move by its id still reach it, the old name is NOT_FOUND, and an id with a name that is not its current name is VALIDATION_FAILED on milestone_id naming the current name; without either the milestone is REQUIRED; the milestone_id of the call must match the fields (MUST_MATCH) and is EXISTS_ONLY_FOR create")
     void theIdOutlivesARenameAndAStaleNameIsRefused(Scenario s) {
         s.ensureMilestone("1.0");
         s.ensureMilestone("2.0");
         String first = milestoneId(s, "1.0");
         String second = milestoneId(s, "2.0");
         SaveResult gate = s.newCriterion("move", "1.0", "G-1");
-        s.bean(MilestoneService.class).update(s.projectId(), "2.0", "2.0-renamed", null);
+        s.bean(MilestoneService.class).update(s.projectId(), second, "2.0-renamed", null);
         SaveService save = s.bean(SaveService.class);
 
         SaveResult byId = save.save(Scenario.AUTHOR, s.create("criterion", s.criterionId("after"), byId(s, second, "G-2")));
@@ -94,6 +95,21 @@ class CriterionMilestoneIdTest {
         var required = Expect.failure(() -> save.save(Scenario.AUTHOR, s.create("criterion", s.criterionId("none"),
                 none)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(required).reason()).isEqualTo(ValidationReason.REQUIRED);
+
+        // the milestone_id of the call (beside the fields) names the same milestone as the fields, and only on a creation
+        SaveCommand mismatchedCall = new SaveCommand(Scenario.uuid(), "criterion", s.criterionId("call"), 0L,
+                Fields.of(byId(s, second, "G-8")), Scenario.REASON, null, first);
+        ValidationIssue call = Expect.firstIssue(Expect.failure(() -> save.save(Scenario.AUTHOR, mismatchedCall),
+                ValidationCode.VALIDATION_FAILED));
+        assertThat(call.path()).isEqualTo("milestone_id");
+        assertThat(call.reason()).isEqualTo(ValidationReason.MUST_MATCH);
+        assertThat(call.reasonArgs()).containsExactly(second);
+        SaveCommand onEdit = new SaveCommand(Scenario.uuid(), "criterion", gate.id(), s.criterion(gate.id()).version(),
+                Fields.of(Map.of("criterion_text", "edited")), Scenario.REASON, null, second);
+        ValidationIssue edit = Expect.firstIssue(Expect.failure(() -> save.save(Scenario.AUTHOR, onEdit),
+                ValidationCode.VALIDATION_FAILED));
+        assertThat(edit.path()).isEqualTo("milestone_id");
+        assertThat(edit.reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
         // a move to another milestone by its id: the criterion now refers to that id
         long version = s.criterion(gate.id()).version();

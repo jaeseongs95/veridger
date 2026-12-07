@@ -57,11 +57,11 @@ class BatchTest {
         String editor = s.actorWith("milestone_update");
         String linker = s.actorWith("spec_update");
         String spec = s.newSpec("milestone specification").id();
-        var create = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, true, null,
+        var create = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, true,
                 "First milestone", null, null);
-        var edit = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
+        var edit = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false,
                 "Updated description", null, null);
-        var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null, null,
+        var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(null, List.of(spec), null), null);
 
         Expect.failure(() -> batch(s, editor, Scenario.uuid(), List.of(create)), TrustCode.SESSION_NOT_GRANTED);

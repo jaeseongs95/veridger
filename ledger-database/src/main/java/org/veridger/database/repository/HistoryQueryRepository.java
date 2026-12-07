@@ -157,6 +157,9 @@ public class HistoryQueryRepository {
     private static final String TASK_DIRECT = "h.entity_id IN (SELECT t.id FROM task t WHERE t.project_id = :project)";
     private static final String CRITERION_DIRECT = "h.entity_id IN (SELECT c.id FROM milestone_criterion c "
             + "WHERE c.project_id = :project)";
+    /** A milestone row names its project itself: the milestone id is no key of another project. */
+    private static final String MILESTONE_DIRECT = "h.project_id = :project AND h.entity_id IN (SELECT m.id FROM milestone m "
+            + "WHERE m.project_id = :project)";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
             issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
@@ -192,7 +195,8 @@ public class HistoryQueryRepository {
             + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') AND " + ISSUE_CHILD + ") "
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
-            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + "))";
+            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
+            + "OR (h.entity = 'MILESTONE' AND " + MILESTONE_DIRECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -482,12 +486,16 @@ public class HistoryQueryRepository {
     private static final String MILESTONE_OWNER = "(" + MILESTONE_OWNER_OF_ISSUE + " OR " + MILESTONE_OWNER_OF_SPEC
             + " OR " + MILESTONE_OWNER_OF_TASK + ")";
 
-    /** The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}. */
+    /**
+     * The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}, or is a row
+     * of that milestone itself (its creation, rename, description or move).
+     */
     static final String IN_MILESTONE = "("
             + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
             + inMilestone("'spec'", "'SPEC'", MILESTONE_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
             + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
-            + inCriterionMilestone()
+            + inCriterionMilestone() + " OR "
+            + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId)"
             + ")";
 
     /** Compile-time constant statement resolving milestones for unkeyed history rows backed by {@code milestone_item}. */
@@ -586,10 +594,13 @@ public class HistoryQueryRepository {
         Map<HistoryMetaRow, OwnerTarget> directTargets = new HashMap<>();
         Map<HistoryEntity, Set<String>> idsByKind = new EnumMap<>(HistoryEntity.class);
         List<Long> unkeyedIds = new ArrayList<>();
+        Map<Long, String> milestoneRows = new HashMap<>();
         for (HistoryMetaRow row : rows) {
             OwnerTarget target = resolveOwnerTarget(row);
             if (target == null) {
-                if (needsUnkeyedOwnerFallback(row)) {
+                if (row.entity() == HistoryEntity.MILESTONE) {
+                    milestoneRows.put(row.id(), row.entityId());
+                } else if (needsUnkeyedOwnerFallback(row)) {
                     unkeyedIds.add(row.id());
                 }
             } else {
@@ -601,8 +612,31 @@ public class HistoryQueryRepository {
         Map<Long, List<String>> milestones = new HashMap<>();
         resolveDirectMeta(directTargets, idsByKind, projects, milestones);
         resolveUnkeyedMeta(unkeyedIds, projects, milestones);
+        resolveMilestoneMeta(milestoneRows, projects, milestones);
         return new PageMeta(Map.copyOf(projects), milestones.entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue()))));
+    }
+
+    /** The project and the current name of the milestone of each history row of a milestone (the row is the milestone's). */
+    private void resolveMilestoneMeta(Map<Long, String> milestoneRows, Map<Long, String> projects,
+            Map<Long, List<String>> milestones) {
+        if (milestoneRows.isEmpty()) {
+            return;
+        }
+        Map<String, String[]> found = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(new LinkedHashSet<>(milestoneRows.values()))) {
+            jdbc.sql("SELECT id, project_id, name FROM milestone WHERE id IN (:ids)").param("ids", chunk)
+                    .query(rs -> {
+                        found.put(rs.getString(1), new String[] {rs.getString(2), rs.getString(3)});
+                    });
+        }
+        milestoneRows.forEach((historyId, milestoneId) -> {
+            String[] milestone = found.get(milestoneId);
+            if (milestone != null) {
+                projects.put(historyId, milestone[0]);
+                milestones.put(historyId, new ArrayList<>(List.of(milestone[1])));
+            }
+        });
     }
 
     private List<HistoryMetaRow> loadMetaRows(List<Long> historyIds) {
@@ -760,6 +794,7 @@ public class HistoryQueryRepository {
             case CRITERION_LINK ->
                 row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
             case DELIVERABLE -> resolveDeliverableTarget(row);
+            case MILESTONE -> null;
         };
     }
 
@@ -824,6 +859,7 @@ public class HistoryQueryRepository {
             case SPEC_TASK -> SPEC_CHILD;
             case DELIVERABLE -> DELIVERABLE_IN_PROJECT;
             case CRITERION_LINK -> CRITERION_CHILD;
+            case MILESTONE -> MILESTONE_DIRECT;
         };
     }
 

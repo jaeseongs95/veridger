@@ -50,7 +50,7 @@ class MilestoneEditLockOrderTest {
         BatchService batch = s.bean(BatchService.class);
 
         Contention described = whileCriterionHeld(s, criterion.id(), () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, false, null,
+                List.of(new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, false,
                         "described only", null, null))));
 
         assertThat(described.grantsHeldWhileWaiting())
@@ -64,8 +64,8 @@ class MilestoneEditLockOrderTest {
         // the rename changes the one milestone row: it neither writes nor waits for the criterion
         String milestoneId = s.criterion(criterion.id()).milestoneId();
         Contention renamed = whileCriterionHeld(s, criterion.id(), () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Milestone(s.projectId(), MILESTONE + "-2", Scenario.REASON, false, MILESTONE,
-                        null, null, null))));
+                List.of(new BatchOpInput.Milestone(s.projectId(), MILESTONE + "-2", Scenario.REASON, false,
+                        s.criterion(criterion.id()).milestoneId(), null, null, null, null, null, null))));
 
         assertThat(renamed.waited()).as("a rename writes no criterion row, so it does not wait for one").isFalse();
         assertThat(renamed.grantsHeldWhileWaiting()).isEmpty();
@@ -110,7 +110,7 @@ class MilestoneEditLockOrderTest {
         Future<?> edit = Parallel.start(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Transition("criterion", moved.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null,
                         null),
-                new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, false, null, "described with a move",
+                new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, false, "described with a move",
                         null, null))));
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
                 .until(() -> edit.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), unlinkPid.get()) > 0);

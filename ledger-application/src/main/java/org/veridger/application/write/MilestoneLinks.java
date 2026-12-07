@@ -35,7 +35,10 @@ record MilestoneLinks(Set<ItemRef> linked, Set<ItemRef> unlinked) {
 
     List<Target> targets(ProjectId project, BatchOpInput.Milestone input) {
         Set<Scope> scopes = new LinkedHashSet<>();
-        if (Boolean.TRUE.equals(input.create()) || input.originalName() != null || input.description() != null
+        boolean moved = input.moveBeforeId() != null || input.moveAfterId() != null || input.moveTo() != null;
+        // with a milestone id the name is the new name, so it may rename the milestone
+        boolean renamed = input.milestoneId() != null && input.name() != null;
+        if (Boolean.TRUE.equals(input.create()) || renamed || moved || input.description() != null
                 || (linked.isEmpty() && unlinked.isEmpty())) {
             scopes.add(Boolean.TRUE.equals(input.create()) ? Scope.MILESTONE_CREATE : Scope.MILESTONE_UPDATE);
         }

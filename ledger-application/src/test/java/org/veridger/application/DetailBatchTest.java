@@ -19,6 +19,7 @@ import org.veridger.application.read.DetailService.CaseView;
 import org.veridger.application.read.DetailService.CriterionDetail;
 import org.veridger.application.read.DetailService.Details;
 import org.veridger.application.read.DetailService.IssueDetail;
+import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.DetailService.RelationView;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
@@ -77,7 +78,7 @@ class DetailBatchTest {
 
     private static void milestone(Scenario s, String actor, String name, BatchOpInput.MilestoneItems items) {
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
-                s.projectId(), name, Scenario.REASON, true, null, null, items, null)));
+                s.projectId(), name, Scenario.REASON, true, null, items, null)));
     }
 
     private static SaveResult childSpec(Scenario s, String title, String parent) {
@@ -157,7 +158,7 @@ class DetailBatchTest {
         assertThat(d1.cases()).extracting(CaseView::observation).containsExactly("on one");
         assertThat(d2.cases()).extracting(CaseView::observation).containsExactly("on two");
         assertThat(d3.cases()).isEmpty();
-        assertThat(d1.milestones()).containsExactly("1.0.0", "2.0.0");
+        assertThat(d1.milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0", "2.0.0");
         assertThat(d2.milestones()).isEmpty();
         assertThat(d1.recentChanges()).isNotEmpty();
         assertThat(d1.lastChange()).isNotNull();
@@ -179,7 +180,7 @@ class DetailBatchTest {
         assertThat(e2.deliverables()).isEmpty();
         assertThat(e1.completedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(e2.completedBy()).isNull();
-        assertThat(e1.milestones()).containsExactly("1.0.0");
+        assertThat(e1.milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0");
         assertThat(e2.milestones()).isEmpty();
 
         assertThat(details.tasks()).extracting(TaskDetail::id).containsExactly(t1.id(), t2.id());
@@ -193,8 +194,8 @@ class DetailBatchTest {
         assertThat(u2.criteria()).isEmpty();
         assertThat(u1.completedBy()).isNull();
         assertThat(u2.completedBy()).isEqualTo(Scenario.AUTHOR);
-        assertThat(u1.milestones()).containsExactly("1.0.0");
-        assertThat(u2.milestones()).containsExactly("2.0.0");
+        assertThat(u1.milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0");
+        assertThat(u2.milestones()).extracting(MilestoneRef::name).containsExactly("2.0.0");
 
         assertThat(details.criteria()).extracting(CriterionDetail::id).containsExactly(c1.id(), c2.id());
         CriterionDetail k1 = details.criteria().get(0);
@@ -376,15 +377,15 @@ class DetailBatchTest {
         milestone(s, actor, "1.0.0", new BatchOpInput.MilestoneItems(List.of(here.id()), List.of(hereSpec.id()), null));
         milestone(s, actor, "0.9.0", new BatchOpInput.MilestoneItems(List.of(here.id()), null, null));
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other,
-                "9.0.0", Scenario.REASON, true, null, null,
+                "9.0.0", Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(there.id()), null, null), null)));
 
         Details details = s.bean(DetailService.class).details(items(s, there.id(), here.id(), hereSpec.id()));
 
         assertThat(details.issues()).extracting(IssueDetail::id).containsExactly(there.id(), here.id());
-        assertThat(details.issues().get(0).milestones()).containsExactly("9.0.0");
-        assertThat(details.issues().get(1).milestones()).containsExactly("0.9.0", "1.0.0");
-        assertThat(details.specs().get(0).milestones()).containsExactly("1.0.0");
+        assertThat(details.issues().get(0).milestones()).extracting(MilestoneRef::name).containsExactly("9.0.0");
+        assertThat(details.issues().get(1).milestones()).extracting(MilestoneRef::name).containsExactly("0.9.0", "1.0.0");
+        assertThat(details.specs().get(0).milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0");
     }
 
     /** A chain d into c into b into a: one case on each, the ones of b and c observed at the same instant. */

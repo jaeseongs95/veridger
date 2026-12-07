@@ -135,7 +135,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             case SPEC -> rows.spec(SpecId.of(id)).projectId();
             case TASK -> rows.task(TaskId.of(id)).projectId();
             case CRITERION -> rows.criterion(CriterionId.of(id)).projectId();
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
                 throw new IllegalStateException("entity() refused it");
         };
         String moved = c.mentionedProject();
@@ -612,9 +612,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 }
                 Criterion row = rows.criterionForWrite(criterionId, expectedVersion);
                 row.requireOpenForEdit();
+                // the key of the criterion to its milestone keeps the milestone while the criterion exists
                 MilestoneRepository.Stored currentMs = milestones.findById(row.projectId().value(), row.milestoneId())
-                        .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                                List.of("milestone", row.milestoneId())));
+                        .orElseThrow();
                 requireAcceptsWork(currentMs.name(), currentMs.status());
                 Criterion edited = row.edited(f);
                 // the milestone named by the edit, or, for a criterion that moves to another project, the milestone of the

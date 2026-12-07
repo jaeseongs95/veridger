@@ -88,12 +88,21 @@ public class DetailService {
     public record ChangeSummary(long id, Instant at, String author, String op, String reason) {
     }
 
+    /** A milestone that holds an item: its id (stable across renames) and its current name. */
+    public record MilestoneRef(String milestoneId, String name) {
+
+        /** The names of {@code refs}, in their order. */
+        public static List<String> names(List<MilestoneRef> refs) {
+            return refs.stream().map(MilestoneRef::name).toList();
+        }
+    }
+
     public record IssueDetail(String id, String projectId, String title, String category, String severity,
             String status, String mergedInto, String symptom, String rootCause, String ownerActorId, long version,
             Instant updatedAt, String createdBy, String resolvedBy, Instant resolvedAt, LastChange lastChange,
             List<DeliverableView> deliverables, List<TaskRef> tasks, List<String> specs, List<String> criteria,
             List<CaseView> cases, List<RelationView> relations, List<ChangeSummary> recentChanges,
-            List<String> milestones, @JsonIgnore Instant createdAt) {
+            List<MilestoneRef> milestones, @JsonIgnore Instant createdAt) {
     }
 
     public record SpecDetail(String id, String projectId, String parentId, String title, String summary,
@@ -101,14 +110,14 @@ public class DetailService {
             String originQuote, long version, Instant createdAt, Instant updatedAt, String createdBy,
             String completedBy, LastChange lastChange, List<DeliverableView> deliverables, List<String> childSpecs,
             List<String> tasks, List<String> issues, List<String> criteria, List<ChangeSummary> recentChanges,
-            List<String> milestones) {
+            List<MilestoneRef> milestones) {
     }
 
     public record TaskDetail(String id, String projectId, String title, String purpose, String successCondition,
             String originRef, String originQuote, String state, String ownerActorId, long version, Instant createdAt,
             Instant updatedAt, String createdBy, String completedBy, List<DeliverableView> deliverables,
             List<String> issues, List<String> specs, List<String> criteria,
-            List<String> milestones) {
+            List<MilestoneRef> milestones) {
     }
 
     public record CriterionDetail(String id, String projectId, String milestone, String milestoneId, String goalLabel,
@@ -205,7 +214,7 @@ public class DetailService {
         Map<String, List<String>> criterionIds = links.criteriaOfIssues(rawIds);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.ISSUE, rawIds);
         Map<String, List<CaseView>> caseViews = casesOf(rawIds.stream().map(rows::get).toList());
-        Map<String, List<String>> itemMilestones = milestonesOf(HistoryEntity.ISSUE,
+        Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.ISSUE,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, IssueDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -255,7 +264,7 @@ public class DetailService {
         Map<String, List<String>> taskIds = links.tasksOfSpecs(rawIds);
         Map<String, List<String>> issueIds = links.issuesOfSpecs(rawIds);
         Map<String, List<String>> criterionIds = links.criteriaOfSpecs(rawIds);
-        Map<String, List<String>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
+        Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, SpecDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -297,7 +306,7 @@ public class DetailService {
         Map<String, List<String>> issueIds = links.issuesOfTasks(rawIds);
         Map<String, List<String>> specIds = links.specsOfTasks(rawIds);
         Map<String, List<String>> criterionIds = links.criteriaOfTasks(rawIds);
-        Map<String, List<String>> itemMilestones = milestonesOf(HistoryEntity.TASK,
+        Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.TASK,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, TaskDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
@@ -403,10 +412,11 @@ public class DetailService {
     }
 
     /** The milestones that hold each item, by one read for each project of the items. */
-    private Map<String, List<String>> milestonesOf(HistoryEntity kind, Map<String, List<String>> idsByProject) {
-        Map<String, List<String>> out = new HashMap<>();
+    private Map<String, List<MilestoneRef>> milestonesOf(HistoryEntity kind, Map<String, List<String>> idsByProject) {
+        Map<String, List<MilestoneRef>> out = new HashMap<>();
         for (Map.Entry<String, List<String>> project : idsByProject.entrySet()) {
-            out.putAll(milestones.namesForItems(project.getKey(), kind, project.getValue()));
+            milestones.refsForItems(project.getKey(), kind, project.getValue()).forEach((item, refs) -> out.put(item,
+                    refs.stream().map(ref -> new MilestoneRef(ref.id(), ref.name())).toList()));
         }
         return out;
     }

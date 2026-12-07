@@ -87,7 +87,7 @@ class MilestoneUnificationTest {
         assertThat(audits).extracting(OwnerAuditEntry::operation).contains(
                 OwnerAction.MILESTONE_CLOSED, OwnerAction.MILESTONE_ARCHIVED, OwnerAction.MILESTONE_RESTORED);
 
-        milestones.update(s.projectId(), "v13.0", "v13.1", "Renamed release");
+        milestones.update(s.projectId(), msId, "v13.1", "Renamed release");
         assertThat(s.criterionMilestone(criterion.id())).isEqualTo("v13.1");
         assertThat(s.bean(DetailService.class).criterion(criterion.id()).milestone()).isEqualTo("v13.1");
     }
@@ -141,12 +141,13 @@ class MilestoneUnificationTest {
             Expect.failure(() -> milestones.changeItemMilestone(HistoryEntity.SPEC, spec.id(), "M-ACT", true),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
             Expect.failure(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
-                    s.projectId(), "M-ACT", Scenario.REASON, false, null, null,
+                    s.projectId(), "M-ACT", Scenario.REASON, false, null,
                     new BatchOpInput.MilestoneItems(null, List.of(spec.id()), null), null))),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
             // Renaming or editing description of a CLOSED/ARCHIVED milestone via MCP batch is refused
             Expect.failure(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
-                    s.projectId(), "M-RENAMED", Scenario.REASON, false, "M-ACT", "mutated", null, null))),
+                    s.projectId(), "M-RENAMED", Scenario.REASON, false, msId, "mutated", null, null, null, null,
+                    null))),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
         }
 
@@ -155,7 +156,7 @@ class MilestoneUnificationTest {
         assertThat(s.bean(DetailService.class).spec(spec.id()).milestones()).isEmpty();
 
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "M-ACT",
-                Scenario.REASON, false, null, null, null,
+                Scenario.REASON, false, null, null,
                 new BatchOpInput.MilestoneItems(List.of(issue.id()), null, null))));
         assertThat(s.bean(DetailService.class).issue(issue.id()).milestones()).isEmpty();
 
@@ -255,10 +256,9 @@ class MilestoneUnificationTest {
             assertThat(day.specs()).isEqualTo(1L);
             assertThat(day.tasks()).isEqualTo(1L);
         });
-        Stats missingStats = statsService.stats(new StatsQuery(s.projectId(), null, "UNREGISTERED"));
-        assertThat(missingStats.issues()).isZero();
-        assertThat(missingStats.criteria()).isZero();
-        assertThat(missingStats.readiness()).isNull();
+        // a milestone the project does not have is NOT_FOUND
+        assertThat(Expect.failure(() -> statsService.stats(new StatsQuery(s.projectId(), null, "UNREGISTERED")),
+                LookupCode.NOT_FOUND).args()).containsExactly("milestone", "UNREGISTERED");
 
         // AttentionService criterion hydration + milestone filtering + REQUIRED_WHEN_SET
         AttentionService attentionService = s.bean(AttentionService.class);
@@ -266,8 +266,8 @@ class MilestoneUnificationTest {
                 () -> attentionService.attention(new AttentionQuery(null, null, "REL-1", 50, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(attErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
-        assertThat(attentionService.attention(new AttentionQuery(s.projectId(), null, "UNREGISTERED", 50, null)).items())
-                .isEmpty();
+        assertThat(Expect.failure(() -> attentionService.attention(new AttentionQuery(s.projectId(), null, "UNREGISTERED",
+                50, null)), LookupCode.NOT_FOUND).args()).containsExactly("milestone", "UNREGISTERED");
 
         List<HydratedItem> hydrated = attentionService.attentionPage(
                 new AttentionQuery(s.projectId(), null, "REL-1", 50, null), true).items();

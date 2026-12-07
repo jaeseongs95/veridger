@@ -42,7 +42,11 @@ public sealed interface WriteResult {
             implements WriteResult {
     }
 
-    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, int linked,
-            int unlinked, String author, String reason) implements WriteResult {
+    /**
+     * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
+     * (absent in an answer stored before 15.0.0 and replayed).
+     */
+    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, Long sortOrder,
+            int linked, int unlinked, String author, String reason) implements WriteResult {
     }
 }

@@ -198,10 +198,10 @@ class ReadDefectsR9Test {
         s.grant(actor, other, "milestone_create", "spec_update");
         var batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "1.0.0",
-                Scenario.REASON, true, null, null,
+                Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(null, List.of(plainId), null), null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
-                true, null, null, new BatchOpInput.MilestoneItems(null, List.of(prefixedId), null),
+                true, null, new BatchOpInput.MilestoneItems(null, List.of(prefixedId), null),
                 null)));
         var service = s.bean(RecordDeliverableService.class);
         service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
@@ -273,9 +273,9 @@ class ReadDefectsR9Test {
         s.grant(actor, other, "milestone_create", target + "_update");
         var batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "1.0.0",
-                Scenario.REASON, true, null, null, milestoneItems(target, plainId), null)));
+                Scenario.REASON, true, null, milestoneItems(target, plainId), null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
-                true, null, null, milestoneItems(target, longId), null)));
+                true, null, milestoneItems(target, longId), null)));
         deliver(s, target, plainId, "code_change", "abc@def");
         String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
 
@@ -298,7 +298,7 @@ class ReadDefectsR9Test {
     private static void inMilestone(Scenario s, String actor, String project, String milestone, String issue, String spec,
             String task) {
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(project,
-                milestone, Scenario.REASON, false, null, null,
+                milestone, Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), List.of(task)),
                 null)));
     }
@@ -365,10 +365,10 @@ class ReadDefectsR9Test {
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", spec, Scenario.ref('w'))));
         BatchService batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "4.0.0",
-                Scenario.REASON, false, null, null,
+                Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), null), null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "5.0.0",
-                Scenario.REASON, true, null, null,
+                Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 1000, null)).items();

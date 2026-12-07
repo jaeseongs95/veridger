@@ -266,7 +266,9 @@ class ConsoleScreensTest {
         assertThatThrownBy(() -> screens.add(s.projectId(), "", "no name", form, refusedAdd))
                 .isInstanceOf(LedgerException.class);
         assertThat(refusedAdd.read().attributes()).containsEntry("addForm", form);
-        screens.update(s.projectId(), "2.0.0", "2.0.1", "renamed", form, added);
+        String renamedId = s.bean(MilestoneService.class).list(s.projectId()).stream()
+                .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
+        screens.update(s.projectId(), renamedId, "2.0.1", "renamed", form, added);
         assertThat(added.read().attributes()).containsEntry("editForm", form);
         assertThat(screens.page(s.projectId()).attributes().get("milestones").toString()).contains("2.0.1");
         PageModel specs = screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null);
@@ -365,7 +367,7 @@ class ConsoleScreensTest {
 
     private static long rowMilestoneReads(Scenario s) {
         return s.ctx().spy().statements().stream()
-                .filter(sql -> sql.contains("SELECT mi.item_id, m.name FROM milestone m")).count();
+                .filter(sql -> sql.contains("SELECT mi.item_id, m.id, m.name FROM milestone m")).count();
     }
 
     @Test
