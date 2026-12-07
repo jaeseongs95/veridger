@@ -22,6 +22,7 @@ import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.AuthorId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -55,13 +56,24 @@ public class SignedAttestationVerifier implements AttestationVerifier {
     private final AttestationProperties properties;
     private final Clock clock;
 
+    @Autowired
     public SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock) {
+        this(keys, properties, clock, newDummyKey());
+    }
+
+    /** @param dummyPublicKey the key that a token naming no live key is checked against ({@link #dummyPublicKey}) */
+    SignedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock,
+            String dummyPublicKey) {
         this.keys = keys;
         this.properties = properties;
         this.clock = clock;
+        this.dummyPublicKey = dummyPublicKey;
+    }
+
+    private static String newDummyKey() {
         try {
             // the private key of the pair is not kept: only its public half is needed, and nobody can sign for it
-            this.dummyPublicKey = PublicKeys.encode(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic());
+            return PublicKeys.encode(KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic());
         } catch (NoSuchAlgorithmException failure) {
             throw new IllegalStateException("This JDK has no Ed25519 key pair generator", failure);
         }
