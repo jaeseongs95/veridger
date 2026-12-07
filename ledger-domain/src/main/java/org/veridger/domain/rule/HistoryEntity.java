@@ -18,7 +18,9 @@ public enum HistoryEntity implements Token {
     CRITERION_LINK("criterion_link"),
     ISSUE_CASE("issue_case"),
     /** A milestone: its creation, a change of its name or description, and a move in the order of its project. */
-    MILESTONE("milestone");
+    MILESTONE("milestone"),
+    ADR("adr"),
+    ADR_LINK("adr_link");
 
     private final String token;
 
@@ -39,7 +41,8 @@ public enum HistoryEntity implements Token {
             case CRITERION -> Scope.CRITERION_CREATE;
             case DELIVERABLE -> Scope.DELIVERABLE_ADD;
             case MILESTONE -> Scope.MILESTONE_CREATE;
-            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE -> updateScope();
+            case ADR -> Scope.ADR_CREATE;
+            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK -> updateScope();
         };
     }
 
@@ -52,6 +55,7 @@ public enum HistoryEntity implements Token {
             case CRITERION, CRITERION_LINK -> Scope.CRITERION_UPDATE;
             case DELIVERABLE -> Scope.DELIVERABLE_EDIT;
             case MILESTONE -> Scope.MILESTONE_UPDATE;
+            case ADR, ADR_LINK -> Scope.ADR_UPDATE;
         };
     }
 }

@@ -248,6 +248,8 @@ final class BatchBuffer {
             case CorrectResult r -> new CorrectResult(r.status(), r.corrects(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.MilestoneResult r -> r;
+            // ledger_adr_save is no operation of a batch: its result never holds a deferred history id
+            case WriteResult.AdrResult r -> r;
         };
     }
 }

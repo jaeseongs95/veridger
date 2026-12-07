@@ -47,7 +47,12 @@ public enum TextRule {
     PROJECT_TITLE(200, true),
     PROJECT_NAME(200, true),
     CODE_NAME(200, true),
-    CODE_DESCRIPTION(500, false);
+    CODE_DESCRIPTION(500, false),
+    /** 8000: the four parts of the text of an architecture decision record. */
+    CONTEXT(8000, false),
+    DECISION(8000, false),
+    ALTERNATIVES(8000, false),
+    CONSEQUENCES(8000, false);
 
     private final int max;
     private final boolean trimmed;

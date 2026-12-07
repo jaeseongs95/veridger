@@ -191,7 +191,12 @@ class HistoryQueryRepositoryConstantsTest {
                 + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
                 + inCriterionMilestone() + " OR "
                 // the rows of the milestone itself (from 15.0.0)
-                + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId)" + ")";
+                + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId) OR "
+                + "((h.entity = 'ADR' AND h.entity_id IN (SELECT ref.item_id FROM milestone_item ref "
+                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'adr')) "
+                + "OR (h.entity = 'ADR_LINK' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
+                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'adr')))"
+                + ")";
 
         private static final String MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "
                 + "JOIN milestone_item ref ON " + MILESTONE_OWNER

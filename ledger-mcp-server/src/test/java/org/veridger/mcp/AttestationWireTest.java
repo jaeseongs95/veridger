@@ -98,7 +98,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 13 write tools and writes nothing")
+    @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 14 write tools and writes nothing")
     void missingOrBlankAttestationIsRefused(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         int before = Ledger.history(session, seed.project()).size();
@@ -113,7 +113,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 13 write tools, whoami included, and writes nothing")
+    @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 14 write tools, whoami included, and writes nothing")
     void plainAuthorIsRefused(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         int before = Ledger.history(session, seed.project()).size();
@@ -127,7 +127,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
-    @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 13 write tools")
+    @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 14 write tools")
     void grantedSignedAuthorSucceeds(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         Args call = callOf(session, write, seed, operationKeyFor(write), write.actor());

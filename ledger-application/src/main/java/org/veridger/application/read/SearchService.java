@@ -15,6 +15,7 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SearchQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
@@ -41,7 +42,7 @@ public class SearchService {
     public static final int MAX_KEYWORDS = 20;
     public static final int MAX_KEYWORD_CHARS = 200;
 
-    private static final List<String> ALLOWED_KINDS = List.of("issue", "spec", "task", "criterion");
+    private static final List<String> ALLOWED_KINDS = List.of("issue", "spec", "task", "criterion", "adr");
     private static final Set<String> ALL_STATES = collectStates();
 
     private static Set<String> collectStates() {
@@ -53,6 +54,9 @@ public class SearchService {
             out.add(s.name());
         }
         for (TaskState s : TaskState.values()) {
+            out.add(s.name());
+        }
+        for (AdrStatus s : AdrStatus.values()) {
             out.add(s.name());
         }
         for (CriterionState s : CriterionState.values()) {
@@ -146,6 +150,9 @@ public class SearchService {
         }
         if ("criterion".equals(raw)) {
             return SearchQueryRepository.Kind.CRITERION;
+        }
+        if ("adr".equals(raw)) {
+            return SearchQueryRepository.Kind.ADR;
         }
         throw ValidationException.invalid(path, ValidationReason.UNKNOWN_VALUE, ALLOWED_KINDS, String.valueOf(raw));
     }

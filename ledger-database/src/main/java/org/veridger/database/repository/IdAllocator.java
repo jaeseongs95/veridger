@@ -51,6 +51,13 @@ public class IdAllocator {
                 .query(Long.class).single();
     }
 
+    /** The next number of an architecture decision record of a project (the first is 1); only the server issues it. */
+    public long nextAdrNo(ProjectCode code) {
+        advance("UPDATE project SET next_adr_no = next_adr_no + 1 WHERE code = :code", code);
+        return jdbc.sql("SELECT next_adr_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single();
+    }
+
     /**
      * Takes the number of an explicit issue id. The column holds the last number that was issued, so the next number is the
      * column plus one: that number is taken (the column is set to it, by the one conditional UPDATE that decides it) and a

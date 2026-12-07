@@ -71,6 +71,12 @@ public class Labels {
         return parsed.isPresent() ? message("task.state." + parsed.orElseThrow().name(), value) : value;
     }
 
+    /** Localized label for an architecture decision record status name. */
+    public String adrStatus(String value) {
+        // the value is a status the server stored (AdrStatus.name()); a value without a label shows as it is
+        return message("adr.status." + value, value);
+    }
+
     /** Localized label for a {@link CriterionState} name. */
     public String criterionState(String value) {
         if (!StringUtils.hasText(value)) {
@@ -112,6 +118,7 @@ public class Labels {
             case SPEC -> specStatus(stateValue);
             case TASK -> taskState(stateValue);
             case CRITERION -> criterionState(stateValue);
+            case ADR -> adrStatus(stateValue);
             default -> stateValue;
         };
     }

@@ -35,7 +35,8 @@ public class Links {
                 return candidate == HistoryEntity.ISSUE
                         || candidate == HistoryEntity.SPEC
                         || candidate == HistoryEntity.TASK
-                        || candidate == HistoryEntity.CRITERION;
+                        || candidate == HistoryEntity.CRITERION
+                        || candidate == HistoryEntity.ADR;
             }
         }
         return false;
@@ -45,7 +46,8 @@ public class Links {
      * The page of an item of the attention or history list, as the link base the page gives the {@code id} to: the
      * issue page ({@code /issues/{id}}, the id is a path segment) for an issue, the specification page
      * ({@code /specs/detail}, query parameter) for a specification, the task page ({@code /tasks/detail}, query
-     * parameter) for a task, and the criterion page ({@code /criteria/detail}, query parameter) for a release gate.
+     * parameter) for a task, the criterion page ({@code /criteria/detail}, query parameter) for a release gate, and the
+     * decision record page ({@code /adrs/{id}}, the id is a path segment: its form has no character a segment cannot carry).
      *
      * @throws org.veridger.domain.error.ValidationException when the text names no kind of row
      * @throws IllegalArgumentException for a kind of row that has no page of its own
@@ -56,8 +58,9 @@ public class Links {
             case SPEC -> "/specs/detail";
             case TASK -> "/tasks/detail";
             case CRITERION -> "/criteria/detail";
+            case ADR -> "/adrs/{id}";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                    ISSUE_CASE, MILESTONE ->
+                    ISSUE_CASE, MILESTONE, ADR_LINK ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
     }
@@ -70,6 +73,7 @@ public class Links {
             case SPEC, SPEC_TASK -> HistoryEntity.SPEC;
             case TASK -> HistoryEntity.TASK;
             case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
+            case ADR, ADR_LINK -> HistoryEntity.ADR;
             case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
             case MILESTONE -> kind;
         };
@@ -77,7 +81,7 @@ public class Links {
             return null;
         }
         var href = UriComponentsBuilder.fromPath(itemPage(owner.token()));
-        if (owner != HistoryEntity.ISSUE) {
+        if (owner != HistoryEntity.ISSUE && owner != HistoryEntity.ADR) {
             href.queryParam("id", "{id}");
         }
         return href.encode().buildAndExpand(new HistoryKey(kind, id).ownerId()).toUriString();

@@ -147,7 +147,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                     .map(row -> target(entity, row.projectId(), row.state(), c, CriterionState.values(), channel))
                     .orElseGet(() -> Resolution.unresolved(Rows.notFound("criterion", id.value()))))
                     .orElseGet(() -> Resolution.unresolved(CriterionId.malformed()));
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+                    ADR, ADR_LINK ->
                 throw new IllegalStateException("STATEFUL has no such entity");
         }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("entity", c.entity(), STATEFUL))));
     }
@@ -229,7 +230,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment);
                 case CRITERION -> criterion(ctx, CriterionId.of(c.id()), version,
                         Tokens.parse("to", c.to(), CriterionState.values()), evidence, attachment);
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE ->
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
+                        MILESTONE, ADR, ADR_LINK ->
                     throw new IllegalStateException("Tokens.parse refused it");
             };
         });

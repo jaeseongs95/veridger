@@ -53,8 +53,8 @@ class ReadToolServicesTest {
         assertThat(detailed.details().issues()).extracting(DetailService.IssueDetail::id)
                 .containsExactly(issue.id());
         assertThat(detailed.details().specs()).extracting(DetailService.SpecDetail::id).containsExactly(spec.id());
-        assertThat(service.get(ids, false)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null));
-        assertThat(service.get(ids, null)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null));
+        assertThat(service.get(ids, false)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
+        assertThat(service.get(ids, null)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
     }
 
     @Test

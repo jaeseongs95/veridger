@@ -138,7 +138,9 @@ class BatchAndErrorsTest {
         // SCHEMA_DATA_CONFLICT (a schema file whose data checks find rows it would drop or orphan is not applied) is one more: 94
         // the OAuth signing keys have their own three codes (no usable key, an unusable key directory, a disk failure): 97
         // the start check names a table that an upgrade made again and the account cannot read (SCHEMA_TABLE_NOT_GRANTED): 98
-        assertThat(codes).hasSize(98);
+        // 15.0.0: ADR_DECIDED (the text of a decided decision record never changes) and ADR_NOT_ACCEPTED (only an accepted
+        // record supersedes or is superseded) are two more: 100
+        assertThat(codes).hasSize(100);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

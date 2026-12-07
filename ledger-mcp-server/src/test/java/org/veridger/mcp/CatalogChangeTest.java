@@ -132,7 +132,7 @@ class CatalogChangeTest {
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
         }
-        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(34));
+        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(37));
     }
 
     @Test
@@ -180,8 +180,8 @@ class CatalogChangeTest {
         List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
 
         assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(34);
-        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(34);
+        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(37);
+        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(37);
     }
 
     @Test

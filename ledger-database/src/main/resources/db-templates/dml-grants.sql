@@ -20,6 +20,8 @@ GRANT SELECT, INSERT, DELETE ON spec_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_relation TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE ON adr TO ${dml_account};
+GRANT SELECT, INSERT, DELETE ON adr_link TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_grant TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON ledger_session TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_key TO ${dml_account};

@@ -409,7 +409,7 @@ public class MilestoneRepository {
         return statement.query((rs, row) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3))).list();
     }
 
-    /** Adds the milestone item filter predicate for issue, spec, or task queries. */
+    /** Adds the milestone item filter predicate for issue, spec, task or decision record queries. */
     static void appendItemFilter(StringBuilder sql, String milestoneId, String itemIdColumn, HistoryEntity kind) {
         if (milestoneId != null) {
             requireLinkableKind(kind);
@@ -417,6 +417,7 @@ public class MilestoneRepository {
                 case ISSUE -> " AND item_kind = 'issue'";
                 case SPEC -> " AND item_kind = 'spec'";
                 case TASK -> " AND item_kind = 'task'";
+                case ADR -> " AND item_kind = 'adr'";
                 default -> throw new IllegalArgumentException("Unsupported milestone item: " + kind);
             };
             sql.append(" AND ").append(itemIdColumn)
@@ -430,7 +431,8 @@ public class MilestoneRepository {
     }
 
     private static void requireLinkableKind(HistoryEntity kind) {
-        if (kind != HistoryEntity.ISSUE && kind != HistoryEntity.SPEC && kind != HistoryEntity.TASK) {
+        if (kind != HistoryEntity.ISSUE && kind != HistoryEntity.SPEC && kind != HistoryEntity.TASK
+                && kind != HistoryEntity.ADR) {
             throw new IllegalArgumentException("Unsupported milestone item: " + kind);
         }
     }

@@ -42,7 +42,7 @@
 `clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 쓰기는 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
-훅은 장부 도구 13종(쓰기 도구 12종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). 읽기 도구에는 증명이 붙지 않습니다.
+훅은 장부 도구 14종(쓰기 도구 13종과 `ledger_whoami`)과 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에만 서명하며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). 읽기 도구에는 증명이 붙지 않습니다.
 `_hostAttestation`의 값은 서명한 토큰 `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`입니다. 작성자는 `<vendor>:<session-id>`(예: `claude:1f2e3d4c` 또는 `codex:9a8b7c6d`)입니다.
 서명은 작성자, 도구, `operationKey`, 인자의 digest(RFC 8785 정규형의 SHA-256), 발급 시각, 호스트 키의 지문인 `keyId`를 대상으로 합니다.
 모델이 `_hostAttestation`을 직접 넣으면 훅이 호출을 거부합니다(`RESERVED_FIELD`). 한 호출에 서명한 토큰은 다른 도구, 다른 `operationKey`, 다른 인자에 쓸 수 없습니다.

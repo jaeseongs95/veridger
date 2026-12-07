@@ -92,7 +92,7 @@ class OAuthUpgradeTest {
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
     }
 
-    /** The grant template of 14.1: the current one without the statements on the tables V35 adds. */
+    /** The grant template of 14.1: the current one without the statements on the tables V35 and later add. */
     private static void apply141Grants(JdbcClient owner, String account) {
         String template;
         try {
@@ -101,7 +101,8 @@ class OAuthUpgradeTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        template.lines().filter(line -> line.startsWith("GRANT ") && !line.contains(" oauth_"))
+        template.lines().filter(line -> line.startsWith("GRANT ") && !line.contains(" oauth_")
+                && !line.matches(".* ON adr(_link)? .*"))
                 .map(line -> line.replace("${dml_account}", account).replace(";", ""))
                 .forEach(statement -> owner.sql(statement).update());
     }
@@ -227,7 +228,8 @@ class OAuthUpgradeTest {
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
 
-            migrator(owner, shippedFilesUpTo(35)).migrate();
+            // the grant step applies the template of this build, which names the tables of every later file too
+            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
             assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(before);
 
             new GrantApplier(owner).apply(account);
@@ -237,6 +239,8 @@ class OAuthUpgradeTest {
             for (String table : List.of("oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token")) {
                 expected.put(table, new TreeSet<>(List.of("DELETE", "INSERT", "SELECT", "UPDATE")));
             }
+            expected.put("adr", new TreeSet<>(List.of("INSERT", "SELECT", "UPDATE")));
+            expected.put("adr_link", new TreeSet<>(List.of("DELETE", "INSERT", "SELECT")));
             assertThat(after).isEqualTo(expected);
             assertThat(after.get("owner_audit")).containsExactly("INSERT", "SELECT");
         }

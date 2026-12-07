@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
 
 /**
  * Result of a write operation, persisted in {@code request_receipt} and replayed idempotently.
@@ -40,6 +41,19 @@ public sealed interface WriteResult {
 
     record CorrectResult(WriteStatus status, long corrects, long historyId, String author, String login)
             implements WriteResult {
+    }
+
+    /**
+     * A record of the architecture decisions after a save: its status, version, and the records it superseded in the call.
+     *
+     * @param historyId the first history row of the call (the creation, the change of the text or of the status)
+     */
+    record AdrResult(WriteStatus status, String entity, String id, String projectId, long version, String adrStatus,
+            List<String> superseded, long historyId, String author, String login) implements WriteResult {
+
+        public AdrResult {
+            superseded = List.copyOf(superseded);
+        }
     }
 
     /**

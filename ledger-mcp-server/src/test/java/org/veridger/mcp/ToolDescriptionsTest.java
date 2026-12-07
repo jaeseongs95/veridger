@@ -434,7 +434,8 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCR-014: param project is required for the four list tools only, and the text says exactly that")
+    @DisplayName("MCR-014: param project is required for the four list tools and the decision record list only, and the text of the "
+            + "shared parameter says exactly that for the four (the decision record list has a text of its own)")
     void projectIsRequiredForTheListToolsOnly() {
         Set<String> required = new TreeSet<>();
         toolMethods().forEach((tool, method) -> {
@@ -445,7 +446,9 @@ class ToolDescriptionsTest {
                 }
             }
         });
-        assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria");
+        assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria",
+                "ledger_adrs");
+        required.remove("ledger_adrs");
         for (String tool : required) {
             assertThat(en("param.project")).contains(tool);
             assertThat(ko("param.project")).contains(tool);
@@ -621,7 +624,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 34 in all, 13 write, 6 attachment, 15 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 37 in all, 14 write, 6 attachment, 17 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = new ArrayList<>();
         try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/messages/mcp.properties")) {
@@ -629,7 +632,7 @@ class ToolDescriptionsTest {
         }
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.get(0));
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(34);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(37);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",
