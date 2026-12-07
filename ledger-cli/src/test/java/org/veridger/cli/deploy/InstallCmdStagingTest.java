@@ -6,11 +6,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -33,6 +35,9 @@ class InstallCmdStagingTest {
     private static final String SWAPPED = "a jar that replaced the checked one";
     private static final String CHECKED = "the jar that was checked";
     private static final String SYSTEM = "S-1-5-18";
+    private static final String STAGE_MODE = "if ($mode -eq 'stage') {";
+    private static final String TEST_WINSW = "the WinSW of the test";
+    private static final String DRIVER = "postgresql-42.7.4.jar";
 
     private static List<String> code() throws IOException {
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
@@ -91,7 +96,11 @@ class InstallCmdStagingTest {
         return script;
     }
 
-    /** The routines the lines of a case call, those of them that the script has. */
+    /**
+     * The routines the lines of a case call, those of them that the script has. The PowerShell part gets the WinSW of the test
+     * as one more known executable (its SHA-256 is {@code VI_TEST_WINSW_SHA256}), the way the tests of the signature give the
+     * script the key of the test; nothing else of the script changes.
+     */
     private static List<String> routines(List<String> code, String... labels) {
         List<String> lines = new ArrayList<>();
         for (String label : labels) {
@@ -99,7 +108,50 @@ class InstallCmdStagingTest {
                 lines.addAll(routine(code, label));
             }
         }
-        return lines;
+        List<String> withTestWinsw = new ArrayList<>();
+        for (String line : lines) {
+            if (STAGE_MODE.equals(line)) {
+                withTestWinsw.add("if ($winswSha256) { $winswSha256[$env:VI_TEST_WINSW_SHA256] = '" + TEST_WINSW + "' }");
+            }
+            withTestWinsw.add(line);
+        }
+        return withTestWinsw;
+    }
+
+    private static String sha256(Path file) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+    }
+
+    /** The WinSW executable and the JDBC driver of a case, and the variables that name them to the script. */
+    private record Inputs(Path winsw, Path driver, Map<String, String> environment) {
+
+        static Inputs in(Path dir) throws Exception {
+            Files.createDirectories(dir);
+            Path winsw = Files.writeString(dir.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
+            Path driver = Files.writeString(dir.resolve(DRIVER), "a JDBC driver", StandardCharsets.US_ASCII);
+            return new Inputs(winsw, driver, Map.of("VI_TEST_WINSW_SHA256", sha256(winsw)));
+        }
+    }
+
+    /**
+     * The lines of install.cmd from the check of the jars to the first use of a jar, with the routines they call; the lines of the
+     * probe run in place of the rest of the installation.
+     */
+    private static Run fromCheckToUse(Path tmp, List<String> code, String owner, List<String> probe, Map<String, String> environment)
+            throws Exception {
+        List<String> script = head(code, owner);
+        int from = index(code, VERIFY);
+        int to = startingWith(code, USE);
+        assertThat(from).isNotNegative().isLessThan(to);
+        script.addAll(code.subList(from, to));
+        script.addAll(probe);
+        script.add("exit /b 0");
+        script.addAll(routines(code, ":verify_local", ":stage", ":unstage", ":run_ps"));
+        Files.createDirectories(tmp.resolve("script"));
+        Map<String, String> all = new HashMap<>(environment);
+        all.put("JAVA_ARG", "C:/jdk/bin/java.exe");
+        all.put("SCRIPT_DIR", tmp.resolve("script") + "\\");
+        return cmd(tmp, script, all);
     }
 
     private record Run(int exit, String output) {
@@ -156,26 +208,21 @@ class InstallCmdStagingTest {
         String owner = currentSid();
         Path source = jars(tmp.resolve("jars"), CHECKED);
         Path swap = Files.writeString(tmp.resolve("swap.jar"), SWAPPED, StandardCharsets.US_ASCII);
-        Files.createDirectories(tmp.resolve("script"));
+        Inputs inputs = Inputs.in(tmp.resolve("inputs"));
 
-        List<String> script = head(code, owner);
-        int from = index(code, VERIFY);
-        int to = startingWith(code, USE);
-        assertThat(from).isNotNegative().isLessThan(to);
-        script.addAll(code.subList(from, to));
         // what the script runs from here on: a process of the user replaces the checked jar in the jars directory first
-        script.add("echo STAGED=%JARS_ARG%");
-        script.add("copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_SOURCE%\\ledger-cli.jar\" >nul || exit /b 9");
-        script.add("\"%VI_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -Command \"$a = Get-Acl -LiteralPath $env:JARS_ARG; "
-                + "'PROTECTED=' + $a.AreAccessRulesProtected; 'OWNER=' + $a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; "
-                + "'RULES=' + (($a.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { "
-                + "$_.IdentityReference.Value + '/' + $_.IsInherited }) -join ' '); "
-                + "'RUNS=' + [System.IO.File]::ReadAllText((Join-Path $env:JARS_ARG 'ledger-cli.jar'))\"");
-        script.add("exit /b 0");
-        script.addAll(routines(code, ":verify_local", ":stage", ":unstage", ":run_ps"));
+        List<String> probe = List.of("echo STAGED=%JARS_ARG%",
+                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_SOURCE%\\ledger-cli.jar\" >nul || exit /b 9",
+                "\"%VI_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -Command \"$a = Get-Acl -LiteralPath $env:JARS_ARG; "
+                        + "'PROTECTED=' + $a.AreAccessRulesProtected; 'OWNER=' + $a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; "
+                        + "'RULES=' + (($a.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { "
+                        + "$_.IdentityReference.Value + '/' + $_.IsInherited }) -join ' '); "
+                        + "'RUNS=' + [System.IO.File]::ReadAllText((Join-Path $env:JARS_ARG 'ledger-cli.jar'))\"");
+        Map<String, String> environment = new HashMap<>(inputs.environment());
+        environment.putAll(Map.of("JARS_ARG", source.toString(), "VI_TEST_SWAP", swap.toString(), "VI_TEST_SOURCE", source.toString(),
+                "WINSW_ARG", inputs.winsw().toString(), "DRV_JAR_ARG", inputs.driver().toString()));
 
-        Run run = cmd(tmp, script, Map.of("JARS_ARG", source.toString(), "JAVA_ARG", "C:/jdk/bin/java.exe",
-                "SCRIPT_DIR", tmp.resolve("script") + "\\", "VI_TEST_SWAP", swap.toString(), "VI_TEST_SOURCE", source.toString()));
+        Run run = fromCheckToUse(tmp, code, owner, probe, environment);
 
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(Files.readString(source.resolve("ledger-cli.jar"))).isEqualTo(SWAPPED);
@@ -197,8 +244,12 @@ class InstallCmdStagingTest {
         script.add("call :run_ps || exit /b 1");
         script.add("echo STAGE-PASSED");
         script.add("exit /b 0");
-        script.addAll(routine(code, ":run_ps"));
-        Map<String, String> environment = new HashMap<>(more);
+        script.addAll(routines(code, ":run_ps"));
+        Inputs inputs = Inputs.in(tmp.resolve("inputs"));
+        Map<String, String> environment = new HashMap<>(inputs.environment());
+        environment.put("VI_WINSW", inputs.winsw().toString());
+        environment.put("VI_DRIVER", inputs.driver().toString());
+        environment.putAll(more);
         environment.put("VI_DIR", source.toString());
         environment.put("VI_STAGE", folder.toString());
         return cmd(tmp, script, environment);
@@ -275,5 +326,93 @@ class InstallCmdStagingTest {
                 .noneMatch(line -> line.contains("%TEMP%"));
         assertThat(routine(code, ":unstage")).contains("if defined VI_STAGE if exist \"%VI_STAGE%\" rmdir /s /q \"%VI_STAGE%\"",
                 "if defined DL_DIR if exist \"%DL_DIR%\" rmdir /s /q \"%DL_DIR%\"");
+    }
+
+    @Test
+    @DisplayName("I0301-01 install.cmd installs WinSW and the JDBC driver from its own copies: a WinSW and a driver replaced after the copy (by a process of the user, as the test does) are not the ones that are installed; the installer says which WinSW executable it took and shows the SHA-256 of the driver")
+    void winswAndTheDriverComeFromTheCopies(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        List<String> code = code();
+        Path source = jars(tmp.resolve("jars"), CHECKED);
+        Inputs inputs = Inputs.in(tmp.resolve("inputs"));
+        String driverHash = sha256(inputs.driver());
+        Path swap = Files.writeString(tmp.resolve("swap"), SWAPPED, StandardCharsets.US_ASCII);
+
+        List<String> probe = List.of("echo WINSW=%WINSW_ARG%", "echo DRIVER=%DRV_JAR_ARG%",
+                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_WINSW%\" >nul || exit /b 9",
+                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_DRIVER%\" >nul || exit /b 9",
+                "\"%VI_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -Command \"'WINSW-CONTENT=' + "
+                        + "[System.IO.File]::ReadAllText($env:WINSW_ARG); 'DRIVER-CONTENT=' + [System.IO.File]::ReadAllText($env:DRV_JAR_ARG)\"");
+        Map<String, String> environment = new HashMap<>(inputs.environment());
+        environment.putAll(Map.of("JARS_ARG", source.toString(), "WINSW_ARG", inputs.winsw().toString(),
+                "DRV_JAR_ARG", inputs.driver().toString(), "VI_TEST_SWAP", swap.toString(), "VI_TEST_WINSW", inputs.winsw().toString(),
+                "VI_TEST_DRIVER", inputs.driver().toString()));
+
+        Run run = fromCheckToUse(tmp, code, currentSid(), probe, environment);
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(Files.readString(inputs.winsw())).isEqualTo(SWAPPED);
+        Path winsw = Path.of(value(run.output(), "WINSW"));
+        Path driver = Path.of(value(run.output(), "DRIVER"));
+        assertThat(winsw.getFileName()).hasToString("winsw.exe");
+        assertThat(driver.getParent().getFileName()).hasToString("driver");
+        assertThat(driver.getFileName()).hasToString(DRIVER);
+        assertThat(winsw.getParent()).isEqualTo(driver.getParent().getParent());
+        assertThat(winsw.getParent().getParent()).isEqualTo(Path.of(System.getenv("ProgramData")));
+        assertThat(value(run.output(), "WINSW-CONTENT")).as("the WinSW that is installed").isEqualTo("a WinSW that the test knows");
+        assertThat(value(run.output(), "DRIVER-CONTENT")).as("the driver that is installed").isEqualTo("a JDBC driver");
+        assertThat(run.output()).contains("winsw.exe is " + TEST_WINSW + " of WinSW 2.12.0.")
+                .contains("The JDBC driver " + DRIVER + " that is installed has SHA-256 " + driverHash + ".");
+        assertThat(winsw.getParent()).as("the copies are removed at the end").doesNotExist();
+    }
+
+    @Test
+    @DisplayName("I0301-02 a WinSW that is not one of the known executables, a missing WinSW or driver, a driver that is a link or junction and a driver whose name has a refused character are refused with exit 1 and the reason, and nothing is left of the copy")
+    void anUnknownWinswOrAnUnfitDriverIsRefused(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path source = jars(tmp.resolve("jars"), CHECKED);
+        Path other = Files.writeString(tmp.resolve("other-winsw.exe"), "a WinSW that nobody knows", StandardCharsets.US_ASCII);
+        Path linkJar = tmp.resolve("link.jar");
+        junction(linkJar, Files.createDirectories(tmp.resolve("somewhere")));
+        Path spaced = Files.writeString(tmp.resolve("my driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
+
+        record Case(String name, Map<String, String> environment, String reason) {
+        }
+        List<Case> cases = List.of(
+                new Case("unknown", Map.of("VI_WINSW", other.toString()), "winsw.exe is not one of the executables of WinSW 2.12.0"),
+                new Case("no-winsw", Map.of("VI_WINSW", ""), "The path of winsw.exe is missing"),
+                new Case("absent-winsw", Map.of("VI_WINSW", tmp.resolve("absent.exe").toString()), "is missing"),
+                new Case("no-driver", Map.of("VI_DRIVER", ""), "The path of the JDBC driver jar is missing"),
+                new Case("junction", Map.of("VI_DRIVER", linkJar.toString()), "is a link or junction"),
+                new Case("name", Map.of("VI_DRIVER", spaced.toString()), "The name of the JDBC driver jar has a character that is refused"));
+        for (Case each : cases) {
+            Path folder = tmp.resolve("stage-" + each.name());
+            Run run = stage(tmp, source, folder, each.environment());
+            assertThat(run.exit()).as(each.name() + ": " + run.output()).isEqualTo(1);
+            assertThat(run.output()).as(each.name()).contains(each.reason()).doesNotContain("STAGE-PASSED");
+            assertThat(folder).as("nothing is left of the copy: " + each.name()).doesNotExist();
+        }
+        Files.delete(linkJar);
+    }
+
+    @Test
+    @DisplayName("I0301-03 install.cmd hands WinSW and the driver to its copy step and gives prepare-host and the schema updates only the copies; it knows the five executables of WinSW 2.12.0, the version the service definitions are written for")
+    void prepareHostGetsTheCopies() throws IOException {
+        List<String> code = code();
+        List<String> stage = routine(code, ":stage");
+        int run = stage.indexOf("call :run_ps || exit /b 1");
+        assertThat(stage.subList(0, run)).contains("set \"VI_WINSW=%WINSW_ARG%\"", "set \"VI_DRIVER=%DRV_JAR_ARG%\"");
+        assertThat(stage.subList(run, stage.size())).contains("set \"WINSW_ARG=%VI_STAGE%\\winsw.exe\"",
+                "for %%D in (\"%DRV_JAR_ARG%\") do set \"DRV_JAR_ARG=%VI_STAGE%\\driver\\%%~nxD\"");
+        int copies = index(code, "call :stage ");
+        for (String use : List.of("prepare-host \"--jars=%JARS_ARG%\" \"--winsw=%WINSW_ARG%\" \"--driver-jar=%DRV_JAR_ARG%\"",
+                "host-update provision \"%WHOME%\\lib\" \"%WHOME%\\etc\" \"%DRV_JAR_ARG%\"")) {
+            assertThat(index(code, use)).as(use).isGreaterThan(copies);
+        }
+        assertThat(code).contains("$winswVersion = '2.12.0'");
+        assertThat(code.stream().filter(line -> line.matches("  '[0-9a-f]{64}' = 'WinSW[-.][A-Za-z0-9]+\\.exe'"))).hasSize(5);
+        Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root")));
+        assertThat(Files.readString(root.resolve("ledger-cli/src/main/java/org/veridger/cli/deploy/WinswServices.java")))
+                .as("the services are rendered for the same version").contains("winsw/winsw/blob/v2.12.0/");
     }
 }

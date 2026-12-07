@@ -314,15 +314,26 @@ web asks the owner to sign in as well. The steps are in [Connect a remote MCP cl
 ### Windows: a personal PC or a server
 
 Run in an elevated prompt. The script takes its arguments in this order, and the services are registered with WinSW, the way
-Spring Boot's documentation describes for Windows services; you obtain the WinSW 2.x executable yourself, as you do the JDBC driver,
-and the installer neither bundles nor downloads it.
+Spring Boot's documentation describes for Windows services; you obtain the WinSW executable yourself, as you do the JDBC driver,
+and the installer neither bundles nor downloads it. It has to be one of the executables of WinSW 2.12.0 (the version the service
+definitions are written for, from https://github.com/winsw/winsw/releases/tag/v2.12.0; `WinSW-x64.exe` on a 64-bit Windows). WinSW
+is not signed, so the installer takes only a file whose SHA-256 is one of these and refuses every other file:
+
+| File | SHA-256 |
+|---|---|
+| `WinSW-x64.exe` | `05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da` |
+| `WinSW-x86.exe` | `0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae` |
+| `WinSW.NET461.exe` | `b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f` |
+| `WinSW.NET4.exe` | `923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66` |
+| `WinSW.NET2.exe` | `136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812` |
+
 
 | Argument | Meaning |
 |---|---|
 | `--java <java-exe>` | required, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered; the `PATH` is not searched for a Java. A path with a space is put in quotes (see Paths that are refused) |
 | `[--stdin]` | optional, and only right after `--java <java-exe>`: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
 | `<jars-dir>` | the directory that holds the three jars |
-| `<winsw-exe>` | the WinSW 2.x executable |
+| `<winsw-exe>` | an executable of WinSW 2.12.0 (see above) |
 | `<driver-jar>` | the JDBC driver jar |
 | `<driver-class>` | the driver class |
 | `<ddl-account>` | the DDL account |
@@ -346,7 +357,14 @@ The installer runs the Java of `--java` for every step and registers the service
 
 The path has to be an existing `java.exe` file that only administrators can change; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused, a link or junction on the way, or an account other than SYSTEM, Administrators and TrustedInstaller that owns or may change the file, its folder or the folder of the JDK, or may replace a folder above them). A JDK installed below `C:\Program Files` by its installer passes; a JDK unpacked into your user profile or into a folder of a drive that every signed-in user may change does not: install it below `C:\Program Files` instead.
 
-Before any jar runs, the installer copies the release files (the jars, the host updater, `SHA256SUMS` and its signature) into a new folder below `C:\ProgramData` that only SYSTEM and Administrators may change (its access list inherits nothing; a folder that is there already, or a link or junction, is refused), checks the signature and every digest again on those copies, and runs and installs only the copies; it removes the folder when it ends, whether it succeeded or not.
+Before any jar runs, the installer copies the release files (the jars, the host updater, `SHA256SUMS` and its signature), WinSW and the JDBC driver into a new folder below `C:\ProgramData` that only SYSTEM and Administrators may change (its access list inherits nothing; a folder that is there already, or a link or junction, is refused), checks the signature and every digest of the release files and the SHA-256 of WinSW again on those copies, and runs and installs only the copies; it removes the folder when it ends, whether it succeeded or not. The services find the copies in `C:\ProgramData\<name>`, which only SYSTEM and Administrators may change.
+
+The JDBC driver is yours: no signature of Veridger covers it, and you are responsible for where it comes from. The installer refuses a driver that is a link or junction or whose file name has a character other than letters, digits and `. _ + -`, and prints the SHA-256 of the copy it installs (`The JDBC driver <name> that is installed has SHA-256 <digest>.`). Compare that value with the SHA-256 that the publisher of the driver gives, or with the digest that `Get-FileHash -Algorithm SHA256 <file>` shows on a computer you trust for a copy you downloaded there over HTTPS from the publisher; if they differ, uninstall and install again with the right file.
+
+#### Known limits of the Windows installer
+
+- **Jars you built yourself are not checked.** A jars directory without `SHA256SUMS` and its signature is installed as it is (a build of your own is not signed). Build into, or copy the jars to, a folder that only administrators can change before you run the installer, or install a signed release (`--download`, or a jars directory with the files of a release).
+- **The installer itself runs from where it is.** `install.cmd` reads itself while it runs, so a copy in a folder that programs of your user without administrator rights can change (the Downloads folder, the desktop) is only as safe as that folder. Put `install.cmd` and `veridger-updater.cmd` in a folder that only administrators can change (for example a new folder below `C:\Program Files`) and run them from there.
 
 For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
 

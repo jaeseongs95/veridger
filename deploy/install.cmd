@@ -253,8 +253,12 @@ if not defined VI_STAGE (echo install.cmd: the folder for the release files coul
 set "VI_MODE=stage"
 set "VI_DIR=%JARS_ARG%"
 set "VI_UPDATER=%SCRIPT_DIR%veridger-updater.cmd"
+set "VI_WINSW=%WINSW_ARG%"
+set "VI_DRIVER=%DRV_JAR_ARG%"
 call :run_ps || exit /b 1
 set "JARS_ARG=%VI_STAGE%"
+set "WINSW_ARG=%VI_STAGE%\winsw.exe"
+for %%D in ("%DRV_JAR_ARG%") do set "DRV_JAR_ARG=%VI_STAGE%\driver\%%~nxD"
 exit /b 0
 
 :unstage
@@ -387,6 +391,17 @@ function Test-Sha256Entries($sumsFile, $where, $names) {
 
 $serverJars = @('ledger-cli.jar', 'ledger-mcp-server.jar', 'ledger-admin-web.jar')
 
+# The executables of WinSW 2.12.0 (https://github.com/winsw/winsw/releases/tag/v2.12.0), the version whose configuration the
+# services are rendered for, by their SHA-256. WinSW is not signed, so its file is taken only when it is one of these.
+$winswVersion = '2.12.0'
+$winswSha256 = @{
+  '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da' = 'WinSW-x64.exe'
+  '0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae' = 'WinSW-x86.exe'
+  'b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f' = 'WinSW.NET461.exe'
+  '923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66' = 'WinSW.NET4.exe'
+  '136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812' = 'WinSW.NET2.exe'
+}
+
 # Test-PlainItem <path>: the item is there and is no symbolic link or junction (a reparse point), or the reason is thrown.
 function Test-PlainItem($path) {
   $item = Get-Item -LiteralPath $path -Force
@@ -410,6 +425,14 @@ function New-StagingFolder($path) {
   }
   $null = [System.IO.Directory]::CreateDirectory($path, $security)
   Test-StagingFolder $path
+}
+
+# Copy-PlainFile <source> <destination>: copies a file that is there, is a file and is no link or junction, or throws the reason.
+function Copy-PlainFile($source, $destination) {
+  if (-not $source -or -not (Test-Path -LiteralPath $source)) { throw ('The file ' + $source + ' is missing') }
+  Test-PlainItem $source
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw ($source + ' is not a file') }
+  Copy-Item -LiteralPath $source -Destination $destination
 }
 
 # Test-StagingFolder <path>: the folder is no reparse point, its access list is its own, its owner is the expected one and every
@@ -456,6 +479,26 @@ if ($mode -eq 'stage') {
       Test-Sha256Entries $sumsPath $stage $stagedNames
       Write-Host 'The copies of the release files passed the signature and SHA-256 verification again.'
     }
+    # WinSW runs the services: its copy has to be one of the executables of the version the services are rendered for
+    if (-not $env:VI_WINSW) { throw 'The path of winsw.exe is missing' }
+    $winsw = Join-Path $stage 'winsw.exe'
+    Copy-PlainFile $env:VI_WINSW $winsw
+    $winswHash = (Get-FileHash -LiteralPath $winsw -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not $winswSha256.ContainsKey($winswHash)) {
+      throw ('winsw.exe is not one of the executables of WinSW ' + $winswVersion + ' (its SHA-256 is ' + $winswHash + '): download WinSW-x64.exe of release v' + $winswVersion + ' from https://github.com/winsw/winsw/releases')
+    }
+    Write-Host ('winsw.exe is ' + $winswSha256[$winswHash] + ' of WinSW ' + $winswVersion + '.')
+    # The JDBC driver is yours and no signature of Veridger covers it: its copy is installed, and its SHA-256 is shown so that
+    # you can compare it with the one its publisher gives.
+    if (-not $env:VI_DRIVER) { throw 'The path of the JDBC driver jar is missing' }
+    $driverName = Split-Path -Leaf $env:VI_DRIVER
+    if ($driverName -notmatch '^[\p{L}\p{M}\p{N}._+-]+\.jar$') { throw ('The name of the JDBC driver jar has a character that is refused, or does not end in .jar: ' + $driverName) }
+    $driverFolder = Join-Path $stage 'driver'
+    $null = New-Item -ItemType Directory -Path $driverFolder
+    $driver = Join-Path $driverFolder $driverName
+    Copy-PlainFile $env:VI_DRIVER $driver
+    $driverHash = (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Host ('The JDBC driver ' + $driverName + ' that is installed has SHA-256 ' + $driverHash + '. Check that it is the one its publisher gives.')
   } catch {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     throw

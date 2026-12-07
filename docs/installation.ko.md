@@ -278,15 +278,26 @@ OAuth 액세스 토큰을 직접 검사하고, 토큰이 없는 요청에는 `40
 
 ### Windows: 개인 PC 또는 서버
 
-관리자 권한 프롬프트에서 실행합니다. 스크립트의 인자는 아래 순서이며, 서비스는 Spring Boot 문서가 Windows 서비스로 안내하는 WinSW로 등록합니다. WinSW 2.x
-실행 파일은 JDBC 드라이버처럼 직접 구하며, 설치기는 이를 동봉하거나 내려받지 않습니다.
+관리자 권한 프롬프트에서 실행합니다. 스크립트의 인자는 아래 순서이며, 서비스는 Spring Boot 문서가 Windows 서비스로 안내하는 WinSW로 등록합니다. WinSW
+실행 파일은 JDBC 드라이버처럼 직접 구하며, 설치기는 이를 동봉하거나 내려받지 않습니다. 이 파일은 WinSW 2.12.0(서비스 정의가 맞춰진 버전,
+https://github.com/winsw/winsw/releases/tag/v2.12.0 , 64비트 Windows에서는 `WinSW-x64.exe`)의 실행 파일 중 하나여야 합니다. WinSW는 서명되어 있지
+않으므로 설치기는 SHA-256이 아래 값 중 하나인 파일만 받고 다른 파일은 모두 거부합니다.
+
+| 파일 | SHA-256 |
+|---|---|
+| `WinSW-x64.exe` | `05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da` |
+| `WinSW-x86.exe` | `0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae` |
+| `WinSW.NET461.exe` | `b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f` |
+| `WinSW.NET4.exe` | `923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66` |
+| `WinSW.NET2.exe` | `136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812` |
+
 
 | 인자 | 뜻 |
 |---|---|
 | `--java <java-exe>` | 필수이며 맨 처음 인자로만 줄 수 있음(`--stdin`, `--download`보다 앞). 설치기를 실행하고 서비스를 등록할 `java.exe`입니다. `PATH`에서 Java를 찾지 않습니다. 공백이 있는 경로는 따옴표로 감쌉니다(거부되는 경로 참조) |
 | `[--stdin]` | 선택이며 `--java <java-exe>` 바로 다음에만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
 | `<jars-dir>` | jar 세 개가 있는 디렉터리 |
-| `<winsw-exe>` | WinSW 2.x 실행 파일 |
+| `<winsw-exe>` | WinSW 2.12.0의 실행 파일(위 참조) |
 | `<driver-jar>` | JDBC 드라이버 jar |
 | `<driver-class>` | 드라이버 클래스 |
 | `<ddl-account>` | DDL 계정 |
@@ -309,7 +320,14 @@ deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <wins
 
 경로는 관리자만 바꿀 수 있는, 실제로 있는 `java.exe` 파일이어야 합니다. 스크립트는 다른 어떤 일보다 먼저 이를 확인하고, 파일이 없거나 디렉터리이거나 이름이 다르거나 거부되는 문자가 있거나, 경로 중간에 링크나 정션이 있거나, SYSTEM, Administrators, TrustedInstaller가 아닌 계정이 파일, 그 폴더, JDK 폴더를 소유하거나 바꿀 수 있거나 그 위의 폴더를 바꿔치기할 수 있으면 메시지를 내고 멈춥니다. JDK 설치 프로그램으로 `C:\Program Files` 아래에 설치한 JDK는 통과하고, 사용자 프로필이나 로그인한 모든 사용자가 바꿀 수 있는 드라이브 폴더에 풀어 둔 JDK는 통과하지 못합니다. 그럴 때는 `C:\Program Files` 아래에 설치합니다.
 
-설치기는 어떤 jar도 실행하기 전에 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명)을 SYSTEM과 Administrators만 바꿀 수 있는 `C:\ProgramData` 아래의 새 폴더로 복사하고(접근 목록은 아무것도 상속하지 않으며, 이미 있는 폴더나 링크·정션은 거부합니다), 그 사본에서 서명과 모든 해시를 다시 검증한 뒤 사본만 실행하고 설치합니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다.
+설치기는 어떤 jar도 실행하기 전에 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 SYSTEM과 Administrators만 바꿀 수 있는 `C:\ProgramData` 아래의 새 폴더로 복사하고(접근 목록은 아무것도 상속하지 않으며, 이미 있는 폴더나 링크·정션은 거부합니다), 그 사본에서 릴리스 파일의 서명과 모든 해시, WinSW의 SHA-256을 다시 검증한 뒤 사본만 실행하고 설치합니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 SYSTEM과 Administrators만 바꿀 수 있는 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
+
+JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보증하지 않으며, 출처는 운영자가 책임집니다. 설치기는 링크나 정션인 드라이버와, 파일 이름에 글자·숫자·`. _ + -` 이외의 문자가 있는 드라이버를 거부하고, 설치하는 사본의 SHA-256을 출력합니다(`The JDBC driver <name> that is installed has SHA-256 <digest>.`). 이 값을 드라이버 배포처가 알려 주는 SHA-256과, 또는 믿을 수 있는 컴퓨터에서 배포처로부터 HTTPS로 내려받은 사본에 `Get-FileHash -Algorithm SHA256 <file>`로 구한 값과 비교합니다. 다르면 제거하고 올바른 파일로 다시 설치합니다.
+
+#### Windows 설치기의 알려진 한계
+
+- **직접 빌드한 jar는 검증하지 않습니다.** `SHA256SUMS`와 그 서명이 없는 jar 디렉터리는 그대로 설치합니다(직접 빌드한 것은 서명되어 있지 않습니다). 설치기를 실행하기 전에 관리자만 바꿀 수 있는 폴더로 빌드하거나 jar를 복사하고, 또는 서명된 릴리스를 설치합니다(`--download`, 또는 릴리스 파일이 든 jar 디렉터리).
+- **설치기 자신은 놓인 곳에서 실행됩니다.** `install.cmd`는 실행 중에 자기 파일을 읽으므로, 관리자 권한 없는 사용자 프로그램도 바꿀 수 있는 폴더(다운로드 폴더, 바탕 화면)에 둔 사본은 그 폴더만큼만 안전합니다. `install.cmd`와 `veridger-updater.cmd`를 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래의 새 폴더)에 두고 그곳에서 실행합니다.
 
 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows가 선택 기능으로 제공하는 OpenSSH 클라이언트의 `ssh-keygen.exe`가 필요합니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
 

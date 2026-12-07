@@ -961,6 +961,14 @@ class ReleaseSignatureScriptsTest {
         Keys keys = Keys.make(tools, tmp);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
         Path strayUpdater = Files.writeString(tmp.resolve("stray-updater.cmd"), "@echo off\r\n", StandardCharsets.US_ASCII);
+        // WinSW and the driver of the copy step: the WinSW of the test joins the known executables, as the key of the test does
+        Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
+        Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
+        String stageMode = "if ($mode -eq 'stage') {";
+        String text = Files.readString(script);
+        assertThat(text).contains(stageMode);
+        Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
+        Map<String, String> inputs = Map.of("VI_WINSW", winsw.toString(), "VI_DRIVER", driver.toString());
 
         record Case(Sig sig, Updater updater, Path scriptUpdater, String refusal) {
         }
@@ -975,7 +983,7 @@ class ReleaseSignatureScriptsTest {
             Path release = tmp.resolve("release-" + n);
             prepare(tools, keys, release, each.sig(), tag(), each.updater(), "veridger-updater.cmd");
             Path folder = tmp.resolve("stage-" + n++);
-            String out = installCmdStage(script, release, folder, each.scriptUpdater());
+            String out = installCmdStage(script, release, folder, each.scriptUpdater(), inputs);
             if (each.refusal() == null) {
                 assertThat(out).as(each.toString()).startsWith("0 ")
                         .contains("The copies of the release files passed the signature and SHA-256 verification again.");
@@ -990,7 +998,8 @@ class ReleaseSignatureScriptsTest {
     }
 
     /** The PowerShell part of a copy of install.cmd in its mode {@code stage}; the folder gets the account of the test as owner. */
-    private static String installCmdStage(Path script, Path release, Path folder, Path scriptUpdater) throws Exception {
+    private static String installCmdStage(Path script, Path release, Path folder, Path scriptUpdater, Map<String, String> inputs)
+            throws Exception {
         ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                 "$env:VI_STAGE_OWNER = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
                         + "$s = [System.IO.File]::ReadAllText($env:VI_SELF, [System.Text.Encoding]::UTF8); $m = '#' + '__VERIDGER_INSTALL_PS__'; "
@@ -999,6 +1008,7 @@ class ReleaseSignatureScriptsTest {
         ChildEnvironment.put(builder.environment(), "VI_MODE", "stage");
         ChildEnvironment.put(builder.environment(), "VI_DIR", release.toString());
         ChildEnvironment.put(builder.environment(), "VI_STAGE", folder.toString());
+        ChildEnvironment.putAll(builder.environment(), inputs);
         if (scriptUpdater != null) {
             ChildEnvironment.put(builder.environment(), "VI_UPDATER", scriptUpdater.toString());
         }
