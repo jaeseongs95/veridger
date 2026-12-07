@@ -9,11 +9,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -112,6 +114,53 @@ class InstallerSandboxTest {
         assertThat(Files.readString(sandbox.taskFile(), StandardCharsets.US_ASCII)).isEqualTo("<Task/>");
         sandbox.reset();
         assertThat(sandbox.calls()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PRT-07 a Windows PowerShell started in the environment of the sandbox, with a home folder of the test that has no "
+            + "local application data folder, writes its module analysis cache to the file of the sandbox and leaves its current "
+            + "directory (a working tree) empty")
+    void prt07_thePowerShellOfARunKeepsItsModuleCacheInTheSandbox(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path powershell = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        Assumptions.assumeTrue(Files.isRegularFile(powershell), "needs Windows PowerShell");
+        InstallerSandbox sandbox = InstallerSandbox.in(Files.createDirectories(tmp.resolve("sandbox")));
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path work = Files.createDirectories(tmp.resolve("work"));
+        // Looking up a command that no module has makes PowerShell analyse the modules of its path; it writes the cache a
+        // while after the last analysis, so the script waits until the file is there (where PowerShell itself puts it) and
+        // names it. A cache that is never written is a failure of the run, not a pass.
+        // Where PowerShell puts it by itself: below the local application data folder, which is empty when the home folder has
+        // none, and the path is then relative to the current directory.
+        String script = String.join("\n", "$ErrorActionPreference = 'Stop'", "$ProgressPreference = 'SilentlyContinue'",
+                "$cache = $env:PSModuleAnalysisCachePath",
+                "if (-not $cache) { $cache = [IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'), "
+                        + "'Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache') }",
+                "try { Get-VeridgerCommandThatNoModuleHas } catch { }",
+                "$deadline = [DateTime]::UtcNow.AddSeconds(90)",
+                "while (-not (Test-Path -LiteralPath $cache)) {",
+                "  if ([DateTime]::UtcNow -gt $deadline) { 'NOT WRITTEN ' + $cache; exit 3 }",
+                "  Start-Sleep -Milliseconds 200",
+                "}",
+                "'WRITTEN ' + [IO.Path]::GetFullPath($cache)", "");
+        ProcessBuilder builder = new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE)))
+                .directory(work.toFile()).redirectErrorStream(true);
+        // as the runs of the installers: a home folder of the test, and the module path of Windows PowerShell
+        builder.environment().put("USERPROFILE", home.toString());
+        builder.environment().remove("PSModulePath");
+        sandbox.apply(builder);
+
+        Process process = builder.start();
+        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
+
+        assertThat(process.exitValue()).as(output).isZero();
+        assertThat(output).as("the cache is written to the file of the sandbox").contains("WRITTEN " + sandbox.moduleCache());
+        assertThat(sandbox.moduleCache()).isRegularFile();
+        try (Stream<Path> left = Files.list(work)) {
+            assertThat(left.map(path -> work.relativize(path).toString())).as("what the run left in its working tree").isEmpty();
+        }
     }
 
     // ---- the rule: every test that runs an installer uses the sandbox ---------------------------------------------------

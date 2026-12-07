@@ -23,10 +23,15 @@ import java.util.Map;
  * <li>leaves one PATH variable. The environment of a process that Windows hands to Java holds the variable under the name
  * {@code Path}; a second name that differs in case ({@code PATH}) reaches the child as a second variable, and Windows PowerShell
  * 5.1 stops with "Key in dictionary: 'PATH' Key being added: 'Path'" (an installer cannot run at all);</li>
- * <li>sets the variables the script reads ({@code FAKE_SCHTASKS_*}).</li>
+ * <li>sets the variables the script reads ({@code FAKE_SCHTASKS_*});</li>
+ * <li>gives Windows PowerShell the file of its module analysis cache below the directory of the test
+ * ({@code PSModuleAnalysisCachePath}). A run of a test has a home folder of the test ({@code USERPROFILE}) without
+ * {@code AppData\Local}; without the variable Windows PowerShell finds no local application data folder and would write
+ * the cache to {@code Microsoft\Windows\PowerShell\ModuleAnalysisCache} below its current directory, which is the folder of
+ * the module when the test gives none, leaving a folder in the working tree.</li>
  * </ul>
- * The folder, the log and the task file are below the directory that {@link #in(Path)} is given (the temporary directory of the
- * test). The class is for the runs of Windows installers; the PATH is written with the separator of Windows.
+ * The folder, the log, the task file and the cache are below the directory that {@link #in(Path)} is given (the temporary
+ * directory of the test). The class is for the runs of Windows installers; the PATH is written with the separator of Windows.
  */
 public final class InstallerSandbox {
 
@@ -36,15 +41,18 @@ public final class InstallerSandbox {
     private static final String CREATE_VARIABLE = "FAKE_SCHTASKS_CREATE";
     private static final String QUERY_VARIABLE = "FAKE_SCHTASKS_QUERY";
     private static final String HOOK_VARIABLE = "VERIDGER_TEST_SCHTASKS";
+    private static final String MODULE_CACHE_VARIABLE = "PSModuleAnalysisCachePath";
 
     private final Path folder;
     private final Path log;
+    private final Path moduleCache;
     private int createExit;
     private int queryExit = 1;
 
-    private InstallerSandbox(Path folder, Path log) {
+    private InstallerSandbox(Path folder, Path log, Path moduleCache) {
         this.folder = folder;
         this.log = log;
+        this.moduleCache = moduleCache;
     }
 
     /** The sandbox below a directory of the test: the folder {@code fake-schtasks} with the script, and the log {@code schtasks.log}. */
@@ -56,7 +64,7 @@ public final class InstallerSandbox {
                 "if /I \"%~1\"==\"/Create\" exit /b %" + CREATE_VARIABLE + "%",
                 "if /I \"%~1\"==\"/Query\" exit /b %" + QUERY_VARIABLE + "%",
                 "exit /b 0", ""), StandardCharsets.US_ASCII);
-        return new InstallerSandbox(folder, directory.resolve("schtasks.log"));
+        return new InstallerSandbox(folder, directory.resolve("schtasks.log"), directory.resolve("ModuleAnalysisCache"));
     }
 
     /** The exit code of {@code /Create} (default 0: the task is made); another value plays a registration that fails. */
@@ -76,12 +84,20 @@ public final class InstallerSandbox {
         return folder;
     }
 
+    /** The file that Windows PowerShell of a run keeps its module analysis cache in. */
+    public Path moduleCache() {
+        return moduleCache;
+    }
+
     /** The task file that the last {@code /Create} was given (the script keeps a copy of it). */
     public Path taskFile() {
         return log.resolveSibling(log.getFileName() + ".xml");
     }
 
-    /** Puts the PATH and the variables of the script into the environment of a process that is not started yet. */
+    /**
+     * Puts the PATH, the variables of the script and the module cache of PowerShell into the environment of a process that is
+     * not started yet.
+     */
     public void apply(ProcessBuilder builder) {
         Map<String, String> environment = builder.environment();
         List<String> names = new ArrayList<>();
@@ -101,6 +117,7 @@ public final class InstallerSandbox {
         environment.put(CREATE_VARIABLE, Integer.toString(createExit));
         environment.put(QUERY_VARIABLE, Integer.toString(queryExit));
         environment.put(HOOK_VARIABLE, folder.resolve("schtasks.cmd").toString());
+        environment.put(MODULE_CACHE_VARIABLE, moduleCache.toString());
     }
 
     /** The arguments of every call of schtasks so far, one line each (echo leaves a space at the end of the line); empty when none was made. */
