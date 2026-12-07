@@ -103,6 +103,35 @@ public class SchemaFileApplier {
     }
 
     /**
+     * Marks that this release completed the migration ({@link ReleaseLine}), in one transaction that first reads the history again
+     * and confirms that every file is applied with its digest and no later attempt failed; a history that holds the mark is left as
+     * it is. Nothing is marked for a set of files that does not end at the last version of this release.
+     *
+     * @return whether this call added the mark
+     * @throws org.springframework.dao.DuplicateKeyException when another runner marked it at the same time (the caller reads the
+     *         history again)
+     */
+    @Transactional
+    public boolean markReleaseLine(List<MigrationFile> files, Instant at) {
+        MigrationFile last = files.getLast();
+        if (last.version() != ReleaseLine.VERSION) {
+            return false;
+        }
+        SchemaHistory now = new SchemaHistory(history.rows());
+        if (ReleaseLine.isMarked(now.rows())) {
+            return false;
+        }
+        for (MigrationFile file : files) {
+            if (now.verdictOf(file) != SchemaHistory.Verdict.INTACT) {
+                throw new IllegalStateException("V" + file.version() + " is not applied: the release line is not marked");
+            }
+        }
+        history.append(ReleaseLine.markOf(now, last, at));
+        LOG.info("marked the schema as migrated by release {}", ReleaseLine.LINE);
+        return true;
+    }
+
+    /**
      * Runs the data checks of the file and refuses it when one of them finds rows that the file would drop or orphan. The checks
      * only read; a refusal is thrown before any statement of the file, so the rollback of the attempt leaves everything as it was.
      */

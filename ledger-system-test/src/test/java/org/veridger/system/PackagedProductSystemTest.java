@@ -261,7 +261,8 @@ class PackagedProductSystemTest {
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         schemaHistoryAfterMigrate = schemaHistory(schema);
-        assertThat(schemaHistoryAfterMigrate).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
+        assertThat(schemaHistoryAfterMigrate).as("one attempt per file and the mark of the release line")
+                .hasSize(ShippedMigrations.count() + 1).allSatisfy(row -> assertThat(row.get("outcome"))
                 .isEqualTo("SUCCEEDED"));
         assertThat(privileges("history")).containsExactlyInAnyOrder("SELECT", "INSERT");
         assertThat(privileges("issue")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");

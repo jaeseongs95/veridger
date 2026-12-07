@@ -53,6 +53,8 @@ import org.springframework.transaction.TransactionException;
  *     check finds rows the file would drop or orphan the run stops with {@code SCHEMA_DATA_CONFLICT}: the attempt is rolled back
  *     with its claim, nothing is changed and no row is added (a refused file is no attempt). Released files are never edited
  *     (their digest is recorded), so this is how a released file is kept from losing rows on data it was not written for.
+ * <li>A run whose files are all applied, whether it applied some or none, ends with the mark of the release line
+ *     ({@link ReleaseLine}): one row of the history that a later major release reads before it changes anything.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
  *     the long text type of the files is the one the dialect of {@link SqlBuilder} names (edition 4).
  * </ul>
@@ -132,6 +134,7 @@ public class SchemaMigrator {
                     applied.add(file.version());
                 }
             }
+            markReleaseLine(files);
             LOG.info("schema migration finished: applied={} total={}", applied, files.size());
             return applied;
         } catch (CannotGetJdbcConnectionException e) {
@@ -249,6 +252,22 @@ public class SchemaMigrator {
             failure.addSuppressed(recording);
         }
         throw failure;
+    }
+
+    /**
+     * Every file is applied: the history gets the mark of this release ({@link ReleaseLine}), also when nothing was pending. A second
+     * runner that marks it at the same moment gets the duplicate key of the row; the history is read once, and the mark of the
+     * other runner is the mark, anything else is a failure.
+     */
+    private void markReleaseLine(List<MigrationFile> files) {
+        try {
+            applier.markReleaseLine(files, now());
+        } catch (DuplicateKeyException e) {
+            if (!ReleaseLine.isMarked(repository.rows())) {
+                throw e;
+            }
+            LOG.info("the release line was marked by another migration process", e);
+        }
     }
 
     /** Now, to the microsecond (what the column holds). */

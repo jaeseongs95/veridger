@@ -53,6 +53,7 @@ import org.veridger.database.schema.DatabaseEncoding;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.database.schema.ReleaseLine;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
@@ -136,6 +137,17 @@ class SchemaMigratorTest {
         return TestSchemaServices.history(pool).rows();
     }
 
+    /** The attempts of the files: the history without the mark of the release line (RLM). */
+    private List<Row> fileAttempts() {
+        return history().stream().filter(row -> !ReleaseLine.SCRIPT.equals(row.script())).toList();
+    }
+
+    /** The mark of the release line, as version and attempt. */
+    private List<String> marks() {
+        return history().stream().filter(row -> ReleaseLine.SCRIPT.equals(row.script()))
+                .map(row -> row.version() + "/" + row.attempt() + "/" + row.outcome()).toList();
+    }
+
     private boolean tableExists(String name) {
         return JdbcClient.create(pool).sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "
                 + ":schema AND table_name = :name").param("schema", schema).param("name", name)
@@ -178,7 +190,8 @@ class SchemaMigratorTest {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
         assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35);
-        assertThat(history()).isEqualTo(List.of(
+        assertThat(marks()).as("the mark of the release line (RLM-01)").containsExactly("35/2/SUCCEEDED");
+        assertThat(fileAttempts()).isEqualTo(List.of(
                 succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
                 succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
                 succeeded(3, 1, "V3__seed_codes.sql", resource("db/V3__seed_codes.sql"), T0),
@@ -823,9 +836,10 @@ class SchemaMigratorTest {
         assertThat(first).as("the first runner applied V32").startsWith(32);
         assertThat(Stream.concat(first.stream(), second.stream()).sorted().toList())
                 .as("each pending version is applied once, by one of the two").isEqualTo(pending);
-        assertThat(history()).as("one row per version: attempt 1, SUCCEEDED")
+        assertThat(fileAttempts()).as("one row per version: attempt 1, SUCCEEDED")
                 .allMatch(r -> r.attempt() == 1 && r.outcome() == Outcome.SUCCEEDED);
-        assertThat(history().stream().map(Row::version)).containsExactlyElementsOf(
+        assertThat(marks()).as("one mark of the release line, whichever runner wrote it").containsExactly("35/2/SUCCEEDED");
+        assertThat(fileAttempts().stream().map(Row::version)).containsExactlyElementsOf(
                 shipped.stream().map(MigrationFile::version).toList());
         assertThat(tableExists("project_version_item")).isFalse();
         assertThat(tableExists("milestone")).isTrue();
@@ -1139,9 +1153,10 @@ class SchemaMigratorTest {
         // applied by exactly one of the two
         assertThat(applied.stream().flatMap(List::stream).sorted().toList())
                 .containsExactlyElementsOf(shippedFiles().stream().map(MigrationFile::version).toList());
-        assertThat(history()).as("one row per version: attempt 1, SUCCEEDED")
+        assertThat(fileAttempts()).as("one row per version: attempt 1, SUCCEEDED")
                 .allMatch(r -> r.attempt() == 1 && r.outcome() == Outcome.SUCCEEDED);
-        assertThat(history().stream().map(Row::version))
+        assertThat(marks()).as("one mark of the release line, whichever runner wrote it").containsExactly("35/2/SUCCEEDED");
+        assertThat(fileAttempts().stream().map(Row::version))
                 .containsExactlyElementsOf(shippedFiles().stream().map(MigrationFile::version).toList());
         assertThat(tableExists("request_receipt")).isTrue();
         assertThat(tableExists("issue")).isTrue();

@@ -47,6 +47,9 @@ class MigrateCommandTest {
     private static final Pattern FILE_NAME = Pattern.compile("V([0-9]+)__.*\\.sql");
     private static final String HISTORY = "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history "
             + "ORDER BY version, attempt";
+    /** The attempts of the files: the history without the mark of the release line (RLM). */
+    private static final String FILE_ATTEMPTS = "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history "
+            + "WHERE script <> 'release-line:14.2.2' ORDER BY version, attempt";
 
     @TempDir
     Path tmp;
@@ -97,7 +100,7 @@ class MigrateCommandTest {
     }
 
     @Test
-    @DisplayName("CLI-003 migrate on an empty database applies every V file in numeric order: one schema_history row per file (attempt 1), outcome SUCCEEDED, the script name and the SHA-256 of an independent reader, applied_at in UTC; exit 0")
+    @DisplayName("CLI-003 migrate on an empty database applies every V file in numeric order: one schema_history row per file (attempt 1), outcome SUCCEEDED, and the mark of the release line (RLM-01), the script name and the SHA-256 of an independent reader, applied_at in UTC; exit 0")
     void migratesAnEmptyDatabase(Cli cli) throws Exception {
         RecordingOutput output = new RecordingOutput();
         Instant before = Instant.now().minus(Duration.ofMinutes(1));
@@ -108,8 +111,9 @@ class MigrateCommandTest {
         assertThat(result.failure()).isNull();
         Map<String, String> files = schemaFiles();
         assertThat(files).hasSizeGreaterThanOrEqualTo(3);
-        List<Map<String, Object>> history = database.rows(HISTORY);
+        List<Map<String, Object>> history = database.rows(FILE_ATTEMPTS);
         assertThat(history).hasSize(files.size());
+        assertThat(database.rows(HISTORY)).as("the attempts and the mark of the release line").hasSize(files.size() + 1);
         List<String> names = new ArrayList<>(files.keySet());
         for (int i = 0; i < history.size(); i++) {
             Map<String, Object> row = history.get(i);

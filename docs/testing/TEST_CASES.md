@@ -3993,3 +3993,21 @@ A 12.x release criterion could be linked to a version other than its own milesto
 | I0221-08 | CLI | a V31 database with a criterion linked to another version | `migrate`, `migrate --criterion-version-links=discard`, `=keep`; `=discard` with an issue link to a missing version; `migrate` stopped by V33 | without the option `MIGRATION_FAILED` and one warning naming V32 and both values, V1..V31 applied, no history row; with `discard`/`keep` exit 0 and one `UNLINK`/`LINK` row of the criterion as `user:owner` through `ledger_admin`; a run with the option or a stop of V33 prints no warning | PG_LEDGER_MCP-I-0221 | yes |
 | I0221-09 | MIGRATION | a V31 database whose only criterion link is to the criterion's own milestone | migrate to V33 with `KEEP` | V32 and V33 applied, no history row, no history id used, the criterion in its milestone | PG_LEDGER_MCP-I-0221 | yes |
 | I0221-10 | UNIT | `SchemaMigration` with a mocked migrator | `migrate(decision)` when the migrator fails with a database error, when a pending driver audit fails, and with neither the driver audit nor the name repair in the context | `DATABASE_FAILED` with the failure as its cause and no warning; `DATABASE_FAILED` after the files; the files applied with the decision given (`SchemaMigrationFailureTest`) | PG_LEDGER_MCP-I-0221 | no |
+
+## 87. RLM: the mark of the 14.2.2 release line
+
+Releases 14.2.0, 14.2.1 and 14.2.2 all end at schema V35, and 15.x upgrades only a database that 14.2.2 migrated. A run of `migrate` or `setup` whose files are all applied ends with one row of `schema_history` for V35: the attempt after the highest one of V35, script `release-line:14.2.2`, the digest of the V35 file, outcome SUCCEEDED (`ReleaseLine`, written by `SchemaFileApplier.markReleaseLine` in a transaction that reads the history again and finds every file intact). Only the DDL account writes the table. No schema version is added.
+
+| ID | Level | Given | When | Then | Source | DBMS |
+|---|---|---|---|---|---|---|
+| RLM-01 | MIGRATION | an empty schema | migrate with the shipped files | one row `35, 2, release-line:14.2.2, SUCCEEDED` with the digest of V35 and the time of the run (`ReleaseLineMarkTest`) | lead decision for 14.2.2 | yes |
+| RLM-02 | MIGRATION | a 12.x schema (V31) | migrate to V35 | V32..V35 applied and the mark added | lead decision for 14.2.2 | yes |
+| RLM-03 | MIGRATION | a V35 schema of an earlier 14.x release without the mark | migrate | nothing applied, the mark added, every other row as it was | lead decision for 14.2.2 | yes |
+| RLM-04 | MIGRATION | a marked schema | migrate again | no row added or changed | lead decision for 14.2.2 | yes |
+| RLM-05 | MIGRATION | an empty schema | migrate with the files up to V33 | no mark | lead decision for 14.2.2 | yes |
+| RLM-06 | MIGRATION | a marked schema | the judgement of the history for every shipped file, the verifier of the applications, the next attempt of V35 | every file `INTACT`, the verifier passes, the next attempt is 3 | lead decision for 14.2.2 | yes |
+| RLM-07 | UNIT | `SchemaFileApplier` with a mocked history | `markReleaseLine` with files ending at V34, on an intact unmarked history, on a marked one, on one without V35 | no mark and no read; the row appended after the attempts with the V35 digest; nothing; `IllegalStateException` naming V35 | lead decision for 14.2.2 | no |
+| RLM-08 | UNIT | a migrator whose mark meets a duplicate key | migrate, once with the mark in the history read afterwards and once without | the run ends normally; the duplicate key is thrown | lead decision for 14.2.2 | no |
+| RLM-09 | CLI | an empty database | `setup --app-account` | exit 0 and the mark `35, 2, SUCCEEDED` (`ReleaseLineMarkCliTest`) | lead decision for 14.2.2 | yes |
+| RLM-10 | CLI | an empty database | `migrate --app-account`, then `migrate` | one mark; the application account reads it, and a `DELETE` or `INSERT` of `schema_history` by it is refused | lead decision for 14.2.2 | yes |
+| RLM-11 | UNIT | rows of `schema_history` | `ReleaseLine.isMarked` | only a SUCCEEDED row of V35 with the script `release-line:14.2.2` is the mark; a FAILED one, another version, an attempt of the file and an empty history are not (`ReleaseLineTest`) | lead decision for 14.2.2 | no |
