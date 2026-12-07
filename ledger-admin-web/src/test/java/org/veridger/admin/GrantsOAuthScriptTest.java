@@ -491,7 +491,8 @@ class GrantsOAuthScriptTest {
                 "--dump-dom", page.toUri().toString()), out, err, dir.resolve("profile"), Duration.ofSeconds(120));
         String dom = Files.readString(out, StandardCharsets.UTF_8);
         Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
+        boolean found = matcher.find();
+        assertThat(found).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
                 .isTrue();
         return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
     }

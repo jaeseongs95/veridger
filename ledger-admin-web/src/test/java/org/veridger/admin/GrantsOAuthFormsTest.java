@@ -205,7 +205,8 @@ class GrantsOAuthFormsTest {
         String first = owner.perform(owner.get("/oauth").param("limit", "1")).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString();
         Matcher next = Pattern.compile("href=\"(/oauth\\?[^\"]*cursor=c1\\.[^\"]*)\" rel=\"next\"").matcher(first);
-        assertThat(next.find()).as("a next page of the clients").isTrue();
+        boolean hasNext = next.find();
+        assertThat(hasNext).as("a next page of the clients").isTrue();
         String second = owner.perform(owner.get(next.group(1).replace("&amp;", "&"))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(CLIENT_ID.matcher(second).results().map(found -> found.group(1)).toList()).hasSize(1)
@@ -228,7 +229,8 @@ class GrantsOAuthFormsTest {
     private static String clientIdOf(String page, String name) {
         Matcher matcher = Pattern.compile("data-client-id=\"(oc_[^\"]+)\",?[^>]*data-client-name=\"" + Pattern.quote(name)
                 + "\"").matcher(page);
-        assertThat(matcher.find()).as("the row of %s", name).isTrue();
+        boolean found = matcher.find();
+        assertThat(found).as("the row of %s", name).isTrue();
         return matcher.group(1);
     }
 }
