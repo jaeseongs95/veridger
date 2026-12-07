@@ -30,6 +30,19 @@ class Finding:
 # The folders of a workstation that a path in a public message must not name, on a drive or through a drive mount.
 _WORKSTATION_FOLDERS = "(?:Users|gemini)"
 
+# The first folders of a drive path that a public message may name: the documented product locations (the data and
+# program folders of Windows, the Java folder of the installation guide) and the folders that another alternative or rule
+# already reports with their own token (the workstation folders above, home, and the system root of "expanded host path").
+_DRIVE_FOLDERS_NAMED_ELSEWHERE = r"(?:ProgramData|Program Files|Java|Windows|WINNT|Users|gemini|home)(?![\w.$~+-])"
+
+# A drive path: a drive letter that does not end a word, a separator and the name of a first folder.
+_DRIVE_PATH = r"(?<![A-Za-z0-9])[A-Za-z]:[/\\](?!" + _DRIVE_FOLDERS_NAMED_ELSEWHERE + r")[\w.$~+-]+"
+
+# The same drive reached through the drive mount of Git Bash or MSYS (/d/...), WSL (/mnt/d/...) or Cygwin (/cygdrive/d/...).
+_DRIVE_MOUNT_PATH = (
+    r"(?<![A-Za-z0-9._:/-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?!" + _DRIVE_FOLDERS_NAMED_ELSEWHERE + r")[\w.$~+-]+"
+)
+
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
@@ -59,12 +72,14 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         # A workstation folder on a drive (C:\Users\..., D:/gemini/...), the same folder reached through the drive mount of
         # Git Bash or MSYS (/d/gemini/...), WSL (/mnt/c/Users/...) or Cygwin (/cygdrive/c/Users/...), and a POSIX home
-        # folder (/Users/<name>, /home/<name>).
+        # folder (/Users/<name>, /home/<name>). Any other drive path, on the drive or through its mount, is a folder of the
+        # workstation too (D:\work\..., /mnt/e/build/...), unless it starts at a documented product location.
         "workstation path",
         re.compile(
             r"[A-Za-z]:[/\\]" + _WORKSTATION_FOLDERS + r"[/\\]"
             r"|(?<![A-Za-z0-9._-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?:" + _WORKSTATION_FOLDERS + r"|home)/"
-            r"|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)",
+            r"|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)"
+            r"|" + _DRIVE_PATH + r"|" + _DRIVE_MOUNT_PATH,
             re.IGNORECASE,
         ),
     ),

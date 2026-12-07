@@ -90,7 +90,11 @@ A release candidate is verified on its `release/**` branch by `.github/workflows
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
 checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
 overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, and no open security, reliability
-or maintainability issue, neither in all the code nor in the new code, and no security hotspot left to review (`TO_REVIEW`). The check judges only the analysis of that run (its task,
+or maintainability issue, neither in all the code nor in the new code, and no security hotspot left to review (`TO_REVIEW`). Because those measures count only what the server does not hide, the check
+also fails when anything is hidden on the server: an issue resolved by hand as accepted or false positive, a security hotspot
+marked as reviewed, or an analysis scope or issue exclusion setting that the project stores or inherits (`sonar.exclusions`,
+`sonar.inclusions`, the test, global, coverage and duplication exclusions, and `sonar.issue.ignore.*` or
+`sonar.issue.enforce.multicriteria`); it names such a setting and never prints its value. The check judges only the analysis of that run (its task,
 its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed. The
 one exception is new code with nothing to measure: the new code coverage passes as not applicable when the analysis reports
 exactly 0 new lines to cover (`new_lines_to_cover`), and the new code duplication when it reports exactly 0 new lines
@@ -140,6 +144,12 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    correct the date of the note in the repository, run the command again, and replace the text of the release with
    `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`. `gh release view vX.Y.Z --json body -q .body` shows the corrected
    date.
+6. After publishing, update the description of the milestone of the release in the ledger of the project, so that it records
+   what was published and no longer reads as planned: the time of publication, the tag and the commit it points to, the commit
+   that brings `main` back into `develop`, the database schema of the release, the runs of the release candidate verification
+   and of `release-publish.yml`, and the quality figures of the release analysis (coverage and duplicated lines of all and of
+   new code, issues and security hotspots to review). Read the milestone again to confirm the new description; the release is
+   complete only then.
 
 The public key is a literal in the six scripts and in `ReleaseSignatureVerifier`; a new signing key is a change of all of them
 and a new release.

@@ -30,7 +30,7 @@ The build is a Gradle multi-module project.
 
 ## Domain model
 
-- Projects own versions and the records associated with them. A record can be linked to multiple versions of its project.
+- Projects own milestones and the records associated with them. A record can be linked to multiple milestones of its project.
 - Specifications define expected outcomes. Tasks track work. Issues capture observations and related evidence. Milestones group release criteria for Go/No-Go decisions.
 - Deliverables and attachments support completion and review decisions. Session grants, operation receipts, and immutable history capture who was authorized to act, what was recorded, and why.
 

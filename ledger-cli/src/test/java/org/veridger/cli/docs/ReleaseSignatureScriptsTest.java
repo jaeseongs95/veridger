@@ -953,6 +953,72 @@ class ReleaseSignatureScriptsTest {
         assertThat(requests(notListed)).doesNotContain("veridger-updater.cmd");
     }
 
+    @Test
+    @DisplayName("I0298-09 install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
+    void i0298_09_theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Tools tools = Tools.requireKeygen();
+        Keys keys = Keys.make(tools, tmp);
+        Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
+        Path strayUpdater = Files.writeString(tmp.resolve("stray-updater.cmd"), "@echo off\r\n", StandardCharsets.US_ASCII);
+        // WinSW and the driver of the copy step: the WinSW of the test joins the known executables, as the key of the test does
+        Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
+        Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
+        String stageMode = "if ($mode -eq 'stage') {";
+        String text = Files.readString(script);
+        assertThat(text).contains(stageMode);
+        Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
+        Map<String, String> inputs = Map.of("VI_WINSW", winsw.toString(), "VI_DRIVER", driver.toString());
+
+        record Case(Sig sig, Updater updater, Path scriptUpdater, String refusal) {
+        }
+        List<Case> cases = List.of(
+                new Case(Sig.GOOD, Updater.LISTED, null, null),
+                new Case(Sig.GOOD_BUT_CHANGED_JAR, Updater.NONE, null, "SHA-256 mismatch for ledger-cli.jar"),
+                new Case(Sig.MISSING, Updater.NONE, null, "The release is not signed"),
+                new Case(Sig.OTHER_KEY, Updater.NONE, null, "is not valid for the Veridger release key"),
+                new Case(Sig.GOOD, Updater.NONE, strayUpdater, "SHA256SUMS missing entry for veridger-updater.cmd"));
+        int n = 0;
+        for (Case each : cases) {
+            Path release = tmp.resolve("release-" + n);
+            prepare(tools, keys, release, each.sig(), tag(), each.updater(), "veridger-updater.cmd");
+            Path folder = tmp.resolve("stage-" + n++);
+            String out = installCmdStage(script, release, folder, each.scriptUpdater(), inputs);
+            if (each.refusal() == null) {
+                assertThat(out).as(each.toString()).startsWith("0 ")
+                        .contains("The copies of the release files passed the signature and SHA-256 verification again.");
+                assertThat(folder.resolve("ledger-cli.jar")).hasSameBinaryContentAs(release.resolve("ledger-cli.jar"));
+                assertThat(folder.resolve("veridger-updater.cmd")).hasSameBinaryContentAs(release.resolve("veridger-updater.cmd"));
+                assertThat(folder.resolve("SHA256SUMS.sig")).isRegularFile();
+                continue;
+            }
+            assertThat(out).as(each.toString()).startsWith("1 ").contains(each.refusal()).doesNotContain("verification again");
+            assertThat(folder).as("nothing is left of a refused copy: " + each).doesNotExist();
+        }
+    }
+
+    /** The PowerShell part of a copy of install.cmd in its mode {@code stage}; the folder gets the account of the test as owner. */
+    private static String installCmdStage(Path script, Path release, Path folder, Path scriptUpdater, Map<String, String> inputs)
+            throws Exception {
+        ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "$env:VI_STAGE_OWNER = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                        + "$s = [System.IO.File]::ReadAllText($env:VI_SELF, [System.Text.Encoding]::UTF8); $m = '#' + '__VERIDGER_INSTALL_PS__'; "
+                        + "& ([scriptblock]::Create($s.Substring($s.IndexOf($m) + $m.Length)))").redirectErrorStream(true);
+        ChildEnvironment.put(builder.environment(), "VI_SELF", script.toString());
+        ChildEnvironment.put(builder.environment(), "VI_MODE", "stage");
+        ChildEnvironment.put(builder.environment(), "VI_DIR", release.toString());
+        ChildEnvironment.put(builder.environment(), "VI_STAGE", folder.toString());
+        ChildEnvironment.putAll(builder.environment(), inputs);
+        if (scriptUpdater != null) {
+            ChildEnvironment.put(builder.environment(), "VI_UPDATER", scriptUpdater.toString());
+        }
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        Process process = builder.start();
+        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
+        return process.exitValue() + " " + out;
+    }
+
     /** Runs {@code install.cmd --download} with the fake release; stdin is empty, so that the prompts that follow do not wait. */
     private static String installCmdDownload(Path script, Path release, Path tmp) throws Exception {
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString(), "--download").redirectErrorStream(true);

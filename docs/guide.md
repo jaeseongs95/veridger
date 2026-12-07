@@ -21,7 +21,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | Document | Use it to |
 |---|---|
 | [README](../README.md) | Get an overview, see the admin console and quality badges, and get started. |
-| [User guide](user-guide.md) | Navigate projects, versions, specifications, issues, tasks, release criteria, and history. |
+| [User guide](user-guide.md) | Navigate projects, milestones, specifications, issues, tasks, release criteria, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
 | [Agent integration](client-hooks.md) | Connect an MCP client, install the host hook, register the host key of the PC, and verify the connection. |
 | [Remote MCP clients with OAuth](remote-mcp-clients.md) | Turn on OAuth, register and approve a remote MCP client, revoke it, replace the signing key, and solve connection problems. |

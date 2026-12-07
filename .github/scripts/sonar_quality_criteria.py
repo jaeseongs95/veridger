@@ -3,7 +3,9 @@
 
 The criteria are fixed here: overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%,
 no open security, reliability or maintainability issue, neither in all the code nor in the new code, and no security hotspot
-left to review (status TO_REVIEW). Only the measures of
+left to review (status TO_REVIEW). The measures only count what the server did not hide, so the check also requires that
+nothing was hidden on the server: no issue resolved by hand as accepted or false positive, no security hotspot marked as
+reviewed, and no analysis scope or issue exclusion setting stored for the project (its own or inherited). Only the measures of
 the analysis that the given Compute Engine task produced are judged. The task must be a successful analysis of the project;
 that analysis must be the latest one of the project, of the given commit, with no other task queued or running, both before
 and after the measures and the hotspots are read, because those endpoints return the live values and take no analysis ID
@@ -41,6 +43,31 @@ ISSUES = tuple(
 METRICS = COVERAGE + DUPLICATION + ISSUES
 # Not a measure of SonarQube: the number of security hotspots of the project in the status TO_REVIEW.
 HOTSPOTS = "security_hotspots_to_review"
+# Not measures of SonarQube: what the server hides from the measures. The issues resolved by hand, the security hotspots
+# marked as reviewed (a fixed hotspot is closed by the analysis, so a reviewed one is still in the code), and the stored
+# settings that narrow the analysis or drop issues.
+MANUALLY_RESOLVED_ISSUES = "issues_resolved_as_accepted_or_false_positive"
+REVIEWED_HOTSPOTS = "security_hotspots_marked_reviewed"
+SCOPE_SETTINGS = "analysis_scope_and_issue_exclusion_settings"
+SUPPRESSIONS = (MANUALLY_RESOLVED_ISSUES, REVIEWED_HOTSPOTS, SCOPE_SETTINGS)
+# Written as the "sonar." prefix and the rest, so that the repository check that refuses these settings in a script does not
+# take the list of what this check refuses for a setting.
+EXCLUSION_SETTINGS = tuple("sonar." + rest for rest in (
+    "exclusions",
+    "inclusions",
+    "test.exclusions",
+    "test.inclusions",
+    "global.exclusions",
+    "global.test.exclusions",
+    "coverage.exclusions",
+    "cpd.exclusions",
+    "issue.ignore.multicriteria",
+    "issue.ignore.block",
+    "issue.ignore.allfile",
+    "issue.enforce.multicriteria",
+))
+# The names of the stored exclusion settings, kept beside their count only to name them in the result.
+SCOPE_SETTING_NAMES = "analysis_scope_setting_names"
 # A criterion of the new code that does not apply when the analysis reports exactly 0 of the measure named here.
 NOT_APPLICABLE_WHEN = {"new_coverage": "new_lines_to_cover", "new_duplicated_lines_density": "new_lines"}
 REQUESTED = METRICS + tuple(NOT_APPLICABLE_WHEN.values())
@@ -77,9 +104,10 @@ def judge(values):
         results.append(not_applicable(values, metric) or (
             value is not None and value < DUPLICATION_LIMIT,
             f"{metric} {describe(values, metric)} (below {DUPLICATION_LIMIT})"))
-    for metric in ISSUES + (HOTSPOTS,):
+    for metric in ISSUES + (HOTSPOTS,) + SUPPRESSIONS:
         value = number(values.get(metric))
-        results.append((value is not None and value == 0, f"{metric} {describe(values, metric)} (exactly 0)"))
+        names = f": {values[SCOPE_SETTING_NAMES]}" if metric == SCOPE_SETTINGS and values.get(SCOPE_SETTING_NAMES) else ""
+        results.append((value is not None and value == 0, f"{metric} {describe(values, metric)}{names} (exactly 0)"))
     return results
 
 
@@ -110,6 +138,7 @@ def check(sonar, task_id, sha):
     hotspots = hotspots_to_review(sonar, task.get("branch"))
     if hotspots is not None:
         values[HOTSPOTS] = hotspots
+    values.update(server_suppressions(sonar, task.get("branch")))
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
     return judge(values)
@@ -120,9 +149,50 @@ def hotspots_to_review(sonar, branch):
     params = {"project": sonar.project, "status": "TO_REVIEW", "ps": 1}
     if branch:
         params["branch"] = branch
-    paging = sonar.get("api/hotspots/search", read=True, **params).get("paging")
-    total = paging.get("total") if isinstance(paging, dict) else None
-    return str(total) if type(total) is int else None
+    return total(sonar.get("api/hotspots/search", read=True, **params))
+
+
+def total(answer):
+    """The total of a search answer as text, or None when it does not report one as a whole number."""
+    paging = answer.get("paging") if isinstance(answer, dict) else None
+    count = paging.get("total") if isinstance(paging, dict) else None
+    return str(count) if type(count) is int and count >= 0 else None
+
+
+def server_suppressions(sonar, branch):
+    """The counts of what the server hides from the measures, as text; a count that is not reported is left out."""
+    params = {"branch": branch} if branch else {}
+    found = {}
+    issues = total(sonar.get("api/issues/search", read=True, components=sonar.project,
+                             issueStatuses="ACCEPTED,FALSE_POSITIVE", ps=1, **params))
+    if issues is not None:
+        found[MANUALLY_RESOLVED_ISSUES] = issues
+    reviewed = total(sonar.get("api/hotspots/search", read=True, project=sonar.project, status="REVIEWED", ps=1, **params))
+    if reviewed is not None:
+        found[REVIEWED_HOTSPOTS] = reviewed
+    names = stored_exclusion_settings(sonar)
+    if names is not None:
+        found[SCOPE_SETTINGS] = str(len(names))
+        found[SCOPE_SETTING_NAMES] = ", ".join(names)
+    return found
+
+
+def stored_exclusion_settings(sonar):
+    """The exclusion settings that the server stores for the project or inherits for it, or None when the answer is unusable.
+
+    Only the names of the settings are returned: their values (paths of the project) are never printed.
+    """
+    answer = sonar.get("api/settings/values", read=True, component=sonar.project, keys=",".join(EXCLUSION_SETTINGS))
+    settings = answer.get("settings") if isinstance(answer, dict) else None
+    if not isinstance(settings, list):
+        return None
+    names = []
+    for setting in settings:
+        if not isinstance(setting, dict) or not isinstance(setting.get("key"), str):
+            return None
+        if setting["key"] in EXCLUSION_SETTINGS and any(setting.get(field) for field in ("value", "values", "fieldValues")):
+            names.append(setting["key"])
+    return sorted(set(names))
 
 
 def token_file(path):

@@ -18,7 +18,10 @@ import org.veridger.domain.rule.Deprecations;
  * stale definition and has to connect again; it does not say that anybody read the description again. The review of the
  * descriptions is held by the SHA-256 fingerprint of each tool ({@code <tool>.descriptionSha256} in the English message
  * bundle): it changes only when the class of that tool or the input and output contract it reaches changes, and a test fails
- * for that tool alone until its descriptions were read again against the new contract.
+ * for that tool alone until its descriptions were read again against the new contract. The schema that a client is served is
+ * also shaped centrally for every tool (closed objects, the enumerations of the choices and codes, the response options, the
+ * result envelope); that processing has one fingerprint of its own ({@value #SCHEMA_PROCESSING_SHA256_KEY}), which fails for
+ * all tools at once until their descriptions were read again against the schema they are served.
  *
  * <p>A deprecated tool or top-level argument ({@link Deprecations}, docs/compatibility.md) gets the deprecation notice of the
  * bundle ({@code deprecated.notice}: since when, the major version that removes it, what replaces it) in front of its
@@ -35,6 +38,9 @@ public class DescriptionVersions {
 
     /** The bundle key of the notice in front of a deprecated tool or argument: {0} since, {1} removed in, {2} replacement. */
     static final String NOTICE_KEY = "deprecated.notice";
+
+    /** The bundle key that pins the SHA-256 fingerprint of the central processing of the served schema of every tool. */
+    public static final String SCHEMA_PROCESSING_SHA256_KEY = "catalog.schemaProcessing" + SHA256_KEY_SUFFIX;
 
     private final String serverVersion;
     private final Deprecations deprecations;
