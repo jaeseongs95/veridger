@@ -50,5 +50,16 @@ public enum OwnerAction {
      * The server revoked admin session families whose sign-in or credential is no longer the configured one (when it starts,
      * or when such a family is restored); the actor is {@code system}.
      */
-    SIGN_IN_CHANGED
+    SIGN_IN_CHANGED,
+    /**
+     * The owner restored a 12.x link of a release criterion to another version into the read-only archive of such links
+     * ({@code criterion-version-links restore}); the subject names the criterion and the version name, the detail the source.
+     */
+    CRIT_LINK_RESTORED,
+    /**
+     * The owner confirmed that a 12.x link of a release criterion to another version is given up
+     * ({@code criterion-version-links discard}); nothing else changes. The subject and detail are those of
+     * {@link #CRIT_LINK_RESTORED}.
+     */
+    CRIT_LINK_DISCARDED
 }

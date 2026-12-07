@@ -185,6 +185,9 @@ class VerificationUpgradeTest {
             for (String table : TABLES) {
                 assertThat(rights(jdbc, schema.name(), account)).as("no right before the grant step").doesNotContainKey(table);
             }
+            // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
+            // the tables of the later files get their own rights, which their own tests check
+            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
             new GrantApplier(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
             for (String table : TABLES) {

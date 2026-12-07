@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.database.repository.CriterionVersionArchiveRepository;
+import org.veridger.domain.model.Criterion;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttachmentFileRepository;
@@ -286,6 +288,7 @@ class TimeZoneTest {
             expected.put("verification.recorded_at", I.plusSeconds(26));
             expected.put("verification_retraction.retracted_at", I.plusSeconds(27));
             expected.put("verification_waiver.waived_at", I.plusSeconds(28));
+            expected.put("criterion_version_link.restored_at", I.plusSeconds(29));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -371,6 +374,14 @@ class TimeZoneTest {
                     "a reason of enough length", Seed.ALICE.value(), I.plusSeconds(27)));
             verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(), "ISSUE",
                     issue.id().value(), "RESOLVED", "no bench", Seed.ALICE.value(), I.plusSeconds(28)));
+            return null;
+        });
+        // the archive of a 12.x criterion link to another version, restored by the owner tool
+        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "G1");
+        ctx.tx(() -> {
+            ctx.bean(CriterionVersionArchiveRepository.class).insert(new CriterionVersionArchiveRepository.Archived(
+                    project.id().value(), criterion.id().value(), "0.9", "v-0.9", criterion.milestoneId(),
+                    CriterionVersionArchiveRepository.SourceKind.BACKUP, null, I.plusSeconds(29), "cli:alice"));
             return null;
         });
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(

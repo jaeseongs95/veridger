@@ -1,7 +1,8 @@
 -- Least-privilege grants for the application account, the one account of the MCP server, the admin web and the owner commands
 -- of ledger-cli (operator step: `ledger-cli migrate --app-account=<account>` applies it through the DDL account, after the
 -- schema and again after every upgrade). ${dml_account} is replaced by the account name. ANSI GRANT only. The account gets no DDL right, no UPDATE or
--- DELETE on history, attachment, attachment_file, attachment_storage, the verification tables and schema_history, and no DELETE except on link tables, upload_staging, and retention-pruned session and OAuth tables.
+-- DELETE on history, attachment, attachment_file, attachment_storage, the verification tables and schema_history, no DELETE except on link tables, upload_staging, and retention-pruned session and OAuth tables, and only SELECT on
+-- criterion_version_link (the archive of 12.x criterion links to other versions, written by the owner account).
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone TO ${dml_account};
@@ -20,6 +21,7 @@ GRANT SELECT, INSERT, DELETE ON spec_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_relation TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
+GRANT SELECT ON criterion_version_link TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON adr TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON adr_link TO ${dml_account};
 GRANT SELECT, INSERT ON verification TO ${dml_account};
