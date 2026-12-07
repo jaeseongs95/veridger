@@ -23,6 +23,7 @@ import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.MilestoneNameOrder;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
