@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Publish a verified SonarQube snapshot with a compare-and-swap branch update."""
+"""Publish a verified SonarQube snapshot of a merged release to develop with a compare-and-swap branch update.
+
+The badges are refreshed only after a release is merged to main: the commit goes to develop, never to the release branch
+or to main, so it never changes the head of a pull request whose checks have already run. The badges reach main with the
+next release, which is cut from develop.
+"""
 
 import base64
 import http.client
@@ -25,6 +30,10 @@ BADGES = {
     "lines-of-code": ("ncloc", "lines of code", r"\d+(?:\.\d+)?[kmbt]?"),
 }
 BADGE_DIR = Path("docs/badges")
+BADGE_BRANCH = "develop"
+MAIN_REF = "refs/heads/main"
+TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
+REVISION = re.compile(r"[0-9a-f]{40}")
 README_LABELS = {
     "README.md": ("Quality Gate", "Security Rating", "Reliability Rating", "Maintainability Rating",
                   "Coverage", "Duplicated Lines", "Lines of Code"),
@@ -233,6 +242,20 @@ class Sonar:
         except (IndexError, KeyError, TypeError, ValueError):
             raise BadgeError("SonarQube did not return all required analysis measures.") from None
 
+    def current_task(self, sha):
+        """The ID of the current task of the project when it is the idle, successful and latest analysis of ``sha``."""
+        state = self.get("api/ce/component", read=True, component=self.project)
+        current = state.get("current") or {}
+        task_id = current.get("id")
+        if (state.get("queue") or current.get("status") != "SUCCESS" or not isinstance(task_id, str)
+                or not TASK_ID.fullmatch(task_id)):
+            return None
+        task = self.analyzed_task(task_id)
+        project = {"project": self.project}
+        if task.get("branch"):
+            project["branch"] = task["branch"]
+        return task_id if self.is_latest(project, task["analysisId"], sha) else None
+
     def is_latest(self, project, analysis_id, sha):
         analyses = self.get("api/project_analyses/search", read=True, **project, ps=1)["analyses"]
         if not analyses or analyses[0]["key"] != analysis_id or analyses[0].get("revision") != sha:
@@ -296,9 +319,10 @@ def readme_additions():
     return additions
 
 
-def refresh(sonar, github, task_id, sha, runner_temp):
-    if github.head() != sha:
-        print("Branch advanced after analysis. Existing badges preserved.")
+def refresh(sonar, github, task_id, sha, base, runner_temp):
+    """Commit the badges of the analysis of ``sha`` on ``base``, the commit of the badge branch that the files were read from."""
+    if github.head() != base:
+        print("The badge branch advanced after it was read. Existing badges preserved.")
         return
     with tempfile.TemporaryDirectory(prefix="sonar-badges-", dir=runner_temp) as staging:
         directory = Path(staging)
@@ -312,7 +336,7 @@ def refresh(sonar, github, task_id, sha, runner_temp):
             if not path.exists() or path.read_bytes() != content:
                 additions.append(file_addition(path, content))
         if additions:
-            if not github.publish(sha, additions + readme_additions()):
+            if not github.publish(base, additions + readme_additions()):
                 print("Branch advanced before publication. Existing badges preserved.")
         else:
             print("All seven SonarQube badges are unchanged.")
@@ -324,15 +348,35 @@ def main():
         for value in {endpoint.hostname, endpoint.netloc}:
             print(f"::add-mask::{value}")
         return
-    if sys.argv[1:] != ["publish"]:
-        raise BadgeError("Expected mask-host or publish.")
-    ref = os.environ["GITHUB_REF"]
-    if not ref.startswith("refs/heads/release/"):
-        raise BadgeError("Badge publication is limited to release branches.")
-    project = os.environ["SONAR_PROJECT_KEY"]
-    sonar = Sonar(endpoint, os.environ["SONAR_TOKEN"], os.environ.get("SONAR_BADGE_READ_TOKEN"), project)
-    github = GitHub(os.environ["GITHUB_REPOSITORY"], ref.removeprefix("refs/heads/"), os.environ["GH_TOKEN"])
-    refresh(sonar, github, os.environ["SONAR_CE_TASK_ID"], os.environ["GITHUB_SHA"], os.environ["RUNNER_TEMP"])
+    action = sys.argv[1:2]
+    if not (sys.argv[1:] == ["publish"] or (action == ["release-task"] and len(sys.argv) == 3)):
+        raise BadgeError("Expected mask-host, release-task <commit> or publish.")
+    if os.environ["GITHUB_REF"] != MAIN_REF:
+        raise BadgeError("Badge publication runs only on main, after a release is merged.")
+    sonar = Sonar(endpoint, os.environ["SONAR_TOKEN"], os.environ.get("SONAR_BADGE_READ_TOKEN"), os.environ["SONAR_PROJECT_KEY"])
+    if action == ["release-task"]:
+        release_task(sonar, sys.argv[2], os.environ["GITHUB_OUTPUT"])
+        return
+    sha, base = os.environ["RELEASE_SHA"], os.environ["BADGE_BASE_SHA"]
+    if not REVISION.fullmatch(sha) or not REVISION.fullmatch(base):
+        raise BadgeError("The merged release commit or the develop commit is invalid.")
+    github = GitHub(os.environ["GITHUB_REPOSITORY"], BADGE_BRANCH, os.environ["GH_TOKEN"])
+    refresh(sonar, github, os.environ["SONAR_CE_TASK_ID"], sha, base, os.environ["RUNNER_TEMP"])
+
+
+def release_task(sonar, merged, output):
+    """Write the task and the commit of the release analysis of ``merged`` as step outputs, or nothing when there is none.
+
+    ``merged`` is the commit that the push to main merged (the second parent of the merge commit, empty when the push was
+    no merge). Only a release candidate that the release workflow analyzed, and whose analysis is still the current one,
+    gets badges.
+    """
+    task_id = sonar.current_task(merged) if REVISION.fullmatch(merged) else None
+    if task_id is None:
+        print("No current release analysis of the merged commit. Existing badges preserved.")
+        return
+    with open(output, "a", encoding="utf-8") as outputs:
+        outputs.write(f"task-id={task_id}\nrevision={merged}\n")
 
 
 if __name__ == "__main__":
