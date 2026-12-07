@@ -1079,6 +1079,29 @@ function initializeAdminPage() {
   if (oauthCompleteLink && oauthCompleteLink.href) {
     window.location.replace(oauthCompleteLink.href);
   }
+
+  // Completion without a passing verification: warn before sending, offer the waiver reason, and name the button after it.
+  const verificationNote = document.getElementById("status-verification-note");
+  const statusTarget = document.getElementById("status-to");
+  if (verificationNote && statusTarget) {
+    const waiverField = document.getElementById("status-waiver-field");
+    const waiver = document.getElementById("status-waiver");
+    const submit = document.getElementById("status-submit");
+    const sync = () => {
+      const completing = statusTarget.value === verificationNote.dataset.completionState;
+      verificationNote.hidden = !completing;
+      if (waiverField) { waiverField.hidden = !completing; }
+      if (submit) {
+        const waived = completing && waiver && waiver.value.trim() !== "";
+        submit.textContent = waived ? submit.dataset.labelWaived : submit.dataset.labelDefault;
+      }
+    };
+    statusTarget.addEventListener("change", sync, { signal: pageListeners.signal });
+    if (waiver) { waiver.addEventListener("input", sync, { signal: pageListeners.signal }); }
+    sync();
+  }
+  const verificationRefused = document.getElementById("status-verification-refused");
+  if (verificationRefused) { verificationRefused.focus(); }
 }
 
 function initializeMilestoneFilter(source) {

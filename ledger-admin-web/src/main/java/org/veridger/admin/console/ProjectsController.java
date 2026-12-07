@@ -15,6 +15,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The projects: the list and the form that adds one (stamped {@code user:owner} by the service, recorded with the signed-in owner). */
@@ -63,6 +64,15 @@ public class ProjectsController {
     String edit(@ModelAttribute EditCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.edit(command, actor, pages.failure(request, "projects", EDIT_INPUTS));
+        flash.addFlashAttribute("flashKey", "flash.projectEdited");
+        return "redirect:/projects";
+    }
+
+    /** Turns on or off the rule that completions of the project need a passing verification record (S-0023). */
+    @PostMapping("/projects/verification")
+    String setVerificationRequired(@RequestParam("id") String id, @RequestParam("required") boolean required,
+            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        screens.setVerificationRequired(id, required, actor, pages.failure(request, "projects"));
         flash.addFlashAttribute("flashKey", "flash.projectEdited");
         return "redirect:/projects";
     }

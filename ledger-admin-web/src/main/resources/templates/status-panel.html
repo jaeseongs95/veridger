@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <body>
-<!--/* The panel that changes the state of a record on its detail page (S-0008). Model: statusChoices, statusOperationKey, statusForm. */-->
+<!--/* The panel that changes the state of a record on its detail page (S-0008). Model: statusChoices, statusOperationKey, statusForm, and formErrorCode after a refusal. */-->
 <section th:fragment="panel(choices)" id="status-change" class="card"
          th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : @{/criteria/status(id=${choices.id()})}))">
   <h2 th:text="#{status.title}">Change the state</h2>
@@ -11,6 +11,16 @@
   </p>
   <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
   <p th:if="${#lists.isEmpty(choices.targets())}" class="hint" th:text="#{status.none}">No other state.</p>
+  <div th:if="${statusFormFailed != null and formErrorCode == 'VERIFICATION_REQUIRED'}" id="status-verification-refused"
+       class="alert alert-danger" role="alert" tabindex="-1">
+    <strong th:text="#{status.refused.title}">This item cannot be completed without a passing verification</strong>
+    <ul class="plain-list">
+      <li th:if="${verification != null and verification.latest() != null}">
+        <a th:href="@{/verifications/{v}(v=${verification.latest().id()})}" th:text="#{status.refused.view}">View the latest verification</a>
+      </li>
+      <li><a href="#status-waiver" th:text="#{status.refused.waive}">Give a waiver reason and try again</a></li>
+    </ul>
+  </div>
   <form th:unless="${#lists.isEmpty(choices.targets())}" method="post" th:action="${action}" data-spa-anchor="status-change">
     <input type="hidden" name="version" th:value="${choices.version()}">
     <input type="hidden" name="operationKey" th:value="${statusOperationKey}">
@@ -23,13 +33,26 @@
                 th:text="${target == choices.reopen()} ? #{status.reopenAs(${@labels.historyState(choices.entity(), target)})} : ${@labels.historyState(choices.entity(), target)}">State</option>
       </select>
     </div>
+    <p th:if="${choices.verificationGap() != null}" id="status-verification-note" class="alert alert-warning status-verification-note"
+       aria-live="polite" th:attr="data-completion-state=${choices.completion()}"
+       th:hidden="${statusForm == null or statusForm.to() != choices.completion()}"
+       th:text="#{${'status.verification.' + choices.verificationGap()}}">No passing verification.</p>
     <div class="form-field">
       <label for="status-reason" th:text="#{status.reason}">Reason</label>
       <textarea id="status-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
                 th:text="${statusForm != null ? statusForm.reason() : ''}"></textarea>
       <p class="hint" th:text="#{status.hint}">The reason is recorded in the history with your sign-in.</p>
     </div>
-    <button type="submit" th:text="#{status.submit}">Change state</button>
+    <div th:if="${choices.verificationGap() != null}" id="status-waiver-field" class="form-field"
+         th:hidden="${statusForm == null or statusForm.to() != choices.completion()}">
+      <label for="status-waiver" th:text="#{status.waiver}">Verification waiver reason</label>
+      <textarea id="status-waiver" name="verificationWaivedReason" maxlength="2000" rows="3"
+                aria-describedby="status-waiver-hint status-verification-note"
+                th:text="${statusForm != null ? statusForm.verificationWaivedReason() : ''}"></textarea>
+      <p id="status-waiver-hint" class="hint" th:text="#{status.waiver.hint}">Shown to the reviewer.</p>
+    </div>
+    <button type="submit" id="status-submit" th:text="#{status.submit}"
+            th:attr="data-label-default=#{status.submit},data-label-waived=#{status.waiver.submit}">Change state</button>
   </form>
 </section>
 </body>

@@ -57,7 +57,7 @@ public class Links {
             case TASK -> "/tasks/detail";
             case CRITERION -> "/criteria/detail";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                    ISSUE_CASE ->
+                    ISSUE_CASE, VERIFICATION ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
     }
@@ -65,12 +65,16 @@ public class Links {
     /** Links a history row to the detail of its primary record, including cases and links. */
     public String historyItemHref(String entity, String id) {
         HistoryEntity kind = Tokens.parse("entity", entity, HistoryEntity.values());
+        if (kind == HistoryEntity.VERIFICATION) {
+            return UriComponentsBuilder.fromPath("/verifications/{id}").encode().buildAndExpand(id).toUriString();
+        }
         HistoryEntity owner = switch (kind) {
             case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION -> HistoryEntity.ISSUE;
             case SPEC, SPEC_TASK -> HistoryEntity.SPEC;
             case TASK -> HistoryEntity.TASK;
             case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
             case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
+            case VERIFICATION -> throw new IllegalStateException("handled above");
         };
         if (!hasItemPage(owner.token())) {
             return null;

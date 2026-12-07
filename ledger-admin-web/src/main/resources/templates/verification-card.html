@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<body>
+<!--/* The verification card of an issue, specification or task, above its status panel. Model: verification (ForTarget). */-->
+<section th:fragment="card(state, entity, id)" id="verification-card" class="card verification-card"
+         aria-labelledby="verification-card-heading">
+  <h2 id="verification-card-heading" th:text="#{verificationCard.title}">Verification</h2>
+  <p>
+    <span id="verification-status" th:class="'badge badge-' + (${state.status() == 'PASSED'} ? 'PASS' : (${state.status() == 'NONE'} ? 'PENDING' : 'FAIL'))"
+          th:text="#{${'verificationCard.status.' + state.status()}}">Verified: passed</span>
+  </p>
+  <th:block th:if="${state.latest() != null}">
+    <p class="verification-latest">
+      <strong th:text="|#{verificationCard.latest}: |">Latest:</strong>
+      <span th:class="'badge badge-' + ${state.latest().result()}" th:text="#{${'verification.result.' + state.latest().result()}}">Passed</span>
+      <time th:replace="~{fragments :: time(${state.latest().recordedAt()})}">t</time>
+      <span class="hint" th:text="|(#{verifications.checks.summary(${state.latest().passed()}, ${state.latest().items()})})|">(2 of 2 passed)</span>
+    </p>
+    <p class="hint" th:text="${@sessionNames.label(state.latest().performedBy(), state.latest().recordedAt())}">author</p>
+    <a id="verification-latest-link" class="button secondary btn-sm" th:href="@{/verifications/{v}(v=${state.latest().id()})}"
+       th:text="#{verificationCard.open}">Open the record</a>
+  </th:block>
+  <p th:if="${state.latest() == null}" class="hint" th:text="#{verificationCard.none}">No verification record yet.</p>
+  <p th:if="${state.status() == 'STALE_AFTER_RETURN'}" class="hint" th:text="#{verificationCard.stale}">Stale.</p>
+  <p th:if="${state.enforced() and state.required() and state.status() != 'PASSED'}" id="verification-needed" class="hint"
+     th:text="#{verificationCard.needed}">Completing it needs a passing verification record.</p>
+  <p th:if="${state.enforced() and !state.required()}" class="hint" th:text="#{verificationCard.notRequired}">Not required.</p>
+  <p th:if="${!state.enforced()}" class="hint" th:text="#{verificationCard.spec}">Specifications need none.</p>
+  <th:block th:with="earlier=${state.earlier()}">
+    <th:block th:if="${!#lists.isEmpty(earlier)}">
+      <h3 class="verification-earlier" th:text="#{verificationCard.earlier}">Earlier records</h3>
+      <ul class="plain-list">
+        <li th:each="s, it : ${earlier}" th:if="${it.index < 3}">
+          <a th:href="@{/verifications/{v}(v=${s.id()})}"><time th:replace="~{fragments :: time(${s.recordedAt()})}">t</time></a>
+          <span th:class="'badge badge-' + ${s.result()}" th:text="#{${'verification.result.' + s.result()}}">Failed</span>
+          <span th:if="${s.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+        </li>
+      </ul>
+    </th:block>
+  </th:block>
+  <div th:each="w : ${state.waivers()}" class="alert alert-warning verification-waived">
+    <span aria-hidden="true">&#9888; </span>
+    <strong th:text="#{verificationCard.waived(${w.waivedAt()})}">Completed without verification:</strong>
+    <span class="pre-wrap" th:text="${w.reason()}">reason</span>
+  </div>
+  <a id="verification-all" th:href="@{/verifications(target=${id})}" th:text="#{verificationCard.all}">All verifications of this item</a>
+</section>
+</body>
+</html>

@@ -4302,3 +4302,32 @@ main.narrow.oauth-consent-page {
     display: none;
   }
 }
+
+/* verification records */
+.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.verifications-table .waiver-row td { background: var(--warning-bg, #fff7e6); border-left: 3px solid var(--warning, #b7791f); }
+.verifications-table .waiver-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verification-items tr.item-failed > * { background: var(--danger-bg, #fdecec); }
+.verification-items tr.item-failed > td:first-child { border-left: 3px solid var(--danger, #c53030); }
+.verification-card .verification-earlier { margin: 0.25rem 0 0; }
+.status-verification-note { margin-top: 0.5rem; }
+
+.filter-field-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  align-self: end;
+}
+
+.filter-field-check input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+}
+
+.filter-field-check .hint {
+  flex-basis: 100%;
+  margin: 0;
+}

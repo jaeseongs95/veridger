@@ -73,9 +73,11 @@ public class SpecsController {
     @PostMapping("/specs/status")
     String status(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
-            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String operationKey,
+            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeSpecStatus(owner, new StatusForm("spec", id, version, to, reason, operationKey),
+        details.changeSpecStatus(owner, new StatusForm("spec", id, version, to, reason, operationKey,
+                verificationWaivedReason),
                 pages.failure(request, "spec"));
         flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);
