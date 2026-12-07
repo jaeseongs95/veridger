@@ -946,14 +946,14 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("FUP-INS-02 the Windows argument table of each README starts with the optional --stdin, and the header of install.cmd shows it first in its usage line")
+    @DisplayName("FUP-INS-02 the Windows argument table of each README starts with the optional --stdin, and the header of install.cmd shows it right after the required --java in its usage line")
     void theWindowsArgumentsShowTheStdinFlag(Language language) {
         List<String> rows = language.guide().prose().stream().filter(line -> line.startsWith("| `")).toList();
         int stdin = rows.indexOf(rows.stream().filter(row -> row.startsWith("| `[--stdin]` |")).findFirst().orElseThrow());
         int jars = rows.indexOf(rows.stream().filter(row -> row.startsWith("| `<jars-dir>` |")).findFirst().orElseThrow());
 
         assertThat(stdin).isEqualTo(jars - 1);
-        assertThat(Repository.read("deploy/install.cmd")).contains("rem   deploy\\install.cmd [--stdin] <jars-dir> ");
+        assertThat(Repository.read("deploy/install.cmd")).contains("rem   deploy\\install.cmd --java <java-exe> [--stdin] <jars-dir> ");
     }
 
     @ParameterizedTest

@@ -319,8 +319,8 @@ and the installer neither bundles nor downloads it.
 
 | Argument | Meaning |
 |---|---|
-| `[--java <java-exe>]` | optional, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered, instead of the first `java.exe` of the `PATH`; a path with a space is put in quotes (see Paths that are refused) |
-| `[--stdin]` | optional, and only as the first argument (after `--java <java-exe>` when that is given): read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
+| `--java <java-exe>` | required, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered; the `PATH` is not searched for a Java. A path with a space is put in quotes (see Paths that are refused) |
+| `[--stdin]` | optional, and only right after `--java <java-exe>`: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
 | `<jars-dir>` | the directory that holds the three jars |
 | `<winsw-exe>` | the WinSW 2.x executable |
 | `<driver-jar>` | the JDBC driver jar |
@@ -332,29 +332,27 @@ and the installer neither bundles nor downloads it.
 | `"<more options>"` | optional, in quotes, after the name: more options of `render-deploy`, for example the host names of a server |
 
 ```bat
-deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
+deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
 ```
 
 A server that is reached from outside adds the host name of each service and puts a reverse proxy that you have prepared in front of the
 two loopback ports (see Reaching the servers from outside):
 
 ```bat
-deploy\install.cmd dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
+deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>" "veridger" "--mcp-host=<mcp-host> --admin-host=<admin-host>"
 ```
 
-To use a Java that is not the first one of the `PATH`, give `--java` first. The installer runs that Java for every step and registers the services with it:
+The installer runs the Java of `--java` for every step and registers the services with it; it never takes a Java from the `PATH`: it runs with administrator rights, so what it runs comes only from places that administrators alone can change. Give `--java` first, every time (also with `--download`).
 
-```bat
-deploy\install.cmd --java "C:\Java\jdk-25\bin\java.exe" dist <winsw-exe> <driver-jar> <driver-class> <ddl-account> <app-account> "<jdbc-url>"
-```
+The path has to be an existing `java.exe` file that only administrators can change; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused, a link or junction on the way, or an account other than SYSTEM, Administrators and TrustedInstaller that owns or may change the file, its folder or the folder of the JDK, or may replace a folder above them). A JDK installed below `C:\Program Files` by its installer passes; a JDK unpacked into your user profile or into a folder of a drive that every signed-in user may change does not: install it below `C:\Program Files` instead.
 
-The path has to be an existing `java.exe` file; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused).
+Before any jar runs, the installer copies the release files (the jars, the host updater, `SHA256SUMS` and its signature) into a new folder below `C:\ProgramData` that only SYSTEM and Administrators may change (its access list inherits nothing; a folder that is there already, or a link or junction, is refused), checks the signature and every digest again on those copies, and runs and installs only the copies; it removes the folder when it ends, whether it succeeded or not.
 
-For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
 
 #### Paths that are refused
 
-The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services (an XML file, YAML settings, a command line), so they are held to a list of characters: a drive letter, then names made of letters of any script (a folder of Korean letters, `café`), combining marks, digits, parentheses and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files (x86)`). So `C:\Program Files (x86)\Java\jdk-25\bin\java.exe` and `C:\Users\홍길동\jdk-25\bin\java.exe` are accepted. Every other character is refused, and none of them is escaped to make it pass: a quote, `'`, `%`, `&`, `|`, `^`, `$`, `!`, `;`, `<`, `>`, a backtick, `=`, `,`, `#`, braces and brackets, a backslash inside a name, a line end and the invisible characters of Unicode (a zero width space, the right-to-left override) would each need a different escape in the XML of the service, in the YAML, in the command line of the service, in `cmd.exe` and in PowerShell, or are read there as syntax (`%` is expanded by `cmd.exe`, `&` and `|` end a command, `$` and the backtick are read by PowerShell). A path with such a character is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed; `install.cmd` checks `--java` with the same list before anything else. The home of an installation has no space (the service gets its arguments as one command line); use a folder without one. The XML of the service escapes `& < > " '` anyway, so a value that came from anywhere else would still leave the file well-formed. The Linux installer takes the same names for the path of the Java (without a space).
+The home of the installation (`--home` of `render-deploy` and `prepare-host`, which `install.cmd` sets to `C:\ProgramData\<name>`) and the path of the Java (`--java`) are written into the definitions of the services (an XML file, YAML settings, a command line), so they are held to a list of characters: a drive letter, then names made of letters of any script (a folder of Korean letters, `café`), combining marks, digits, parentheses and `. _ + -`; the path of the Java may also have spaces in its names (as in `Program Files (x86)`). So the names of `C:\Program Files (x86)\Java\jdk-25\bin\java.exe` and `C:\Program Files\자바\jdk-25\bin\java.exe` are accepted (the accounts that may change the file are checked as well, see above). Every other character is refused, and none of them is escaped to make it pass: a quote, `'`, `%`, `&`, `|`, `^`, `$`, `!`, `;`, `<`, `>`, a backtick, `=`, `,`, `#`, braces and brackets, a backslash inside a name, a line end and the invisible characters of Unicode (a zero width space, the right-to-left override) would each need a different escape in the XML of the service, in the YAML, in the command line of the service, in `cmd.exe` and in PowerShell, or are read there as syntax (`%` is expanded by `cmd.exe`, `&` and `|` end a command, `$` and the backtick are read by PowerShell). A path with such a character is refused by `render-deploy --check`, which the installer runs first, while nothing has been changed; `install.cmd` checks `--java` with the same list before anything else. The home of an installation has no space (the service gets its arguments as one command line); use a folder without one. The XML of the service escapes `& < > " '` anyway, so a value that came from anywhere else would still leave the file well-formed. The Linux installer takes the same names for the path of the Java (without a space).
 
 #### Automatic PostgreSQL schema updates
 
