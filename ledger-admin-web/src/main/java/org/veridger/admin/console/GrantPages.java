@@ -12,11 +12,11 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.console.SessionAccessView.SessionCard;
 import org.veridger.application.admin.GrantScreens.Access;
+import org.veridger.application.admin.ListedSession;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.database.repository.LedgerSessionRepository.ListedSession;
-import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.Scope;
 
@@ -134,8 +134,8 @@ public class GrantPages {
         model.put("filterProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
         model.put("scopeGroups", SessionAccessView.GROUPS);
-        model.put("statuses", List.of(SessionStatus.values()));
-        model.put("sorts", List.of(SessionSort.values()));
+        model.put("statuses", List.of(SessionListStatus.values()));
+        model.put("sorts", List.of(SessionListSort.values()));
         model.put("sizes", Paging.SIZES);
         return model;
     }

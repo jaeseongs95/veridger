@@ -9,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.AdrReadService;
+import org.veridger.application.read.DetailService;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
@@ -27,14 +28,15 @@ class AdrOutputsTest {
     void theWireRecordsKeepTheValues() {
         AdrReadService.AdrDetail detail = new AdrReadService.AdrDetail("P-ADR-0001", "p", 1, "T", "ACCEPTED", "c", "d",
                 "a", "k", T0, null, List.of(), "claude:a", null, 2, T0, T0, "claude:a",
-                List.of(new AdrReadService.LinkView("issue", "P-I-0001", "An issue", "OPEN")), List.of("M1"),
+                List.of(new AdrReadService.LinkView("issue", "P-I-0001", "An issue", "OPEN")),
+                List.of(new DetailService.MilestoneRef("m-1", "M1")),
                 new AdrReadService.Chain(List.of(new AdrReadService.ChainEntry("P-ADR-0001", "T", "ACCEPTED", T0, 0)),
                         "P-ADR-0001", false), List.of());
 
         AdrOutputs.Adr wire = AdrOutputs.adr(detail);
 
         assertThat(wire.links()).containsExactly(new AdrOutputs.Link("issue", "P-I-0001", "An issue", "OPEN"));
-        assertThat(wire.milestones()).containsExactly("M1");
+        assertThat(wire.milestones()).containsExactly(new ReadOutputs.MilestoneRef("m-1", "M1"));
 
         WriteResult.AdrResult saved = new WriteResult.AdrResult(WriteStatus.COMMITTED, "adr", "P-ADR-0001", "p", 3,
                 "ACCEPTED", List.of(), 41, "claude:a", "ledger_author");

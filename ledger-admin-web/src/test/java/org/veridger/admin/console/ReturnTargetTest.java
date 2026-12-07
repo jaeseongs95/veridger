@@ -9,8 +9,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
 
 /**
  * GRX-07 .. GRX-09: the address a form of the grants list or of the OAuth console goes back to. Only the path of the list itself
@@ -27,8 +27,8 @@ class ReturnTargetTest {
 
         assertThat(shown).isEqualTo(new GrantsFilter("night ly", "claude", "P1", List.of("issue,verify", "task"),
                 "expiring", "recent", 25, "s2.abc", "-,s2.x", "claude:s 1"));
-        assertThat(shown.narrowing().status()).isEqualTo(SessionStatus.EXPIRING);
-        assertThat(shown.narrowing().sort()).isEqualTo(SessionSort.RECENT);
+        assertThat(shown.narrowing().status()).isEqualTo(SessionListStatus.EXPIRING);
+        assertThat(shown.narrowing().sort()).isEqualTo(SessionListSort.RECENT);
         assertThat(shown.href()).isEqualTo("/grants?q=night%20ly&host=claude&project=P1&scope=issue,verify,task"
                 + "&status=expiring&sort=recent&session=claude:s%201&limit=25&cursor=s2.abc&back=-,s2.x");
         assertThat(GrantsFilter.returnedTo(shown.href())).as("the address made is read back as the same page")

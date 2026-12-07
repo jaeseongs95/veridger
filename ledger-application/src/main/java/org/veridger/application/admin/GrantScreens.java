@@ -19,11 +19,6 @@ import org.veridger.application.admin.GrantService.SessionPage;
 import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.database.repository.LedgerSessionRepository.ListedSession;
-import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
-import org.veridger.database.repository.SessionFilter;
-import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
@@ -61,16 +56,16 @@ public class GrantScreens {
      * @param cursor the cursor of the page ({@link SessionCursor}), or null for the first page
      * @param session the author of the selected session, or null
      */
-    public record Narrowing(String q, String host, String project, List<String> scopes, SessionStatus status,
-            SessionSort sort, int limit, String cursor, String session) {
+    public record Narrowing(String q, String host, String project, List<String> scopes, SessionListStatus status,
+            SessionListSort sort, int limit, String cursor, String session) {
 
         /** The list without a narrowing, on its first page, in alias order, without a selected session. */
-        public static final Narrowing NONE = new Narrowing(null, null, null, null, SessionStatus.ANY, SessionSort.ALIAS,
-                DEFAULT_LIMIT, null, null);
+        public static final Narrowing NONE = new Narrowing(null, null, null, null, SessionListStatus.ANY,
+                SessionListSort.ALIAS, DEFAULT_LIMIT, null, null);
 
         public Narrowing {
-            status = status == null ? SessionStatus.ANY : status;
-            sort = sort == null ? SessionSort.ALIAS : sort;
+            status = status == null ? SessionListStatus.ANY : status;
+            sort = sort == null ? SessionListSort.ALIAS : sort;
         }
     }
 
@@ -179,8 +174,8 @@ public class GrantScreens {
         List<ProjectView> allProjects = choices.orderedProjects();
         ProjectChoice choice = ChoiceLists.activeOf(allProjects, null);
         Map<String, String> projectNames = projectNames(allProjects);
-        SessionFilter query = query(narrowing, projectNames);
-        Optional<SessionKey> after = SessionCursor.decode(narrowing.cursor(), narrowing.sort());
+        SessionListFilter query = query(narrowing, projectNames);
+        Optional<SessionListKey> after = SessionCursor.decode(narrowing.cursor(), narrowing.sort());
         SessionPage page = after.map(key -> grants.sessionPage(query, narrowing.sort(), key, narrowing.limit()))
                 .orElseGet(() -> grants.sessionPage(query, narrowing.sort(), null, narrowing.limit()));
         List<ListedSession> selected = Optional.ofNullable(narrowing.session())
@@ -192,8 +187,8 @@ public class GrantScreens {
                 : grants.countSessions(query);
         return new Access(choice, allProjects, projectNames, page.sessions(),
                 page.next() == null ? null : SessionCursor.encode(narrowing.sort(), page.next()), grants.liveOf(authors),
-                grants.sessionCountsByHost(), matchingCount, grants.countSessions(SessionFilter.ALL.withStatus(
-                        SessionStatus.GRANTED)), selected, sessions);
+                grants.sessionCountsByHost(), matchingCount, grants.countSessions(SessionListFilter.ALL.withStatus(
+                        SessionListStatus.GRANTED)), selected, sessions);
     }
 
     private static Map<String, String> projectNames(List<ProjectView> projects) {
@@ -206,7 +201,7 @@ public class GrantScreens {
      * The narrowing of the sessions. The project is a project ID; a text that names no project is matched against the project
      * names, as the links of earlier editions asked.
      */
-    private static SessionFilter query(Narrowing narrowing, Map<String, String> projectNames) {
+    private static SessionListFilter query(Narrowing narrowing, Map<String, String> projectNames) {
         List<String> projects = null;
         if (narrowing.project() != null) {
             if (projectNames.containsKey(narrowing.project())) {
@@ -218,9 +213,9 @@ public class GrantScreens {
                         .map(Map.Entry::getKey).toList();
             }
         }
-        return new SessionFilter(narrowing.q(), narrowing.host(), projects,
+        return new SessionListFilter(narrowing.q(), narrowing.host(), projects,
                 grantScopes(narrowing.scopes() == null ? List.of() : narrowing.scopes()),
-                narrowing.status() == SessionStatus.ANY ? null : narrowing.status(), null);
+                narrowing.status() == SessionListStatus.ANY ? null : narrowing.status());
     }
 
     /** The stored names of the scopes a grant holds for the tokens: a token is held by its own grant or by its bundle. */

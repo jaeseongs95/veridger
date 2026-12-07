@@ -15,6 +15,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliActor;
+import org.veridger.cli.database.SchemaReadiness;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.DriverRegistrationFile;
@@ -154,7 +155,7 @@ public class DriverRegisterCommand implements Command {
                 }
                 if (notReady.code() != InfrastructureCode.SCHEMA_HISTORY_MISSING
                         && notReady.code() != InfrastructureCode.SCHEMA_PENDING) {
-                    throw new FailureException(ErrorCode.SCHEMA_NOT_READY, notReady, notReady.getMessage());
+                    throw SchemaReadiness.refusal(notReady);
                 }
                 file.register(registration, () -> LOG.info(
                         "driver registered by {}: {} {} (the schema of the ledger database is not up to date, {}; migrate or "

@@ -57,7 +57,7 @@
 | `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다 |
 | `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `display_name`은 현재 표시명, `title`은 설명(`display_name`과 같으면 생략)입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함) |
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다 |
-| `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(현재 유효한 결정 `current` 포함), 연결, 마일스톤, 최근 5건 변경을 조회합니다 |
+| `ledger_adr` | 아키텍처 결정 기록 1건의 본문, 상태, `decided_at`, `supersedes`/`superseded_by`, 대체 `chain`(현재 유효한 결정 `current` 포함), 연결, 마일스톤(`milestone_id`와 `name`), 최근 5건 변경을 조회합니다 |
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 철회되지 않은 최신 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
@@ -108,7 +108,7 @@
 `CRITERION_COMPLETED_NOT_VERIFIED`)은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
 여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. `milestone`을 받는 모든
 조회는 `milestone_id`도 받습니다. 프로젝트에 없는 마일스톤은 `NOT_FOUND`이며, 둘 다 주면 같은 마일스톤이어야 합니다.
-ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(`milestones`는 각각 `milestone_id`와 `name`,
+ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(이슈·명세·작업·ADR의 `milestones`는 각각 `milestone_id`와 `name`,
 출시 기준은 `milestone`과 `milestone_id`)을 함께 확인할 수 있습니다.
 장부 항목 두 개 사이의 관계는 `ledger_link`로 관리합니다.
 

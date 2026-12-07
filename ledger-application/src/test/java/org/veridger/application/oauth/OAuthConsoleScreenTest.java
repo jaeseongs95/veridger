@@ -78,8 +78,8 @@ class OAuthConsoleScreenTest {
         OAuthTokenFamily ofLive = family("f1", "oc_live");
         OAuthTokenFamily ofGone = family("f2", "oc_gone");
         OAuthTokenFamily ofUnknown = family("f3", "oc_unknown");
-        CreatedKey clientPlace = new CreatedKey(NOW.minusSeconds(5), "oc_a");
-        CreatedKey next = new CreatedKey(NOW.minusSeconds(9), "oc_live");
+        CreatedPosition clientPlace = new CreatedPosition(NOW.minusSeconds(5), "oc_a");
+        CreatedPosition next = new CreatedPosition(NOW.minusSeconds(9), "oc_live");
         when(admin.clientPage(false, clientPlace, 2)).thenReturn(new ConsolePage<>(List.of(live), next, 7, 3));
         when(admin.familyPage(true, null, 2)).thenReturn(new ConsolePage<>(List.of(ofLive, ofGone, ofUnknown), null, 4, 3));
         when(admin.clientsOf(List.of("oc_live", "oc_gone", "oc_unknown")))
@@ -100,7 +100,7 @@ class OAuthConsoleScreenTest {
         assertThat(model.get("clientNames")).isEqualTo(Map.of("oc_live", "Client oc_live", "oc_gone", "Client oc_gone"));
         assertThat(ConsoleQuery.NONE).isEqualTo(new ConsoleQuery(false, null, false, null, ConsoleQuery.DEFAULT_LIMIT));
 
-        CreatedKey familyPlace = new CreatedKey(NOW.minusSeconds(700), "f0");
+        CreatedPosition familyPlace = new CreatedPosition(NOW.minusSeconds(700), "f0");
         OAuthTokenFamily ended = new OAuthTokenFamily("f4", "oc_live", AuthorId.of("oauth:f4"), RESOURCE, "mcp:tools",
                 "passkey:owner", NOW.minusSeconds(7200), NOW.minusSeconds(7200), NOW.minusSeconds(1), null, null, null);
         when(admin.clientPage(true, null, 2)).thenReturn(new ConsolePage<>(List.of(live), null, 7, 3));
@@ -121,14 +121,14 @@ class OAuthConsoleScreenTest {
         OAuthTokenFamily first = family("f1", "oc_1");
         OAuthTokenFamily second = family("f2", "oc_1");
         OAuthTokenFamily third = family("f3", "oc_1");
-        CreatedKey after = new CreatedKey(NOW, "f0");
-        when(tokens.familyPage(true, NOW, after, 3)).thenReturn(List.of(first, second, third));
+        CreatedPosition after = new CreatedPosition(NOW, "f0");
+        when(tokens.familyPage(true, NOW, new CreatedKey(NOW, "f0"), 3)).thenReturn(List.of(first, second, third));
         when(tokens.familyPage(false, NOW, null, 3)).thenReturn(List.of(first, second));
         when(tokens.familyTotals(NOW)).thenReturn(new OAuthClientRepository.Totals(5, 2));
 
         ConsolePage<OAuthTokenFamily> more = service.familyPage(true, after, 2);
         assertThat(more.rows()).containsExactly(first, second);
-        assertThat(more.next()).isEqualTo(new CreatedKey(second.createdAt(), "f2"));
+        assertThat(more.next()).isEqualTo(new CreatedPosition(second.createdAt(), "f2"));
         assertThat(more.total()).isEqualTo(5);
         assertThat(more.live()).isEqualTo(2);
         ConsolePage<OAuthTokenFamily> last = service.familyPage(false, null, 2);

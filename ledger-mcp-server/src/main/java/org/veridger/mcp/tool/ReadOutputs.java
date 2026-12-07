@@ -271,7 +271,7 @@ public final class ReadOutputs {
     public record MilestoneRef(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name) {
     }
 
-    private static List<MilestoneRef> milestoneRefs(List<DetailService.MilestoneRef> refs) {
+    static List<MilestoneRef> milestoneRefs(List<DetailService.MilestoneRef> refs) {
         return refs.stream().map(ref -> new MilestoneRef(ref.milestoneId(), ref.name())).toList();
     }
 

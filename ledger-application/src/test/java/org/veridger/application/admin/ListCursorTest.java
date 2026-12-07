@@ -12,9 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.oauth.CreatedCursor;
-import org.veridger.database.repository.CreatedKey;
-import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
-import org.veridger.database.repository.SessionSort;
+import org.veridger.application.oauth.CreatedPosition;
 
 /**
  * GRX-04: the cursors of the grants list and of the OAuth console lists. A cursor names the place of the next page in the order
@@ -28,30 +26,30 @@ class ListCursorTest {
     @Test
     @DisplayName("GRX-04: a cursor of the grants list reads back as the place it was made of, in its own order only")
     void grx04_sessionCursorRoundTrip() {
-        SessionKey byAlias = new SessionKey("review team é", null, "claude:s1");
-        SessionKey byTime = new SessionKey(null, AT, "codex:s2");
-        SessionKey without = new SessionKey(null, null, "gemini:s3");
+        SessionListKey byAlias = new SessionListKey("review team é", null, "claude:s1");
+        SessionListKey byTime = new SessionListKey(null, AT, "codex:s2");
+        SessionListKey without = new SessionListKey(null, null, "gemini:s3");
 
-        String alias = SessionCursor.encode(SessionSort.ALIAS, byAlias);
+        String alias = SessionCursor.encode(SessionListSort.ALIAS, byAlias);
         assertThat(alias).startsWith("s2.").doesNotContain("claude", "=", "+", "/");
-        assertThat(SessionCursor.decode(alias, SessionSort.ALIAS)).contains(byAlias);
-        assertThat(SessionCursor.decode(SessionCursor.encode(SessionSort.RECENT, byTime), SessionSort.RECENT)).contains(byTime);
-        assertThat(SessionCursor.decode(SessionCursor.encode(SessionSort.EXPIRY, byTime), SessionSort.EXPIRY)).contains(byTime);
-        assertThat(SessionCursor.decode(SessionCursor.encode(SessionSort.EXPIRY, without), SessionSort.EXPIRY))
+        assertThat(SessionCursor.decode(alias, SessionListSort.ALIAS)).contains(byAlias);
+        assertThat(SessionCursor.decode(SessionCursor.encode(SessionListSort.RECENT, byTime), SessionListSort.RECENT)).contains(byTime);
+        assertThat(SessionCursor.decode(SessionCursor.encode(SessionListSort.EXPIRY, byTime), SessionListSort.EXPIRY)).contains(byTime);
+        assertThat(SessionCursor.decode(SessionCursor.encode(SessionListSort.EXPIRY, without), SessionListSort.EXPIRY))
                 .as("the part of the sessions without a value").contains(without);
 
-        assertThat(SessionCursor.decode(alias, SessionSort.RECENT)).as("the cursor of another order").isEmpty();
-        assertThat(SessionCursor.decode(SessionCursor.encode(SessionSort.RECENT, byTime), SessionSort.EXPIRY)).isEmpty();
+        assertThat(SessionCursor.decode(alias, SessionListSort.RECENT)).as("the cursor of another order").isEmpty();
+        assertThat(SessionCursor.decode(SessionCursor.encode(SessionListSort.RECENT, byTime), SessionListSort.EXPIRY)).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"", "claude:s1", "s2.", "s2.!!!", "s1.QUxJQVMKdGEKYQ", "ALIAS\nta\nclaude:s1"})
     @DisplayName("GRX-04: a text that is not a cursor of the grants list (the author earlier versions used, damaged text, another prefix) starts at the first page")
     void grx04_otherTextsAreNoPlace(String text) {
-        for (SessionSort sort : SessionSort.values()) {
+        for (SessionListSort sort : SessionListSort.values()) {
             assertThat(SessionCursor.decode(text, sort)).as(sort.name()).isEmpty();
         }
-        assertThat(SessionCursor.decode(null, SessionSort.ALIAS)).isEmpty();
+        assertThat(SessionCursor.decode(null, SessionListSort.ALIAS)).isEmpty();
     }
 
     @ParameterizedTest
@@ -63,13 +61,13 @@ class ListCursorTest {
         String cursor = "s2." + Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
         String sort = plain.contains("\n") ? plain.substring(0, plain.indexOf('\n')) : plain;
 
-        assertThat(SessionCursor.decode(cursor, SessionSort.valueOf(sort))).isEmpty();
+        assertThat(SessionCursor.decode(cursor, SessionListSort.valueOf(sort))).isEmpty();
     }
 
     @Test
     @DisplayName("GRX-04: a cursor of an OAuth console list reads back as the creation time and the id it was made of; no place makes no cursor, and any other text starts at the first page")
     void grx04_createdCursor() {
-        CreatedKey key = new CreatedKey(AT, "oc_1");
+        CreatedPosition key = new CreatedPosition(AT, "oc_1");
         String cursor = CreatedCursor.encode(key);
 
         assertThat(cursor).startsWith("c1.").doesNotContain("oc_1");

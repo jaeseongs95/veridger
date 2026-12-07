@@ -6,7 +6,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
-import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 
 /**
  * One run of the pruning of the admin session records: the families (and their tokens) that expired or were revoked longer
@@ -64,7 +63,7 @@ public class AdminSessionPruner {
         int families = 0;
         int tokens = 0;
         for (int batch = 1; batch <= maxBatches; batch++) {
-            PruneResult pruned = sessions.pruneBatch(cutoff, batchSize);
+            AdminSessionService.PrunedBatch pruned = sessions.pruneBatch(cutoff, batchSize);
             families += pruned.deletedFamilies();
             tokens += pruned.deletedTokens();
             if (pruned.deletedFamilies() < batchSize) {

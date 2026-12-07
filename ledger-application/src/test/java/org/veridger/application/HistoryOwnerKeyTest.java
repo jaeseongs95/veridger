@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.HistoryKey;
+import org.veridger.application.read.DateRange;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
@@ -27,8 +28,6 @@ import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
-import org.veridger.database.repository.DateQuery;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
@@ -169,7 +168,7 @@ class HistoryOwnerKeyTest {
 
     private static List<Long> historyIds(Scenario s, String project, String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
-                null, null, null, 1000, null), DateQuery.NONE, false, version).items().stream().map(HistoryView::id)
+                null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
     }
 
@@ -304,13 +303,13 @@ class HistoryOwnerKeyTest {
                         items(null, List.of(specOther), null), null)));
 
         HistoryService historyService = s.bean(HistoryService.class);
-        assertThat(historyService.pageMeta(List.of())).isEqualTo(HistoryQueryRepository.PageMeta.EMPTY);
+        assertThat(historyService.pageMeta(List.of())).isEqualTo(new HistoryService.PageMeta(Map.of(), Map.of()));
 
         List<Long> allTargetIds = new ArrayList<>(projectARows);
         allTargetIds.add(otherLongDeliverable);
         List<HistoryView> page = historyService.history(new HistoryQuery(allTargetIds, null, null, null, null,
                 null, null, null, null, null, null, 200, null)).items();
-        HistoryQueryRepository.PageMeta fastMeta = historyService.pageMeta(page);
+        HistoryService.PageMeta fastMeta = historyService.pageMeta(page);
 
         for (long id : projectARows) {
             assertThat(fastMeta.projects()).containsEntry(id, s.projectId());
@@ -322,7 +321,7 @@ class HistoryOwnerKeyTest {
         // Compare against unkeyed null owner_key path for this test's rows only
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE id IN (:ids)")
                 .param("ids", allTargetIds).update();
-        HistoryQueryRepository.PageMeta legacyMeta = historyService.pageMeta(page);
+        HistoryService.PageMeta legacyMeta = historyService.pageMeta(page);
         assertThat(legacyMeta).isEqualTo(fastMeta);
     }
 

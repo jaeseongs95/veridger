@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,28 +19,37 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * The start check reads the tables an upgrade made again, so that an account that lost its grants on them is refused at start
- * with the table named, and a connection lost during that read is the unreachable database it is.
+ * The start check reads every table that the grant template gives the application account, so that an account that lost its
+ * grants on a table an upgrade made again, or never got them on a table an upgrade added, is refused at start with the table
+ * named, and a connection lost during that read is the unreachable database it is.
  */
 class SchemaGrantProbeTest {
 
-    /** A schema of no file whose history is present, the rebuilt table present or not, and its read answered by {@code read}. */
+    /** A schema of no file whose history is present, the tables of the template present or not, and its reads answered by {@code read}. */
     private static final class History extends SchemaHistoryRepository {
 
-        private final boolean rebuiltTablePresent;
+        private final boolean tablesPresent;
         private final RuntimeException read;
+        private final String refusedTable;
         private final List<String> probed = new ArrayList<>();
 
-        History(boolean rebuiltTablePresent, RuntimeException read) {
+        History(boolean tablesPresent, RuntimeException read) {
+            this(tablesPresent, read, null);
+        }
+
+        /** {@code refusedTable} null refuses every read with {@code read}; otherwise only the read of that table. */
+        History(boolean tablesPresent, RuntimeException read, String refusedTable) {
             super(null, null);
-            this.rebuiltTablePresent = rebuiltTablePresent;
+            this.tablesPresent = tablesPresent;
             this.read = read;
+            this.refusedTable = refusedTable;
         }
 
         @Override
@@ -48,8 +58,8 @@ class SchemaGrantProbeTest {
         }
 
         @Override
-        public boolean tableExists(String table) {
-            return rebuiltTablePresent;
+        public Set<String> tableNames() {
+            return tablesPresent ? Set.copyOf(GrantTemplate.packaged().tables()) : Set.of("schema_history");
         }
 
         @Override
@@ -60,7 +70,7 @@ class SchemaGrantProbeTest {
         @Override
         public void probeRead(String table) {
             probed.add(table);
-            if (read != null) {
+            if (read != null && (refusedTable == null || refusedTable.equals(table))) {
                 throw read;
             }
         }
@@ -72,16 +82,28 @@ class SchemaGrantProbeTest {
     }
 
     @Test
-    @DisplayName("MSO-24: a refused read of the rebuilt table is SCHEMA_TABLE_NOT_GRANTED naming it with the refusal as cause; a lost connection is SCHEMA_DATABASE_UNREACHABLE; a readable table passes; a schema without the table reads nothing; a table name that is not a plain lower case name is refused before any statement")
-    void theRebuiltTablesAreReadAtStart(@TempDir Path directory) {
+    @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema without the tables reads nothing; a table name that is not a plain lower case name is refused before any statement")
+    void everyGrantedTableIsReadAtStart(@TempDir Path directory) {
+        List<String> template = GrantTemplate.packaged().tables();
+        assertThat(template).contains("milestone_criterion", "adr", "adr_link", "verification", "verification_target",
+                "verification_item", "verification_evidence", "verification_retraction", "verification_waiver",
+                "schema_history");
+
+        History readable = new History(true, null);
+        verifier(directory, readable).verify();
+        List<String> historyFirst = new ArrayList<>(List.of("schema_history"));
+        template.stream().filter(table -> !"schema_history".equals(table)).forEach(historyFirst::add);
+        assertThat(readable.probed).as("the history first, then every other table once").containsExactlyElementsOf(historyFirst);
+
         PermissionDeniedDataAccessException denied = new PermissionDeniedDataAccessException("denied",
                 new SQLException("permission denied"));
-        History refused = new History(true, denied);
-        InfrastructureException notGranted = catchThrowableOfType(InfrastructureException.class,
-                verifier(directory, refused)::verify);
-        assertThat(notGranted.code()).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
-        assertThat(notGranted.args()).containsExactly("milestone_criterion");
-        assertThat(notGranted.getCause()).isSameAs(denied);
+        for (String table : List.of("schema_history", "milestone_criterion", "adr", "verification_waiver")) {
+            InfrastructureException notGranted = catchThrowableOfType(InfrastructureException.class,
+                    verifier(directory, new History(true, denied, table))::verify);
+            assertThat(notGranted.code()).as(table).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
+            assertThat(notGranted.args()).containsExactly(table);
+            assertThat(notGranted.getCause()).isSameAs(denied);
+        }
 
         CannotGetJdbcConnectionException lost = new CannotGetJdbcConnectionException("lost", new SQLException("gone"));
         InfrastructureException unreachable = catchThrowableOfType(InfrastructureException.class,
@@ -89,12 +111,9 @@ class SchemaGrantProbeTest {
         assertThat(unreachable.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
         assertThat(unreachable.getCause()).isSameAs(lost);
 
-        History readable = new History(true, null);
-        verifier(directory, readable).verify();
-        assertThat(readable.probed).containsExactly("milestone_criterion");
-        History absent = new History(false, new DataAccessResourceFailureException("not read"));
+        History absent = new History(false, new DataAccessResourceFailureException("not read"), "milestone_criterion");
         verifier(directory, absent).verify();
-        assertThat(absent.probed).isEmpty();
+        assertThat(absent.probed).containsExactly("schema_history");
 
         assertThatThrownBy(() -> new SchemaHistoryRepository(null, null).probeRead("Milestone Criterion"))
                 .isInstanceOf(IllegalArgumentException.class);

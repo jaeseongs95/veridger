@@ -74,25 +74,6 @@ class HookClientCallBudgetTest {
     /** The input of the host calls: not blank, so the call needs the program (a blank one is answered without it). */
     private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
 
-    private static Process sleeper() throws IOException {
-        return new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(), "-XX:+UseSerialGC",
-                "-Xmx64m", "-cp", System.getProperty("java.class.path"), ResidentLauncherLifecycleTest.SleepingTarget.class.getName(),
-                "60000").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-    }
-
-    private static int unusedLoopbackPort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        }
-    }
-
-    /** An address file of this build that names a live process (the sleeper) at a port where nothing listens. */
-    private static void aProgramThatTakesNoCall(Parts parts, Process sleeper) throws IOException {
-        long start = sleeper.info().startInstant().map(Instant::toEpochMilli).orElse(0L);
-        parts.addressFile().write(new ResidentAddress(unusedLoopbackPort(), sleeper.pid(), start, parts.jar().build(), SECRET),
-                parts.files());
-    }
-
     @Test
     @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at 0.3 s on the clock of the test with the message of a call out of time, ending and starting nothing")
     void theStartOfTheProcessIsPartOfTheBudget(@TempDir Path dir) throws Exception {
@@ -137,47 +118,50 @@ class HookClientCallBudgetTest {
                 - TimeUnit.MILLISECONDS.toNanos(Math.min(upMillis, ClientCommand.BEFORE_MAIN_CAP_MILLIS)));
     }
 
-    @Test
-    @DisplayName("RHS-10 when the budget is spent while the program that took no call is still alive, the call fails with the message of a call out of time and the program is not ended for want of time")
-    void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
-        Process sleeper = sleeper();
-        try {
-            aProgramThatTakesNoCall(parts, sleeper);
-            HookClient hook = parts.hook(1_500);
+    /** A rig whose address file names a live program of this build that takes no call (it answers every request with 401). */
+    private static long aProgramThatTakesNoCall(TimingRig rig, TimingRig.RefusingProgram refusing) {
+        long pid = rig.newPid();
+        rig.processes.live(pid);
+        rig.write(new ResidentAddress(refusing.port(), pid, 1L, rig.jar.build(), SECRET));
+        return pid;
+    }
 
-            assertThatThrownBy(() -> hook.call(CALL)).isInstanceOf(ResidentException.class)
+    private static HookClient hook(TimingRig rig, long budgetMillis) {
+        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, budgetMillis, rig.ticker);
+    }
+
+    @Test
+    @DisplayName("RHS-10 when the budget is spent while the program that took no call is still alive, the call fails with the message of a call out of time at its budget of 1.5 s on the clock of the test, and the program is neither ended for want of time nor replaced")
+    void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws Exception {
+        try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
+            long pid = aProgramThatTakesNoCall(rig, refusing);
+
+            assertThatThrownBy(() -> hook(rig, 1_500).call(CALL)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
-                            + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
-            // a forced end is asynchronous on Windows (the process can still look alive just after it, and on a loaded PC
-            // for more than a second), so the program is given the 5 s that the other tests allow an end: one that was
-            // ended is gone by then, one that was not sleeps on
-            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
-        } finally {
-            sleeper.destroyForcibly();
+                            + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
+            assertThat(rig.ticker.elapsedMillis()).as("the wait for its end was cut to the budget").isEqualTo(1_500);
+            assertThat(refusing.requests()).as("the program was asked once").isEqualTo(1);
+            assertThat(rig.processes.destroyed()).as("the program was not ended").isEmpty();
+            assertThat(rig.processes.isLive(new ResidentAddress(refusing.port(), pid, 1L, rig.jar.build(), SECRET))).isTrue();
+            assertThat(rig.starts).as("no program was started in its place").isEmpty();
         }
     }
 
     @Test
-    @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait")
+    @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait (a budget of 300.5 ms on the clock of the test: the wait ends at 300 ms)")
     void aWaitCutByTheBudgetEndsNothing(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
-        Process sleeper = sleeper();
-        try {
-            aProgramThatTakesNoCall(parts, sleeper);
-            HookClient hook = parts.hook(1_500);
+        try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
+            aProgramThatTakesNoCall(rig, refusing);
+            Deadline halfAMilliOver = Deadline.from(rig.ticker.nanoTime() + 500_000L, 300, rig.ticker::nanoTime);
 
-            assertThatThrownBy(() -> hook.call(CALL, DeadlineTest.stopsHalfAMilliShort(300)))
-                    .isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> hook(rig, 1_500).call(CALL, halfAMilliOver)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
-                            + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
-            // a forced end is asynchronous on Windows (the process can still look alive just after it, and on a loaded PC
-            // for more than a second), so the program is given the 5 s that the other tests allow an end: one that was
-            // ended is gone by then, one that was not sleeps on
-            assertThat(sleeper.waitFor(5, TimeUnit.SECONDS)).as("the program was not ended").isFalse();
-            assertThat(parts.state().logFile()).as("no program was started in its place").doesNotExist();
-        } finally {
-            sleeper.destroyForcibly();
+                            + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
+            assertThat(rig.ticker.elapsedMillis()).isEqualTo(300);
+            assertThat(halfAMilliOver.passed()).as("half a millisecond of the budget is left").isFalse();
+            assertThat(rig.processes.destroyed()).as("the program was not ended").isEmpty();
+            assertThat(rig.starts).as("no program was started in its place").isEmpty();
+            assertThat(rig.state.logFile()).doesNotExist();
         }
     }
 

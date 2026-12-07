@@ -87,6 +87,13 @@ public class HistoryService {
             String operationKey, String sourceRef, String attachmentId) {
     }
 
+    /**
+     * What a page of history rows shows beside the rows: the ID of the project that owns the target of each row and the
+     * current milestones of each target, both by history id (a row without one is absent).
+     */
+    public record PageMeta(Map<Long, String> projects, Map<Long, List<String>> milestones) {
+    }
+
     private final HistoryQueryRepository queries;
     private final HistoryRepository rows;
     private final Cursors cursors;
@@ -101,14 +108,15 @@ public class HistoryService {
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q) {
-        return history(q, DateQuery.NONE);
+        return history(q, DateRange.NONE);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateQuery dates) {
-        return history(q, dates, false, null);
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range) {
+        return history(q, range, false, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateQuery dates, boolean countMatches, String milestoneOverride) {
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches, String milestoneOverride) {
+        DateQuery dates = range.query();
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
         if (q.ids() != null && q.ids().stream().anyMatch(Objects::isNull)) {
@@ -163,8 +171,9 @@ public class HistoryService {
     }
 
     /** Resolved owning project IDs and milestone names for a page of history rows. */
-    public HistoryQueryRepository.PageMeta pageMeta(List<HistoryView> page) {
-        return queries.pageMeta(page.stream().map(HistoryView::id).toList());
+    public PageMeta pageMeta(List<HistoryView> page) {
+        HistoryQueryRepository.PageMeta meta = queries.pageMeta(page.stream().map(HistoryView::id).toList());
+        return new PageMeta(meta.projects(), meta.milestones());
     }
 
     private static HistoryQueryRepository.Position historyPosition(Cursors.Position pos, DateQuery dates) {

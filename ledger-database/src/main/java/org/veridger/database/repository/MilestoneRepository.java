@@ -174,10 +174,6 @@ public class MilestoneRepository {
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
     }
 
-    public List<String> namesForItem(String project, HistoryEntity kind, String itemId) {
-        return namesForItems(project, kind, List.of(itemId)).getOrDefault(itemId, List.of());
-    }
-
     public Map<String, List<String>> namesForItems(String project, HistoryEntity kind, Collection<String> ids) {
         return refsForItems(project, kind, ids).entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, e -> e.getValue().stream().map(Ref::name).toList()));

@@ -122,27 +122,27 @@ class ArchitectureTest {
         rule.rule().check(MAIN);
     }
 
-    /** A public method whose return or parameter types (with their type arguments) name a record of the milestone repository. */
-    private static final ArchCondition<JavaMethod> EXPOSE_NO_MILESTONE_REPOSITORY_TYPE = new ArchCondition<>(
-            "expose no type of MilestoneRepository in the return type or a parameter type") {
+    /** A public method whose return or parameter types (with their type arguments) name a type of the repository package. */
+    private static final ArchCondition<JavaMethod> EXPOSE_NO_REPOSITORY_TYPE = new ArchCondition<>(
+            "expose no type of the repository package in the return type or a parameter type") {
         @Override
         public void check(JavaMethod method, ConditionEvents events) {
             Stream.concat(method.getReturnType().getAllInvolvedRawTypes().stream(),
                     method.getParameterTypes().stream().flatMap(type -> type.getAllInvolvedRawTypes().stream()))
-                    .filter(type -> MILESTONE_REPOSITORY_TYPE.matcher(type.getName()).matches()).distinct()
+                    .filter(type -> REPOSITORY_TYPE.matcher(type.getName()).matches()).distinct()
                     .forEach(type -> events.add(SimpleConditionEvent.violated(method,
                             method.getFullName() + " exposes " + type.getName())));
         }
     };
 
-    private static final Pattern MILESTONE_REPOSITORY_TYPE = Pattern.compile(
-            "org\\.veridger\\.database\\.repository\\.MilestoneRepository(\\$.*)?");
+    private static final Pattern REPOSITORY_TYPE = Pattern.compile("org\\.veridger\\.database\\.repository\\..*");
 
     @Test
-    @DisplayName("AWM-05: no public method of the application module (services, screens and their records) exposes a record of the milestone repository; the console reads the readiness and the items of a milestone as application records")
-    void awm05_noPublicMethodExposesAMilestoneRepositoryRecord() {
+    @DisplayName("AWM-05 / FUP-20: no public method of the application module (services, screens, helpers and their "
+            + "records) exposes a type of the repository package; callers pass and read application types")
+    void awm05_noPublicMethodExposesARepositoryType() {
         methods().that().arePublic().and().areDeclaredInClassesThat().arePublic()
-                .should(EXPOSE_NO_MILESTONE_REPOSITORY_TYPE).check(MAIN);
+                .should(EXPOSE_NO_REPOSITORY_TYPE).check(MAIN);
     }
 
     @Test

@@ -48,11 +48,9 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.LedgerSessionRepository.ListedSession;
 import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionFilter;
 import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -222,29 +220,32 @@ class AdminServicesBranchTest {
         // sessionPage: truncated vs last page; the next place is the key of the last session of the page in the order
         LedgerSession s1 = new LedgerSession("claude:a", 1L, null, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         LedgerSession s2 = new LedgerSession("claude:b", 1L, null, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
+        LedgerSessionRepository.ListedSession r1 = new LedgerSessionRepository.ListedSession(s1, NOW, null, "claude:a");
+        LedgerSessionRepository.ListedSession r2 = new LedgerSessionRepository.ListedSession(s2, null, null, "claude:b");
         ListedSession l1 = new ListedSession(s1, NOW, null, "claude:a");
         ListedSession l2 = new ListedSession(s2, null, null, "claude:b");
-        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, null, 2)).thenReturn(List.of(l1, l2));
-        SessionPage truncated = service.sessionPage(SessionFilter.ALL, SessionSort.RECENT, null, 1);
+        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, null, 2)).thenReturn(List.of(r1, r2));
+        SessionPage truncated = service.sessionPage(SessionListFilter.ALL, SessionListSort.RECENT, null, 1);
         assertThat(truncated.sessions()).containsExactly(l1);
-        assertThat(truncated.next()).isEqualTo(new SessionKey(null, NOW, "claude:a"));
+        assertThat(truncated.next()).isEqualTo(new SessionListKey(null, NOW, "claude:a"));
 
-        SessionKey after = new SessionKey(null, NOW, "claude:a");
-        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, after, 2)).thenReturn(List.of(l2));
-        SessionPage last = service.sessionPage(SessionFilter.ALL, SessionSort.RECENT, after, 1);
+        SessionListKey after = new SessionListKey(null, NOW, "claude:a");
+        when(sessions.listedPage(SessionFilter.ALL, NOW, SessionSort.RECENT, new SessionKey(null, NOW, "claude:a"), 2))
+                .thenReturn(List.of(r2));
+        SessionPage last = service.sessionPage(SessionListFilter.ALL, SessionListSort.RECENT, after, 1);
         assertThat(last.sessions()).containsExactly(l2);
         assertThat(last.next()).isNull();
 
         // listedSession: the one session of the author when the narrowing lets it through
         when(sessions.listedPage(SessionFilter.ALL.forAuthor("claude:a"), NOW, SessionSort.ALIAS, null, 1))
-                .thenReturn(List.of(l1));
-        assertThat(service.listedSession(SessionFilter.ALL, "claude:a")).contains(l1);
-        assertThat(service.listedSession(SessionFilter.ALL, "claude:zz")).isEmpty();
+                .thenReturn(List.of(r1));
+        assertThat(service.listedSession(SessionListFilter.ALL, "claude:a")).contains(l1);
+        assertThat(service.listedSession(SessionListFilter.ALL, "claude:zz")).isEmpty();
 
         when(sessions.countListed(SessionFilter.ALL, NOW)).thenReturn(2);
         when(sessions.countListedByHost()).thenReturn(Map.of("claude", 2));
         when(state.findLiveOf(List.of("claude:a"), NOW)).thenReturn(List.of());
-        assertThat(service.countSessions(SessionFilter.ALL)).isEqualTo(2);
+        assertThat(service.countSessions(SessionListFilter.ALL)).isEqualTo(2);
         assertThat(service.sessionCountsByHost()).containsEntry("claude", 2);
         assertThat(service.liveOf(List.of("claude:a"))).isEmpty();
     }
@@ -267,11 +268,11 @@ class AdminServicesBranchTest {
         when(pageSessions.of(any())).thenReturn(List.of(s1));
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
-        SessionFilter granted = SessionFilter.ALL.withStatus(SessionStatus.GRANTED);
+        SessionListFilter granted = SessionListFilter.ALL.withStatus(SessionListStatus.GRANTED);
         when(grants.countSessions(granted)).thenReturn(1);
 
         // Page 1 non-truncated (no cursor, or one that is not a cursor of this order) -> skips countSessions
-        when(grants.sessionPage(SessionFilter.ALL, SessionSort.ALIAS, null, 10)).thenReturn(new SessionPage(List.of(l1), null));
+        when(grants.sessionPage(SessionListFilter.ALL, SessionListSort.ALIAS, null, 10)).thenReturn(new SessionPage(List.of(l1), null));
         GrantScreens.Access firstAccess = screens.page(narrowing(10, null));
         assertThat(firstAccess.matchingCount()).isEqualTo(1);
         assertThat(firstAccess.grantedCount()).isEqualTo(1);
@@ -282,22 +283,22 @@ class AdminServicesBranchTest {
         assertThat(firstAccess.projectNames()).containsEntry("p1", "Active").containsEntry("p2", "Inactive");
         assertThat(screens.page(narrowing(10, "claude:a")).matchingCount()).as("the cursor of an earlier edition")
                 .isEqualTo(1);
-        assertThat(screens.page(narrowing(10, SessionCursor.encode(SessionSort.RECENT, new SessionKey(null, NOW,
+        assertThat(screens.page(narrowing(10, SessionCursor.encode(SessionListSort.RECENT, new SessionListKey(null, NOW,
                 "claude:a")))).matchingCount()).as("the cursor of another order").isEqualTo(1);
-        verify(grants, never()).countSessions(SessionFilter.ALL);
+        verify(grants, never()).countSessions(SessionListFilter.ALL);
 
         // Truncated page 1 -> calls countSessions and answers the cursor of the next page
-        SessionKey next = new SessionKey("a", null, "claude:a");
-        when(grants.sessionPage(SessionFilter.ALL, SessionSort.ALIAS, null, 1)).thenReturn(new SessionPage(List.of(l1), next));
-        when(grants.countSessions(SessionFilter.ALL)).thenReturn(3);
+        SessionListKey next = new SessionListKey("a", null, "claude:a");
+        when(grants.sessionPage(SessionListFilter.ALL, SessionListSort.ALIAS, null, 1)).thenReturn(new SessionPage(List.of(l1), next));
+        when(grants.countSessions(SessionListFilter.ALL)).thenReturn(3);
         GrantScreens.Access truncated = screens.page(narrowing(1, null));
         assertThat(truncated.matchingCount()).isEqualTo(3);
-        assertThat(SessionCursor.decode(truncated.nextCursor(), SessionSort.ALIAS)).contains(next);
+        assertThat(SessionCursor.decode(truncated.nextCursor(), SessionListSort.ALIAS)).contains(next);
 
         // Page 2 (a cursor of this order, nextCursor == null) -> calls countSessions
-        when(grants.sessionPage(SessionFilter.ALL, SessionSort.ALIAS, next, 10)).thenReturn(new SessionPage(List.of(l1), null));
+        when(grants.sessionPage(SessionListFilter.ALL, SessionListSort.ALIAS, next, 10)).thenReturn(new SessionPage(List.of(l1), null));
         assertThat(screens.page(narrowing(10, truncated.nextCursor())).matchingCount()).isEqualTo(3);
-        verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionFilter.ALL);
+        verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionListFilter.ALL);
     }
 
     private static GrantScreens.Narrowing narrowing(int limit, String cursor) {

@@ -218,14 +218,15 @@ public class ListService {
     }
 
     public Page<IssueItem> issues(IssuesQuery q) {
-        return issues(q, DateQuery.NONE);
+        return issues(q, DateRange.NONE);
     }
 
-    public Page<IssueItem> issues(IssuesQuery q, DateQuery dates) {
-        return issues(q, dates, false);
+    public Page<IssueItem> issues(IssuesQuery q, DateRange range) {
+        return issues(q, range, false);
     }
 
-    public Page<IssueItem> issues(IssuesQuery q, DateQuery dates, boolean countMatches) {
+    public Page<IssueItem> issues(IssuesQuery q, DateRange range, boolean countMatches) {
+        DateQuery dates = range.query();
         ProjectId project = requireProject(q.project());
         IssueStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), IssueStatus.values());
         CodeValue severity = q.severity() == null ? null : CodeValue.of(q.severity());
@@ -266,14 +267,15 @@ public class ListService {
     }
 
     public Page<SpecItem> specs(SpecsQuery q) {
-        return specs(q, DateQuery.NONE);
+        return specs(q, DateRange.NONE);
     }
 
-    public Page<SpecItem> specs(SpecsQuery q, DateQuery dates) {
-        return specs(q, dates, false);
+    public Page<SpecItem> specs(SpecsQuery q, DateRange range) {
+        return specs(q, range, false);
     }
 
-    public Page<SpecItem> specs(SpecsQuery q, DateQuery dates, boolean countMatches) {
+    public Page<SpecItem> specs(SpecsQuery q, DateRange range, boolean countMatches) {
+        DateQuery dates = range.query();
         ProjectId project = requireProject(q.project());
         SpecStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), SpecStatus.values());
         SpecId parentId = q.parentId() == null ? null : SpecId.of(q.parentId());
@@ -303,14 +305,15 @@ public class ListService {
     }
 
     public Page<TaskItem> tasks(TasksQuery q) {
-        return tasks(q, DateQuery.NONE);
+        return tasks(q, DateRange.NONE);
     }
 
-    public Page<TaskItem> tasks(TasksQuery q, DateQuery dates) {
-        return tasks(q, dates, false);
+    public Page<TaskItem> tasks(TasksQuery q, DateRange range) {
+        return tasks(q, range, false);
     }
 
-    public Page<TaskItem> tasks(TasksQuery q, DateQuery dates, boolean countMatches) {
+    public Page<TaskItem> tasks(TasksQuery q, DateRange range, boolean countMatches) {
+        DateQuery dates = range.query();
         ProjectId project = requireProject(q.project());
         TaskState state = q.state() == null ? null : Tokens.parseName("state", q.state(), TaskState.values());
         String owner = checkOwner(q.owner());
@@ -338,14 +341,15 @@ public class ListService {
     }
 
     public Page<CriterionItem> criteria(CriteriaQuery q) {
-        return criteria(q, DateQuery.NONE);
+        return criteria(q, DateRange.NONE);
     }
 
-    public Page<CriterionItem> criteria(CriteriaQuery q, DateQuery dates) {
-        return criteria(q, dates, false);
+    public Page<CriterionItem> criteria(CriteriaQuery q, DateRange range) {
+        return criteria(q, range, false);
     }
 
-    public Page<CriterionItem> criteria(CriteriaQuery q, DateQuery dates, boolean countMatches) {
+    public Page<CriterionItem> criteria(CriteriaQuery q, DateRange range, boolean countMatches) {
+        DateQuery dates = range.query();
         ProjectId project = requireProject(q.project());
         CriterionState state = q.state() == null ? null
                 : Tokens.parseName("state", q.state(), CriterionState.values());

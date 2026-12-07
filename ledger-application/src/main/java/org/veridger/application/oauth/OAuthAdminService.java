@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.repository.OAuthTokenRepository;
@@ -287,18 +286,18 @@ public class OAuthAdminService {
      * A page of the console lists: the rows in the order of their creation (newest first), the place the page after starts
      * after (null on the last page), and the counts of the whole list.
      */
-    public record ConsolePage<T>(List<T> rows, CreatedKey next, long total, long live) {
+    public record ConsolePage<T>(List<T> rows, CreatedPosition next, long total, long live) {
     }
 
     /** One page of the clients after {@code after} (null: the first); {@code liveOnly} keeps the clients not revoked. */
     @Transactional(readOnly = true)
-    public ConsolePage<OAuthClient> clientPage(boolean liveOnly, CreatedKey after, int limit) {
-        List<ClientRow> fetched = clients.page(liveOnly, after, limit + 1);
+    public ConsolePage<OAuthClient> clientPage(boolean liveOnly, CreatedPosition after, int limit) {
+        List<ClientRow> fetched = clients.page(liveOnly, CreatedPosition.key(after), limit + 1);
         boolean more = fetched.size() > limit;
         List<OAuthClient> rows = (more ? fetched.subList(0, limit) : fetched).stream().map(this::toDomain).toList();
         OAuthClientRepository.Totals totals = clients.totals();
-        return new ConsolePage<>(rows, more ? new CreatedKey(rows.getLast().createdAt(), rows.getLast().clientId()) : null,
-                totals.total(), totals.live());
+        CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().clientId()) : null;
+        return new ConsolePage<>(rows, next, totals.total(), totals.live());
     }
 
     /**
@@ -306,14 +305,14 @@ public class OAuthAdminService {
      * still be used now (not revoked, not expired, their client not revoked).
      */
     @Transactional(readOnly = true)
-    public ConsolePage<OAuthTokenFamily> familyPage(boolean liveOnly, CreatedKey after, int limit) {
+    public ConsolePage<OAuthTokenFamily> familyPage(boolean liveOnly, CreatedPosition after, int limit) {
         Instant now = clock.instant();
-        List<OAuthTokenFamily> fetched = tokens.familyPage(liveOnly, now, after, limit + 1);
+        List<OAuthTokenFamily> fetched = tokens.familyPage(liveOnly, now, CreatedPosition.key(after), limit + 1);
         boolean more = fetched.size() > limit;
         List<OAuthTokenFamily> rows = List.copyOf(more ? fetched.subList(0, limit) : fetched);
         OAuthClientRepository.Totals totals = tokens.familyTotals(now);
-        return new ConsolePage<>(rows, more ? new CreatedKey(rows.getLast().createdAt(), rows.getLast().familyId()) : null,
-                totals.total(), totals.live());
+        CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().familyId()) : null;
+        return new ConsolePage<>(rows, next, totals.total(), totals.live());
     }
 
     /** The clients of the ids, by id (an id that names none is absent). */

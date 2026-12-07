@@ -21,6 +21,7 @@ import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.CodesQuery;
 import org.veridger.application.read.Cursors;
+import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -38,7 +39,6 @@ import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -290,7 +290,7 @@ class ReadDefectsR9Test {
 
     private static List<Long> historyIds(Scenario s, String project, String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
-                null, null, null, 1000, null), DateQuery.NONE, false, version).items().stream().map(HistoryView::id)
+                null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
     }
 
@@ -384,7 +384,7 @@ class ReadDefectsR9Test {
 
     private static List<String> versionEntityIds(Scenario s, String project) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null,
-                null, null, null, null, 1000, null), DateQuery.NONE, false, "1.0.0").items().stream()
+                null, null, null, null, 1000, null), DateRange.NONE, false, "1.0.0").items().stream()
                 .map(HistoryView::entityId).toList();
     }
 

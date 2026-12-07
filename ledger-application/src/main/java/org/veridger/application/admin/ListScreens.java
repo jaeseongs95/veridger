@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
+import org.veridger.application.read.DateRange;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
@@ -23,7 +24,6 @@ import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TaskItem;
 import org.veridger.application.read.ListService.TasksQuery;
 import org.veridger.application.read.Page;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.springframework.stereotype.Service;
@@ -91,7 +91,7 @@ public class ListScreens {
         this.pageSessions = pageSessions;
     }
 
-    public ListScreen<IssueItem> issues(IssueRequest request, DateQuery dates) {
+    public ListScreen<IssueItem> issues(IssueRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
@@ -107,7 +107,7 @@ public class ListScreens {
         return new ListScreen<>(project, data, page, pageSessions.of(page.items().stream().map(IssueItem::owner)));
     }
 
-    public ListScreen<SpecItem> specs(SpecRequest request, DateQuery dates) {
+    public ListScreen<SpecItem> specs(SpecRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
         Map<String, Object> data = new LinkedHashMap<>();
         if (project.selected() == null) {
@@ -122,7 +122,7 @@ public class ListScreens {
                 pageSessions.of(page.items().stream().map(SpecItem::ownerActorId)));
     }
 
-    public ListScreen<TaskItem> tasks(TaskRequest request, DateQuery dates) {
+    public ListScreen<TaskItem> tasks(TaskRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
         Map<String, Object> data = new LinkedHashMap<>();
         if (project.selected() == null) {
@@ -136,7 +136,7 @@ public class ListScreens {
                 pageSessions.of(page.items().stream().map(TaskItem::ownerActorId)));
     }
 
-    public ListScreen<CriterionItem> criteria(CriterionRequest request, DateQuery dates) {
+    public ListScreen<CriterionItem> criteria(CriterionRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
         Map<String, Object> data = new LinkedHashMap<>();
         if (project.selected() == null) {
@@ -163,7 +163,7 @@ public class ListScreens {
     }
 
     /** The history page (active projects in the selector, all display names preserved for history rows). */
-    public ListScreen<HistoryView> history(HistoryRequest request, DateQuery dates) {
+    public ListScreen<HistoryView> history(HistoryRequest request, DateRange dates) {
         MilestoneFilter milestoneFilter = choices.milestoneFilter(request.project(), request.milestone());
         // a milestone the project does not have (a stale link) shows an empty page with the filter marked, not an error
         boolean unknownMilestone = !milestoneFilter.listed() && request.project() != null && !request.project().isBlank();

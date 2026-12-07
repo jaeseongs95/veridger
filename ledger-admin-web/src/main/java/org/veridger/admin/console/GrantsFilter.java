@@ -10,8 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.util.StringUtils;
 import org.veridger.application.admin.GrantScreens;
-import org.veridger.database.repository.SessionSort;
-import org.veridger.database.repository.SessionStatus;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
 
 /**
  * The narrowing, the order, the page and the selected session of the grants list, as request parameters: {@code q} (text of
@@ -53,13 +53,13 @@ public record GrantsFilter(String q, String host, String project, List<String> s
     }
 
     /** The status asked for; any when none or an unknown one is asked for. */
-    public SessionStatus statusValue() {
-        return enumOf(SessionStatus.class, status, SessionStatus.ANY);
+    public SessionListStatus statusValue() {
+        return enumOf(SessionListStatus.class, status, SessionListStatus.ANY);
     }
 
     /** The order asked for; the alias order when none or an unknown one is asked for. */
-    public SessionSort sortValue() {
-        return enumOf(SessionSort.class, sort, SessionSort.ALIAS);
+    public SessionListSort sortValue() {
+        return enumOf(SessionListSort.class, sort, SessionListSort.ALIAS);
     }
 
     /** The selected session, or null. */
@@ -80,7 +80,7 @@ public record GrantsFilter(String q, String host, String project, List<String> s
             count += StringUtils.hasText(value) ? 1 : 0;
         }
         count += scopeTokens().isEmpty() ? 0 : 1;
-        count += statusValue() == SessionStatus.ANY ? 0 : 1;
+        count += statusValue() == SessionListStatus.ANY ? 0 : 1;
         return count;
     }
 
@@ -98,8 +98,8 @@ public record GrantsFilter(String q, String host, String project, List<String> s
         parameters.put("host", host);
         parameters.put("project", project);
         parameters.put("scope", String.join(",", scopeTokens()));
-        parameters.put("status", statusValue() == SessionStatus.ANY ? null : lower(statusValue()));
-        parameters.put("sort", sortValue() == SessionSort.ALIAS ? null : lower(sortValue()));
+        parameters.put("status", statusValue() == SessionListStatus.ANY ? null : lower(statusValue()));
+        parameters.put("sort", sortValue() == SessionListSort.ALIAS ? null : lower(sortValue()));
         return parameters;
     }
 

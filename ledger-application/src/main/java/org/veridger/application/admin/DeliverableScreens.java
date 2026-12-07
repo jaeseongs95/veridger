@@ -12,12 +12,12 @@ import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ListScreens.ListScreen;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DeliverableService;
 import org.veridger.application.read.DeliverableService.DeliverableDetail;
 import org.veridger.application.read.DeliverableService.DeliverableItem;
 import org.veridger.application.read.DeliverableService.DeliverablesQuery;
 import org.veridger.application.read.Page;
-import org.veridger.database.repository.DateQuery;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.Token;
@@ -56,7 +56,7 @@ public class DeliverableScreens {
      * the milestones of the selected project, the kinds of target, the deliverable kinds (retired ones too, so old rows can be
      * found) and the check values.
      */
-    public ListScreen<DeliverableItem> deliverables(DeliverableRequest request, DateQuery dates) {
+    public ListScreen<DeliverableItem> deliverables(DeliverableRequest request, DateRange dates) {
         Page<DeliverableItem> page = deliverables.deliverables(new DeliverablesQuery(request.project(), request.milestone(),
                 request.target(), request.kind(), request.check(), request.attachment(), request.targetId(),
                 request.limit(), request.cursor()), dates);
