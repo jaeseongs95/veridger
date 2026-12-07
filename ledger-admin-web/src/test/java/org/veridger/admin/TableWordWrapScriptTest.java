@@ -82,7 +82,8 @@ class TableWordWrapScriptTest {
             const split = [];
             const outside = [];
             const tokens = ".cell-id, code, .code, .fingerprint, kbd, samp, pre";
-            const shown = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+            const shown = (element) => Boolean(element) && element.getClientRects().length > 0
+              && element.checkVisibility({ visibilityProperty: true });
             for (const cell of document.querySelectorAll(".table-wrap :is(th, td)")) {
               if (!shown(cell)) { continue; }
               const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
