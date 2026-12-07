@@ -16,7 +16,7 @@
 # One-stop convenience usage (when --jars is omitted it downloads the release of the pinned version, verifies the SSH signature
 # of SHA256SUMS with the pinned release key and then the SHA-256 of every file, and installs nothing if either fails; it prompts
 # for missing required values when running in an interactive terminal without --stdin):
-#   sudo sh install.sh [--version=latest|v14.2.1] [--repo=jaeseongs95/veridger]
+#   sudo sh install.sh [--version=latest|v14.2.2] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
@@ -29,7 +29,7 @@ JVM_OPTS=-Duser.timezone=UTC
 NAME=
 JAVA=
 JARS=
-VERSION=v14.2.1
+VERSION=v14.2.2
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 DRIVER_JAR=
