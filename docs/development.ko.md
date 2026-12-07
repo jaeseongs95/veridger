@@ -79,7 +79,11 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 릴리스 후보는 `release/**` 브랜치에서 `.github/workflows/release-candidate-verification.yml`로 검증합니다. 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 재사용하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
 `.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은 전체·신규 코드 커버리지 각 95.0% 이상,
-전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 검사는 그
+전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 이 지표는 서버가
+숨기지 않은 것만 세므로, 서버에서 숨긴 것이 있어도 실패합니다. 손으로 수용(accepted)이나 오탐(false positive)으로 처리한 이슈,
+검토 완료로 표시한 보안 핫스팟, 프로젝트에 저장되었거나 상속된 분석 범위·이슈 제외 설정(`sonar.exclusions`,
+`sonar.inclusions`, 시험·전역·커버리지·중복 제외, `sonar.issue.ignore.*`, `sonar.issue.enforce.multicriteria`)이 그것입니다.
+그런 설정은 이름만 알리고 값은 출력하지 않습니다. 검사는 그
 실행의 분석(그 작업과 그 커밋이며, 대기 중이거나 처리 중인 다른 분석이 없는 것)만 판정하고, 지표가 없거나 분석을 확인할 수
 없으면 실패합니다. 예외는 측정할 것이 없는 신규 코드 하나입니다. 분석이 신규 커버 대상 줄(`new_lines_to_cover`)을 정확히 0으로
 보고하면 신규 코드 커버리지를, 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을 해당 없음으로 통과시킵니다. 이 워크플로는 저장소를 읽기만 하며 릴리스 브랜치에 커밋하지

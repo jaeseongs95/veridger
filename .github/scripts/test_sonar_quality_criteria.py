@@ -29,8 +29,12 @@ PASSING = {
     "new_software_quality_reliability_issues": "0",
     "new_software_quality_maintainability_issues": "0",
     "security_hotspots_to_review": "0",
+    "issues_resolved_as_accepted_or_false_positive": "0",
+    "security_hotspots_marked_reviewed": "0",
+    "analysis_scope_and_issue_exclusion_settings": "0",
 }
-MEASURES = {metric: value for metric, value in PASSING.items() if metric != criteria.HOTSPOTS}
+MEASURES = {metric: value for metric, value in PASSING.items()
+            if metric not in (criteria.HOTSPOTS,) + criteria.SUPPRESSIONS}
 
 
 class JudgeTest(unittest.TestCase):
@@ -40,7 +44,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_every_criterion_at_its_passing_bound_passes(self):
         results = criteria.judge(PASSING)
-        self.assertEqual(len(criteria.METRICS) + 1, len(results))
+        self.assertEqual(len(criteria.METRICS) + 1 + 3, len(results))
         self.assertTrue(all(passed for passed, _ in results), results)
 
     def test_coverage_below_95_fails_and_95_passes(self):
@@ -68,8 +72,19 @@ class JudgeTest(unittest.TestCase):
     def test_one_security_hotspot_to_review_fails(self):
         self.assertEqual(["security_hotspots_to_review 1 (exactly 0)"], self.failed(security_hotspots_to_review="1"))
 
+    def test_anything_hidden_on_the_server_fails_and_is_named(self):
+        for metric in criteria.SUPPRESSIONS:
+            with self.subTest(metric=metric):
+                self.assertEqual([f"{metric} 1 (exactly 0)"], self.failed(**{metric: "1"}))
+        self.assertEqual(
+            ["analysis_scope_and_issue_exclusion_settings 2: sonar.coverage.exclusions, sonar.exclusions (exactly 0)"],
+            self.failed(analysis_scope_and_issue_exclusion_settings="2",
+                        analysis_scope_setting_names="sonar.coverage.exclusions, sonar.exclusions"),
+        )
+        self.assertEqual([], self.failed(analysis_scope_setting_names=""))
+
     def test_a_missing_or_unreadable_measure_fails(self):
-        for metric in criteria.METRICS + (criteria.HOTSPOTS,):
+        for metric in criteria.METRICS + (criteria.HOTSPOTS,) + criteria.SUPPRESSIONS:
             with self.subTest(metric=metric):
                 values = dict(PASSING)
                 del values[metric]
@@ -136,6 +151,9 @@ class CheckTest(unittest.TestCase):
         self.queue = []
         self.measures = [{"metric": metric, "value": value} for metric, value in MEASURES.items()]
         self.hotspots = {"paging": {"pageIndex": 1, "pageSize": 1, "total": 0}, "hotspots": []}
+        self.reviewed = {"paging": {"pageIndex": 1, "pageSize": 1, "total": 0}, "hotspots": []}
+        self.resolved = {"total": 0, "paging": {"pageIndex": 1, "pageSize": 1, "total": 0}, "issues": []}
+        self.settings = {"settings": [], "setSecuredSettings": []}
         self.calls = []
 
     def response(self, base, path, token, *, params, accept="application/json"):
@@ -156,9 +174,23 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(list(criteria.METRICS) + ["new_lines_to_cover", "new_lines"],
                                  params["metricKeys"].split(","))
                 return {"component": {"key": PROJECT, "measures": self.measures}}
+            case "api/hotspots/search" if params.get("status") == "REVIEWED":
+                self.assertEqual(("read-token", {"project": PROJECT, "status": "REVIEWED", "ps": 1}), (token, params))
+                return self.reviewed
             case "api/hotspots/search":
                 self.assertEqual(("read-token", {"project": PROJECT, "status": "TO_REVIEW", "ps": 1}), (token, params))
                 return self.hotspots
+            case "api/issues/search":
+                self.assertEqual(
+                    ("read-token", {"components": PROJECT, "issueStatuses": "ACCEPTED,FALSE_POSITIVE", "ps": 1}),
+                    (token, params),
+                )
+                return self.resolved
+            case "api/settings/values":
+                self.assertEqual("read-token", token)
+                self.assertEqual(PROJECT, params["component"])
+                self.assertEqual(list(criteria.EXCLUSION_SETTINGS), params["keys"].split(","))
+                return self.settings
             case _:
                 self.fail(f"Unexpected endpoint {path}")
 
@@ -167,9 +199,85 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(all(passed for passed, _ in results), results)
         self.assertEqual(
             ["api/ce/task", "api/project_analyses/search", "api/ce/component", "api/measures/component",
-             "api/hotspots/search", "api/project_analyses/search", "api/ce/component"],
+             "api/hotspots/search", "api/issues/search", "api/hotspots/search", "api/settings/values",
+             "api/project_analyses/search", "api/ce/component"],
             self.calls,
         )
+        self.assertIn((True, "issues_resolved_as_accepted_or_false_positive 0 (exactly 0)"), results)
+        self.assertIn((True, "security_hotspots_marked_reviewed 0 (exactly 0)"), results)
+        self.assertIn((True, "analysis_scope_and_issue_exclusion_settings 0 (exactly 0)"), results)
+
+    def failed_check(self):
+        return [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]
+
+    def test_issues_resolved_by_hand_fail(self):
+        self.resolved = {"total": 3, "paging": {"pageIndex": 1, "pageSize": 1, "total": 3}, "issues": [{"key": "i"}]}
+        self.assertEqual(["issues_resolved_as_accepted_or_false_positive 3 (exactly 0)"], self.failed_check())
+
+    def test_hotspots_marked_reviewed_fail(self):
+        self.reviewed = {"paging": {"pageIndex": 1, "pageSize": 1, "total": 1}, "hotspots": [{"key": "h"}]}
+        self.assertEqual(["security_hotspots_marked_reviewed 1 (exactly 0)"], self.failed_check())
+
+    def test_every_stored_exclusion_setting_fails_by_name_and_without_its_value(self):
+        # the settings that narrow the analysis or drop issues on the server, written out so that none can be dropped
+        self.assertEqual(
+            {"sonar.exclusions", "sonar.inclusions", "sonar.test.exclusions", "sonar.test.inclusions",
+             "sonar.global.exclusions", "sonar.global.test.exclusions", "sonar.coverage.exclusions", "sonar.cpd.exclusions",
+             "sonar.issue.ignore.multicriteria", "sonar.issue.ignore.block", "sonar.issue.ignore.allfile",
+             "sonar.issue.enforce.multicriteria"},
+            set(criteria.EXCLUSION_SETTINGS),
+        )
+        for key in criteria.EXCLUSION_SETTINGS:
+            for field, value in (("value", "secret/path/**"), ("values", ["secret/path/**"]),
+                                 ("fieldValues", [{"ruleKey": "*", "resourceKey": "secret/path/**"}])):
+                with self.subTest(key=key, field=field):
+                    self.settings = {"settings": [{"key": key, field: value, "inherited": field == "values"}]}
+                    failed = self.failed_check()
+                    self.assertEqual([f"analysis_scope_and_issue_exclusion_settings 1: {key} (exactly 0)"], failed)
+                    self.assertNotIn("secret", failed[0])
+        self.settings = {"settings": [
+            {"key": "sonar.exclusions", "values": ["a/**"]}, {"key": "sonar.cpd.exclusions", "value": "b/**"},
+            {"key": "sonar.exclusions", "values": ["c/**"]},
+        ]}
+        self.assertEqual(
+            ["analysis_scope_and_issue_exclusion_settings 2: sonar.cpd.exclusions, sonar.exclusions (exactly 0)"],
+            self.failed_check(),
+        )
+
+    def test_empty_or_unrequested_settings_pass(self):
+        self.settings = {"settings": [
+            {"key": "sonar.exclusions", "value": ""}, {"key": "sonar.coverage.exclusions", "values": []},
+            {"key": "sonar.issue.ignore.multicriteria", "fieldValues": []}, {"key": "sonar.links.homepage", "value": "x"},
+        ]}
+        self.assertEqual([], self.failed_check())
+
+    def test_an_unusable_answer_about_the_server_fails_as_missing(self):
+        cases = {
+            "settings": ({}, {"settings": None}, {"settings": {}}, {"settings": ["sonar.exclusions"]},
+                         {"settings": [{"value": "x"}]}, {"settings": [{"key": 1, "value": "x"}]}, []),
+            "resolved": ({}, {"paging": None}, {"paging": {"total": "0"}}, {"paging": {"total": False}},
+                         {"paging": {"total": -1}}, {"total": 0}),
+            "reviewed": ({}, {"paging": {}}, {"paging": {"total": 0.0}}),
+        }
+        names = {"settings": "analysis_scope_and_issue_exclusion_settings",
+                 "resolved": "issues_resolved_as_accepted_or_false_positive",
+                 "reviewed": "security_hotspots_marked_reviewed"}
+        for attribute, answers in cases.items():
+            for answer in answers:
+                with self.subTest(attribute=attribute, answer=answer):
+                    self.setUp()
+                    setattr(self, attribute, answer)
+                    self.assertEqual([f"{names[attribute]} missing (exactly 0)"], self.failed_check())
+
+    def test_a_refused_suppression_query_stops_the_check(self):
+        def refused(base, path, token, *, params, accept="application/json"):
+            if path == "api/settings/values":
+                raise sonar_badges.BadgeError("api request could not be completed.")
+            return self.response(base, path, token, params=params, accept=accept)
+
+        self.request.side_effect = refused
+        with self.assertRaisesRegex(sonar_badges.BadgeError, "could not be completed"):
+            criteria.check(self.sonar, "task", SHA)
 
     def test_new_code_measures_are_read_from_their_period(self):
         self.measures = [
@@ -252,8 +360,10 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(
             {"release/v1.0.0"},
             {branch for path, branch in seen
-             if path in ("api/project_analyses/search", "api/measures/component", "api/hotspots/search")},
+             if path in ("api/project_analyses/search", "api/measures/component", "api/hotspots/search",
+                         "api/issues/search")},
         )
+        self.assertIn(("api/settings/values", None), seen)
 
 
 class CommandTest(unittest.TestCase):
