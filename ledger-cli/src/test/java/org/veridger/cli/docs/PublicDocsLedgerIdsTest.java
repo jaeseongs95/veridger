@@ -37,9 +37,14 @@ import org.junit.jupiter.params.provider.MethodSource;
  * {@code STUDIO-T-0012}) has a project code in front and is a notation of the product; a row id of the catalogue with three
  * digits ({@code SEC-001}) is the secret store area of the catalogue.
  *
- * <p>Two more kinds are internal: the labels of internal reviews and audits ({@code BLOCKING-L<n>}, {@code audit F<n>},
- * {@code audit2 N<n>}, a finding {@code R<n> F<n>} of a review round) and the name of a Markdown file that is not in the
- * repository, which can only be an internal plan or note (a reader cannot open it). The one Markdown name that the documents
+ * <p>Three more kinds are internal: the labels of internal reviews and audits ({@code BLOCKING-L<n>}, {@code audit F<n>},
+ * {@code audit2 N<n>}, a finding {@code R<n> F<n>} of a review round); a numbered item of an unpublished plan, decision list,
+ * review or principles document ({@code plan 2 W1}, {@code plan 2.5}, {@code decision D14}, {@code item 17},
+ * {@code review m2}, {@code 3rd review}, {@code principle 4.4}, {@code checklist 35}, {@code finding M1}); and the name of a
+ * Markdown file that is not in the repository, which can only be an internal plan or note (a reader cannot open it). A
+ * numbered reference is internal because the number points into a document the reader does not have; the same words without
+ * a number (the migration plan, a decision of the user, the review of a criterion, the principle of least privilege) are
+ * plain words. The one Markdown name that the documents
  * may give without a file is the release body that the release procedure writes ({@code RELEASE_NOTES.md}).
  */
 class PublicDocsLedgerIdsTest {
@@ -60,7 +65,13 @@ class PublicDocsLedgerIdsTest {
             Pattern.compile("\\bAGS-\\d+\\b|\\bAGS\\d+-[IDST]-\\d{4}\\b", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bBLOCKING-L\\d+\\b", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\b(?i:audit)\\d* [A-Z]{1,2}\\d+\\b"),
-            Pattern.compile("\\bR\\d+ F\\d+\\b"));
+            Pattern.compile("\\bR\\d+ F\\d+\\b"),
+            Pattern.compile("\\bplan \\d+(?:\\.\\d+)*\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\bdecision D\\d+\\b"),
+            Pattern.compile("\\bitems? \\d+\\b"),
+            Pattern.compile("\\breview [mM]\\d+\\b|\\b\\d+(?:st|nd|rd|th) review\\b"),
+            Pattern.compile("\\bprinciples? \\d+(?:\\.\\d+)?\\b|\\bchecklist \\d+\\b"),
+            Pattern.compile("\\bfindings? (?:[A-Za-z]\\d+|\\d+)\\b"));
 
     /**
      * A Markdown file name as a word of its own: not a part of a path (a slash before it), of a pattern ({@code *.ko.md}) or of a
@@ -193,6 +204,25 @@ class PublicDocsLedgerIdsTest {
         assertThat(disclosures("| PSK-001 | SERVICE | see D-0029 | run | passes | feature | no |", names))
                 .containsExactly("1: D-0029");
         assertThat(disclosures("text\n| VRF-052 | x |\nmore I-0217", names)).containsExactly("3: I-0217");
+    }
+
+    @Test
+    @DisplayName("I0217-06: a numbered item of an unpublished plan, decision list, review or principles document is found; the same words without a number are not")
+    void aNumberedItemOfAnInternalDocumentIsFound() {
+        Set<String> names = Set.of();
+        List<String> found = List.of("plan 2 W1", "plan 3 (SETUP)", "Plan 2.5", "solid plan 2.3/2.4", "plan 1 F10", "decision D14",
+                "item 17", "9 items 37 and 39", "audit item 15", "review m2 of verifyrules", "3rd review", "principle 4.4",
+                "principles 3.3, 3.4", "checklist 35", "finding M1", "findings 1 and 3", "audit finding 2");
+        for (String text : found) {
+            assertThat(disclosures("source: " + text + ".", names)).as(text).isNotEmpty();
+        }
+        List<String> kept = List.of("the migration plan", "plan: counters at import", "`LegacyRetireService.plan`",
+                "the schema plan SKIPPED", "a decision of the user", "decision 7m of section 1.4", "each item", "the items of a list",
+                "the review of a criterion", "ledger_review", "a reviewer", "the principle of least privilege", "the same principle",
+                "a checklist", "the findings of the rehearsal", "a finding", "step 6", "section 1.4", "Plan9", "item17");
+        for (String text : kept) {
+            assertThat(disclosures("see " + text + ".", names)).as(text).isEmpty();
+        }
     }
 
     @Test
