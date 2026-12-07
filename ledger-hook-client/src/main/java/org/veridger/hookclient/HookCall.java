@@ -15,6 +15,31 @@ import java.util.Objects;
  */
 public record HookCall(List<String> arguments, byte[] stdin) {
 
+    /**
+     * The command line words of the hosts, one per host ({@code claude}, {@code codex}, {@code antigravity}): the words that the
+     * resident program takes as a call of a host, in their exact spelling.
+     */
+    public static final List<String> HOST_WORDS = List.of("claude", "codex", "antigravity");
+
+    /**
+     * Whether the answer of the hook to this call is known without the resident program: a call of a host whose input is empty
+     * or holds nothing but spaces, tabs and line ends. The hook answers it with silence (exit 0, not one byte on either output
+     * stream) whatever the state of the program and its keys, the contract that the hosts and the tests of the hook rely on, so
+     * the light client gives that answer itself and starts no program for it.
+     */
+    public boolean answeredBySilence() {
+        return arguments.size() == 1 && HOST_WORDS.contains(arguments.getFirst()) && isBlank(stdin);
+    }
+
+    private static boolean isBlank(byte[] bytes) {
+        for (byte b : bytes) {
+            if (b != ' ' && b != '\t' && b != '\r' && b != '\n') {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Override
     public boolean equals(Object o) {
         return this == o || (o instanceof HookCall other

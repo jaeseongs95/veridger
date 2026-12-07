@@ -37,6 +37,9 @@ class HookClientStartDeadlineTest {
     /** How long the stub takes, after its JVM is up, until it is ready: more than a host call may wait. */
     static final long STUB_READY_AFTER_MILLIS = HookClient.START_DEADLINE_MILLIS + 1_500;
 
+    /** The input of the host call: not blank, so the call needs the program (a blank one is answered without it). */
+    private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
+
     private static Path currentJavaExecutable() {
         return Path.of(ProcessHandle.current().info().command().orElseThrow());
     }
@@ -78,7 +81,7 @@ class HookClientStartDeadlineTest {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
             long callBegan = System.nanoTime();
-            int exit = new ClientCommand(hook).run(new String[] {"codex"}, new ByteArrayInputStream(new byte[0]),
+            int exit = new ClientCommand(hook).run(new String[] {"codex"}, new ByteArrayInputStream(CALL_INPUT),
                     new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8));
             long callMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - callBegan);
             boolean startDoneWhenTheCallEnded = start.isDone();

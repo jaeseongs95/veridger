@@ -69,6 +69,9 @@ class HookClientCallBudgetTest {
         }
     }
 
+    /** The input of the host calls: not blank, so the call needs the program (a blank one is answered without it). */
+    private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
+
     private static Process sleeper() throws IOException {
         return new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(), "-XX:+UseSerialGC",
                 "-Xmx64m", "-cp", System.getProperty("java.class.path"), ResidentLauncherLifecycleTest.SleepingTarget.class.getName(),
@@ -99,7 +102,7 @@ class HookClientCallBudgetTest {
             ByteArrayOutputStream err = new ByteArrayOutputStream();
             long began = System.nanoTime();
             int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS)).run(new String[] {"codex"},
-                    new ByteArrayInputStream(new byte[0]), new PrintStream(out, true, StandardCharsets.UTF_8),
+                    new ByteArrayInputStream(CALL_INPUT), new PrintStream(out, true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
             long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
 
@@ -130,7 +133,7 @@ class HookClientCallBudgetTest {
             long began = System.nanoTime();
             int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS), ClientCommand.MAX_STDIN_BYTES,
                     () -> System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(8_700)).run(new String[] {"codex"},
-                    new ByteArrayInputStream(new byte[0]), new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new ByteArrayInputStream(CALL_INPUT), new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
             long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
 
