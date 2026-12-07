@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import org.veridger.attestation.ProductVersion;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -108,7 +109,7 @@ class AttachmentTicketTransferTest {
                 + field(boundary, "chunkSha256", sha256)
                 + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
                 + "Content-Type: application/octet-stream\r\n\r\n";
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+        var request = HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(form),
                         HttpRequest.BodyPublishers.ofByteArray(chunk),
@@ -125,7 +126,7 @@ class AttachmentTicketTransferTest {
 
     private static HttpResponse<byte[]> get(URI endpoint, String header, String ticket, String origin)
             throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).GET();
+        var request = HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10)).GET();
         if (ticket != null) {
             request.header(header, ticket);
         }
@@ -270,7 +271,7 @@ class AttachmentTicketTransferTest {
         assertThat(post(endpoint, staged.tickets().get(1), staged.uploadIds().getFirst(), 0, sha, first)
                 .statusCode()).isEqualTo(403);
         // a bearer token is no credential for the transfer
-        var bearerOnly = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+        var bearerOnly = HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
                 .header("Authorization", "Bearer " + McpTestSettings.TOKEN)
                 .header("Content-Type", "multipart/form-data; boundary=x")
                 .POST(HttpRequest.BodyPublishers.ofString("--x--\r\n")).build();
@@ -330,19 +331,19 @@ class AttachmentTicketTransferTest {
             throws Exception {
         String author = scenario.actorWith("ticket-regression", "issue");
         String ticket = begin(session, author, body(8)).tickets().getFirst();
-        var noBearer = HttpRequest.newBuilder(uri(environment, "/mcp")).timeout(Duration.ofSeconds(10))
+        var noBearer = HttpRequest.newBuilder(uri(environment, "/mcp")).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
                 .header(UPLOAD_HEADER, ticket)
                 .POST(HttpRequest.BodyPublishers.ofString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"))
                 .build();
         assertThat(http.send(noBearer, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
-        var wrongBearer = HttpRequest.newBuilder(uri(environment, "/mcp")).timeout(Duration.ofSeconds(10))
+        var wrongBearer = HttpRequest.newBuilder(uri(environment, "/mcp")).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
                 .header("Authorization", "Bearer wrong")
                 .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"))
                 .build();
         assertThat(http.send(wrongBearer, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
-        var other = HttpRequest.newBuilder(uri(environment, "/attachments/other")).timeout(Duration.ofSeconds(10))
+        var other = HttpRequest.newBuilder(uri(environment, "/attachments/other")).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
                 .header(DOWNLOAD_HEADER, ticket).GET().build();
         assertThat(http.send(other, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
     }

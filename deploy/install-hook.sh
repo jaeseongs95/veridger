@@ -484,8 +484,8 @@ smoke_hook() {
   config=$2
   event=$3
   expected=$4
-  # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the
-  # author is the second part in unpadded base64url
+  # the hook signs with the host key of this PC (created by this first call): the token is
+  # ala5.<version>.<author>.<tool>... and the author is the third part in unpadded base64url
   expected_part=$(printf '%s' "$expected" | base64 | tr -d '\n=' | tr '+/' '-_')
   stored=$(stored_command "$config" "$client") || die "$client: the configuration $config holds no command of the Veridger hook after the installation"
   host_shell=sh
@@ -493,7 +493,7 @@ smoke_hook() {
   smoke=$(printf '%s' "$event" | "$host_shell" -c "$stored") \
     || die "$client smoke test failed: the command stored in $config did not run in $host_shell -c (the command: $stored)"
   case $smoke in
-    *'"_hostAttestation":"ala4.'"$expected_part"'.'*) ;;
+    *'"_hostAttestation":"ala5.'*'.'"$expected_part"'.'*) ;;
     *) die "$client smoke test did not sign _hostAttestation (the command stored in $config, run in $host_shell -c: $stored): $smoke" ;;
   esac
 }

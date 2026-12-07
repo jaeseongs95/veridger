@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import org.veridger.attestation.ProductVersion;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
@@ -115,7 +116,7 @@ class AttachmentTransferClockTest {
                 + AttachmentCalls.sha256(chunk) + "\r\n--" + boundary
                 + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
                 + "Content-Type: application/octet-stream\r\n\r\n";
-        return http.send(HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(20))
+        return http.send(HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header("X-Veridger-Upload", staged.ticket())
                 .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(head),
@@ -159,7 +160,7 @@ class AttachmentTransferClockTest {
             session.ok("artifact_finish", new Finish(staged.attachmentId(), author), AttachmentOutputs.Finished.class);
             String ticket = session.ok("artifact_read", new Read(staged.attachmentId(), 0, author),
                     AttachmentOutputs.Download.class).downloadTicket();
-            HttpRequest request = HttpRequest.newBuilder(uri(environment, "/attachments/download"))
+            HttpRequest request = HttpRequest.newBuilder(uri(environment, "/attachments/download")).header("X-Veridger-Client-Version", ProductVersion.current().text())
                     .header("X-Veridger-Download", ticket).timeout(Duration.ofSeconds(10)).GET().build();
 
             clock.advance(Duration.ofMinutes(4));

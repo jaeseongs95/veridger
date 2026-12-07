@@ -2,7 +2,7 @@
 
 package org.veridger.mcp.upload;
 
-/** The request headers that carry the signed ticket of a file transfer. */
+/** The request headers of a file transfer: the signed ticket, and the version of the client that sends it. */
 public final class TransferHeaders {
 
     /** The download ticket of {@code GET /attachments/download}. */
@@ -10,6 +10,12 @@ public final class TransferHeaders {
 
     /** The upload ticket of {@code /attachments/upload-chunk}. */
     public static final String UPLOAD = "X-Veridger-Upload";
+
+    /**
+     * The release version of the client ({@code MAJOR.MINOR.PATCH}): {@code ledger-cli} sends it on every transfer, and the
+     * server serves a client of its own major version only ({@link TransferClientVersion}).
+     */
+    public static final String CLIENT_VERSION = "X-Veridger-Client-Version";
 
     private TransferHeaders() {
     }

@@ -151,12 +151,13 @@ class BatchAndErrorsTest {
         // 15.0.0: ADR_DECIDED (the text of a decided decision record never changes) and ADR_NOT_ACCEPTED (only an accepted
         // record supersedes or is superseded) are two more: 100
         // S-0023: VERIFICATION_REQUIRED (a completion without a passing verification record) is one more: 101
-        assertThat(codes).hasSize(101);
+        // 15.0.0: CLIENT_VERSION_UNSUPPORTED (a client hook of another major version than the server) is one more: 102
+        assertThat(codes).hasSize(102);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
                 "ID_NUMBER_AHEAD", "CODE_REQUIRED",
-                "CODE_INVALID", "ATTESTATION_UNSIGNED", "ATTESTATION_MALFORMED",
+                "CODE_INVALID", "ATTESTATION_UNSIGNED", "CLIENT_VERSION_UNSUPPORTED", "ATTESTATION_MALFORMED",
                 "ATTESTATION_SIGNATURE_INVALID", "ATTESTATION_BINDING_MISMATCH",
                 "ATTESTATION_TIME_WINDOW", "KEY_REPLACEMENT_NOT_CONFIRMED", "SESSION_KEY_REQUIRED", "ARTIFACT_UNSUPPORTED_PURPOSE", "ARTIFACT_CHUNK_CONFLICT",
                 "ARTIFACT_BUSY", "ARTIFACT_INCOMPLETE", "ARTIFACT_OPERATION_CONFLICT", "ARTIFACT_LIMIT",

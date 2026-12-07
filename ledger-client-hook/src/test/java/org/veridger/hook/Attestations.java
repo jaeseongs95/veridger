@@ -15,6 +15,7 @@ import java.util.Map;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.attestation.PublicKeys;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -54,8 +55,10 @@ final class Attestations {
         String token = tokenNode.stringValue();
         AttestationToken parsed = AttestationToken.parse(token);
         assertThat(parsed.text()).as("canonical token text").isEqualTo(token);
-        assertThat(token).as("token version").startsWith("ala4.");
+        assertThat(token).as("token version").startsWith("ala5.");
         AttestationClaims claims = parsed.claims();
+        // CMP-04: the hook signs with the version of its own build, which the server compares with its major version
+        assertThat(claims.clientVersion()).as("client version").isEqualTo(ProductVersion.current().text());
         assertThat(claims.author()).as("author").isEqualTo(author);
         assertThat(claims.tool()).as("tool").isEqualTo(Hosts.canonical(op));
         assertThat(claims.issuedAt()).as("issuedAt").isBetween(window.from(), window.to());

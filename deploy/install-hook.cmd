@@ -645,12 +645,12 @@ try {
     }
   }
   function Test-HookClient($client, $file, $shells, $eventJson, $expected) {
-    # the hook signs with the host key of this PC (created by this first call): the token is ala4.<author>.<tool>... and the author is the second part in unpadded base64url
+    # the hook signs with the host key of this PC (created by this first call): the token is ala5.<version>.<author>.<tool>... and the author is the third part in unpadded base64url
     $expectedPart = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expected)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
     $stored = Get-StoredHookCommand $file $client
     foreach ($shell in $shells) {
       $result = Invoke-HookInShell $shell $stored $eventJson
-      if ($result.ExitCode -ne 0 -or $result.Output -notlike ('*"_hostAttestation":"ala4.' + $expectedPart + '.*')) {
+      if ($result.ExitCode -ne 0 -or $result.Output -notlike ('*"_hostAttestation":"ala5.*.' + $expectedPart + '.*')) {
         throw ($client + ' smoke test failed: the command stored in ' + $file + ' did not run in ' + $shell.Name + ' (exit code ' + $result.ExitCode + '): ' + $result.Output + $result.Error + ' The command: ' + $stored)
       }
     }

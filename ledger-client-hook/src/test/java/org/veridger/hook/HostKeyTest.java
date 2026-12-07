@@ -208,7 +208,7 @@ class HostKeyTest {
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), EMPTY));
 
         assertThat(run.document()).isNotEqualTo(host.denied(Refusal.HOST_KEY_UNAVAILABLE));
-        assertThat(run.out()).contains("ala4").doesNotContain(privateKey);
+        assertThat(run.out()).contains("ala5").doesNotContain(privateKey);
         fixture.stamp(host, "issue_save", EMPTY, run);
         assertThat(Files.getPosixFilePermissions(widened)).as("the mode is not repaired").isEqualTo(wide);
         assertThat(Files.readAllBytes(file)).as("the key file is not touched").isEqualTo(before);
@@ -267,7 +267,7 @@ class HostKeyTest {
         Run run = fixture.runClean(host, host.event(host.toolName("issue_save"), EMPTY));
 
         assertThat(run.document()).isEqualTo(host.denied(Refusal.HOST_KEY_UNAVAILABLE));
-        assertThat(run.out()).doesNotContain("ala4").doesNotContain(ownPrivateKey).doesNotContain(foreignPrivateKey);
+        assertThat(run.out()).doesNotContain("ala5").doesNotContain(ownPrivateKey).doesNotContain(foreignPrivateKey);
         assertThat(Files.readAllBytes(file)).as("the key file is neither repaired nor replaced").isEqualTo(before);
         Run command = fixture.run(new String[] {HookCli.HOST_KEY_COMMAND, host.server()}, new byte[0]);
         assertThat(command.exit()).isEqualTo(2);

@@ -50,7 +50,7 @@ final class FakeHookJar {
                         String vendor = args[0].equals("antigravity") ? "gemini" : args[0];
                         String part = Base64.getUrlEncoder().withoutPadding()
                                 .encodeToString((vendor + ":install-smoke").getBytes(StandardCharsets.UTF_8));
-                        System.out.println("{\\"hookSpecificOutput\\":{\\"updatedInput\\":{\\"_hostAttestation\\":\\"ala4." + part + ".tool.sig\\"}}}");
+                        System.out.println("{\\"hookSpecificOutput\\":{\\"updatedInput\\":{\\"_hostAttestation\\":\\"ala5.MTUuMC4w." + part + ".tool.sig\\"}}}");
                     }
                 }
             }

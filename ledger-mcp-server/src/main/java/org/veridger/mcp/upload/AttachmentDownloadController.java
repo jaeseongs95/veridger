@@ -32,9 +32,11 @@ public class AttachmentDownloadController {
 
     @GetMapping("/attachments/download")
     public void download(@RequestHeader(value = TransferHeaders.DOWNLOAD, required = false) String ticket,
+            @RequestHeader(value = TransferHeaders.CLIENT_VERSION, required = false) String clientVersion,
             HttpServletResponse response) throws IOException {
         var authorization = tickets.verify(ticket)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+        TransferClientVersion.require(clientVersion);
         FileView view;
         try {
             view = flow.authorizeDownload(AuthorId.of(authorization.author()), authorization.attachmentId(),

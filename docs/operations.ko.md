@@ -45,6 +45,8 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 | 서비스가 `SCHEMA_PENDING`을 보고 | 설치한 실행 파일 버전과 마이그레이션 이력을 확인합니다. 해당 릴리스의 문서에 따라 스키마 소유자 계정으로 마이그레이션하고 앱 계정 권한을 적용합니다. 적용된 스크립트와 체크섬은 보존합니다. |
 | 조회는 되지만 쓰기가 `HOST_ATTESTATION_REQUIRED`로 거절됨 | [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계에 따라 훅 동작과 세션 식별을 확인합니다. |
 | 쓰기나 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID` 또는 `ATTESTATION_UNSIGNED`로 거절됨 | 클라이언트 PC의 호스트 키가 이 서버에 등록되지 않았거나, 폐기되었거나, 다른 서버 이름으로 만든 키이거나, 옛 훅이 평문 작성자를 보낸 경우입니다. `host-key-list`를 훅 명령 `host-key <server>`의 출력과 비교하고 [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계를 따릅니다. |
+| 쓰기나 `ledger_whoami`가 `CLIENT_VERSION_UNSUPPORTED`로 거절됨 | 그 PC의 클라이언트 훅과 서버의 주 버전이 다릅니다. 메시지에 두 버전이 나옵니다. 그 PC에 서버와 같은 주 버전 릴리스의 클라이언트 훅을 설치하고 새 세션을 시작합니다. [호환성](compatibility.ko.md#클라이언트와-서버)을 참고합니다. |
+| `ledger-cli attachments-upload`, `attachments-download`, `mcp-check`가 `CLIENT_VERSION_UNSUPPORTED`로 멈춤 | 그 `ledger-cli`와 서버의 주 버전이 다릅니다. 메시지에 두 버전이 나옵니다(서버가 버전을 알리지 않으면 `-`). 서버와 같은 주 버전 릴리스의 `ledger-cli`를 설치하거나(훅 설치 프로그램이 설치합니다) 서버를 먼저 업그레이드합니다. [호환성](compatibility.ko.md#클라이언트와-서버)을 참고합니다. |
 | MCP 서버가 `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE`, `OAUTH_KEY_STORAGE_IO_ERROR`로 멈춤 | OAuth 서명 키 폴더나 키 파일을 쓸 수 없습니다. [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따르고, 쓸 수 없는 키 파일은 백업에서 복구합니다. |
 | 원격 OAuth 클라이언트가 연결하지 못하거나 호출이 `401` 또는 `403`으로 응답 | [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따릅니다. |
 | 쓰기가 `SESSION_NOT_GRANTED`로 거절됨 | **세션 권한**에서 실제 호스트·세션 ID, 대상 프로젝트, 필요한 권한과 만료를 확인합니다. |

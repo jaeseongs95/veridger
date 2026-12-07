@@ -62,6 +62,12 @@ public final class TestKeyRing {
         return token(host, keyId(), author, tool, operationKey, argumentsDigest, issuedAt);
     }
 
+    /** The text of an attestation signed with the key of the test host by a hook of {@code clientVersion}. */
+    public String tokenOfVersion(String clientVersion, String author, String tool, String operationKey, Instant issuedAt) {
+        return AttestationToken.sign(new AttestationClaims(author, tool, operationKey, DIRECT_DIGEST, issuedAt.getEpochSecond(),
+                keyId(), clientVersion), host.getPrivate()).text();
+    }
+
     /** The text of an attestation naming {@code keyId}, signed with any key pair, for {@link #DIRECT_DIGEST}. */
     public static String token(KeyPair signer, String keyId, String author, String tool, String operationKey,
             Instant issuedAt) {

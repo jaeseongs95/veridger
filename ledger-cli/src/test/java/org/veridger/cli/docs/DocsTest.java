@@ -1036,11 +1036,11 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("the guide describes the signed attestation: token ala4, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
+    @DisplayName("the guide describes the signed attestation: token ala5, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
     void guideDescribesHostKeySigning(Language language) {
         String guide = language.guide().text();
 
-        assertThat(guide).contains("ala4", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
+        assertThat(guide).contains("ala5", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
                 "LEDGER_HOOK_KEY_DIR", "ledger.attestation.window", "HOST_ATTESTATION_REQUIRED", "ATTESTATION_UNSIGNED",
                 "ATTESTATION_MALFORMED", "ATTESTATION_SIGNATURE_INVALID", "ATTESTATION_BINDING_MISMATCH",
                 "ATTESTATION_TIME_WINDOW", "SESSION_NOT_GRANTED")

@@ -118,7 +118,7 @@ public class AttachmentsDownloadCommand implements Command {
 
     /** Streams the answer into {@code temporary}, never more bytes than the plan declares. */
     private void receive(DownloadPlan plan, URI base, Path target, Path temporary) throws IOException {
-        HttpRequest request = HttpRequest.newBuilder(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH)).timeout(TIMEOUT)
+        HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH)).timeout(TIMEOUT)
                 .header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
                 InputStream body = TransferHttp.send(client, request, base).body();

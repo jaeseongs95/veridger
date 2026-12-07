@@ -16,3 +16,23 @@ dependencies {
     // The shared rules use ArchUnit and hand it on to every module that takes these fixtures.
     testFixturesApi(libs.archunit)
 }
+
+// The version of the build as a resource of this module (org/veridger/attestation/product-version.properties): every program
+// that talks to another one (the hook, ledger-cli, the server) depends on this module, so all of them read their own version
+// from one place and compare major versions with one rule (ProductVersion).
+val productVersion = project.version.toString()
+val generateProductVersion = tasks.register<WriteProperties>("generateProductVersion") {
+    destinationFile.set(layout.buildDirectory.file("generated/product-version/org/veridger/attestation/product-version.properties"))
+    property("version", productVersion)
+}
+
+tasks.processResources {
+    from(generateProductVersion) {
+        into("org/veridger/attestation")
+    }
+}
+
+tasks.test {
+    // the version the build writes into the resource, so a test compares what ProductVersion.current reads with it
+    systemProperty("ledger.test.project-version", productVersion)
+}

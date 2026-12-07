@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import org.veridger.attestation.ProductVersion;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -101,7 +102,7 @@ class AttachmentTransferEdgesTest {
     private static HttpResponse<String> post(URI endpoint, Staged staged, long sequence, byte[] chunk)
             throws IOException, InterruptedException {
         String boundary = UUID.randomUUID().toString();
-        return http.send(HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(20))
+        return http.send(HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header(UPLOAD_HEADER, staged.ticket())
                 .POST(multipart(boundary, staged.uploadId(), sequence, AttachmentCalls.sha256(chunk), chunk)).build(),
@@ -110,7 +111,7 @@ class AttachmentTransferEdgesTest {
 
     private static HttpResponse<String> send(String method, URI endpoint, String... headers)
             throws IOException, InterruptedException {
-        HttpRequest.Builder request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+        HttpRequest.Builder request = HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
                 .method(method, HttpRequest.BodyPublishers.noBody());
         for (int index = 0; index < headers.length; index += 2) {
             request.header(headers[index], headers[index + 1]);
@@ -165,12 +166,12 @@ class AttachmentTransferEdgesTest {
 
         String boundary = UUID.randomUUID().toString();
         byte[] chunk = {1, 2, 3};
-        HttpRequest.Builder foreign = HttpRequest.newBuilder(uri(environment, UPLOAD_PATH))
+        HttpRequest.Builder foreign = HttpRequest.newBuilder(uri(environment, UPLOAD_PATH)).header("X-Veridger-Client-Version", ProductVersion.current().text())
                 .timeout(Duration.ofSeconds(10)).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header(UPLOAD_HEADER, staged.ticket()).header("Origin", "https://evil.example")
                 .POST(multipart(boundary, staged.uploadId(), 0, AttachmentCalls.sha256(chunk), chunk));
         assertThat(http.send(foreign.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
-        HttpRequest.Builder twice = HttpRequest.newBuilder(uri(environment, UPLOAD_PATH))
+        HttpRequest.Builder twice = HttpRequest.newBuilder(uri(environment, UPLOAD_PATH)).header("X-Veridger-Client-Version", ProductVersion.current().text())
                 .timeout(Duration.ofSeconds(10)).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header(UPLOAD_HEADER, staged.ticket()).header(UPLOAD_HEADER, staged.ticket())
                 .POST(multipart(boundary, staged.uploadId(), 0, AttachmentCalls.sha256(chunk), chunk));
@@ -273,7 +274,7 @@ class AttachmentTransferEdgesTest {
 
         var plan = session.ok("artifact_read", new Read(staged.attachmentId(), 0, author),
                 AttachmentOutputs.Download.class);
-        var download = http.send(HttpRequest.newBuilder(uri(environment, DOWNLOAD_PATH)).GET()
+        var download = http.send(HttpRequest.newBuilder(uri(environment, DOWNLOAD_PATH)).header("X-Veridger-Client-Version", ProductVersion.current().text()).GET()
                 .header(DOWNLOAD_HEADER, plan.downloadTicket()).timeout(Duration.ofSeconds(10)).build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         assertThat(download.statusCode()).isEqualTo(200);
