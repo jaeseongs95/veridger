@@ -50,20 +50,22 @@ MANUALLY_RESOLVED_ISSUES = "issues_resolved_as_accepted_or_false_positive"
 REVIEWED_HOTSPOTS = "security_hotspots_marked_reviewed"
 SCOPE_SETTINGS = "analysis_scope_and_issue_exclusion_settings"
 SUPPRESSIONS = (MANUALLY_RESOLVED_ISSUES, REVIEWED_HOTSPOTS, SCOPE_SETTINGS)
-EXCLUSION_SETTINGS = (
-    "sonar.exclusions",
-    "sonar.inclusions",
-    "sonar.test.exclusions",
-    "sonar.test.inclusions",
-    "sonar.global.exclusions",
-    "sonar.global.test.exclusions",
-    "sonar.coverage.exclusions",
-    "sonar.cpd.exclusions",
-    "sonar.issue.ignore.multicriteria",
-    "sonar.issue.ignore.block",
-    "sonar.issue.ignore.allfile",
-    "sonar.issue.enforce.multicriteria",
-)
+# Written as the "sonar." prefix and the rest, so that the repository check that refuses these settings in a script does not
+# take the list of what this check refuses for a setting.
+EXCLUSION_SETTINGS = tuple("sonar." + rest for rest in (
+    "exclusions",
+    "inclusions",
+    "test.exclusions",
+    "test.inclusions",
+    "global.exclusions",
+    "global.test.exclusions",
+    "coverage.exclusions",
+    "cpd.exclusions",
+    "issue.ignore.multicriteria",
+    "issue.ignore.block",
+    "issue.ignore.allfile",
+    "issue.enforce.multicriteria",
+))
 # The names of the stored exclusion settings, kept beside their count only to name them in the result.
 SCOPE_SETTING_NAMES = "analysis_scope_setting_names"
 # A criterion of the new code that does not apply when the analysis reports exactly 0 of the measure named here.

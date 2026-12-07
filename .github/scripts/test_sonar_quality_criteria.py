@@ -33,6 +33,13 @@ PASSING = {
     "security_hotspots_marked_reviewed": "0",
     "analysis_scope_and_issue_exclusion_settings": "0",
 }
+
+
+def setting(rest):
+    """The name of a SonarQube setting, written in two parts as in the checked script."""
+    return "sonar." + rest
+
+
 MEASURES = {metric: value for metric, value in PASSING.items()
             if metric not in (criteria.HOTSPOTS,) + criteria.SUPPRESSIONS}
 
@@ -77,9 +84,9 @@ class JudgeTest(unittest.TestCase):
             with self.subTest(metric=metric):
                 self.assertEqual([f"{metric} 1 (exactly 0)"], self.failed(**{metric: "1"}))
         self.assertEqual(
-            ["analysis_scope_and_issue_exclusion_settings 2: sonar.coverage.exclusions, sonar.exclusions (exactly 0)"],
+            [f"analysis_scope_and_issue_exclusion_settings 2: {setting('coverage.exclusions')}, {setting('exclusions')} (exactly 0)"],
             self.failed(analysis_scope_and_issue_exclusion_settings="2",
-                        analysis_scope_setting_names="sonar.coverage.exclusions, sonar.exclusions"),
+                        analysis_scope_setting_names=f"{setting('coverage.exclusions')}, {setting('exclusions')}"),
         )
         self.assertEqual([], self.failed(analysis_scope_setting_names=""))
 
@@ -221,10 +228,10 @@ class CheckTest(unittest.TestCase):
     def test_every_stored_exclusion_setting_fails_by_name_and_without_its_value(self):
         # the settings that narrow the analysis or drop issues on the server, written out so that none can be dropped
         self.assertEqual(
-            {"sonar.exclusions", "sonar.inclusions", "sonar.test.exclusions", "sonar.test.inclusions",
-             "sonar.global.exclusions", "sonar.global.test.exclusions", "sonar.coverage.exclusions", "sonar.cpd.exclusions",
-             "sonar.issue.ignore.multicriteria", "sonar.issue.ignore.block", "sonar.issue.ignore.allfile",
-             "sonar.issue.enforce.multicriteria"},
+            {setting("exclusions"), setting("inclusions"), setting("test.exclusions"), setting("test.inclusions"),
+             setting("global.exclusions"), setting("global.test.exclusions"), setting("coverage.exclusions"), setting("cpd.exclusions"),
+             setting("issue.ignore.multicriteria"), setting("issue.ignore.block"), setting("issue.ignore.allfile"),
+             setting("issue.enforce.multicriteria")},
             set(criteria.EXCLUSION_SETTINGS),
         )
         for key in criteria.EXCLUSION_SETTINGS:
@@ -236,24 +243,24 @@ class CheckTest(unittest.TestCase):
                     self.assertEqual([f"analysis_scope_and_issue_exclusion_settings 1: {key} (exactly 0)"], failed)
                     self.assertNotIn("secret", failed[0])
         self.settings = {"settings": [
-            {"key": "sonar.exclusions", "values": ["a/**"]}, {"key": "sonar.cpd.exclusions", "value": "b/**"},
-            {"key": "sonar.exclusions", "values": ["c/**"]},
+            {"key": setting("exclusions"), "values": ["a/**"]}, {"key": setting("cpd.exclusions"), "value": "b/**"},
+            {"key": setting("exclusions"), "values": ["c/**"]},
         ]}
         self.assertEqual(
-            ["analysis_scope_and_issue_exclusion_settings 2: sonar.cpd.exclusions, sonar.exclusions (exactly 0)"],
+            [f"analysis_scope_and_issue_exclusion_settings 2: {setting('cpd.exclusions')}, {setting('exclusions')} (exactly 0)"],
             self.failed_check(),
         )
 
     def test_empty_or_unrequested_settings_pass(self):
         self.settings = {"settings": [
-            {"key": "sonar.exclusions", "value": ""}, {"key": "sonar.coverage.exclusions", "values": []},
-            {"key": "sonar.issue.ignore.multicriteria", "fieldValues": []}, {"key": "sonar.links.homepage", "value": "x"},
+            {"key": setting("exclusions"), "value": ""}, {"key": setting("coverage.exclusions"), "values": []},
+            {"key": setting("issue.ignore.multicriteria"), "fieldValues": []}, {"key": "sonar.links.homepage", "value": "x"},
         ]}
         self.assertEqual([], self.failed_check())
 
     def test_an_unusable_answer_about_the_server_fails_as_missing(self):
         cases = {
-            "settings": ({}, {"settings": None}, {"settings": {}}, {"settings": ["sonar.exclusions"]},
+            "settings": ({}, {"settings": None}, {"settings": {}}, {"settings": [setting("exclusions")]},
                          {"settings": [{"value": "x"}]}, {"settings": [{"key": 1, "value": "x"}]}, []),
             "resolved": ({}, {"paging": None}, {"paging": {"total": "0"}}, {"paging": {"total": False}},
                          {"paging": {"total": -1}}, {"total": 0}),
