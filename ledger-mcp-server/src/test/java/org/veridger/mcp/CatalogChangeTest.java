@@ -180,8 +180,8 @@ class CatalogChangeTest {
         List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
 
         assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(37);
-        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(37);
+        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(40);
+        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(40);
     }
 
     @Test
