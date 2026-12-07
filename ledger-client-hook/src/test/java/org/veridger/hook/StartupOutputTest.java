@@ -25,13 +25,26 @@ class StartupOutputTest {
 
     private static final byte[] NOTHING = new byte[0];
 
+    /**
+     * A call that the resident program answers and that has nothing to sign (a tool of the ledger that is not a write): the
+     * light client answers only a blank input alone (HK-008, HEI-07), so this one goes to the program.
+     */
+    private static byte[] passThrough(HostScenario host) {
+        return host.event(host.toolName("get"), Json.of("{}"));
+    }
+
+    /** The bytes of the pass-through answer of the host: its document and one line feed, or nothing. */
+    private static String passThroughAnswer(HostScenario host) {
+        return host.untouched().map(document -> document + "\n").orElse("");
+    }
+
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-050 real main: empty input gives not one byte on stdout and none on stderr, exit 0, for each host")
-    void noOutputForEmptyInput(HostScenario host, HookJar jar) throws IOException {
+    @DisplayName("HK-050 real main (changed in 14.2.1: a blank input is answered by the light client alone, HK-008 and HEI-07): a call that the resident program answers with nothing to change gives on stdout the pass-through answer of the host and not one byte more (Claude {} and its line feed, Codex and Antigravity nothing), nothing on stderr, exit 0, for each host")
+    void onlyTheAnswerOfAPassThroughCall(HostScenario host, HookJar jar) throws IOException {
         jar.prepareResident();
-        Run run = jar.run(NOTHING, host.client().argument());
-        assertThat(run.stdout()).as("stdout bytes").isEmpty();
+        Run run = jar.run(passThrough(host), host.client().argument());
+        assertThat(run.out()).as("stdout").isEqualTo(passThroughAnswer(host));
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
     }
@@ -78,12 +91,12 @@ class StartupOutputTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-050 real main (changed by the user decision of 2026-11-22): with the DEBUG level of Boot's own logging asked for (DEBUG=true, LOGGING_LEVEL_ROOT=DEBUG in the environment of the resident program), stdout and stderr of the call still hold only the answer (the log goes to the log file of the state folder)")
+    @DisplayName("HK-050 real main (changed by the user decision of 2026-11-22, and in 14.2.1 to a call that the resident program answers): with the DEBUG level of Boot's own logging asked for (DEBUG=true, LOGGING_LEVEL_ROOT=DEBUG in the environment of the resident program), stdout and stderr of a pass-through call still hold only the answer (the log goes to the log file of the state folder)")
     void loggingNeverReachesStdout(HostScenario host, HookJar jar) throws IOException {
         jar.prepareResident(Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"));
-        Run run = jar.start(HookJar.JAVA, List.of(), Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"), NOTHING,
+        Run run = jar.start(HookJar.JAVA, List.of(), Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"), passThrough(host),
                 host.client().argument()).run();
-        assertThat(run.stdout()).as("stdout bytes").isEmpty();
+        assertThat(run.out()).as("stdout").isEqualTo(passThroughAnswer(host));
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
         assertThat(java.nio.file.Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log")))

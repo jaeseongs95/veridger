@@ -29,10 +29,10 @@ public class OAuthTokenRepository {
     /**
      * The one order in which a path that changes several family rows locks them: by the characters of the family id
      * ({@code String.compareTo}), each row with a statement of its own, so the order does not depend on the plan the
-     * database chooses or on its collation. The pruning and the revocation of the families of a client follow it, so
-     * they never hold rows the other one waits for.
+     * database chooses or on its collation. The pruning, the revocation of the families of a client and the ending of
+     * the connections without a refresh token follow it, so they never hold rows another one waits for.
      */
-    static final Comparator<String> FAMILY_LOCK_ORDER = Comparator.naturalOrder();
+    public static final Comparator<String> FAMILY_LOCK_ORDER = Comparator.naturalOrder();
 
     private static final String FAMILY_COLUMNS = "family_id, client_id, author_id, resource_uri, granted_scopes, "
             + "approved_by, created_at, refreshed_at, expires_at, revoked_at, revoked_by, revocation_reason";
@@ -109,6 +109,30 @@ public class OAuthTokenRepository {
                 .list();
     }
 
+    /** Whether the family still holds a refresh token that was not used (rotated) yet. */
+    public boolean hasUnrotatedRefreshToken(String familyId) {
+        return jdbc.sql("SELECT COUNT(*) FROM oauth_refresh_token WHERE family_id = :id AND rotated_at IS NULL")
+                .param("id", familyId)
+                .query(Long.class)
+                .single() > 0;
+    }
+
+    /**
+     * At most {@code limit} unrevoked families that have not expired at {@code now} and hold no unused refresh token, the
+     * latest expiry first.
+     */
+    public List<OAuthTokenFamily> findLiveFamiliesWithoutRefreshToken(Instant now, int limit) {
+        String select = sql.applyLimit("SELECT " + FAMILY_COLUMNS + " FROM oauth_token_family f "
+                + "WHERE f.revoked_at IS NULL AND f.expires_at > :now AND NOT EXISTS (SELECT 1 FROM oauth_refresh_token t "
+                + "WHERE t.family_id = f.family_id AND t.rotated_at IS NULL) "
+                + "ORDER BY f.expires_at DESC, f.family_id ASC", ":row_count");
+        return jdbc.sql(select)
+                .param("now", UtcTime.toDb(now))
+                .param("row_count", limit)
+                .query((rs, n) -> readFamily(rs))
+                .list();
+    }
+
     /** Atomically marks an unrotated refresh token as rotated; returns true only for the single winning caller. */
     public boolean markRefreshTokenRotated(String tokenHash, Instant rotatedAt) {
         return jdbc.sql("UPDATE oauth_refresh_token SET rotated_at = :at "
@@ -125,6 +149,18 @@ public class OAuthTokenRepository {
                 .param("at", UtcTime.toDb(refreshedAt))
                 .param("id", familyId)
                 .update() == 1;
+    }
+
+    /**
+     * Brings the expiry of the family forward to {@code expiresAt} when it is later, and never extends it: a family that
+     * has no refresh token left ends with its last access token.
+     */
+    public void capFamilyExpiry(String familyId, Instant expiresAt) {
+        jdbc.sql("UPDATE oauth_token_family SET expires_at = :expiresAt "
+                + "WHERE family_id = :id AND expires_at > :expiresAt")
+                .param("expiresAt", UtcTime.toDb(expiresAt))
+                .param("id", familyId)
+                .update();
     }
 
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, OAuthRevocationReason reason) {

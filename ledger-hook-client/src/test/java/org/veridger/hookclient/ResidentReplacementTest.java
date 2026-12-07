@@ -81,6 +81,9 @@ class ResidentReplacementTest {
         }
     }
 
+    /** The value of a counter of {@link #holdingOn} that was never set: the old program was not asked about its files. */
+    private static final long NOT_ASKED = -1L;
+
     /**
      * An old program that has ended but never lets go of its files: each wait for it runs the whole time it is given (the wait
      * of the last one is kept in {@code asked}) and ends with the files still held.
@@ -190,7 +193,7 @@ class ResidentReplacementTest {
             assertThat(parts.state().logFile()).as("the program of this build was started after it").exists();
         } finally {
             held.close();
-            HookClientStartDeadlineTest.endStubs(parts.state());
+            HookClientStartDeadlineTest.endStubsOnceNamed(parts.state());
         }
     }
 
@@ -258,9 +261,15 @@ class ResidentReplacementTest {
                 .hasMessage("the resident hook program (pid " + old.pid() + ") ended but did not let go of its files");
         assertThat(asked.get()).as("without a deadline it waits as long as for the end itself").isEqualTo(200);
 
-        assertThatThrownBy(() -> launcher.ensureRunning(150)).isInstanceOf(ResidentException.class)
+        // the wait of the second phase is counted apart: a value of the first phase (200) left over would be read as the wait of
+        // this one whenever the deadline is spent before the old program is asked about its files
+        AtomicLong askedWithDeadline = new AtomicLong(NOT_ASKED);
+        ResidentLauncher withDeadline = parts.launcher(holdingOn(old, askedWithDeadline), 200);
+        assertThatThrownBy(() -> withDeadline.ensureRunning(150)).isInstanceOf(ResidentException.class)
                 .hasMessageStartingWith("the resident hook program of another build (pid " + old.pid() + ") did not end in time; ");
-        assertThat(asked.get()).as("with a deadline it waits what is left of it").isBetween(0L, 150L);
+        // not asked at all (the deadline was spent before the question) is a wait of nothing, inside what was left as well
+        assertThat(askedWithDeadline.get()).as("with a deadline it waits what is left of it, at most")
+                .isBetween(NOT_ASKED, 150L);
         assertThat(oldCopy).as("the copy of the old build stays").exists();
         assertThat(parts.addressFile().read()).contains(old);
     }
@@ -330,6 +339,33 @@ class ResidentReplacementTest {
                 assertThat(processes.released(address, 10_000)).as("the ended holder let go within the wait").isTrue();
                 Files.delete(held);
                 assertThat(processes.released(address, 0)).as("a process that is gone in full").isTrue();
+            } finally {
+                holder.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("RHS-23 the test helper that ends a real process returns only once the process has let go of the file that it held, whether it ends the process itself or finds it seen ended (on Windows that is the process object, not the exit code), so the file can be removed at once")
+    void theHelperThatEndsAProcessReturnsOnceItsFilesAreLetGo(@TempDir Path dir) throws Exception {
+        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "only Windows keeps a file held after the exit code is set");
+        for (int round = 0; round < 10; round++) {
+            Path held = Files.write(dir.resolve("held-" + round + ".jar"), new byte[64]);
+            Process holder = new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
+                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
+                    held.toString()).redirectErrorStream(true).start();
+            try (InputStream output = holder.getInputStream()) {
+                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
+                if (round % 2 == 1) {
+                    // a stub that is already seen ended (its exit code is set) when the helper comes to it
+                    holder.toHandle().destroyForcibly();
+                    while (holder.toHandle().isAlive()) {
+                        Thread.onSpinWait();
+                    }
+                }
+
+                ResidentLauncherLifecycleTest.terminatePid(holder.pid());
+                Files.delete(held);
             } finally {
                 holder.destroyForcibly().waitFor();
             }

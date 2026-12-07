@@ -385,10 +385,9 @@ class InstallHookCmdTest {
         builder.redirectError(errors.toFile());
         Map<String, String> env = builder.environment();
         // Windows PowerShell started from PowerShell 7 would take its module path
-        env.remove("PSModulePath");
-        env.remove("CLAUDE_CODE_GIT_BASH_PATH");
+        ChildEnvironment.remove(env, "PSModulePath", "CLAUDE_CODE_GIT_BASH_PATH");
         if (variable != null) {
-            env.put("CLAUDE_CODE_GIT_BASH_PATH", variable);
+            ChildEnvironment.put(env, "CLAUDE_CODE_GIT_BASH_PATH", variable);
         }
         ChildEnvironment.put(env, "Path", (pathFolder == null ? nothing : pathFolder).toString());
         // a 64-bit child gets its ProgramFiles from ProgramW6432: both are set, or the real Program Files is back in the child
@@ -535,9 +534,9 @@ class InstallHookCmdTest {
     private static String runCmdIn(Path folder, Path input, String command, boolean noCurrentDirectory) throws Exception {
         var builder = new ProcessBuilder("cmd.exe", "/d", "/s", "/c", command).directory(folder.toFile())
                 .redirectInput(input.toFile()).redirectErrorStream(true);
-        builder.environment().keySet().removeIf(name -> name.equalsIgnoreCase(NO_CURRENT_DIRECTORY));
+        ChildEnvironment.remove(builder.environment(), NO_CURRENT_DIRECTORY);
         if (noCurrentDirectory) {
-            builder.environment().put(NO_CURRENT_DIRECTORY, "1");
+            ChildEnvironment.put(builder.environment(), NO_CURRENT_DIRECTORY, "1");
         }
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
@@ -625,7 +624,7 @@ class InstallHookCmdTest {
         sandbox.apply(fullRun);
         String pathKey = fullRun.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
                 .orElseThrow();
-        fullRun.environment().put(pathKey, decoyDir + ";" + fullRun.environment().get(pathKey));
+        ChildEnvironment.put(fullRun.environment(), pathKey, decoyDir + ";" + fullRun.environment().get(pathKey));
         GitBashIsolation.apply(fullRun, tmp);
         Process fullProc = fullRun.start();
         String fullOut = fullProc.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
@@ -647,8 +646,9 @@ class InstallHookCmdTest {
                 .redirectErrorStream(true);
         String psPathKey = psBuilder.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
                 .orElse("Path");
-        psBuilder.environment().put(psPathKey, decoyDir + ";" + psBuilder.environment().getOrDefault(psPathKey, ""));
-        psBuilder.environment().remove("VERIDGER_TEST_SCHTASKS");
+        ChildEnvironment.put(psBuilder.environment(), psPathKey,
+                decoyDir + ";" + psBuilder.environment().getOrDefault(psPathKey, ""));
+        ChildEnvironment.remove(psBuilder.environment(), "VERIDGER_TEST_SCHTASKS");
         Process psProc = psBuilder.start();
         String psOut = psProc.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
         assertThat(psProc.waitFor(30, TimeUnit.SECONDS)).as(psOut).isTrue();

@@ -82,7 +82,8 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 검사는 그
 실행의 분석(그 작업과 그 커밋이며, 대기 중이거나 처리 중인 다른 분석이 없는 것)만 판정하고, 지표가 없거나 분석을 확인할 수
 없으면 실패합니다. 예외는 측정할 것이 없는 신규 코드 하나입니다. 분석이 신규 커버 대상 줄(`new_lines_to_cover`)을 정확히 0으로
-보고하면 신규 코드 커버리지를, 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을 해당 없음으로 통과시킵니다. 검사가 실패하면 README 배지를 갱신하기 전에 실행이 멈춥니다. 로컬 기계의 개발 분석 뒤에도 같은 검사를
+보고하면 신규 코드 커버리지를, 신규 줄(`new_lines`)을 정확히 0으로 보고하면 신규 코드 중복을 해당 없음으로 통과시킵니다. 이 워크플로는 저장소를 읽기만 하며 릴리스 브랜치에 커밋하지
+않으므로, `main`으로 가는 풀 리퀘스트의 머리는 검증한 커밋 그대로입니다. 로컬 기계의 개발 분석 뒤에도 같은 검사를
 실행합니다(`--project veridger --report-task build/sonar/report-task.txt`). 토큰은 `SONAR_TOKEN`에서 읽거나, Gradle 속성
 `sonar.token-file`이 가리키는 파일을 `--token-file`로 주면 그 파일에서 읽으며, 출력하지 않습니다. Gradle 속성과
 마찬가지로 파일의 첫 줄에서 토큰을 읽습니다.
@@ -92,11 +93,19 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 `.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 캐시가 최신 릴리스의 의존성을
 담습니다.
 
+README 배지는 릴리스 브랜치가 아니라 병합 뒤 같은 워크플로가 갱신합니다. 이 워크플로의 `badges` 작업은 병합된 릴리스 커밋(`main`의
+병합 커밋의 두 번째 부모)을 읽고, 그 커밋에 현재의 유휴 상태인 `veridger-release` 분석이 있을 때만 배지를 갱신합니다. 그 분석을
+품질 기준과 다시 대조하며, 검사가 실패하면 배지를 쓰기 전에 작업이 멈춥니다. 그다음 바뀐 배지를, 파일을 비교한 `develop` 커밋 위에
+그 작업의 GitHub Actions 토큰(검사 워크플로에서 쓰기 권한이 있는 유일한 작업)으로 `develop`에 커밋합니다. 그사이 `develop`이
+움직였으면 기존 배지를 그대로 둡니다. 따라서 배지는 `develop`에서 만드는 다음 릴리스와 함께 `main`에 들어가며, 그때까지 `main`의
+README는 직전 릴리스의 분석을 보여 줍니다.
+
 1. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
    스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
    SHA-256 지문 시험이 실패한 도구만 검토합니다([설명 검토 게이트](mcp.ko.md#설명-검토-게이트) 참조).
-2. 검증한 릴리스 후보를 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다.
+2. 검증한 릴리스 후보를 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다. 검증 뒤에는 릴리스 브랜치에 커밋이 더해지지
+   않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
    비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 이어서 jar 여섯 개와 스크립트 여섯 개)를

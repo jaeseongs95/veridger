@@ -5,6 +5,7 @@ package org.veridger.application.oauth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
 
 /** When another cleanup batch is run: while a kind of row, dynamic clients included, filled the batch, up to the cap. */
@@ -36,16 +38,26 @@ class OAuthPrunerBatchTest {
     @DisplayName("OAS-27: the cleanup runs another batch while dynamic clients fill it, stops at the first batch that is not full, and stops capped after the last allowed batch, summing every kind")
     void batchesFollowTheClients() {
         Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+        Instant cutoff = Instant.parse("2025-12-31T23:45:00Z");
         OAuthPruneService service = mock(OAuthPruneService.class);
-        when(service.pruneBatch(any(), eq(BATCH))).thenReturn(new BatchPruneResult(1, 0, 2, BATCH),
-                new BatchPruneResult(0, 1, 0, 1));
+        when(service.pruneCodesAndFamilies(any(), eq(BATCH))).thenReturn(new BatchPruneResult(1, 0, 2, 0),
+                new BatchPruneResult(0, 1, 0, 0));
+        when(service.pruneUnusedClients(any(), eq(BATCH))).thenReturn(BATCH, 1);
         OAuthPruner.Run done = new OAuthPruner(service, clock).prune(OAuthPruneService.MIN_RETENTION, BATCH, 5);
         assertThat(done).isEqualTo(new OAuthPruner.Run(1, 1, 2, BATCH + 1, 2, false));
-        verify(service, times(2)).pruneBatch(Instant.parse("2025-12-31T23:45:00Z"), BATCH);
+        // each batch: the codes and families first, then the clients, each call its own transaction
+        InOrder order = inOrder(service);
+        for (int batch = 0; batch < 2; batch++) {
+            order.verify(service).pruneCodesAndFamilies(cutoff, BATCH);
+            order.verify(service).pruneUnusedClients(cutoff, BATCH);
+        }
+        order.verifyNoMoreInteractions();
 
         OAuthPruneService busy = mock(OAuthPruneService.class);
-        when(busy.pruneBatch(any(), eq(BATCH))).thenReturn(new BatchPruneResult(0, 0, 0, BATCH));
+        when(busy.pruneCodesAndFamilies(any(), eq(BATCH))).thenReturn(new BatchPruneResult(0, 0, 0, 0));
+        when(busy.pruneUnusedClients(any(), eq(BATCH))).thenReturn(BATCH);
         OAuthPruner.Run capped = new OAuthPruner(busy, clock).prune(OAuthPruneService.MIN_RETENTION, BATCH, 2);
         assertThat(capped).isEqualTo(new OAuthPruner.Run(0, 0, 0, BATCH * 2, 2, true));
+        verify(busy, times(2)).pruneUnusedClients(cutoff, BATCH);
     }
 }

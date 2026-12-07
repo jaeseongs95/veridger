@@ -94,7 +94,8 @@ or maintainability issue, neither in all the code nor in the new code, and no se
 its commit, and no other analysis queued or running) and fails when a measure is missing or the analysis cannot be confirmed. The
 one exception is new code with nothing to measure: the new code coverage passes as not applicable when the analysis reports
 exactly 0 new lines to cover (`new_lines_to_cover`), and the new code duplication when it reports exactly 0 new lines
-(`new_lines`). A failed check stops the run before the README badges are refreshed. The same check follows the development analysis on a local
+(`new_lines`). The workflow only reads the repository: it never commits to the release branch, so the head of the pull
+request to `main` stays the commit that was verified. The same check follows the development analysis on a local
 machine (`--project veridger --report-task build/sonar/report-task.txt`); it reads the token from `SONAR_TOKEN`, or from the
 file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the
 Gradle property, it takes the token from the first line of the file.
@@ -104,12 +105,21 @@ runs of every branch and pull request restore, and by the pushes of a `release/*
 branch restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
 checks on `main`, so the cache that every run restores holds the dependencies of the latest release.
 
+The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
+the merged release commit (the second parent of the merge commit on `main`) and refreshes the badges only when that commit
+has the current, idle `veridger-release` analysis. It checks that analysis again against the quality criteria; a failed
+check stops the job before any badge is written. It then commits the changed badges to `develop`, on the `develop` commit
+whose files it compared, with the GitHub Actions token of that job, the only job of the checks that may write. When
+`develop` has moved in the meantime, the existing badges are kept. The badges therefore reach `main` with the next
+release, which is cut from `develop`; until then the README of `main` shows the analysis of the release before it.
+
 1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
    The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
    SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).
-2. Merge the verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit.
+2. Merge the verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit. No commit is added to
+   the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
    note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is

@@ -8,12 +8,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The built client hook ({@code java -jar ledger-client-hook.jar ...}, the light client; the resident program lies next to
  * it) started with the JDK that runs the tests, as a host would start it. Its key folder is passed in through the environment
  * variable of the hook and its home folder is a folder of the test ({@code -Duser.home}), so a test never touches the real home
- * folder: the first call starts the resident program of the test, which lives in that home folder and which {@link #stop} ends.
+ * folder: {@link #start} starts the resident program of the test, which lives in that home folder and which {@link #stop} ends.
  * The path of the jar comes from the build ({@code ledger.hook.jar}).
  */
 public final class HookProcess {
@@ -48,9 +49,8 @@ public final class HookProcess {
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectInput(in.toFile())
                 .redirectOutput(out.toFile()).redirectError(err.toFile());
-        List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")
-                .forEach(builder.environment()::remove);
-        builder.environment().put("LEDGER_HOOK_KEY_DIR", keys.toString());
+        ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
+        ChildEnvironment.put(builder.environment(), "LEDGER_HOOK_KEY_DIR", keys.toString());
         Process process = builder.start();
         try {
             if (!process.waitFor(60, TimeUnit.SECONDS)) {
@@ -64,6 +64,18 @@ public final class HookProcess {
         }
         return new Result(process.exitValue(), Files.readString(out, StandardCharsets.UTF_8),
                 Files.readString(err, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Starts the resident program of this work directory and key folder the way the installation does (the word {@code start}),
+     * and returns when it is ready: the calls of a test then find it running, so their result does not depend on how long a cold
+     * start takes on a loaded machine (a call that finds no program has the deadline of a host call for the start).
+     */
+    public static void start(Path work, Path keys) throws IOException {
+        Result started = run(work, keys, "", "start");
+        if (started.exit() != 0) {
+            throw new AssertionError("the resident hook program could not be started: " + started.err());
+        }
     }
 
     /** Ends the resident program that the calls of this work directory and key folder started (nothing happens if there is none). */

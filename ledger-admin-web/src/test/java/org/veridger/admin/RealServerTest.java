@@ -15,6 +15,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -126,6 +127,27 @@ class RealServerTest {
                 .isEqualTo(200);
         assertThat(http.get("/api/session", "Cookie", RealHttp.cookie(before), "Accept", "application/json").status())
                 .as("the session id from before the sign-in is not a session any more").isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("ANS-06: on the real server nobody signed in gets no session cookie from a page that needs the sign-in (sent "
+            + "to /login or refused 401) or from a form sent without a session (refused 403); the sign-in page sets one, and "
+            + "its form without that session is refused 403")
+    void ans06_anonymousRequestsSetNoSessionCookie() {
+        RealHttp http = http();
+        List<Reply> anonymous = List.of(
+                http.get("/attachments", "Accept", "text/html"),
+                http.get("/attachments", "Accept", "*/*"),
+                http.get("/api/session", "Accept", "application/json"),
+                http.postForm("/attachments/upload-limit", "manifestLimit=64", "Accept", "text/html"),
+                http.postForm("/attachments/upload-limit", "manifestLimit=64&_csrf=made-up", "Accept", "text/html"),
+                http.postForm("/login/ott", "token=" + enrolmentCodes.issue() + "&_csrf=made-up", "Accept", "text/html"));
+
+        assertThat(anonymous).extracting(Reply::status).containsExactly(302, 401, 401, 403, 403, 403);
+        assertThat(anonymous).allSatisfy(reply -> assertThat(reply.sessionCookieLine()).as("a session cookie").isEmpty());
+        Reply page = http.get("/login", "Accept", "text/html");
+        assertThat(page.status()).isEqualTo(200);
+        assertThat(page.sessionCookieLine()).as("the session of the token of the sign-in forms").isPresent();
     }
 
     @Test

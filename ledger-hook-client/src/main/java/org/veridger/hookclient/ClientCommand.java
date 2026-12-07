@@ -94,7 +94,12 @@ public final class ClientCommand {
                 hook.start();
                 return 0;
             }
-            HookAnswer answer = hook.call(new HookCall(List.of(arguments), readBounded(in, maxStdinBytes)), began);
+            HookCall call = new HookCall(List.of(arguments), readBounded(in, maxStdinBytes));
+            if (call.answeredBySilence()) {
+                // the answer of the hook is known: no program is started or asked for it
+                return 0;
+            }
+            HookAnswer answer = hook.call(call, began);
             out.write(answer.stdout(), 0, answer.stdout().length);
             out.flush();
             err.write(answer.stderr(), 0, answer.stderr().length);

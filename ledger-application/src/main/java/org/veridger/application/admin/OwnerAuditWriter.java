@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.veridger.database.repository.Counter;
@@ -54,6 +55,24 @@ public class OwnerAuditWriter {
         audit.insert(new OwnerAuditEntry(number, clock.instant(), actor.value(), operation, subject,
                 truncate(detail.apply(answer))));
         return answer;
+    }
+
+    /**
+     * For an operation that may find nothing left to change (another path changed it at the same moment): takes the number
+     * of its audit row as the first write of its transaction, as {@link #recordFirst} does, runs {@code work}, and appends the
+     * row only when {@code work} answers that it changed something. A call that changed nothing leaves its number unused (a
+     * gap in the numbers of the trail) and writes no row.
+     *
+     * @return what {@code work} answered
+     */
+    public boolean recordFirstIf(OwnerIdentity actor, OwnerAction operation, String subject, BooleanSupplier work,
+            String detail) {
+        long number = ids.next(Counter.OWNER_AUDIT);
+        if (!work.getAsBoolean()) {
+            return false;
+        }
+        audit.insert(new OwnerAuditEntry(number, clock.instant(), actor.value(), operation, subject, truncate(detail)));
+        return true;
     }
 
     /**

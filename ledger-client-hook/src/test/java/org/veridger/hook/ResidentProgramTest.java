@@ -53,6 +53,7 @@ import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
+import org.veridger.testing.ChildEnvironment;
 
 /**
  * The resident program and its light client as processes (D-0096, user decision of 2026-11-22): what the hosts get when they run
@@ -156,33 +157,41 @@ class ResidentProgramTest {
     // ---- R9-D0096-I: the resident program outlives the call ----
 
     @Test
-    @DisplayName("R9-D0096-I the call that starts the resident program returns when the answer is printed (its standard output pipe is closed, the program does not hold it), and the program is still running afterwards and answers the next call")
+    @DisplayName("R9-D0096-I the light client that starts the resident program (the word start: the start path of a call, without the deadline of a call) ends its standard output and error pipes when it ends, while the program it started runs on (the program does not hold them), and that program answers the next calls")
     void theResidentProgramOutlivesTheCallAndDoesNotHoldItsPipes(HookJar jar, TestWorkspace workspace) throws Exception {
         // real pipes, not files: a program that kept a handle of the pipe would keep the host waiting for the end of the stream
         Path cwd = Files.createTempDirectory(workspace.work(), "pipes");
-        ProcessBuilder builder = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "codex");
+        ProcessBuilder builder = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
         Process client = builder.start();
-        client.getOutputStream().write(stdin);
         client.getOutputStream().close();
-        byte[] out;
-        long begin = System.nanoTime();
-        try (InputStream stdout = client.getInputStream()) {
-            out = stdout.readAllBytes();
+        ExecutorService readers = Executors.newFixedThreadPool(2);
+        try {
+            Future<byte[]> out = readers.submit(() -> {
+                try (InputStream stdout = client.getInputStream()) {
+                    return stdout.readAllBytes();
+                }
+            });
+            Future<byte[]> err = readers.submit(() -> {
+                try (InputStream stderr = client.getErrorStream()) {
+                    return stderr.readAllBytes();
+                }
+            });
+            // the streams end although the program never ends by itself: no process but the client held them
+            assertThat(out.get(90, TimeUnit.SECONDS)).as("stdout").isEmpty();
+            assertThat(err.get(90, TimeUnit.SECONDS)).as("stderr").isEmpty();
+        } finally {
+            readers.shutdownNow();
         }
-        byte[] err = client.getErrorStream().readAllBytes();
         assertThat(client.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        long millis = (System.nanoTime() - begin) / 1_000_000;
         assertThat(client.exitValue()).isZero();
-        assertThat(err).isEmpty();
-        assertThat(Json.MAPPER.readTree(out).path("hookSpecificOutput").path("updatedInput").path(Json.RESERVED_KEY).isString())
-                .isTrue();
-        assertThat(millis).as("the end of the pipe came with the answer, not with the end of the program").isLessThan(20_000);
 
         ResidentAddress resident = theResident(jar);
+        assertThat(Residents.isLive(resident)).as("the pipes ended while the program runs").isTrue();
         Thread.sleep(1_500);
-        assertThat(Residents.isLive(resident)).as("the program outlives the call that started it").isTrue();
+        assertThat(Residents.isLive(resident)).as("the program outlives the client that started it").isTrue();
         answered(jar);
-        assertThat(theResident(jar)).as("the same program answered the next call").isEqualTo(resident);
+        answered(jar);
+        assertThat(theResident(jar)).as("the same program answered the next calls").isEqualTo(resident);
     }
 
     @Test
@@ -194,7 +203,7 @@ class ResidentProgramTest {
         List<String> command = enclosingCommand(target.command());
         ProcessBuilder relayBuilder = new ProcessBuilder(command).directory(cwd.toFile());
         relayBuilder.environment().clear();
-        relayBuilder.environment().putAll(target.environment());
+        ChildEnvironment.putAll(relayBuilder.environment(), target.environment());
 
         ExecutorService readers = Executors.newFixedThreadPool(2);
         Process relay = null;
@@ -297,12 +306,13 @@ class ResidentProgramTest {
 
     @ParameterizedTest
     @MethodSource("staleFiles")
-    @DisplayName("R9-D0096-J a stale address file (garbage, cut, a dead pid, a reused pid) is no address: the call starts a resident program, is answered, the file is replaced, and the process of a reused pid is left alone")
+    @DisplayName("R9-D0096-J a stale address file (garbage, cut, a dead pid, a reused pid) is no address: the client (the word start, the start path of a call) starts a resident program, a call is answered by it, the file is replaced, and the process of a reused pid is left alone")
     void staleAddressFilesAreIgnored(StaleFile stale, HookJar jar) throws Exception {
         StateFolder state = stateOf(jar);
         Files.createDirectories(state.directory());
         Files.writeString(state.addressFile(), stale.text(jar));
 
+        jar.prepareResident();
         answered(jar);
 
         ResidentAddress resident = theResident(jar);
@@ -312,14 +322,16 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-J a resident program that is killed (no chance to remove its address file) leaves a stale file: the next call finds the pid dead, starts a new program and is answered by it")
+    @DisplayName("R9-D0096-J a resident program that is killed (no chance to remove its address file) leaves a stale file: the client (the word start, the start path of a call) finds the pid dead and starts a new program, and the next call is answered by it")
     void aKilledResidentProgramIsReplaced(HookJar jar) throws Exception {
+        jar.prepareResident();
         answered(jar);
         ResidentAddress killed = theResident(jar);
         ProcessHandle.of(killed.pid()).orElseThrow().destroyForcibly();
         assertThat(Residents.awaitGone(killed, 10_000)).isTrue();
         assertThat(stateOf(jar).addressFile()).as("the killed program could not remove its file").exists();
 
+        jar.prepareResident();
         answered(jar);
 
         assertThat(theResident(jar).pid()).isNotEqualTo(killed.pid());
@@ -328,15 +340,17 @@ class ResidentProgramTest {
     // ---- R9-D0096-K: another build is replaced ----
 
     @Test
-    @DisplayName("R9-D0096-K a client whose resident program file is another build (a plugin that was updated) replaces the running program: the old one ends, a new one answers, only one runs, and the copy of the old build is removed")
+    @DisplayName("R9-D0096-K a client whose resident program file is another build (a plugin that was updated) replaces the running program (the word start, the start path of a call): the old one ends, a new one answers, only one runs, and the copy of the old build is removed")
     void anotherBuildReplacesTheRunningProgram(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
+        jar.prepareResident();
         answered(jar);
         ResidentAddress old = theResident(jar);
 
         Path program = lib.resolve("ledger-hook-resident.jar");
         Files.setLastModifiedTime(program, FileTime.fromMillis(Files.getLastModifiedTime(program).toMillis() + 3_600_000L));
+        jar.prepareResident();
         answered(jar);
 
         ResidentAddress replacement = theResident(jar);
@@ -351,7 +365,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-K a program of another build that does not answer (a stale file that names a live process) is ended by the client that replaces it, and only that process")
+    @DisplayName("R9-D0096-K a program of another build that does not answer (a stale file that names a live process) is ended by the client that replaces it (the word start, the start path of a call), and only that process; a call is then answered by the new program")
     void aProgramOfAnotherBuildThatDoesNotAnswerIsEnded(HookJar jar) throws Exception {
         Process impostor = new ProcessBuilder(HookJar.JAVA.toString(), "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
                 "org.veridger.hook.Sleeper").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -363,6 +377,7 @@ class ResidentProgramTest {
             Files.writeString(state.addressFile(), "port=1\npid=" + impostor.pid() + "\nprocessStart=" + start
                     + "\nbuild=0-0-0\nsecret=" + ResidentAddress.newSecret() + "\n");
 
+            jar.prepareResident();
             answered(jar);
 
             assertThat(impostor.waitFor(15, TimeUnit.SECONDS)).as("the process of the other build was ended").isTrue();
@@ -373,6 +388,7 @@ class ResidentProgramTest {
     }
 
     @Test
+    @Tag(JarProcessTest.HOST_TIMING)
     @DisplayName("R9-D0096-K a live program of this build that takes no call (nothing listens at its port, it does not end) is broken, not ending: the client ends that process after the wait and starts a new program, which answers")
     void aLiveProgramThatRefusesCallsIsReplaced(HookJar jar) throws Exception {
         Process broken = new ProcessBuilder(HookJar.JAVA.toString(), "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
@@ -662,6 +678,7 @@ class ResidentProgramTest {
     }
 
     @Test
+    @Tag(JarProcessTest.HOST_TIMING)
     @DisplayName("R9-D0096-P a resident program file that cannot run (not a jar) makes the call fail at once, not after the time limit: exit 2, the message names the log of the state folder, nothing on stdout")
     void aProgramThatCannotRunIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
@@ -695,6 +712,7 @@ class ResidentProgramTest {
         assertThat(Residents.isLive(resident)).isFalse();
         assertThat(stateOf(jar).addressFile()).doesNotExist();
 
+        jar.prepareResident();
         answered(jar);
         assertThat(theResident(jar).pid()).isNotEqualTo(resident.pid());
     }

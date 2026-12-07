@@ -160,6 +160,26 @@ class AdminSessionRepositoryTest {
     }
 
     @Test
+    @DisplayName("LKO-08 the lock of an unrotated token answers true and leaves it unrotated; after its rotation and for an unknown token the lock answers false")
+    void lockUnrotatedTokenOnlyLocksAnUnrotatedToken() {
+        String family = UUID.randomUUID().toString();
+        String token = Sha256.ofText("raw-token-lock-" + family).hex();
+        ctx.tx(() -> {
+            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+                    Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
+            repo.insertToken(new TokenRow(token, family, START, null));
+            return null;
+        });
+
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(token))).isTrue();
+        assertThat(repo.findToken(token).orElseThrow().rotatedAt()).isNull();
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(Sha256.ofText("unknown-" + family).hex()))).isFalse();
+        assertThat(ctx.tx(() -> repo.markTokenRotated(token, START.plusSeconds(5)))).isTrue();
+        assertThat(ctx.tx(() -> repo.lockUnrotatedToken(token))).isFalse();
+        assertThat(repo.findToken(token).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
+    }
+
+    @Test
     @DisplayName("pruneExpiredAndRevoked deletes only families past cutoff and preserves active or within-retention rows")
     void pruneRespectsRetentionCutoffAndBatchLimit() {
         Instant pruneStart = Instant.parse("2020-01-01T00:00:00Z");

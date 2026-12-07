@@ -234,16 +234,20 @@ public class OAuthTokenService {
     }
 
     /**
-     * Whether a token family can still authorize a caller now: it exists, is neither revoked nor expired, and its
-     * client is not revoked. A read without row locks, for a stream that was authenticated when it opened.
+     * Whether a token family can still authorize a caller now: it exists, is not revoked, the connection can still
+     * authenticate ({@link OAuthTokenFamily#isLiveAt(Instant, boolean, Duration)}: until its expiry with an unused refresh
+     * token, else until the last access token issued for it expires), and its client is not revoked. A read without row
+     * locks, for a stream that was authenticated when it opened.
      */
     @Transactional(readOnly = true)
-    public boolean isFamilyLive(String familyId) {
+    public boolean isFamilyLive(String familyId, Duration accessTokenTtl) {
+        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
         if (familyId == null || familyId.isBlank()) {
             return false;
         }
         Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
-        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant())) {
+        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant(),
+                tokens.hasUnrotatedRefreshToken(familyId), accessTokenTtl)) {
             return false;
         }
         return clients.findByClientId(family.orElseThrow().clientId())
@@ -307,7 +311,11 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
 
-        Instant familyExpiresAt = now.plus(request.policy().refreshTokenTtl());
+        Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
+        // the connection lasts as long as it can authenticate: with a refresh token for the refresh-token lifetime,
+        // without one only as long as the access token issued here
+        Instant familyExpiresAt = grantsRefresh(narrowedScopes.orElseThrow())
+                ? now.plus(request.policy().refreshTokenTtl()) : accessExpiresAt;
         OAuthTokenFamily family = new OAuthTokenFamily(
                 familyId,
                 client.clientId(),
@@ -325,7 +333,6 @@ public class OAuthTokenService {
 
         String rawRefresh = issueRefreshToken(familyId, narrowedScopes.orElseThrow(), now);
 
-        Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
         String accessJwt = codec.mint(
                 request.policy().issuer(),
                 targetAudience.orElseThrow(),
@@ -396,6 +403,10 @@ public class OAuthTokenService {
         String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
 
         Instant accessExpiresAt = now.plus(request.policy().accessTokenTtl());
+        if (nextRawRefresh == null) {
+            // the presented refresh token was the last one: the connection ends with the access token issued here
+            tokens.capFamilyExpiry(family.familyId(), accessExpiresAt);
+        }
         String accessJwt = codec.mint(
                 request.policy().issuer(),
                 targetAudience.orElseThrow(),
@@ -421,12 +432,17 @@ public class OAuthTokenService {
      * that the scope names, so a client that did not ask for it, or narrowed it away, gets none.
      */
     private String issueRefreshToken(String familyId, String grantedScopes, Instant now) {
-        if (!OAuthUriPolicy.containsScope(grantedScopes, OAuthUriPolicy.SCOPE_OFFLINE_ACCESS)) {
+        if (!grantsRefresh(grantedScopes)) {
             return null;
         }
         String rawRefresh = randomUrlToken(32);
         tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText(rawRefresh).hex(), familyId, now, null));
         return rawRefresh;
+    }
+
+    /** Whether the granted scopes hold {@code offline_access}, the scope that a refresh token stands for. */
+    private static boolean grantsRefresh(String grantedScopes) {
+        return OAuthUriPolicy.containsScope(grantedScopes, OAuthUriPolicy.SCOPE_OFFLINE_ACCESS);
     }
 
     private ClientAuthResult authenticateClient(ClientCredentials credentials) {

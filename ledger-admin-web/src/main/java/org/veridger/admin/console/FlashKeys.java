@@ -108,6 +108,15 @@ final class FlashKeys {
         return storageSaved(result) ? null : name;
     }
 
+    /**
+     * Where a form of the attachments page goes back to, at what came of it, so that a browser shows it also without a script:
+     * a saved form at its result, a refused one at its input marked as wrong. The browser brings the element of the fragment
+     * into view and gives it the focus; the page keeps room above a wrong input for the alert of its form.
+     */
+    static String attachmentsAt(boolean saved, String result, String input) {
+        return "redirect:/attachments#" + (saved ? result : input);
+    }
+
     /** The size limit of the file list as it was typed when it was refused, so that the page shows it again; none when saved. */
     static Integer rejectedLimit(boolean saved, Integer limit) {
         return saved ? null : limit;

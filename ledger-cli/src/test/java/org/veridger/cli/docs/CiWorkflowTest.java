@@ -221,7 +221,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0205-01 release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs, before the badges job")
+    @DisplayName("I0205-01 release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")
     void releaseVerificationChecksTheQualityCriteriaAfterTheAnalysis() {
         String rc = ".github/workflows/release-candidate-verification.yml";
         List<Map<?, ?>> steps = steps(rc, "sonar");
@@ -247,7 +247,6 @@ class CiWorkflowTest {
                 "SONAR_TOKEN", "${{ secrets.SONAR_RELEASE_TOKEN }}",
                 "SONAR_READ_TOKEN", "${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}"));
         assertThat(job(rc, "sonar").containsKey("continue-on-error")).isFalse();
-        assertThat(job(rc, "badges").get("needs")).isEqualTo("sonar");
         assertThat(Repository.read(rc)).contains(",.github/scripts/sonar_quality_criteria.py \\");
         assertThat(Repository.read("AGENTS.md")).contains(
                 "  .\\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'\n"
@@ -301,6 +300,72 @@ class CiWorkflowTest {
         assertThat(checks.get("uses")).isEqualTo("./.github/workflows/repository-checks.yml");
         assertThat(checks.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
         assertThat(checks.keySet().stream().map(String::valueOf).toList()).containsExactlyInAnyOrder("name", "if", "uses");
+        assertThat(((Map<?, ?>) root.get("jobs")).keySet().stream().map(String::valueOf).toList()).as("the checks, and the badges of RNC-05").containsExactlyInAnyOrder("checks", "badges");
+    }
+
+    @Test
+    @DisplayName("RNC-04 release verification only reads: no job may write to the repository and no step publishes badges, so the head of a release branch and of its pull request stays the commit that was verified")
+    void rnc04_releaseVerificationNeverChangesTheVerifiedHead() {
+        String rc = ".github/workflows/release-candidate-verification.yml";
+        assertThat(workflow(rc).get("permissions")).isEqualTo(Map.of("contents", "read"));
+        Map<?, ?> jobs = (Map<?, ?>) workflow(rc).get("jobs");
+        assertThat(jobs.keySet().stream().map(String::valueOf).toList()).containsExactlyInAnyOrder("checks", "sonar");
+        for (Object name : jobs.keySet()) {
+            Map<?, ?> job = (Map<?, ?>) jobs.get(name);
+            assertThat(job.get("permissions")).as("permissions of %s", name).isNull();
+        }
+        assertThat(Repository.read(rc)).doesNotContain("sonar_badges.py publish", "contents: write", "GH_TOKEN", "github.token");
+    }
+
+    @Test
+    @DisplayName("RNC-05 after a release is merged to main, only the badges job of main-checks may write: it checks the release analysis of the merged commit against the quality criteria, then commits the badges to develop on the develop commit it read, never to main or a release branch")
+    void rnc05_mainRefreshesTheBadgesOnDevelopAfterTheMerge() {
+        String main = ".github/workflows/main-checks.yml";
+        Map<?, ?> badges = job(main, "badges");
+        assertThat(badges.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
+        assertThat(badges.get("permissions")).isEqualTo(Map.of("contents", "write"));
+        assertThat(badges.containsKey("needs")).isFalse();
+        assertThat(badges.containsKey("continue-on-error")).isFalse();
+        List<Map<?, ?>> steps = steps(main, "badges");
+        List<String> checkouts = new ArrayList<>();
+        int release = -1;
+        int criteria = -1;
+        int publish = -1;
+        for (int i = 0; i < steps.size(); i++) {
+            Map<?, ?> step = steps.get(i);
+            String run = text(step, "run");
+            assertThat(run).as("run of step %s", i).doesNotContain("${{");
+            assertThat(step.containsKey("continue-on-error")).isFalse();
+            if (text(step, "uses").startsWith("actions/checkout@")) {
+                Map<?, ?> with = (Map<?, ?>) step.get("with");
+                assertThat(with.get("persist-credentials")).isEqualTo(false);
+                checkouts.add(String.valueOf(with.get("ref")) + "|" + with.get("path") + "|" + with.get("fetch-depth"));
+            }
+            if ("release".equals(step.get("id"))) {
+                release = i;
+                assertThat(run).contains("git rev-parse --verify --quiet 'HEAD^2'", "sonar_badges.py release-task \"$merged\"");
+            }
+            if (run.contains("sonar_quality_criteria.py")) {
+                criteria = i;
+                assertThat(run).contains("--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$RELEASE_SHA\"");
+            }
+            if (run.contains("sonar_badges.py\" publish")) {
+                publish = i;
+                assertThat(step.get("working-directory")).isEqualTo("develop-tree");
+                assertThat(run).contains("BADGE_BASE_SHA=\"$(git rev-parse HEAD)\"", "\"$GITHUB_WORKSPACE/.github/scripts/sonar_badges.py\"");
+                assertThat(((Map<?, ?>) step.get("env")).get("GH_TOKEN")).isEqualTo("${{ github.token }}");
+            }
+        }
+        assertThat(checkouts).containsExactly("null|null|2", "develop|develop-tree|null");
+        assertThat(release).isNotNegative();
+        assertThat(criteria).as("the criteria come before the publication").isGreaterThan(release).isLessThan(publish);
+        for (int step : new int[] {criteria, publish}) {
+            Map<?, ?> env = (Map<?, ?>) steps.get(step).get("env");
+            assertThat(steps.get(step).get("if")).isEqualTo("steps.release.outputs.task-id != ''");
+            assertThat(env.get("SONAR_CE_TASK_ID")).isEqualTo("${{ steps.release.outputs.task-id }}");
+            assertThat(env.get("RELEASE_SHA")).isEqualTo("${{ steps.release.outputs.revision }}");
+        }
+        assertThat(Repository.read(".github/scripts/sonar_badges.py")).contains("BADGE_BRANCH = \"develop\"", "MAIN_REF = \"refs/heads/main\"");
     }
 
     /** The names of the workflow files of the repository. */
