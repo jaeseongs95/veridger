@@ -1036,11 +1036,11 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("the guide describes the signed attestation: token ala4, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
+    @DisplayName("the guide describes the signed attestation: token ala5, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
     void guideDescribesHostKeySigning(Language language) {
         String guide = language.guide().text();
 
-        assertThat(guide).contains("ala4", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
+        assertThat(guide).contains("ala5", "host-key <server>", "host-key-register", "host-key-revoke", "host-key-list",
                 "LEDGER_HOOK_KEY_DIR", "ledger.attestation.window", "HOST_ATTESTATION_REQUIRED", "ATTESTATION_UNSIGNED",
                 "ATTESTATION_MALFORMED", "ATTESTATION_SIGNATURE_INVALID", "ATTESTATION_BINDING_MISMATCH",
                 "ATTESTATION_TIME_WINDOW", "SESSION_NOT_GRANTED")
@@ -1084,12 +1084,13 @@ class DocsTest {
         String en = Repository.read("SECURITY.md");
         String ko = Repository.read("SECURITY.ko.md");
 
+        // the supported release line is the one of the coming major version (docs/compatibility.md, support)
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`14.2.x`")
+                .contains("`15.0.x`").contains("docs/compatibility.md")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`14.2.x`")
+                .contains("`15.0.x`").contains("docs/compatibility.ko.md")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 

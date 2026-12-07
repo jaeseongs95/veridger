@@ -259,7 +259,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 - 정확한 인자 이름, JSON 자료형, 필수 필드는 연결한 서버의 `tools/list` 스키마를 사용합니다. 위 표에서 각 도구의 동작과 권한 범위를 확인합니다.
 - `ok`가 `true`이면 `data`에 도구 결과가 있습니다. `ok`가 `false`이면 `error.code`에서 고정 오류 코드를, `error.details`에서 오류 맥락을, `error.issues`에서 필드 오류를 확인합니다. 필드 오류는 `path`, `reason`, 해당하는 경우 `allowed` 값을 제공합니다.
-- 쓰기 도구, `ledger_whoami`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에는 예약 인자 `_hostAttestation`도 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala4.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. 조회 도구에는 증명이 붙지 않습니다.
+- 쓰기 도구, `ledger_whoami`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에는 예약 인자 `_hostAttestation`도 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. 조회 도구에는 증명이 붙지 않습니다.
 - 조회 도구는 전송 계층 인증 정보가 필요합니다. `ledger_whoami`는 호스트 증명도 필요합니다. 작성 도구는 영향을 받는 프로젝트마다 해당 동작의 유효 권한이 필요합니다. 검토 도구는 검토자 규칙도 적용합니다. [장부 개념](concepts.ko.md#개념)
 
 | 오류 코드 | 처리 방법 |
@@ -267,7 +267,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `VALIDATION_FAILED` | `error.issues`가 가리키는 필드를 고칩니다. |
 | `HOST_ATTESTATION_REQUIRED` | 호스트가 세션 증명을 추가했는지 확인합니다. [에이전트 연결 확인](client-hooks.ko.md#연결-확인) |
 | `ATTESTATION_UNSIGNED` | 값이 평문 `<vendor>:<session-id>`입니다. 클라이언트 훅을 서명 형식으로 갱신합니다. |
-| `ATTESTATION_MALFORMED` | 값이 올바른 서명 토큰이 아닙니다(옛 버전의 토큰 포함). 직접 쓰지 말고 클라이언트 훅이 만들게 합니다. |
+| `CLIENT_VERSION_UNSUPPORTED` | 호출에 서명한 클라이언트 훅의 주 버전이 서버와 다릅니다(옛 토큰 형식의 훅은 `<15.0.0`). 그 PC의 훅을 서버와 같은 주 버전의 릴리스로 업데이트하고 새 세션을 시작합니다. [호환성](compatibility.ko.md#클라이언트와-서버)을 참고합니다. |
+| `ATTESTATION_MALFORMED` | 값이 올바른 서명 토큰이 아닙니다. 직접 쓰지 말고 클라이언트 훅이 만들게 합니다. |
 | `ATTESTATION_SIGNATURE_INVALID` | 이 서버에 등록된 유효한 호스트 키 중 서명과 맞는 것이 없습니다. PC의 키가 등록되지 않았거나, 폐기되었거나, 틀린 경우이며 셋 모두 같은 응답입니다. `host-key <server>`로 키를 출력해 소유자에게 `host-key-register`로 등록해 달라고 요청합니다. |
 | `ATTESTATION_BINDING_MISMATCH` | 토큰이 다른 도구, `operationKey` 또는 인자에 대해 서명되었습니다(`error.details.field`가 어느 쪽인지 알려 줍니다). 훅이 서명한 뒤에는 호출을 바꾸지 않습니다. |
 | `ATTESTATION_TIME_WINDOW` | 발급 시각이 서버 시각에서 `ledger.attestation.window`보다 벌어져 있습니다. 클라이언트 PC의 시계를 확인합니다. |
@@ -349,7 +350,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ## 표준 MCP OAuth 2.1
 
-로컬 클라이언트 훅을 실행할 수 없는 원격·클라우드·브라우저 기반 MCP 클라이언트는 Veridger 내장 OAuth 2.1 인가 서버 및 리소스 서버로 직접 인증할 수 있으며, 기존 로컬 훅 클라이언트의 `ledger.mcp.token` 및 `_hostAttestation`(`ala4`) 경로와 그대로 공존합니다.
+로컬 클라이언트 훅을 실행할 수 없는 원격·클라우드·브라우저 기반 MCP 클라이언트는 Veridger 내장 OAuth 2.1 인가 서버 및 리소스 서버로 직접 인증할 수 있으며, 기존 로컬 훅 클라이언트의 `ledger.mcp.token` 및 `_hostAttestation`(`ala5`) 경로와 그대로 공존합니다.
 
 - **OAuth 2.1 활성화.** OAuth는 MCP 서버의 `ledger.mcp.oauth.enabled`와 관리 웹의 `ledger.admin.oauth.enabled`를 `true`로 설정하기 전까지 꺼져 있습니다. 모든 `ledger.mcp.oauth.*`와 `ledger.admin.oauth.*` 설정의 기본값과 범위는 [설정 레퍼런스](installation.ko.md#설정)에, 절차와 프록시 규칙과 문제 해결은 [원격 MCP 클라이언트](remote-mcp-clients.ko.md)에 있습니다. 인가 코드는 120초 동안 유효하며, 이 수명은 설정할 수 없습니다.
 - **관리 웹 OAuth 화면.** 인가 진입(`/oauth/authorize`)과 동의·완료 화면은 관리 웹에서 `ledger.admin.oauth.enabled`를 `true`로 설정했을 때만 있습니다(기본값 `false`). `false`인 동안 이 경로는 `404`로 응답하고, 로그인하지 않은 브라우저에 열리는 OAuth 화면도 없습니다. 따라서 `ledger.mcp.oauth.enabled`와 함께 켭니다. 소유자의 `/oauth` 콘솔은 메뉴에 늘 있으며 OAuth가 켜져 있는지와 켜는 방법을 알려 주고, 켜기 전에도 클라이언트를 등록할 수 있습니다.

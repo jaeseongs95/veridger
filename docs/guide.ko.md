@@ -25,6 +25,7 @@
 | [아키텍처](architecture.ko.md) | 모듈, 도메인 모델, 트랜잭션과 신뢰 경계 |
 | [MCP 레퍼런스](mcp.ko.md) | 도구별 입력·출력·오류·권한 |
 | [운영 및 장애 대응](operations.ko.md) | 설치, 마이그레이션, 백업, 복구, 장애 진단 |
+| [호환성과 지원](compatibility.ko.md) | 업그레이드 경로, 서버와 동작하는 클라이언트, 지원 중단 절차, 수정을 받는 릴리스, 지원 플랫폼 |
 
 [장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [1.x에서 마이그레이션](migration.ko.md) · [개발과 시험](development.ko.md)
 

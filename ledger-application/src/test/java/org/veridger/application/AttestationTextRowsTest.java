@@ -78,25 +78,28 @@ class AttestationTextRowsTest {
         String valid = keys.token("claude:s-22", TOOL, KEY, s.ctx().clock().instant());
         assertThat(verifier.verifyForWrite(valid, CALL, KEY).value()).isEqualTo("claude:s-22");
         String[] parts = valid.split("\\.", -1);
-        assertThat(parts).hasSize(8);
+        assertThat(parts).hasSize(9);
 
         List<String> malformed = new ArrayList<>();
-        malformed.add("ala4.");
-        malformed.add(String.join(".", Arrays.copyOf(parts, 7)));
+        malformed.add("ala5.");
+        malformed.add(String.join(".", Arrays.copyOf(parts, 8)));
         malformed.add(valid + ".extra");
         malformed.add(valid + ".");
         malformed.add(with(parts, 1, "!!"));
-        malformed.add(with(parts, 1, parts[1] + "="));
-        malformed.add(with(parts, 3, "a+b/c"));
-        malformed.add(with(parts, 5, "0" + parts[5]));
-        malformed.add(with(parts, 5, "-1"));
-        malformed.add(with(parts, 4, parts[4].toUpperCase(Locale.ROOT)));
-        malformed.add(with(parts, 4, parts[4].substring(1)));
-        malformed.add(with(parts, 4, parts[4] + "0"));
-        malformed.add(with(parts, 6, "zz"));
-        malformed.add(with(parts, 6, parts[6].toUpperCase(Locale.ROOT)));
-        malformed.add(with(parts, 7, parts[7].substring(1)));
-        malformed.add(with(parts, 7, parts[7] + "AA"));
+        // the client version "15.0" is no MAJOR.MINOR.PATCH
+        malformed.add(with(parts, 1, "MTUuMA"));
+        malformed.add(with(parts, 2, "!!"));
+        malformed.add(with(parts, 2, parts[2] + "="));
+        malformed.add(with(parts, 4, "a+b/c"));
+        malformed.add(with(parts, 6, "0" + parts[6]));
+        malformed.add(with(parts, 6, "-1"));
+        malformed.add(with(parts, 5, parts[5].toUpperCase(Locale.ROOT)));
+        malformed.add(with(parts, 5, parts[5].substring(1)));
+        malformed.add(with(parts, 5, parts[5] + "0"));
+        malformed.add(with(parts, 7, "zz"));
+        malformed.add(with(parts, 7, parts[7].toUpperCase(Locale.ROOT)));
+        malformed.add(with(parts, 8, parts[8].substring(1)));
+        malformed.add(with(parts, 8, parts[8] + "AA"));
         for (String text : malformed) {
             requireRefusedWithoutEcho(verifier, text, TrustCode.ATTESTATION_MALFORMED);
         }

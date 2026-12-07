@@ -179,6 +179,8 @@ class MilestoneOrderMigrationTest {
         TestSchema created = databases.newSchema();
         JdbcClient jdbc = JdbcClient.create(created.dataSource());
         upTo(created.dataSource(), created.name(), 35).migrate();
+        // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
+        TestSchemaServices.markAs1422(created.dataSource(), T0);
         populate14(jdbc);
         List<String> criteriaBefore = rows(jdbc, "SELECT id, id_key, project_id, milestone_id, goal_label, code, "
                 + "criterion_text, state, version, created_by FROM milestone_criterion ORDER BY id");
@@ -236,6 +238,8 @@ class MilestoneOrderMigrationTest {
         TestSchema created = databases.newSchema();
         JdbcClient jdbc = JdbcClient.create(created.dataSource());
         upTo(created.dataSource(), created.name(), 35).migrate();
+        // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
+        TestSchemaServices.markAs1422(created.dataSource(), T0);
         populate14(jdbc);
         jdbc.sql("""
                 INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, state, version, created_by,
@@ -265,6 +269,8 @@ class MilestoneOrderMigrationTest {
             String account = database.settings().appUser();
             schema.allowUsage(account);
             upTo(schema.dataSource(), schema.name(), 35).migrate();
+            // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
+            TestSchemaServices.markAs1422(schema.dataSource(), T0);
             grantAsBefore(JdbcClient.create(schema.dataSource()), account);
             // the grant step of this build names the tables of every later file, so the upgrade runs them all
             Path all = filesUpTo(Integer.MAX_VALUE);

@@ -277,11 +277,11 @@ class InstallScriptsTest {
         assertThat(lines(HOOK_SH).getFirst()).isEqualTo("#!/bin/sh");
         assertThat(sh).contains("set -eu", "SHA256SUMS", "verify_sha256_entry", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "/hooks", "unknown host", "ala4.", "host-key-register")
+                "mcp__veridger__ledger_ledger_whoami", "/hooks", "unknown host", "ala5.", "host-key-register")
                 .doesNotContain("--ignore-missing");
         assertThat(cmd).contains("SHA256SUMS", "Get-FileHash", "UTF8Encoding", "ledger-client-hook.jar",
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
-                "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala4.", "host-key-register")
+                "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala5.", "host-key-register")
                 .doesNotContain("-AsHashtable");
         // I-0122: the resident program is a server; the installation starts it (a failed start stops the installation) after the
         // old one is stopped and before the smoke test of the first host
@@ -345,10 +345,10 @@ class InstallScriptsTest {
         java.nio.file.Files.writeString(fakeJava,
                 "@echo off\r\nset \"client=\"\r\nfor %%A in (%*) do set \"client=%%~A\"\r\n"
                 + "if /I \"%client%\"==\"antigravity\" set \"client=gemini\"\r\n"
-                // the hook signs: the token is ala4.<author as unpadded base64url>.<tool>...; the author of the smoke test is
-                // <vendor>:install-smoke, and the three vendors give three second parts
+                // the hook signs: the token is ala5.<version>.<author as unpadded base64url>.<tool>...; the author of the smoke test is
+                // <vendor>:install-smoke, and the three vendors give three third parts
                 + "if /I \"%client%\"==\"gemini\" (set \"part=Z2VtaW5pOmluc3RhbGwtc21va2U\") else if /I \"%client%\"==\"codex\" (set \"part=Y29kZXg6aW5zdGFsbC1zbW9rZQ\") else set \"part=Y2xhdWRlOmluc3RhbGwtc21va2U\"\r\n"
-                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala4.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
+                + "echo {\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala5.MTUuMC4w.%part%.bGVkZ2VyX3dob2FtaQ.AAAA\"}}}\r\n",
                 StandardCharsets.US_ASCII);
 
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
@@ -393,7 +393,7 @@ class InstallScriptsTest {
         assertThat(installedHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String hookResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(installedHook.exitValue()).as(hookResult).isZero();
-        assertThat(hookResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+        assertThat(hookResult).contains("\"_hostAttestation\":\"ala5.MTUuMC4w.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         Process powershellHook = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
                 "-EncodedCommand", java.util.Base64.getEncoder().encodeToString(
                         installedCommand.getBytes(StandardCharsets.UTF_16LE)))
@@ -402,7 +402,7 @@ class InstallScriptsTest {
         assertThat(powershellHook.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         String powershellResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
         assertThat(powershellHook.exitValue()).as(powershellResult).isZero();
-        assertThat(powershellResult).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+        assertThat(powershellResult).contains("\"_hostAttestation\":\"ala5.MTUuMC4w.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         String systemPowerShellPrefix = java.nio.file.Path.of(System.getenv("SystemRoot"),
                 "System32", "WindowsPowerShell", "v1.0", "powershell.exe") + " -NoProfile -NonInteractive -EncodedCommand ";
         String claude = java.nio.file.Files.readString(homeDir.resolve(".claude/settings.json"), StandardCharsets.UTF_8);
@@ -467,7 +467,7 @@ class InstallScriptsTest {
             assertThat(odd.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             String oddResult = java.nio.file.Files.readString(hookOutput, StandardCharsets.UTF_8);
             assertThat(odd.exitValue()).as(shell.getFirst() + ": " + oddResult).isZero();
-            assertThat(oddResult).as(shell.getFirst()).contains("\"_hostAttestation\":\"ala4.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
+            assertThat(oddResult).as(shell.getFirst()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w.Y29kZXg6aW5zdGFsbC1zbW9rZQ.");
         }
 
         // Case 4: a host that is no client of the product is refused before anything is installed

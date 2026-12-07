@@ -1306,13 +1306,16 @@ class PackagedProductSystemTest {
         assertThat(updated.isObject()).as("the hook answered %s", run.out()).isTrue();
         Map<String, Object> sent = new LinkedHashMap<>();
         updated.properties().forEach(entry -> sent.put(entry.getKey(), mapper.convertValue(entry.getValue(), Object.class)));
-        // the hook signs: the token is ala4.<author>.<tool>... with the author as unpadded base64url in its second part
+        // the hook signs: the token is ala5.<version>.<author>.<tool>... with the version of the hook build and the author as
+        // unpadded base64url in its second and third parts
         String token = String.valueOf(sent.get("_hostAttestation"));
         String[] parts = token.split("[.]", -1);
-        assertThat(parts).hasSize(8);
-        assertThat(parts[0]).isEqualTo("ala4");
-        assertThat(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)).isEqualTo(expectedAuthor);
-        assertThat(new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8)).isEqualTo(tool);
+        assertThat(parts).hasSize(9);
+        assertThat(parts[0]).isEqualTo("ala5");
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8))
+                .isEqualTo(System.getProperty("ledger.test.project-version"));
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8)).isEqualTo(expectedAuthor);
+        assertThat(new String(Base64.getUrlDecoder().decode(parts[3]), StandardCharsets.UTF_8)).isEqualTo(tool);
         return sent;
     }
 

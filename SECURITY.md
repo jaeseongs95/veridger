@@ -4,12 +4,12 @@
 
 ## Supported Versions
 
-Security updates are provided for the current release line listed below. Installations on unsupported versions should upgrade to a supported release.
+Security updates are provided for the current release line listed below, as patch releases of its latest minor release only. Installations on unsupported versions should upgrade to a supported release; see the [compatibility policy](docs/compatibility.md#support) for the support rule and the [upgrade path](docs/compatibility.md#upgrade-path) (a new major version upgrades only from the last release of the previous one).
 
 | Version | Supported |
 | --- | :---: |
-| `14.2.x` | Yes |
-| `< 14.2` | No |
+| `15.0.x` | Yes |
+| `< 15.0` | No |
 
 ## Reporting a Vulnerability
 

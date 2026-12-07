@@ -168,7 +168,7 @@ class InstallHookCmdTest {
                 .startsWithIgnoringCase(systemPowerShellPrefix()).doesNotStartWith("\"");
         for (Run shell : List.of(inPowerShell(tmp, command, WHOAMI), inCmd(tmp, command, WHOAMI))) {
             assertThat(shell.exit()).as(shell.output()).isZero();
-            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CLAUDE + ".");
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
         }
     }
 
@@ -191,7 +191,7 @@ class InstallHookCmdTest {
         assertThat(command).contains("ledger-client-hook.jar").doesNotContain("-EncodedCommand");
         Run shell = inBash(tmp, bash, command, WHOAMI);
         assertThat(shell.exit()).as(shell.output() + " the command: " + command).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CLAUDE + ".");
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
         List<String> calls = Files.readAllLines(tmp.resolve("hook-calls.log"));
         assertThat(calls).as("stop, start, then the stored command of the smoke test (a call of the host, with the client name)")
                 .contains("stop", "start", "claude");
@@ -228,13 +228,13 @@ class InstallHookCmdTest {
         String codex = storedCommand(home, ".codex/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
         for (Run shell : List.of(inPowerShell(tmp, codex, WHOAMI), inCmd(tmp, codex, WHOAMI))) {
             assertThat(shell.exit()).as(shell.output()).isZero();
-            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
         }
         String agy = json(home.resolve(".gemini/config/hooks.json")).at("/veridger-host-attestation/PreToolUse/0/hooks/0/command")
                 .stringValue();
         Run shell = inCmd(tmp, agy, AGY_WHOAMI);
         assertThat(shell.exit()).as(shell.output()).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_GEMINI + ".");
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_GEMINI + ".");
         assertThat(run.output()).contains("verified");
     }
 
@@ -520,7 +520,7 @@ class InstallHookCmdTest {
         String script = codex + "\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1";
         Run shell = runStored(tmp, List.of("powershell.exe", "-NoProfile", "-Command", script), codex, WHOAMI);
         assertThat(shell.exit()).as(shell.output()).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".");
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
     }
 
     /** When set, cmd.exe leaves the current directory out of the search for an executable named without a path. */
@@ -594,7 +594,7 @@ class InstallHookCmdTest {
         for (boolean noCurrentDirectory : List.of(false, true)) {
             String hardenedOut = runCmdIn(decoyCwd, inFile, stored, noCurrentDirectory);
             assertThat(hardenedOut).as("%s=%s", NO_CURRENT_DIRECTORY, noCurrentDirectory)
-                    .contains("\"_hostAttestation\":\"ala4." + PART_CODEX + ".").endsWith("\nexit=0");
+                    .contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".").endsWith("\nexit=0");
         }
     }
 

@@ -21,6 +21,7 @@ import org.apache.catalina.LifecycleException;
 import org.apache.catalina.startup.Tomcat;
 import org.apache.tomcat.util.descriptor.web.FilterDef;
 import org.apache.tomcat.util.descriptor.web.FilterMap;
+import org.veridger.attestation.ProductVersion;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -60,7 +61,8 @@ public final class McpTestServer implements AutoCloseable {
         HttpServletStreamableServerTransportProvider transport = HttpServletStreamableServerTransportProvider.builder()
                 .jsonMapper(new JacksonMcpJsonMapper(JsonMapper.builder().build())).mcpEndpoint(ENDPOINT).build();
         McpServer.StreamableSyncSpecification specification = McpServer.sync(transport);
-        specification.serverInfo("ledger-test", "0").immediateExecution(true).validateToolInputs(false);
+        specification.serverInfo("ledger-test", ProductVersion.current().text()).immediateExecution(true)
+                .validateToolInputs(false);
         tools.accept(specification);
         McpSyncServer server = specification.build();
 

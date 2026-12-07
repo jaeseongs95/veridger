@@ -10,6 +10,12 @@ public enum TrustCode implements ErrorCode {
     VERIFY_NEEDS_REVIEWER_LOGIN,
     /** The attestation is a bare {@code <vendor>:<session-id>} (the format of the versions 4 to 10, before the host key): nothing proves it. */
     ATTESTATION_UNSIGNED,
+    /**
+     * The client that made the call (the hook that signed its attestation) is of another major version than the server, or
+     * of a release before the first one that names its version: the two work together only within one major version.
+     * {0} = the version of the client ({@code <15.0.0} for a hook before that release), {1} = the major version of the server.
+     */
+    CLIENT_VERSION_UNSUPPORTED,
     /** The attestation has the prefix of a signed token but is not a canonical token. */
     ATTESTATION_MALFORMED,
     /**

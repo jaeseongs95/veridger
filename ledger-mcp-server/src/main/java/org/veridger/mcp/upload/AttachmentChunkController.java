@@ -47,10 +47,12 @@ public class AttachmentChunkController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public Received upload(
             @RequestHeader(value = TransferHeaders.UPLOAD, required = false) String ticket,
+            @RequestHeader(value = TransferHeaders.CLIENT_VERSION, required = false) String clientVersion,
             @RequestParam("uploadId") String uploadId, @RequestParam("sequence") long sequence,
             @RequestParam("chunkSha256") String chunkSha256, @RequestPart("file") MultipartFile file)
             throws IOException {
         AttachmentUploadTickets.Claims claims = authorize(ticket, uploadId);
+        TransferClientVersion.require(clientVersion);
         return attachments.ticketChunk(AuthorId.of(claims.author()), binding(claims), uploadId, sequence,
                 file.getBytes(), chunkSha256);
     }
@@ -59,8 +61,10 @@ public class AttachmentChunkController {
     @GetMapping(path = "/attachments/upload-chunk", produces = MediaType.APPLICATION_JSON_VALUE)
     public Progress progress(
             @RequestHeader(value = TransferHeaders.UPLOAD, required = false) String ticket,
+            @RequestHeader(value = TransferHeaders.CLIENT_VERSION, required = false) String clientVersion,
             @RequestParam("uploadId") String uploadId) {
         AttachmentUploadTickets.Claims claims = authorize(ticket, uploadId);
+        TransferClientVersion.require(clientVersion);
         Status status = attachments.ticketUploadStatus(AuthorId.of(claims.author()), binding(claims), uploadId);
         return new Progress(status.attachmentId(), status.seq(), status.fileName(), status.state(), status.size(),
                 status.sha256(), status.received(), status.sequence());

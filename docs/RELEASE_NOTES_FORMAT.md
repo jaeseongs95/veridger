@@ -23,6 +23,7 @@ Every release of veridger has one release note. This file defines its format; th
 - Add each new release note to the English and Korean guides. The project READMEs link to the release notes directory.
 - Links to other documents of the repository are written as relative paths from the note, for example `../installation.md#verifying-a-release`, so that they work in the repository. The Korean part links the Korean document (`../installation.ko.md`) when the document has one. The text of the GitHub Release is not the file as it is, because a relative path on the page of a release does not name a version of the document. `python3 .github/scripts/release_notes_links.py docs/release-notes/<version>.md <tag>` writes the text of the release: every relative path becomes `https://github.com/jaeseongs95/veridger/blob/<tag>/<path>` (`tree` for a folder), so each link names the document of that release. The release workflow runs it before it drafts the release, and the same command on a PC makes the text for a release that is already published (`-o <file>`, then `gh release edit <tag> --notes-file <file>`). A link to a heading of the same note (`#heading`) and an address with a scheme (`https://`, `mailto:`) stay as written, and a link that leaves the repository stops the command. Do not write a link to a branch (`blob/main/...`) in a note.
 - A major version is required when a contract of the clients changes: a tool name or an input key, the keys of a result, the form of `_hostAttestation`, or a setting that a deployment must change. The section `Upgrading & Breaking Changes` lists each such change.
+- Deprecation (see [the compatibility policy](compatibility.md#deprecation)). A part of the contract that is to go (a tool, an argument, a command, an option, a setting) is deprecated in a minor release and removed in the next major version. It is added to the list of deprecations of the code (`Deprecations`), which marks it everywhere at once: the description of the tool or argument starts with `DEPRECATED`, `ledger-cli` warns when the command or option is used, and the services log a deprecated setting that is set. The `Deprecated` section of the note of that release names it in a code span together with its replacement and the major version that removes it, and the `Removed` section of the note of the next major version names it again. A documentation test checks the note of every entry of the list.
 
 ### Sections
 
@@ -33,7 +34,7 @@ Every release of veridger has one release note. This file defines its format; th
 | Security | when the release hardens a boundary | what is checked or isolated more strictly, at the level of a boundary, and the advice to upgrade; first among the sections that list changes |
 | Added | when something is new | what was added |
 | Changed | when behavior differs without breaking a contract | what behaves differently |
-| Deprecated | when something will go | what will be removed in a later version and what replaces it |
+| Deprecated | when something will go | each deprecated part in a code span, what replaces it, and the major version that removes it (the next major version) |
 | Removed | when something is gone | what no longer exists and what replaces it |
 | Fixed | when a defect is fixed | the symptom that a user saw and that it is gone |
 | Compatibility & Full Changelog | always | what a host, a client and a database must provide for this version, the known limitations (what the version does not do, or does not yet do, that a user could expect) as a list under `Known limitations`, and the link `Full Changelog` |
@@ -67,6 +68,7 @@ veridger의 모든 릴리스에는 릴리스 노트가 하나 있습니다. 이 
 - 새 릴리스 노트는 영문과 국문 가이드에 링크합니다. 프로젝트 README는 릴리스 노트 디렉터리를 가리킵니다.
 - 저장소의 다른 문서로 가는 링크는 노트에서 본 상대 경로로 씁니다. 예를 들어 `../installation.md#verifying-a-release`이며, 이렇게 해야 저장소 안에서 동작합니다. 한국어 부분은 한국어 문서가 있으면 그 문서(`../installation.ko.md#릴리스-검증`)로 링크합니다. GitHub Release 본문은 이 파일을 그대로 쓰지 않습니다. 릴리스 페이지에서 상대 경로는 문서의 버전을 가리키지 못하기 때문입니다. `python3 .github/scripts/release_notes_links.py docs/release-notes/<version>.md <tag>`가 릴리스 본문을 만들며, 모든 상대 경로를 `https://github.com/jaeseongs95/veridger/blob/<tag>/<path>`(폴더는 `tree`)로 바꾸어 각 링크가 그 릴리스의 문서를 가리키게 합니다. 릴리스 워크플로우가 릴리스 초안을 만들기 전에 이 명령을 실행하고, 이미 발행한 릴리스의 본문은 PC에서 같은 명령(`-o <file>`)으로 만든 뒤 `gh release edit <tag> --notes-file <file>`로 고칩니다. 같은 노트의 제목으로 가는 링크(`#heading`)와 스킴이 있는 주소(`https://`, `mailto:`)는 그대로 두고, 저장소 밖으로 나가는 링크는 명령을 중단시킵니다. 노트에 브랜치로 가는 링크(`blob/main/...`)를 쓰지 않습니다.
 - 클라이언트의 계약이 바뀌면 주 버전을 올려야 합니다. 도구 이름이나 입력 키, 결과의 키, `_hostAttestation`의 형식, 배포에서 바꿔야 하는 설정이 해당합니다. `업그레이드 안내 및 호환성 변경` 섹션에 그러한 변경을 각각 적습니다.
+- 지원 중단([호환성 정책](compatibility.ko.md#지원-중단) 참조). 없앨 계약(도구, 인자, 명령, 옵션, 설정)은 부 버전에서 지원 중단 예정으로 표시하고 다음 주 버전에서 제거합니다. 코드의 지원 중단 목록(`Deprecations`)에 추가하면 모든 곳에 한꺼번에 표시됩니다. 도구나 인자의 설명이 `DEPRECATED`로 시작하고, 명령이나 옵션을 쓰면 `ledger-cli`가 경고하며, 지원 중단 예정인 설정이 설정되어 있으면 서비스가 로그에 남깁니다. 그 릴리스 노트의 `지원 중단 예정` 섹션은 그것을 코드 스팬으로 적고 대체물과 제거하는 주 버전을 함께 적으며, 다음 주 버전 노트의 `제거` 섹션이 다시 적습니다. 문서 시험이 목록의 모든 항목에 대해 노트를 확인합니다.
 
 ### 섹션
 
@@ -77,7 +79,7 @@ veridger의 모든 릴리스에는 릴리스 노트가 하나 있습니다. 이 
 | 보안 강화 | 릴리스가 경계를 강화했을 때 | 무엇을 더 엄격히 검증하거나 격리했는지를 경계 단위로, 그리고 업그레이드 권고. 변경을 나열하는 섹션 중 맨 앞 |
 | 신규 기능 | 새로 추가한 것이 있을 때 | 새로 추가한 것 |
 | 개선 및 변경 | 계약을 깨지 않으면서 동작이 다를 때 | 다르게 동작하는 것 |
-| 지원 중단 예정 | 앞으로 없어질 것이 있을 때 | 이후 버전에서 제거할 것과 그 대체물 |
+| 지원 중단 예정 | 앞으로 없어질 것이 있을 때 | 지원 중단 예정인 것(코드 스팬), 그 대체물, 제거하는 주 버전(다음 주 버전) |
 | 제거 | 없어진 것이 있을 때 | 더 이상 존재하지 않는 것과 그 대체물 |
 | 버그 수정 | 결함을 고쳤을 때 | 사용자가 겪은 증상과 그것이 사라졌다는 것 |
 | 호환성 및 전체 변경 이력 | 항상 | 이 버전을 쓰기 위해 호스트, 클라이언트, 데이터베이스가 갖추어야 할 것, 사용자가 기대할 수 있으나 이 버전이 하지 않거나 아직 하지 않는 것을 `알려진 제한` 아래 목록으로, 그리고 `전체 변경 비교` 링크 |

@@ -44,7 +44,7 @@ class ReleaseSignatureScriptsTest {
     private static final List<String> SHELL = List.of("deploy/install.sh", "deploy/install-hook.sh", "deploy/veridger-updater.sh");
     private static final List<String> CMD = List.of("deploy/install.cmd", "deploy/install-hook.cmd", "deploy/veridger-updater.cmd");
     private static final String ATTESTATION = "{\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":"
-            + "\"ala4.Y2xhdWRlOmluc3RhbGwtc21va2U.AAAA\"}}}";
+            + "\"ala5.MTUuMC4w.Y2xhdWRlOmluc3RhbGwtc21va2U.AAAA\"}}}";
 
     // ---- the pinned version -------------------------------------------------------------------------------------------
 

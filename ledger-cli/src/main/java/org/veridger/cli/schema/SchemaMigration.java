@@ -22,6 +22,7 @@ import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.UtcSessionCheck;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -115,6 +116,10 @@ public class SchemaMigration {
             UtcSessionCheck.verifyJvmZone();
             applied = target.migrate();
         } catch (InfrastructureException failed) {
+            if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_PATH) {
+                // nothing was changed: the operator is told the release to upgrade to first, step by step
+                throw new FailureException(ErrorCode.UPGRADE_PATH_REFUSED, failed, failed.args().toArray(String[]::new));
+            }
             throw new FailureException(ErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
         } catch (DataAccessException failure) {
             throw new FailureException(ErrorCode.DATABASE_FAILED, failure);

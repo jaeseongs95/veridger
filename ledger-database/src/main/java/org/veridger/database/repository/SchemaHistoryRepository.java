@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -53,6 +54,8 @@ public class SchemaHistoryRepository {
     public record Row(int version, int attempt, String script, Sha256 digest, Instant appliedAt, Outcome outcome) {
     }
 
+    /** The smallest project key, or {@code NULL} without a project: ANSI SQL, one row, no row limit clause needed. */
+    private static final String FIRST_PROJECT = "SELECT MIN(id) FROM project";
     private static final Pattern SIMPLE_NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
     /** The name of the history table. */
     public static final String HISTORY_TABLE = "schema_history";
@@ -192,6 +195,17 @@ public class SchemaHistoryRepository {
             }
             return Set.copyOf(names);
         });
+    }
+
+    /**
+     * Whether the ledger holds data: a project, as every record belongs to one. One fixed statement on every product: the
+     * smallest key of the primary key ({@link #FIRST_PROJECT}) is one row, read from the end of the key index, so a large
+     * ledger is not scanned, and it is {@code NULL} when there is no project.
+     *
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read
+     */
+    public boolean holdsProject() {
+        return jdbc.sql(FIRST_PROJECT).query(String.class).list().stream().anyMatch(Objects::nonNull);
     }
 
     public boolean tableExists() {

@@ -318,14 +318,18 @@ class AttestationWireTest {
     }
 
     @Test
-    @DisplayName("MCW-039: the retired ala3.* and pgla1.* token formats and any other malformed token are ATTESTATION_MALFORMED, other malformed values are AUTHOR_ID_FORMAT, and none is echoed")
+    @DisplayName("MCW-039: the retired pgla1.* token format and any other malformed token are ATTESTATION_MALFORMED, the older ala3.* and ala4.* formats are CLIENT_VERSION_UNSUPPORTED (a hook before 15.0.0, CMP-08), other malformed values are AUTHOR_ID_FORMAT, and none is echoed")
     void malformedValuesAreRefused(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         WriteCase save = WriteCase.all().getFirst();
-        for (String text : List.of("ala3.", "ala3.a.b.c.d.e", "ala3." + "A".repeat(200), "pgla1.", "pgla1.a.b.c.1.AAAA",
-                "ala4.a.b.c.d.e.f.g")) {
+        for (String text : List.of("pgla1.", "pgla1.a.b.c.1.AAAA", "ala5.a.b.c.d.e.f.g.h", "ALA5.x")) {
             refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),
                     "ATTESTATION_MALFORMED", text);
+        }
+        for (String text : List.of("ala3.", "ala3.a.b.c.d.e", "ala3." + "A".repeat(200), "ala4.a.b.c.d.e.f.g")) {
+            ToolError error = refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),
+                    "CLIENT_VERSION_UNSUPPORTED", text);
+            assertThat(error.message()).contains("<15.0.0");
         }
         for (String text : List.of("claude", "no-colon", "Claude:abc", "claude:a b")) {
             refused(session, save, callOf(session, save, seed, UUID.randomUUID().toString(), text),

@@ -40,12 +40,13 @@ Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다
 2. 운영체제에 맞는 설치기를 실행합니다. [Linux 설치](docs/installation.ko.md#linux-서버) · [Windows 설치](docs/installation.ko.md#windows-개인-pc-또는-서버)
 3. 관리자 화면에서 프로젝트를 만들고 에이전트를 `/mcp`에 연결합니다. 클라이언트 훅을 설치하고 `host-key-register`로 PC의 호스트 키를 등록한 뒤 해당 세션에 필요한 권한을 부여합니다. [클라이언트 설정](docs/client-hooks.ko.md)
 4. 1.x에서 오셨나요? [마이그레이션 가이드](docs/migration.ko.md)를 따릅니다. `import-1x`는 옛 1.x 스키마를 그대로 두며, 2.0을 받아들인 뒤 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다. `import-1x`는 한 번만 실행하며, 다시 가져오려면 `migrate`와 `setup`만 마친 스키마에서 시작합니다(마이그레이션 가이드의 "다시 가져오기").
+5. 14.x에서 올리시나요? 15.x는 14.2.2에서만 업그레이드합니다. 이미 14.2.2인 설치도 먼저 14.2.2의 `migrate`를 한 번 실행합니다. 클라이언트(훅과 `ledger-cli`)는 서버와 주 버전이 같아야 합니다. [호환성과 지원](docs/compatibility.ko.md)을 참조합니다.
 
 ## 문서
 
 - [사용자 가이드](docs/user-guide.ko.md) · [관리자 가이드](docs/administration.ko.md) · [에이전트 연동](docs/client-hooks.ko.md)
 - [실전 활용 가이드](docs/workflows.ko.md) · [MCP 레퍼런스](docs/mcp.ko.md) · [아키텍처](docs/architecture.ko.md)
-- [운영 및 장애 대응](docs/operations.ko.md) · [문서 목차](docs/guide.ko.md#목차) · [릴리스 노트](docs/release-notes/)
+- [운영 및 장애 대응](docs/operations.ko.md) · [호환성과 지원](docs/compatibility.ko.md) · [문서 목차](docs/guide.ko.md#목차) · [릴리스 노트](docs/release-notes/)
 
 ## 라이선스
 

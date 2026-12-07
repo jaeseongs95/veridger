@@ -59,6 +59,11 @@ public record SchemaHistory(List<Row> rows) {
                 .anyMatch(row -> row.outcome() == Outcome.SUCCEEDED && Objects.equals(row.digest(), file.digest()));
     }
 
+    /** The highest version that an attempt applied (SUCCEEDED), 0 when none did. */
+    public int highestApplied() {
+        return rows.stream().filter(row -> row.outcome() == Outcome.SUCCEEDED).mapToInt(Row::version).max().orElse(0);
+    }
+
     /**
      * Every version in the history has a schema file.
      *

@@ -227,7 +227,7 @@ public class UploadClient {
     private UploadStatusPayload readStatus(HttpClient client, URI base, String uploadId, String ticket) {
         URI uri = TransferHttp.at(base, TransferHttp.UPLOAD_PATH + "?uploadId="
                 + URLEncoder.encode(uploadId, StandardCharsets.UTF_8));
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(CALL_TIMEOUT)
+        HttpRequest request = TransferHttp.request(uri).timeout(CALL_TIMEOUT)
                 .header(TransferHttp.UPLOAD_HEADER, ticket).GET().build();
         return read(base, TransferHttp.send(client, request, base).body(), UploadStatusPayload.class);
     }
@@ -282,7 +282,7 @@ public class UploadClient {
                 + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         form.writeBytes(data);
         form.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        HttpRequest request = HttpRequest.newBuilder(TransferHttp.at(base, TransferHttp.UPLOAD_PATH))
+        HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.UPLOAD_PATH))
                 .timeout(CALL_TIMEOUT).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header(TransferHttp.UPLOAD_HEADER, ticket)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build();

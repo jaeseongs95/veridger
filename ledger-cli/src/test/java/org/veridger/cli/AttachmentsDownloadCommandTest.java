@@ -107,6 +107,31 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @DisplayName("CMP-11: every download names the version of ledger-cli; a server of another major version that refuses it is CLIENT_VERSION_UNSUPPORTED with the address, the version of ledger-cli and the major version of the server")
+    @Test
+    void aServerOfAnotherMajorVersionIsToldAsSuch(Cli cli) throws Exception {
+        Path plan = plan();
+        Path target = directory.resolve("agent copy.txt");
+        String current = org.veridger.attestation.ProductVersion.current().text();
+        byte[] problem = "{\"type\":\"about:blank\",\"status\":400,\"code\":\"CLIENT_VERSION_UNSUPPORTED\",\"serverMajor\":16}"
+                .getBytes(StandardCharsets.UTF_8);
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(400, problem))) {
+            RecordingOutput output = new RecordingOutput();
+            var outcome = run(cli, output, plan, target, server.url());
+            assertThat(outcome.code()).contains(ErrorCode.CLIENT_VERSION_UNSUPPORTED);
+            assertThat(outcome.refusal().orElseThrow().arguments()).hasSize(3).endsWith(current, "16")
+                    .first().asString().startsWith(server.url());
+            assertThat(server.requests()).singleElement().satisfies(request -> assertThat(request.headers())
+                    .containsEntry("x-veridger-client-version", current));
+        }
+        byte[] noMajor = "{\"code\":\"CLIENT_VERSION_UNSUPPORTED\"}".getBytes(StandardCharsets.UTF_8);
+        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(400, noMajor))) {
+            var outcome = run(cli, new RecordingOutput(), plan, target, server.url());
+            assertThat(outcome.refusal().orElseThrow().arguments()).hasSize(3).endsWith(current, "-");
+        }
+        assertNothingLeftBehind(target);
+    }
+
     @DisplayName("ATA-046: a server failure or an unreachable server is a failed transfer")
     @Test
     void aServerFailureOrAnUnreachableServerIsAFailedTransfer(Cli cli) throws Exception {
