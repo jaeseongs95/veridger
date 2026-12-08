@@ -682,6 +682,98 @@ class BoundedTransportEdgeTest {
         assertThat(transport.activeSessionCount()).isZero();
     }
 
+    @Test
+    @DisplayName("evictIdleSessions isolates synchronous closeGracefully RuntimeException and closes remaining expired sessions")
+    void evictIdleSessionsIsolatesSynchronousCloseRuntimeException() throws Exception {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, mutableClock(now));
+
+        McpStreamableServerSession syncThrow = stubMockSession("s-sync-throw");
+        when(syncThrow.closeGracefully()).thenThrow(new IllegalStateException("sync close exploded"));
+
+        McpStreamableServerSession healthy = stubMockSession("s-healthy-evict");
+        when(healthy.closeGracefully()).thenReturn(Mono.empty());
+
+        installSequenceFactory(transport, syncThrow, healthy);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(transport.activeSessionCount()).isEqualTo(2);
+
+        now.set(now.get().plusSeconds(31));
+        transport.evictIdleSessions();
+
+        assertThat(transport.activeSessionCount()).isZero();
+        verify(syncThrow).closeGracefully();
+        verify(healthy).closeGracefully();
+    }
+
+    @Test
+    @DisplayName("POST SSE callback completes cleanly without invoking session when session is closed before stream starts")
+    void postSseCompletesCleanlyWhenSessionClosedBeforeStreamStarts() throws Exception {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+
+        McpStreamableServerSession session = stubMockSession("s-gone-before-sse");
+        installSequenceFactory(transport, session);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+
+        MockHttpServletRequest postReq = postRequest(
+                "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"tools/list\"}", "s-gone-before-sse");
+        postReq.setAsyncSupported(true);
+        ServerResponse sseResponse = dispatch(transport, postReq);
+        assertThat(sseResponse.statusCode()).isEqualTo(HttpStatus.OK);
+
+        // Close/delete the session before the SSE callback executes
+        MockHttpServletRequest deleteReq = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+        deleteReq.addHeader(HttpHeaders.MCP_SESSION_ID, "s-gone-before-sse");
+        assertThat(dispatch(transport, deleteReq).statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(transport.activeSessionCount()).isZero();
+
+        MockHttpServletResponse sseOut = new MockHttpServletResponse();
+        sseResponse.writeTo(postReq, sseOut, sseContext);
+        verify(session, never()).responseStream(any());
+        assertThat(sseOut.getContentAsString()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("awaitKeepAliveTicks reports true when reached, false on timeout, and computeSweepInterval clamps bounds")
+    void awaitKeepAliveTicksAndSweepIntervalBounds() throws Exception {
+        assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMillis(100)))
+                .isEqualTo(Duration.ofMillis(50));
+        assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofSeconds(40)))
+                .isEqualTo(Duration.ofSeconds(10));
+        assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMinutes(10)))
+                .isEqualTo(Duration.ofMinutes(1));
+
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
+        transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", true, Duration.ofMillis(20), Duration.ofSeconds(30), 2L, clock);
+
+        assertThat(transport.hasListeningStream(null)).isFalse();
+        assertThat(transport.hasListeningStream("unknown")).isFalse();
+
+        // Wait for at least 1 tick, then verify timeout returns false when target cannot be reached
+        assertThat(transport.awaitKeepAliveTicks(1L, Duration.ofSeconds(2))).isTrue();
+        assertThat(transport.keepAliveTickCount()).isGreaterThanOrEqualTo(1L);
+        assertThat(transport.awaitKeepAliveTicks(Long.MAX_VALUE, Duration.ofMillis(10))).isFalse();
+
+        // Disallowed DELETE returns 405 Method Not Allowed
+        MockHttpServletRequest delReq = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+        delReq.addHeader(HttpHeaders.MCP_SESSION_ID, "any");
+        assertThat(dispatch(transport, delReq).statusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+
+        // After closeGracefully, GET/POST/DELETE all return 503 Service Unavailable
+        transport.closeGracefully().block();
+        assertThat(dispatch(transport, getSseRequest("any", null)).statusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(dispatch(transport, initRequest(99)).statusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(dispatch(transport, delReq).statusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     private static Clock mutableClock(AtomicReference<Instant> now) {
         return new Clock() {
             @Override

@@ -34,11 +34,20 @@ class SystemServiceControl implements ServiceControl {
     private static final int DRAIN_BUFFER_SIZE = 4096;
     private static final long READER_JOIN_MS = 5000;
 
+    @FunctionalInterface
+    interface ProcessStarter {
+        Process start() throws IOException;
+    }
+
     @Override
     public Result run(List<String> command) {
         String shown = String.join(" ", command);
+        return execute(() -> new ProcessBuilder(command).redirectErrorStream(true).start(), shown);
+    }
+
+    Result execute(ProcessStarter starter, String shown) {
         try {
-            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            Process process = starter.start();
             ByteArrayOutputStream captured = new ByteArrayOutputStream();
             AtomicReference<IOException> readFailure = new AtomicReference<>();
             Thread drainer = new Thread(() -> drain(process.getInputStream(), captured, readFailure),

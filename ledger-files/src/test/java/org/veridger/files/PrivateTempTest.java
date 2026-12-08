@@ -149,4 +149,81 @@ class PrivateTempTest {
         assertThat(FileModes.creation(HOST, FileModes.PRIVATE_DIRECTORY).length)
                 .isEqualTo(FileKind.of(HOST) == FileKind.POSIX ? 1 : 0);
     }
+
+    @Test
+    @DisplayName("POSIX in-memory filesystem creates owner-only temp files and directories and rejects link, reparse, and non-directory parents")
+    void posixInMemoryTempFileAndDirectoryCreationAndParentGuards() throws IOException {
+        InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+        Path parent = posix.path("/parent");
+        posix.add(parent, true);
+
+        Path createdFile = PrivateTemp.file(parent, "secret-", ".tmp");
+        assertThat(posix.node(createdFile)).isNotNull();
+        assertThat(posix.node(createdFile).directory).isFalse();
+        assertThat(PosixFilePermissions.toString(posix.node(createdFile).permissions)).isEqualTo(FileModes.PRIVATE);
+
+        Path createdDir = PrivateTemp.directory(parent, "work-");
+        assertThat(posix.node(createdDir)).isNotNull();
+        assertThat(posix.node(createdDir).directory).isTrue();
+        assertThat(PosixFilePermissions.toString(posix.node(createdDir).permissions))
+                .isEqualTo(FileModes.PRIVATE_DIRECTORY);
+
+        Path linkParent = posix.path("/link-parent");
+        posix.add(linkParent, true).link = true;
+        assertThatThrownBy(() -> PrivateTemp.file(linkParent, "a-", ".tmp")).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PrivateTemp.directory(linkParent, "a-")).isInstanceOf(FileSystemException.class);
+
+        Path otherParent = posix.path("/other-parent");
+        posix.add(otherParent, true).other = true;
+        assertThatThrownBy(() -> PrivateTemp.file(otherParent, "a-", ".tmp")).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PrivateTemp.directory(otherParent, "a-")).isInstanceOf(FileSystemException.class);
+
+        Path fileParent = posix.path("/file-parent");
+        posix.add(fileParent, false);
+        assertThatThrownBy(() -> PrivateTemp.file(fileParent, "a-", ".tmp")).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PrivateTemp.directory(fileParent, "a-")).isInstanceOf(FileSystemException.class);
+    }
+
+    @Test
+    @DisplayName("ACL in-memory filesystem settles private temp paths, rejects link parents, and deletes created paths when post-creation settle detects exposure")
+    void aclInMemoryTempPathsSettleAndCleanUpOnExposureFailure() throws IOException {
+        String processUser = ProcessAccount.name().orElseThrow();
+
+        // 1. Clean ACL creation succeeds for both file and directory and rejects link parent
+        InMemoryFileSystem cleanAcl = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUser(processUser);
+        Path parent = cleanAcl.path("/acl-parent");
+        cleanAcl.add(parent, true);
+
+        Path createdFile = PrivateTemp.file(parent, "acl-", ".tmp");
+        assertThat(cleanAcl.node(createdFile)).isNotNull();
+        assertThat(cleanAcl.node(createdFile).directory).isFalse();
+        assertThat(cleanAcl.node(createdFile).acl).isNotEmpty();
+
+        Path createdDir = PrivateTemp.directory(parent, "acl-dir-");
+        assertThat(cleanAcl.node(createdDir)).isNotNull();
+        assertThat(cleanAcl.node(createdDir).directory).isTrue();
+        assertThat(cleanAcl.node(createdDir).acl).isNotEmpty();
+
+        Path linkParent = cleanAcl.path("/acl-link");
+        cleanAcl.add(linkParent, true).link = true;
+        assertThatThrownBy(() -> PrivateTemp.file(linkParent, "bad-", ".tmp")).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PrivateTemp.directory(linkParent, "bad-")).isInstanceOf(FileSystemException.class);
+
+        // 2. Persistent exposure after settle causes IOException and deletes the newly created temp file and directory
+        InMemoryFileSystem exposedAcl = new InMemoryFileSystem(InMemoryFileSystem.ACL)
+                .withUser(processUser)
+                .withPersistentExposure("STRANGER");
+        Path exposedParent = exposedAcl.path("/exposed-parent");
+        exposedAcl.add(exposedParent, true);
+
+        assertThatThrownBy(() -> PrivateTemp.file(exposedParent, "leak-", ".tmp"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("exposed to another account");
+        assertThat(exposedAcl.nodePaths()).containsExactly("/exposed-parent");
+
+        assertThatThrownBy(() -> PrivateTemp.directory(exposedParent, "leak-dir-"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("exposed to another account");
+        assertThat(exposedAcl.nodePaths()).containsExactly("/exposed-parent");
+    }
 }

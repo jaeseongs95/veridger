@@ -124,6 +124,134 @@ class ResidentRuntimeBoundaryTest {
         }
     }
 
+    @Test
+    @DisplayName("pruneOtherBuilds returns zero for missing, empty, non-directory, or linked roots and removes or counts non-directory entries")
+    void pruneOtherBuildsHandlesNonDirectoryRootStrayFilesDeleteFailureAndDisappearingEntries() throws IOException {
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
+                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        ResidentRuntime runtime = new ResidentRuntime(home, files);
+
+        // Missing runtime root -> 0
+        assertThat(runtime.pruneOtherBuilds("build-keep")).isZero();
+
+        // Non-directory file at runtime root -> 0
+        Path veridgerDir = Files.createDirectories(home.resolve(".veridger"));
+        Path rootPath = veridgerDir.resolve("resident-runtime");
+        Files.writeString(rootPath, "not-a-directory", StandardCharsets.UTF_8);
+        assertThat(runtime.pruneOtherBuilds("build-keep")).isZero();
+        Files.delete(rootPath);
+
+        // Empty runtime root -> 0
+        Files.createDirectory(rootPath);
+        assertThat(runtime.pruneOtherBuilds("build-keep")).isZero();
+
+        // Stray regular file inside runtime root is removed directly
+        Path strayFile = Files.writeString(rootPath.resolve("stray.txt"), "junk", StandardCharsets.UTF_8);
+        assertThat(runtime.pruneOtherBuilds("build-keep")).isZero();
+        assertThat(strayFile).doesNotExist();
+
+        // Root reported as symbolic link or reparse/other -> pruneOtherBuilds refuses to walk and returns 0
+        Path keepMe = Files.writeString(rootPath.resolve("keep-me.txt"), "safe", StandardCharsets.UTF_8);
+        OwnerOnlyFilesErrorTest.FaultConfig symRootFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        symRootFaults.reportSymbolicLink = p -> p.equals(rootPath);
+        ResidentRuntime symRootRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), symRootFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThat(symRootRuntime.pruneOtherBuilds("build-keep")).isZero();
+        assertThat(keepMe).exists();
+
+        OwnerOnlyFilesErrorTest.FaultConfig otherRootFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        otherRootFaults.reportOther = p -> p.equals(rootPath);
+        ResidentRuntime otherRootRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), otherRootFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThat(otherRootRuntime.pruneOtherBuilds("build-keep")).isZero();
+        assertThat(keepMe).exists();
+
+        // Non-directory entry whose delete fails is counted as kept (1)
+        OwnerOnlyFilesErrorTest.FaultConfig failDelFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        failDelFaults.failDelete = true;
+        ResidentRuntime failDelRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), failDelFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThat(failDelRuntime.pruneOtherBuilds("build-keep")).isEqualTo(1);
+        assertThat(keepMe).exists();
+
+        // Entry that disappears between directory listing and attribute read is treated as already removed
+        OwnerOnlyFilesErrorTest.FaultConfig vanishedFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        vanishedFaults.reportMissingOnReadAttributes = p -> p.equals(keepMe);
+        ResidentRuntime vanishedRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), vanishedFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThat(vanishedRuntime.pruneOtherBuilds("build-keep")).isZero();
+
+        // Symbolic-link and reparse/other child entries are unlinked directly without descending
+        OwnerOnlyFilesErrorTest.FaultConfig symEntryFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        symEntryFaults.reportSymbolicLink = p -> p.equals(keepMe);
+        ResidentRuntime symEntryRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), symEntryFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThat(symEntryRuntime.pruneOtherBuilds("build-keep")).isZero();
+        assertThat(keepMe).doesNotExist();
+
+        Path otherEntry = Files.writeString(rootPath.resolve("other-entry"), "other", StandardCharsets.UTF_8);
+        OwnerOnlyFilesErrorTest.FaultConfig otherEntryFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        otherEntryFaults.reportOther = p -> p.equals(otherEntry);
+        ResidentRuntime otherEntryRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), otherEntryFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThat(otherEntryRuntime.pruneOtherBuilds("build-keep")).isZero();
+        assertThat(otherEntry).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("install rejects symbolic-link or reparse-point root and copy paths and refuses directory at copy target")
+    void installRejectsLinkOrReparseAtRootAndCopyAndDirectoryAtCopy() throws IOException {
+        Path sourceDir = Files.createDirectories(home.resolve("plugin"));
+        Path sourceJar = Files.writeString(sourceDir.resolve(ResidentJar.FILE_NAME), "jar-bytes",
+                StandardCharsets.UTF_8);
+        Path rootPath = Files.createDirectories(home.resolve(".veridger").resolve("resident-runtime"));
+        Path buildFolder = Files.createDirectory(rootPath.resolve("build-copy-check"));
+        Path copyPath = Files.writeString(buildFolder.resolve(ResidentJar.FILE_NAME), "existing", StandardCharsets.UTF_8);
+
+        // Root reported as symbolic link -> FileSystemException
+        OwnerOnlyFilesErrorTest.FaultConfig rootLinkFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        rootLinkFaults.reportSymbolicLink = p -> p.equals(rootPath);
+        ResidentRuntime rootLinkRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), rootLinkFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThatThrownBy(() -> rootLinkRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
+                .isInstanceOf(FileSystemException.class);
+
+        // Copy reported as symbolic link -> isPlainRegularFile returns false, rejectLinkOrReparse throws
+        OwnerOnlyFilesErrorTest.FaultConfig copyLinkFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        copyLinkFaults.reportSymbolicLink = p -> p.equals(copyPath);
+        ResidentRuntime copyLinkRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), copyLinkFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThatThrownBy(() -> copyLinkRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
+                .isInstanceOf(FileSystemException.class);
+
+        // Copy reported as reparse/other -> isPlainRegularFile returns false, rejectLinkOrReparse throws
+        OwnerOnlyFilesErrorTest.FaultConfig copyOtherFaults = new OwnerOnlyFilesErrorTest.FaultConfig();
+        copyOtherFaults.reportOther = p -> p.equals(copyPath);
+        ResidentRuntime copyOtherRuntime = new ResidentRuntime(
+                new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), copyOtherFaults).wrap(home),
+                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+        assertThatThrownBy(() -> copyOtherRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
+                .isInstanceOf(FileSystemException.class);
+
+        // Directory masquerading as resident jar copy -> isPlainRegularFile returns false and atomic move fails
+        Files.delete(copyPath);
+        Files.createDirectory(copyPath);
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
+                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        ResidentRuntime realRuntime = new ResidentRuntime(home, files);
+        assertThatThrownBy(() -> realRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
+                .isInstanceOf(IOException.class);
+        assertThat(copyPath).isDirectory();
+    }
+
     private static void createDirectoryLink(Path link, Path target) throws IOException {
         try {
             Files.createSymbolicLink(link, target);

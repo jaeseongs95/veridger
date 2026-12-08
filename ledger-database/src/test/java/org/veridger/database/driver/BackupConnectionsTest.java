@@ -106,4 +106,48 @@ class BackupConnectionsTest {
                     assertThat(ex.getCause()).isSameAs(rollbackFailure);
                 });
     }
+
+    @Test
+    @DisplayName("preserves RuntimeException from work and attaches rollback SQLException as suppressed")
+    void preservesRuntimeExceptionWhenRollbackAlsoFails() throws SQLException {
+        DriverLoader loader = mock(DriverLoader.class);
+        Driver driver = mock(Driver.class);
+        Connection connection = mock(Connection.class);
+        RegisteredDriver registered = registeredDriver(driver);
+        when(loader.load(REGISTRATION)).thenReturn(registered);
+        when(driver.connect(eq(URL), any(Properties.class))).thenReturn(connection);
+
+        IllegalStateException workFailure = new IllegalStateException("unexpected work failure");
+        SQLException rollbackFailure = new SQLException("rollback failed after runtime failure", "08006");
+        doThrow(rollbackFailure).when(connection).rollback();
+
+        assertThatThrownBy(() -> BackupConnections.read(loader, REGISTRATION, URL, "reader", "pw".toCharArray(), null,
+                conn -> {
+                    throw workFailure;
+                }))
+                .isSameAs(workFailure)
+                .satisfies(ex -> assertThat(ex.getSuppressed()).containsExactly(rollbackFailure));
+        verify(connection).rollback();
+    }
+
+    @Test
+    @DisplayName("rolls back and rethrows RuntimeException when rollback succeeds")
+    void rollsBackAndRethrowsRuntimeExceptionWhenRollbackSucceeds() throws SQLException {
+        DriverLoader loader = mock(DriverLoader.class);
+        Driver driver = mock(Driver.class);
+        Connection connection = mock(Connection.class);
+        RegisteredDriver registered = registeredDriver(driver);
+        when(loader.load(REGISTRATION)).thenReturn(registered);
+        when(driver.connect(eq(URL), any(Properties.class))).thenReturn(connection);
+
+        IllegalArgumentException workFailure = new IllegalArgumentException("bad work state");
+
+        assertThatThrownBy(() -> BackupConnections.read(loader, REGISTRATION, URL, "reader", "pw".toCharArray(), null,
+                conn -> {
+                    throw workFailure;
+                }))
+                .isSameAs(workFailure)
+                .satisfies(ex -> assertThat(ex.getSuppressed()).isEmpty());
+        verify(connection).rollback();
+    }
 }

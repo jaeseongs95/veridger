@@ -334,4 +334,82 @@ class OAuthKeyStoreFaultTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("prepareOnDisk creates missing parent directories, ignores non-key files, and rejects non-directory or reparse targets and canonical mismatches")
+    void prepareOnDiskCreatesMissingParentsAndRejectsNonDirectoryOtherAndCanonicalMismatches() throws IOException {
+        // 1. Missing nested parent directory is created automatically and non-.ed25519 files are ignored
+        Path nestedKeys = temp.resolve("deep").resolve("nested").resolve("keys");
+        OAuthKeyStore nestedStore = new OAuthKeyStore();
+        List<LoadedKey> created = nestedStore.prepareOnDisk(nestedKeys);
+        assertThat(created).hasSize(1);
+        Files.writeString(nestedKeys.resolve("README.txt"), "unrelated", StandardCharsets.UTF_8);
+        OAuthKeyStore reloadStore = new OAuthKeyStore();
+        assertThat(reloadStore.prepareOnDisk(nestedKeys)).containsExactlyElementsOf(created);
+
+        // 2. Existing regular file at key directory path is refused as not a directory
+        Path fileAsDir = Files.writeString(temp.resolve("keys-as-file"), "plain", StandardCharsets.UTF_8);
+        OAuthKeyStore fileStore = new OAuthKeyStore();
+        refused(() -> fileStore.prepareOnDisk(fileAsDir), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "oauth key path is not a directory");
+        nothingSigns(fileStore);
+
+        // 3. Existing directory or ancestor reported as reparse/other is refused
+        Path otherTarget = OwnerOnly.directory(temp.resolve("other-target"));
+        FaultFileSystem otherTargetFs = new FaultFileSystem(FileSystems.getDefault())
+                .others(p -> p.equals(otherTarget));
+        OAuthKeyStore otherTargetStore = new OAuthKeyStore();
+        refused(() -> otherTargetStore.prepareOnDisk(otherTargetFs.wrap(otherTarget)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key directory must not be a symbolic link");
+        nothingSigns(otherTargetStore);
+
+        Path otherAncestor = Files.createDirectory(temp.resolve("other-ancestor"));
+        FaultFileSystem otherAncestorFs = new FaultFileSystem(FileSystems.getDefault())
+                .others(p -> p.equals(otherAncestor));
+        OAuthKeyStore otherAncestorStore = new OAuthKeyStore();
+        refused(() -> otherAncestorStore.prepareOnDisk(otherAncestorFs.wrap(otherAncestor.resolve("keys"))),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "oauth key directory must not traverse a symbolic link");
+        nothingSigns(otherAncestorStore);
+
+        // 4. Settled directory verification catches post-creation link, other, non-directory, and canonical mismatch
+        int settledReadCall = ACL_HOST ? 4 : 2;
+        Path settledLink = temp.resolve("settled-link");
+        FaultFileSystem settledLinkFs = new FaultFileSystem(FileSystems.getDefault())
+                .links(FaultFileSystem.nth(settledReadCall, p -> p.equals(settledLink)));
+        refused(() -> new OAuthKeyStore().prepareOnDisk(settledLinkFs.wrap(settledLink)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key directory must not be a symbolic link");
+
+        Path settledOther = temp.resolve("settled-other");
+        FaultFileSystem settledOtherFs = new FaultFileSystem(FileSystems.getDefault())
+                .others(FaultFileSystem.nth(settledReadCall, p -> p.equals(settledOther)));
+        refused(() -> new OAuthKeyStore().prepareOnDisk(settledOtherFs.wrap(settledOther)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key directory must not be a symbolic link");
+
+        Path settledNonDir = temp.resolve("settled-nondir");
+        FaultFileSystem settledNonDirFs = new FaultFileSystem(FileSystems.getDefault())
+                .nonDirectories(FaultFileSystem.nth(settledReadCall, p -> p.equals(settledNonDir)));
+        refused(() -> new OAuthKeyStore().prepareOnDisk(settledNonDirFs.wrap(settledNonDir)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key path is not a directory");
+
+        Path outsideDir = Files.createDirectory(temp.resolve("outside-canonical"));
+        Path settledCanonical = OwnerOnly.directory(temp.resolve("settled-canonical"));
+        FaultFileSystem settledCanonicalFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.equals(settledCanonical) && opts.length == 0 ? outsideDir : null);
+        refused(() -> new OAuthKeyStore().prepareOnDisk(settledCanonicalFs.wrap(settledCanonical)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
+                "oauth key directory must not traverse a symbolic link");
+
+        // 5. Key file reported as reparse/other or resolving to a different canonical path is refused
+        Path keysWithFile = directoryWithAKey();
+        FaultFileSystem otherFileFs = new FaultFileSystem(FileSystems.getDefault()).others(named(".ed25519"));
+        refused(() -> new OAuthKeyStore().prepareOnDisk(otherFileFs.wrap(keysWithFile)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key file must not be a symbolic link");
+
+        FaultFileSystem canonicalFileFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.getFileName() != null && p.getFileName().toString().endsWith(".ed25519")
+                        && opts.length == 0 ? outsideDir.resolve("decoy.ed25519") : null);
+        refused(() -> new OAuthKeyStore().prepareOnDisk(canonicalFileFs.wrap(keysWithFile)),
+                InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key file must not be a symbolic link");
+    }
 }

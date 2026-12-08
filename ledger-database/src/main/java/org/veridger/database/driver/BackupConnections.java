@@ -67,25 +67,28 @@ public final class BackupConnections {
     private static <T> T readOnly(Connection connection, String schema, Work<T> work) throws SQLException {
         connection.setReadOnly(true);
         connection.setAutoCommit(false);
-        SQLException failure = null;
+        T result;
         try {
             if (schema != null) {
                 connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
             }
-            return work.run(connection);
+            result = work.run(connection);
         } catch (SQLException e) {
-            failure = e;
+            rollbackSuppressing(connection, e);
             throw e;
-        } finally {
-            try {
-                connection.rollback();
-            } catch (SQLException rollbackFailure) {
-                if (failure != null) {
-                    failure.addSuppressed(rollbackFailure);
-                } else {
-                    throw rollbackFailure;
-                }
-            }
+        } catch (RuntimeException e) {
+            rollbackSuppressing(connection, e);
+            throw e;
+        }
+        connection.rollback();
+        return result;
+    }
+
+    private static void rollbackSuppressing(Connection connection, Exception primary) {
+        try {
+            connection.rollback();
+        } catch (SQLException rollbackFailure) {
+            primary.addSuppressed(rollbackFailure);
         }
     }
 }
