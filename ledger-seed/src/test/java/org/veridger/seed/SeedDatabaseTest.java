@@ -111,8 +111,18 @@ class SeedDatabaseTest {
         assertThatThrownBy(() -> SeedDatabase.open(Path.of("\\\\example\\share\\bundle.mv.db"), Map.of()))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("local file system");
-        assertThatThrownBy(() -> SeedDatabase.open(Path.of("//example/share/bundle.mv.db"), Map.of()))
+        assertThatThrownBy(() -> SeedDatabase.open(Path.of("\\/example/share/bundle.mv.db"), Map.of()))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("local file system");
+        assertThatThrownBy(() -> SeedDatabase.open(Path.of("/\\example/share/bundle.mv.db"), Map.of()))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("local file system");
+        // On POSIX, UnixPath collapses leading "//" to "/" at construction time before SeedDatabase.open() runs.
+        Path doubleSlash = Path.of("//example/share/bundle.mv.db");
+        if (SeedDatabase.isUncOrDevicePrefix(doubleSlash.toString())) {
+            assertThatThrownBy(() -> SeedDatabase.open(doubleSlash, Map.of()))
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("local file system");
+        }
     }
 }
