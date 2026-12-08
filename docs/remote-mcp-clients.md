@@ -121,8 +121,8 @@ Choose one of the two ways.
 2. Copy the client ID (`oc_…`) into the client. A confidential client (`--auth-method=client_secret_post` or
    `client_secret_basic`) also gets a client secret, which is shown only once.
 
-A redirect URI must match exactly. A redirect URI on `http://127.0.0.1` or `http://[::1]` also matches a request on any other port
-(RFC 8252), for clients that pick a free port on each sign-in.
+A redirect URI must match exactly, with two exceptions: a redirect URI on `http://127.0.0.1` or `http://[::1]` also matches a request on any other port
+(RFC 8252), for clients that pick a free port on each sign-in; and a manually registered `https://` client may use a trailing single-segment wildcard `/*` after a fixed path prefix (for example `https://oauth-redirect.googleusercontent.com/r/*`), which matches one path segment without query or fragment. Active manually registered clients can be edited on **OAuth clients** (`/oauth`) without rotating their client ID or secret (recorded as `OAUTH_CLIENT_EDITED`).
 
 ### Let the client register itself
 
