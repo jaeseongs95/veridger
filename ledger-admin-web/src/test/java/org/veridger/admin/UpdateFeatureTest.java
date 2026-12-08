@@ -21,7 +21,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,8 +35,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.View;
+import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -60,6 +69,10 @@ class UpdateFeatureTest {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private ThymeleafViewResolver viewResolver;
+    @Autowired
+    private WebApplicationContext webApplicationContext;
 
     @Autowired
     private tools.jackson.databind.json.JsonMapper mapper;
@@ -539,6 +552,24 @@ class UpdateFeatureTest {
         String koHtml = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(koHtml).contains("시스템 업데이트", "호스트 업데이터 상태");
+
+        // Non-idle queue timestamp uses <time datetime="..."> for browser time-zone localization
+        MvcResult updatesResult = browser.perform(browser.get("/updates")).andExpect(status().isOk()).andReturn();
+        Map<String, Object> updatesModel = new LinkedHashMap<>(updatesResult.getModelAndView().getModel());
+        UpdateService.UpdateView originalCheck = (UpdateService.UpdateView) updatesModel.get("update");
+        updatesModel.put("update", new UpdateService.UpdateView(
+                originalCheck.currentVersion(), originalCheck.currentSchemaVersion(), originalCheck.repository(),
+                originalCheck.availability(), originalCheck.latestVersion(), originalCheck.releaseUrl(),
+                originalCheck.requiredSchemaVersion(), originalCheck.canApply(),
+                new UpdateStatus(UpdateStatus.State.ROLLED_BACK, "4.1.2", "2026-11-26T12:05:00Z", "healthz timeout")));
+        MockHttpServletRequest updatesReq = updatesResult.getRequest();
+        updatesReq.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
+        MockHttpServletResponse updatesRes = new MockHttpServletResponse();
+        View updatesView = viewResolver.resolveViewName("updates", Locale.ENGLISH);
+        assertThat(updatesView).isNotNull();
+        updatesView.render(updatesModel, updatesReq, updatesRes);
+        assertThat(updatesRes.getContentAsString())
+                .contains("<time datetime=\"2026-11-26T12:05:00Z\">2026-11-26T12:05:00Z</time>");
 
         // POST without CSRF token is rejected with 403
         browser.perform(browser.form("/updates/apply", Form.of(), null).accept(MediaType.APPLICATION_JSON))

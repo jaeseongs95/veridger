@@ -182,11 +182,13 @@ class GrantsPagingTest {
         assertThat(cards(past)).isEmpty();
         assertThat(link(past, "next")).isNull();
         assertThat(link(past, "prev")).isNotNull();
+        assertThat(past).contains("class=\"pager\"");
         assertThat(past).contains("0 shown").contains("2 matching");
         assertThat(past).doesNotContainPattern("<div[^>]*id=\"session-filter-empty\"[^>]*hidden");
 
         String none = list(browser, "host", host, "q", "no-such-session-text");
         assertThat(cards(none)).isEmpty();
+        assertThat(none).as("an empty first page hides the pager").doesNotContain("class=\"pager\"");
         assertThat(none).contains("0 shown").contains("0 matching");
         assertThat(none).doesNotContainPattern("<div[^>]*id=\"session-filter-empty\"[^>]*hidden");
         assertThat(none).as("sessions exist, so this is a result without a match and not the first-use notice")

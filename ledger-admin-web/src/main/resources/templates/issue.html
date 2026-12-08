@@ -92,7 +92,9 @@
     </div>
 
     <aside class="detail-aside">
-      <th:block th:if="${verification != null}" th:replace="~{verification-card :: card(${verification}, ${statusChoices.entity()}, ${statusChoices.id()})}"></th:block>
+      <th:block th:if="${verification != null}">
+        <th:block th:replace="~{verification-card :: card(${verification}, ${statusChoices.entity()}, ${statusChoices.id()})}"></th:block>
+      </th:block>
       <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
 
       <th:block th:replace="~{fragments :: milestonePanel(${issue.id()}, ${issue.projectId()}, 'issue', '/issues/' + ${issue.id()} + '/milestones')}"></th:block>

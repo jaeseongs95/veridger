@@ -22,12 +22,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -36,10 +41,18 @@ import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.VerificationGap;
+import org.veridger.domain.rule.VerificationShow;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -138,6 +151,48 @@ class MessagesTest {
         for (Scope scope : Scope.values()) {
             names.add("grants.scope." + scope.token());
         }
+        for (AdrStatus status : AdrStatus.values()) {
+            names.add("adr.status." + status);
+        }
+        for (VerificationVerdict verdict : VerificationVerdict.values()) {
+            names.add("verification.result." + verdict);
+        }
+        for (VerificationShow show : VerificationShow.values()) {
+            names.add("verifications.show." + show);
+        }
+        for (CheckOutcome outcome : CheckOutcome.values()) {
+            names.add("verification.outcome." + outcome);
+        }
+        names.add("verificationCard.status.PASSED");
+        for (VerificationGap gap : VerificationGap.values()) {
+            names.add("status.verification." + gap);
+            names.add("verificationCard.status." + gap);
+        }
+        for (MilestoneStatus status : MilestoneStatus.values()) {
+            names.add("milestones.status." + status);
+        }
+        for (MilestoneReadinessState readiness : MilestoneReadinessState.values()) {
+            names.add("milestones.readiness." + readiness);
+        }
+        for (OAuthClientAuthMethod method : OAuthClientAuthMethod.values()) {
+            names.add("oauth.authMethod." + method.wireValue());
+            names.add("oauth.authMethod.help." + method.wireValue());
+        }
+        for (OAuthRegistrationKind kind : OAuthRegistrationKind.values()) {
+            names.add("oauth.regKind." + kind);
+        }
+        for (OAuthRevocationReason reason : OAuthRevocationReason.values()) {
+            names.add("oauth.reason." + reason);
+        }
+        for (SessionListStatus status : SessionListStatus.values()) {
+            names.add("grants.status." + status);
+        }
+        for (SessionListSort sort : SessionListSort.values()) {
+            names.add("grants.sort." + sort);
+        }
+        for (SignInMethod method : SignInMethod.values()) {
+            names.add("sessions.method." + method);
+        }
         List<String> missing = new ArrayList<>();
         for (String file : List.of("admin.properties", "admin_ko.properties")) {
             Properties bundle = bundle(file);
@@ -145,6 +200,27 @@ class MessagesTest {
                     .forEach(key -> missing.add(file + ": " + key));
         }
         assertThat(missing).isEmpty();
+    }
+
+    @Test
+    @DisplayName("No template combines th:replace with th:if or th:unless on the same element")
+    void noTemplateCombinesThReplaceWithConditionalOnSameElement() throws IOException {
+        Pattern tagPattern = Pattern.compile("<[^>]+>");
+        Pattern hasReplace = Pattern.compile("\\bth:replace\\s*=");
+        Pattern hasConditional = Pattern.compile("\\bth:(?:if|unless)\\s*=");
+        List<String> violations = new ArrayList<>();
+        try (Stream<Path> files = Files.list(TEMPLATES)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                Matcher tags = tagPattern.matcher(Files.readString(file, StandardCharsets.UTF_8));
+                while (tags.find()) {
+                    String tag = tags.group();
+                    if (hasReplace.matcher(tag).find() && hasConditional.matcher(tag).find()) {
+                        violations.add(file.getFileName() + ": " + tag.replaceAll("\\s+", " "));
+                    }
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
     }
 
     @ParameterizedTest

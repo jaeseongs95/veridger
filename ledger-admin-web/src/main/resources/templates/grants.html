@@ -164,7 +164,9 @@
           </tbody>
         </table>
       </div>
-      <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+      <th:block th:if="${!#lists.isEmpty(rows) or paging.hasPrevious() or paging.hasNext()}">
+        <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+      </th:block>
     </section>
 
     <section class="grants-detail" aria-labelledby="session-detail-title">
