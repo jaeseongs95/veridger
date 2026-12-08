@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.ListScreens;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -72,7 +73,7 @@ public class IssuesController {
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeIssueStatus(owner, new StatusForm("issue", id, version, to, reason, operationKey,
+        details.changeIssueStatus(owner, new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey,
                 verificationWaivedReason),
                 pages.failure(request, "issue"));
         flash.addFlashAttribute("flashKey", "status.changed");

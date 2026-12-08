@@ -93,7 +93,12 @@ import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
@@ -366,13 +371,15 @@ class TimeZoneTest {
         VerificationRepository verifications = ctx.bean(VerificationRepository.class);
         String verification = project.code().value() + "-VER-0001";
         ctx.tx(() -> {
-            verifications.insert(new VerificationRepository.Stored(verification, project.id().value(), 1, "PASS",
+            verifications.insert(new VerificationRepository.Stored(verification, project.id().value(), 1,
+                    VerificationVerdict.PASS,
                     "read it", null, I.plusSeconds(25), I.plusSeconds(26), Seed.ALICE.value()),
-                    List.of(new VerificationRepository.Target("ISSUE", issue.id().value())),
-                    List.of(new VerificationRepository.Item(1, "what", null, null, null, "PASS")), List.of());
+                    List.of(new VerificationRepository.Target(DeliverableTarget.ISSUE, issue.id().value())),
+                    List.of(new VerificationRepository.Item(1, "what", null, null, null, CheckOutcome.PASS)), List.of());
             verifications.insertRetraction(new VerificationRepository.Retraction(verification, historyId,
                     "a reason of enough length", Seed.ALICE.value(), I.plusSeconds(27)));
-            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(), "ISSUE",
+            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(),
+                    DeliverableTarget.ISSUE,
                     issue.id().value(), "RESOLVED", "no bench", Seed.ALICE.value(), I.plusSeconds(28)));
             return null;
         });
@@ -422,11 +429,13 @@ class TimeZoneTest {
         ctx.tx(() -> {
             adminSessions.updatePolicy(1440, "passkey:owner", I.plusSeconds(14));
             adminSessions.insertFamily(new AdminSessionRepository.FamilyRow(familyId, "passkey:owner", "owner",
-                    "PASSKEY", null, "Chrome / Windows", "f".repeat(64), I, I, I.plusSeconds(86400), null, null, null));
+                    AdminSignInMethod.PASSKEY, null, "Chrome / Windows", "f".repeat(64), I, I, I.plusSeconds(86400),
+                    null, null, null));
             adminSessions.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId, I, null));
             adminSessions.touchFamily(familyId, I.plusSeconds(15));
             adminSessions.markTokenRotated(tokenHash, I.plusSeconds(17));
-            adminSessions.revokeFamily(familyId, I.plusSeconds(16), "passkey:owner", "REVOKED");
+            adminSessions.revokeFamily(familyId, I.plusSeconds(16), "passkey:owner",
+                    AdminSessionRevocationReason.REVOKED);
             return null;
         });
         writeOAuthTimestampColumns(ctx, ids);

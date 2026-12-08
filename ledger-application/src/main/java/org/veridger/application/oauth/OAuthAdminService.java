@@ -29,7 +29,9 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
@@ -48,7 +50,6 @@ public class OAuthAdminService {
 
     private static final int CLIENT_NAME_MAX = 200;
     private static final int MAX_REDIRECT_URIS = 10;
-    private static final Set<String> SUPPORTED_GRANT_TYPES = Set.of("authorization_code", "refresh_token");
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     /** The actor of the owner audit row of a dynamic registration, which nobody signs in for (RFC 7591 is anonymous). */
     static final OwnerIdentity DCR_ACTOR = OwnerIdentity.of("dcr:anonymous");
@@ -137,13 +138,25 @@ public class OAuthAdminService {
                 return Optional.of(OAuthProtocolError.INVALID_REDIRECT_URI);
             }
         }
-        if (request.grantTypes() != null && !request.grantTypes().isEmpty()
-                && (!request.grantTypes().contains("authorization_code")
-                        || !SUPPORTED_GRANT_TYPES.containsAll(request.grantTypes()))) {
-            return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
+        if (request.grantTypes() != null && !request.grantTypes().isEmpty()) {
+            boolean hasAuthCode = false;
+            for (String grant : request.grantTypes()) {
+                Optional<OAuthGrantType> resolved = OAuthGrantType.fromWireValue(grant);
+                if (resolved.isEmpty()) {
+                    return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
+                }
+                if (resolved.orElseThrow() == OAuthGrantType.AUTHORIZATION_CODE) {
+                    hasAuthCode = true;
+                }
+            }
+            if (!hasAuthCode) {
+                return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
+            }
         }
         if (request.responseTypes() != null && !request.responseTypes().isEmpty()
-                && (request.responseTypes().size() != 1 || !"code".equals(request.responseTypes().getFirst()))) {
+                && (request.responseTypes().size() != 1
+                        || OAuthResponseType.fromWireValue(request.responseTypes().getFirst())
+                                .filter(type -> type == OAuthResponseType.CODE).isEmpty())) {
             return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
         if (request.tokenEndpointAuthMethod() != null && !request.tokenEndpointAuthMethod().isBlank()

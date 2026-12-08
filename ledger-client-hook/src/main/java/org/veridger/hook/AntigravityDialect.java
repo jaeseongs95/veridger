@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
  *     {@code <prefix>_<tool>} where {@code <prefix>} is {@code ServerName}, {@code ledger}, or {@code veridger}.
  * </ul>
  * The {@code <tool>} is {@code ledger_<op>} or one of the attachment tools {@code artifact_begin} ... {@code artifact_read};
- * it is one of the nineteen known ones, exactly.
+ * it is one of the twenty known ones, exactly.
  */
 @Component
 record AntigravityDialect(JsonCodec codec) implements HostDialect {

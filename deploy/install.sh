@@ -16,7 +16,7 @@
 # One-stop convenience usage (when --jars is omitted it downloads the release of the pinned version, verifies the SSH signature
 # of SHA256SUMS with the pinned release key and then the SHA-256 of every file, and installs nothing if either fails; it prompts
 # for missing required values when running in an interactive terminal without --stdin):
-#   sudo sh install.sh [--version=latest|v15.0.0] [--repo=jaeseongs95/veridger]
+#   sudo sh install.sh [--version=latest|v15.0.1] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
@@ -35,7 +35,7 @@ JVM_OPTS=-Duser.timezone=UTC
 NAME=
 JAVA=
 JARS=
-VERSION=v15.0.0
+VERSION=v15.0.1
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 DRIVER_JAR=
@@ -112,13 +112,14 @@ verify_release_signature() {
   done
   [ -n "$ssh_keygen" ] || { echo "ssh-keygen (OpenSSH 8.0 or newer) was not found in /usr/bin or /bin: it is required to verify the release signature"; return 1; }
   [ -s "$sig_file" ] || { echo "the release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed"; return 1; }
-  allowed_file=$(mktemp) || { echo "cannot create a temporary file to verify the release signature"; return 1; }
+  sig_dir=$(umask 077 && mktemp -d) || { echo "cannot create a temporary directory to verify the release signature"; return 1; }
+  allowed_file=$sig_dir/allowed_signers
   printf 'veridger-release namespaces="veridger-release" %s\n' "$RELEASE_SIGNING_KEY" > "$allowed_file"
   if detail=$("$ssh_keygen" -Y verify -f "$allowed_file" -I veridger-release -n veridger-release -s "$sig_file" < "$sums_file" 2>&1); then
-    rm -f "$allowed_file"
+    rm -rf "$sig_dir"
     return 0
   fi
-  rm -f "$allowed_file"
+  rm -rf "$sig_dir"
   detail=$(printf '%s\n' "$detail" | sed -n '1p')
   echo "the signature of SHA256SUMS is not valid for the Veridger release key: the release is not installed (ssh-keygen said: $detail; OpenSSH 8.0 or newer is required)"
   return 1
@@ -154,7 +155,7 @@ download_release_jars() {
   else
     die "invalid --version tag (expected latest or vX.Y.Z)"
   fi
-  TMP_JARS=$(mktemp -d)
+  TMP_JARS=$(umask 077 && mktemp -d) || die "cannot create the folder for downloaded release files"
   echo "install.sh: downloading Veridger release artifacts from $BASE_URL ..."
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS" -o "$TMP_JARS/SHA256SUMS" || die "failed to download SHA256SUMS from $BASE_URL"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/SHA256SUMS.sig" -o "$TMP_JARS/SHA256SUMS.sig" || die "failed to download SHA256SUMS.sig from $BASE_URL: the release is not signed, and an unsigned release is not installed"
@@ -173,23 +174,89 @@ download_release_jars() {
   JARS=$TMP_JARS
 }
 
-# A directory of release files that was given with --jars is verified when it carries SHA256SUMS or its signature: both must be
-# there, the signature must be valid, and the files must match. A directory of jars that you built yourself has neither and is
-# used as it is (a build of your own is not signed).
-verify_local_release() {
-  [ -e "$JARS/SHA256SUMS" ] || [ -e "$JARS/SHA256SUMS.sig" ] || return 0
-  [ -f "$JARS/SHA256SUMS" ] || die "$JARS holds SHA256SUMS.sig but no SHA256SUMS"
-  reason=$(verify_release_signature "$JARS/SHA256SUMS" "$JARS/SHA256SUMS.sig") || die "$reason"
-  # without --version the directory may be of any release; with it, of that release only
-  expected_tag=latest
-  [ -z "$VERSION_GIVEN" ] || expected_tag=$VERSION
-  release_tag=$(verify_release_version "$JARS/SHA256SUMS" "$expected_tag") || die "$release_tag"
-  for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
-    verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/$asset" "$asset"
+# check_no_symlink_ancestors <path> <label>: rejects a path when the item itself or any parent folder on its way is a symlink.
+check_no_symlink_ancestors() {
+  target=$1
+  label=$2
+  cur=$target
+  while [ "${cur%/}" != "$cur" ] && [ "$cur" != "/" ]; do
+    cur=${cur%/}
   done
-  if [ -f "$JARS/veridger-updater.sh" ]; then
-    verify_sha256_entry "$JARS/SHA256SUMS" "$JARS/veridger-updater.sh" "veridger-updater.sh"
+  while [ -n "$cur" ] && [ "$cur" != "/" ] && [ "$cur" != "." ]; do
+    [ ! -L "$cur" ] || die "$label crosses a symbolic link ($cur): give a real path without links"
+    parent=$(dirname -- "$cur")
+    while [ "${parent%/}" != "$parent" ] && [ "$parent" != "/" ]; do
+      parent=${parent%/}
+    done
+    [ "$parent" != "$cur" ] || break
+    cur=$parent
+  done
+  case $target in
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
+    *)
+      cur=$PWD
+      while [ -n "$cur" ] && [ "$cur" != "/" ] && [ "$cur" != "." ]; do
+        [ ! -L "$cur" ] || die "$label crosses a symbolic link ($cur): give a real path without links"
+        parent=$(dirname -- "$cur")
+        [ "$parent" != "$cur" ] || break
+        cur=$parent
+      done
+      ;;
+  esac
+}
+
+# A directory of release files that was given with --jars is copied once, without following links, into a new folder that only
+# root can open, and verified there: every jar and host updater that this script runs or installs comes from that copy, so
+# nothing in a user-writable directory can replace a file between its check and its use. When the directory carries SHA256SUMS
+# or its signature, both must be there, the signature must be valid, and the copies must match (removing them during staging is
+# refused). A directory of jars that you built yourself has neither and is used from its staged copy.
+stage_local_release() {
+  check_no_symlink_ancestors "$JARS" "the jars directory"
+  [ -d "$JARS" ] || die "the jars directory does not exist: $JARS"
+  local_signed=0
+  if [ -e "$JARS/SHA256SUMS" ] || [ -e "$JARS/SHA256SUMS.sig" ] || [ -L "$JARS/SHA256SUMS" ] || [ -L "$JARS/SHA256SUMS.sig" ]; then
+    local_signed=1
   fi
+  TMP_JARS=$(umask 077 && mktemp -d) || die "cannot create the folder for the copy of the release files"
+  for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
+    [ ! -L "$JARS/$asset" ] && [ -f "$JARS/$asset" ] || die "$asset is missing or not a regular file in $JARS"
+    cp -R -P -- "$JARS/$asset" "$TMP_JARS/$asset" || die "cannot copy $asset"
+    [ ! -L "$TMP_JARS/$asset" ] && [ -f "$TMP_JARS/$asset" ] || die "$asset is not a regular file"
+  done
+  for opt in SHA256SUMS SHA256SUMS.sig; do
+    if [ -e "$JARS/$opt" ] || [ -L "$JARS/$opt" ]; then
+      [ ! -L "$JARS/$opt" ] && [ -f "$JARS/$opt" ] || die "$opt is not a regular file in $JARS"
+      cp -R -P -- "$JARS/$opt" "$TMP_JARS/$opt" || die "cannot copy $opt"
+      [ ! -L "$TMP_JARS/$opt" ] && [ -f "$TMP_JARS/$opt" ] || die "$opt is not a regular file"
+    fi
+  done
+  updater_src=
+  if [ -e "$JARS/veridger-updater.sh" ] || [ -L "$JARS/veridger-updater.sh" ]; then
+    updater_src=$JARS/veridger-updater.sh
+  elif [ -e "$SCRIPT_DIR/veridger-updater.sh" ] || [ -L "$SCRIPT_DIR/veridger-updater.sh" ]; then
+    check_no_symlink_ancestors "$SCRIPT_DIR/veridger-updater.sh" "the host updater script"
+    updater_src=$SCRIPT_DIR/veridger-updater.sh
+  fi
+  if [ -n "$updater_src" ]; then
+    [ ! -L "$updater_src" ] && [ -f "$updater_src" ] || die "veridger-updater.sh is not a regular file"
+    cp -R -P -- "$updater_src" "$TMP_JARS/veridger-updater.sh" || die "cannot copy veridger-updater.sh"
+    [ ! -L "$TMP_JARS/veridger-updater.sh" ] && [ -f "$TMP_JARS/veridger-updater.sh" ] || die "veridger-updater.sh is not a regular file"
+  fi
+  if [ "$local_signed" = 1 ] || [ -e "$TMP_JARS/SHA256SUMS" ] || [ -e "$TMP_JARS/SHA256SUMS.sig" ]; then
+    [ -f "$TMP_JARS/SHA256SUMS" ] || die "$JARS holds SHA256SUMS.sig but no SHA256SUMS"
+    reason=$(verify_release_signature "$TMP_JARS/SHA256SUMS" "$TMP_JARS/SHA256SUMS.sig") || die "$reason"
+    # without --version the directory may be of any release; with it, of that release only
+    expected_tag=latest
+    [ -z "$VERSION_GIVEN" ] || expected_tag=$VERSION
+    release_tag=$(verify_release_version "$TMP_JARS/SHA256SUMS" "$expected_tag") || die "$release_tag"
+    for asset in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
+      verify_sha256_entry "$TMP_JARS/SHA256SUMS" "$TMP_JARS/$asset" "$asset"
+    done
+    if [ -f "$TMP_JARS/veridger-updater.sh" ]; then
+      verify_sha256_entry "$TMP_JARS/SHA256SUMS" "$TMP_JARS/veridger-updater.sh" "veridger-updater.sh"
+    fi
+  fi
+  JARS=$TMP_JARS
 }
 
 # The JDBC driver is yours, and no signature of Veridger covers it. It is copied once, without following a link, into a new
@@ -205,6 +272,7 @@ stage_driver() {
     ''|*[!A-Za-z0-9._+-]*) die "the name of the JDBC driver jar has a character that is refused (letters, digits and . _ + - only)" ;;
   esac
   [ ! -L "$DRIVER_JAR" ] || die "the JDBC driver jar is a symbolic link: give the file itself"
+  check_no_symlink_ancestors "$DRIVER_JAR" "the JDBC driver jar"
   [ -f "$DRIVER_JAR" ] || die "the JDBC driver jar is not a regular file"
   DRIVER_STAGE=$(umask 077 && mktemp -d) || die "cannot create the folder for the copy of the JDBC driver"
   # -R -P: a link or a special file that takes the place of the file is copied as what it is, never followed or read
@@ -239,7 +307,7 @@ done
 
 printf '%s\n' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "invalid --repo value"
 [ -n "$JAVA" ] || JAVA=$(command -v java) || die "java is not installed: give --java=<path> of a Java 25 runtime"
-if [ -n "$JARS" ]; then verify_local_release; else download_release_jars; fi
+if [ -n "$JARS" ]; then stage_local_release; else download_release_jars; fi
 
 if [ -t 0 ] && [ -z "$STDIN" ]; then
   prompt_if_empty JDBC_URL "JDBC URL (e.g. jdbc:postgresql://127.0.0.1:5432/veridger)" ""
@@ -310,6 +378,7 @@ as_svc secret-set ledger.jdbc.password --if-absent $STDIN
 as_svc token-generate ledger.admin.token --print
 as_svc token-generate ledger.mcp.token --print --copy-to=ledger.admin.agent-token
 as_svc driver-register --jar="$ETC/drivers/${DRIVER_JAR##*/}" --class="$DRIVER_CLASS"
+"$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update init-attachment-key "$ETC" "$SVC"
 if [ -n "$PG_DUMP" ]; then
   [ "$DRIVER_CLASS" = org.postgresql.Driver ] || die "automatic schema updates require org.postgresql.Driver"
   "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update provision "$LIB" "$ETC" "$DRIVER_JAR" "$PG_DUMP" "$OWNER" "$JDBC_URL" "$APP_ACCOUNT" $STDIN
@@ -319,15 +388,10 @@ else
 fi
 
 # Install least-privilege host updater triggered by /etc/$NAME/update/request.properties (Admin Web Update button).
+# The updater was already staged into the root-only $JARS directory and verified when signed.
 UPDATER_SRC=
 if [ -f "$JARS/veridger-updater.sh" ]; then
   UPDATER_SRC="$JARS/veridger-updater.sh"
-elif [ -f "$SCRIPT_DIR/veridger-updater.sh" ]; then
-  UPDATER_SRC="$SCRIPT_DIR/veridger-updater.sh"
-  # beside a verified release the copy has to be the one of that release; a directory of jars of your own has no SHA256SUMS
-  if [ -f "$JARS/SHA256SUMS" ]; then
-    verify_sha256_entry "$JARS/SHA256SUMS" "$UPDATER_SRC" "veridger-updater.sh"
-  fi
 fi
 if [ -n "$UPDATER_SRC" ]; then
   [ ! -L "$ETC" ] && [ ! -L "$ETC/update" ] || die "refused symbolic link at $ETC/update"

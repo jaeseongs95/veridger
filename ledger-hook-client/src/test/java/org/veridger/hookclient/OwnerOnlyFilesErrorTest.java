@@ -41,6 +41,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -172,6 +173,9 @@ class OwnerOnlyFilesErrorTest {
         boolean failDelete;
         boolean simulateConcurrentMoveRace;
         Path redirectChannelTo;
+        Predicate<Path> reportSymbolicLink = p -> false;
+        Predicate<Path> reportOther = p -> false;
+        Predicate<Path> reportMissingOnReadAttributes = p -> false;
         final AtomicBoolean channelClosed = new AtomicBoolean();
     }
 
@@ -405,7 +409,67 @@ class OwnerOnlyFilesErrorTest {
         @Override
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
                 throws IOException {
-            return delegate.readAttributes(unwrap(path), type, options);
+            Path real = unwrap(path);
+            if (faults.reportMissingOnReadAttributes.test(real)) {
+                throw new NoSuchFileException(real.toString());
+            }
+            A attrs = delegate.readAttributes(real, type, options);
+            if (type == BasicFileAttributes.class && faults.reportSymbolicLink.test(real)) {
+                return type.cast(overrideKind(attrs, true, false));
+            }
+            if (type == BasicFileAttributes.class && faults.reportOther.test(real)) {
+                return type.cast(overrideKind(attrs, false, true));
+            }
+            return attrs;
+        }
+
+        private static BasicFileAttributes overrideKind(BasicFileAttributes real, boolean symbolicLink, boolean other) {
+            return new BasicFileAttributes() {
+                @Override
+                public java.nio.file.attribute.FileTime lastModifiedTime() {
+                    return real.lastModifiedTime();
+                }
+
+                @Override
+                public java.nio.file.attribute.FileTime lastAccessTime() {
+                    return real.lastAccessTime();
+                }
+
+                @Override
+                public java.nio.file.attribute.FileTime creationTime() {
+                    return real.creationTime();
+                }
+
+                @Override
+                public boolean isRegularFile() {
+                    return false;
+                }
+
+                @Override
+                public boolean isDirectory() {
+                    return false;
+                }
+
+                @Override
+                public boolean isSymbolicLink() {
+                    return symbolicLink;
+                }
+
+                @Override
+                public boolean isOther() {
+                    return other;
+                }
+
+                @Override
+                public long size() {
+                    return real.size();
+                }
+
+                @Override
+                public Object fileKey() {
+                    return real.fileKey();
+                }
+            };
         }
 
         @Override

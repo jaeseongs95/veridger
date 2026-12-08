@@ -24,6 +24,7 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MergeChainRepository;
@@ -102,6 +103,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final MergeChainRepository mergeChain;
     private final MilestoneRepository milestones;
     private final HistoryRepository historyRows;
+    private final HistoryQueryRepository historyQueries;
     private final HistoryWriter history;
     private final LedgerJson json;
     private final AttachmentLinks attachments;
@@ -111,8 +113,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
-            MilestoneRepository milestones, HistoryRepository historyRows, HistoryWriter history, LedgerJson json,
-            AttachmentLinks attachments, ReviewReversals reversals, VerificationGate verificationGate, Clock clock) {
+            MilestoneRepository milestones, HistoryRepository historyRows, HistoryQueryRepository historyQueries,
+            HistoryWriter history, LedgerJson json, AttachmentLinks attachments, ReviewReversals reversals,
+            VerificationGate verificationGate, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -121,6 +124,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         this.mergeChain = mergeChain;
         this.milestones = milestones;
         this.historyRows = historyRows;
+        this.historyQueries = historyQueries;
         this.history = history;
         this.json = json;
         this.attachments = attachments;
@@ -380,7 +384,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         rulesFrom.requireTransitionTo(to, evidence, delivHistory, actor, id, target);
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewScoped);
         Optional<String> waived = reversal ? Optional.empty()
-                : verificationGate.requireForCompletion(HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver);
+                : verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver);
         Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
         if (!locked) {
             authorize(ctx, authTargets);
@@ -406,13 +410,14 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private List<SessionKey> deliverableContributors(DeliverableTarget target, String targetId) {
         List<Deliverable> rowsOfTarget = deliverables.findByTargetEntityAndTargetIdOrderById(target, targetId);
         List<SessionKey> contributors = new ArrayList<>();
+        List<String> delivHistoryIds = new ArrayList<>(rowsOfTarget.size());
         for (Deliverable d : rowsOfTarget) {
             contributors.add(d.recordedBy().sessionKey());
-            String delivHistoryId = HistoryKey.deliverableEntityId(target.token(), targetId, d.kind().value(),
-                    d.deliverableRef());
-            historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.DELIVERABLE, delivHistoryId)
-                    .forEach(entry -> contributors.add(entry.authorId().sessionKey()));
+            delivHistoryIds.add(HistoryKey.deliverableEntityId(target.token(), targetId, d.kind().value(),
+                    d.deliverableRef()));
         }
+        historyQueries.authorsOfEntities(HistoryEntity.DELIVERABLE, delivHistoryIds)
+                .forEach(author -> contributors.add(author.sessionKey()));
         return contributors;
     }
 
@@ -539,7 +544,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         rulesFrom.requireTransitionTo(to, evidence, actor, registrants, reports);
         requireEvidenceAttachment(ctx, evidence, row.state(), to, reviewReturn || reversal);
         Optional<String> waived = reversal ? Optional.empty()
-                : verificationGate.requireForCompletion(HistoryEntity.TASK, id.value(), pinnedProject, to, waiver);
+                : verificationGate.requireForCompletion(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver);
         Task saved = rows.saveTask(row.transitioned(to, now));
         ChangeSet changes = waived.map(reason -> ChangeSet.empty().with(VERIFICATION_WAIVED, null, reason))
                 .orElse(ChangeSet.empty());

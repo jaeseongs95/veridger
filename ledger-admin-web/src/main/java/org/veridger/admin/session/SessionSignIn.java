@@ -18,6 +18,7 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -97,8 +98,9 @@ public final class SessionSignIn {
      * The binding of a family that signed in with {@code signInMethod} just now: the configured digest when it is the
      * configured sign-in, none otherwise (such a family restores never).
      */
-    public SignInBinding forSignIn(String signInMethod) {
-        return Objects.equals(method.name(), signInMethod) ? configured() : new SignInBinding(signInMethod, null);
+    public SignInBinding forSignIn(AdminSignInMethod signInMethod) {
+        Objects.requireNonNull(signInMethod, "signInMethod");
+        return method.toAdminSignInMethod() == signInMethod ? configured() : new SignInBinding(signInMethod, null);
     }
 
     /**
@@ -111,16 +113,16 @@ public final class SessionSignIn {
             String installationSalt) {
         return switch (method) {
             case PASSKEY -> SignInBinding.ofPasskey();
-            case TOKEN -> new SignInBinding(SignInMethod.TOKEN.name(),
+            case TOKEN -> new SignInBinding(AdminSignInMethod.TOKEN,
                     isBlank(adminToken) || isBlank(installationSalt) ? null : tokenDigest(adminToken, installationSalt));
-            case OIDC -> new SignInBinding(SignInMethod.OIDC.name(), isBlank(issuer) || isBlank(ownerEmail) ? null
-                    : OIDC_ALGORITHM + "$" + Sha256.ofText(LABEL + SignInMethod.OIDC.name() + "\n" + issuer.strip() + "\n"
+            case OIDC -> new SignInBinding(AdminSignInMethod.OIDC, isBlank(issuer) || isBlank(ownerEmail) ? null
+                    : OIDC_ALGORITHM + "$" + Sha256.ofText(LABEL + AdminSignInMethod.OIDC.name() + "\n" + issuer.strip() + "\n"
                             + ownerEmail.strip().toLowerCase(Locale.ROOT)).hex());
         };
     }
 
     private static String tokenDigest(String adminToken, String installationSalt) {
-        byte[] label = (LABEL + SignInMethod.TOKEN.name() + "\n").getBytes(StandardCharsets.UTF_8);
+        byte[] label = (LABEL + AdminSignInMethod.TOKEN.name() + "\n").getBytes(StandardCharsets.UTF_8);
         byte[] saltBytes = HexFormat.of().parseHex(installationSalt.strip());
         byte[] kdfSalt = Arrays.copyOf(label, label.length + saltBytes.length);
         System.arraycopy(saltBytes, 0, kdfSalt, label.length, saltBytes.length);

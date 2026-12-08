@@ -182,7 +182,7 @@ class LegacySchemaRepositoryBoundaryTest {
             JdbcClient.MappedQuerySpec<String> query = mock();
             if ("SELECT CURRENT_USER".equals(sql)) {
                 when(query.single()).thenReturn("r_running");
-            } else if (sql.contains("catalog_name")) {
+            } else if (sql.contains("current_database()")) {
                 when(query.single()).thenReturn("ledger_db");
             } else if (sql.contains("pg_catalog.pg_roles WHERE rolname IN")) {
                 List<String> matchedRoles = List.copyOf(rolesParam.get());

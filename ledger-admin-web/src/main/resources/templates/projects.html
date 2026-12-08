@@ -51,8 +51,9 @@
           <th scope="col" th:text="#{col.id}">ID</th>
           <th scope="col" th:text="#{projects.name}">Project name</th>
           <th scope="col" th:text="#{projects.status}">Usage status</th>
+          <th scope="col" th:text="#{projects.verifyColumn}">Verification</th>
           <th scope="col" th:text="#{projects.description}">Project description</th>
-          <th scope="col" th:text="#{projects.open}">Quick links</th>
+          <th scope="col" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
       <tbody id="project-rows">
@@ -77,6 +78,8 @@
                       th:text="${p.active()} ? #{projects.active} : #{projects.inactive}">Active</span>
               </button>
             </form>
+          </td>
+          <td class="project-verify-cell">
             <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
                   th:with="required=${!verificationOff.contains(p.id())}">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -86,7 +89,8 @@
                 <span th:class="'toggle-track toggle-track-sm' + (${required} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span class="hint" th:text="#{projects.verifyRequired}">Require a verification record</span>
+                <span th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"
+                      th:text="${required} ? #{projects.verifyOn} : #{projects.verifyOff}">Required</span>
               </button>
             </form>
           </td>
@@ -99,13 +103,15 @@
               <details class="disclosure project-links">
                 <summary class="button secondary btn-sm" th:text="#{projects.open}">Quick links</summary>
                 <div class="project-links-list">
-              <a class="button secondary btn-sm" th:href="@{/(project=${p.id()})}" th:text="#{nav.overview}">Overview</a>
-              <a class="button secondary btn-sm" th:href="@{/issues(project=${p.id()})}" th:text="#{nav.issues}">Issues</a>
-              <a class="button secondary btn-sm" th:href="@{/milestones(project=${p.id()})}" th:text="#{nav.milestones}">Milestones</a>
-              <a class="button secondary btn-sm" th:href="@{/specs(project=${p.id()})}" th:text="#{nav.specs}">Specs</a>
-              <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
-              <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>
-              <a class="button secondary btn-sm" th:href="@{/history(project=${p.id()})}" th:text="#{nav.history}">History</a>
+                  <a class="button secondary btn-sm" th:href="@{/(project=${p.id()})}" th:text="#{nav.overview}">Overview</a>
+                  <a class="button secondary btn-sm" th:href="@{/issues(project=${p.id()})}" th:text="#{nav.issues}">Issues</a>
+                  <a class="button secondary btn-sm" th:href="@{/milestones(project=${p.id()})}" th:text="#{nav.milestones}">Milestones</a>
+                  <a class="button secondary btn-sm" th:href="@{/specs(project=${p.id()})}" th:text="#{nav.specs}">Specs</a>
+                  <a class="button secondary btn-sm" th:href="@{/adrs(project=${p.id()})}" th:text="#{nav.adrs}">Decisions (ADR)</a>
+                  <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
+                  <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>
+                  <a class="button secondary btn-sm" th:href="@{/verifications(project=${p.id()})}" th:text="#{nav.verifications}">Verifications</a>
+                  <a class="button secondary btn-sm" th:href="@{/history(project=${p.id()})}" th:text="#{nav.history}">History</a>
                 </div>
               </details>
             </div>
@@ -207,7 +213,11 @@
           th:attr="data-open-on-load=${editForm != null}">
     <div class="modal-header">
       <h2 id="modal-project-edit-title" th:text="#{projects.edit}">Edit project</h2>
-      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">×</button>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
     </div>
     <div class="modal-body">
       <p th:if="${editForm != null and formErrorDetail != null}" class="alert alert-danger"

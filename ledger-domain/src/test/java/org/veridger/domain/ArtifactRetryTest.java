@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.domain.error.ArtifactLimitKind;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.InfrastructureCode;
@@ -46,13 +47,27 @@ class ArtifactRetryTest {
     }
 
     @Test
-    @DisplayName("ATA-040: ARTIFACT_LIMIT is retryable for the staging budget and the open uploads, not for the file size and the attachment budget, and not when no limit is named")
+    @DisplayName("ATA-040: ARTIFACT_LIMIT is retryable for the staging budget and the open uploads, not for the file size, manifest size, chunk count and attachment budget, and not when no limit or an unknown limit is named")
     void theLimitDecidesByItsKind() {
-        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit("staging-budget"))).contains(true);
-        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit("open-uploads"))).contains(true);
-        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit("file-size"))).contains(false);
-        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit("attachment-budget"))).contains(false);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.STAGING_BUDGET.wireValue())))
+                .contains(true);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.OPEN_UPLOADS.wireValue())))
+                .contains(true);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.FILE_SIZE.wireValue())))
+                .contains(false);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.MANIFEST_SIZE.wireValue())))
+                .contains(false);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.CHUNK_COUNT.wireValue())))
+                .contains(false);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit(ArtifactLimitKind.ATTACHMENT_BUDGET.wireValue())))
+                .contains(false);
+        assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, limit("unknown-limit"))).contains(false);
         assertThat(ArtifactRetry.retryable(ConflictCode.ARTIFACT_LIMIT, Map.of())).contains(false);
+        assertThat(ArtifactLimitKind.fromWireValue(null)).isEmpty();
+        assertThat(ArtifactLimitKind.fromWireValue("unknown-limit")).isEmpty();
+        for (ArtifactLimitKind kind : ArtifactLimitKind.values()) {
+            assertThat(ArtifactLimitKind.fromWireValue(kind.wireValue())).contains(kind);
+        }
     }
 
     @Test

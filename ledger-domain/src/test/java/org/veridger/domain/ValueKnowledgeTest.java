@@ -3,6 +3,7 @@
 package org.veridger.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.UUID;
@@ -228,6 +229,87 @@ class ValueKnowledgeTest {
         assertThat(LifecycleState.isReviewReversal(null, "VERIFIED")).isFalse();
         assertThat(LifecycleState.reportedStateOf("OPEN")).isEqualTo("RESOLVED");
         assertThat(LifecycleState.reportedStateOf("ACTIVE")).isEqualTo("COMPLETED");
+        for (String invalid : java.util.Arrays.asList(null, "", "BOGUS", "RESOLVED", "COMPLETED", "PLANNED")) {
+            assertThatThrownBy(() -> LifecycleState.reportedStateOf(invalid))
+                    .as("invalid returned state: %s", invalid)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("not a review-returned working state");
+        }
+        assertThat(LifecycleState.isReviewReturn("RESOLVED", "OPEN")).isTrue();
+        assertThat(LifecycleState.isReviewReturn("COMPLETED", "ACTIVE")).isTrue();
+        assertThat(LifecycleState.isReviewReturn("OPEN", "RESOLVED")).isFalse();
+        assertThat(LifecycleState.isReviewReturn(null, "OPEN")).isFalse();
+
+        assertThat(org.veridger.domain.rule.DeliverableTarget.of(HistoryEntity.ISSUE))
+                .isEqualTo(org.veridger.domain.rule.DeliverableTarget.ISSUE);
+        assertThat(org.veridger.domain.rule.DeliverableTarget.of(HistoryEntity.SPEC))
+                .isEqualTo(org.veridger.domain.rule.DeliverableTarget.SPEC);
+        assertThat(org.veridger.domain.rule.DeliverableTarget.of(HistoryEntity.TASK))
+                .isEqualTo(org.veridger.domain.rule.DeliverableTarget.TASK);
+        assertThatThrownBy(() -> org.veridger.domain.rule.DeliverableTarget.of(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> org.veridger.domain.rule.DeliverableTarget.of(HistoryEntity.ADR))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(org.veridger.domain.rule.VerificationTargetStatus.fromGap(null))
+                .isEqualTo(org.veridger.domain.rule.VerificationTargetStatus.PASSED);
+        assertThat(org.veridger.domain.rule.VerificationTargetStatus
+                .fromGap(org.veridger.domain.rule.VerificationGap.NONE))
+                .isEqualTo(org.veridger.domain.rule.VerificationTargetStatus.NONE);
+        assertThat(org.veridger.domain.rule.VerificationTargetStatus
+                .fromGap(org.veridger.domain.rule.VerificationGap.LATEST_FAILED))
+                .isEqualTo(org.veridger.domain.rule.VerificationTargetStatus.LATEST_FAILED);
+        assertThat(org.veridger.domain.rule.VerificationTargetStatus
+                .fromGap(org.veridger.domain.rule.VerificationGap.STALE_AFTER_RETURN))
+                .isEqualTo(org.veridger.domain.rule.VerificationTargetStatus.STALE_AFTER_RETURN);
+
+        assertThat(org.veridger.domain.rule.VerificationRowKind.fromWireValue("verification"))
+                .contains(org.veridger.domain.rule.VerificationRowKind.VERIFICATION);
+        assertThat(org.veridger.domain.rule.VerificationRowKind.fromWireValue("waiver"))
+                .contains(org.veridger.domain.rule.VerificationRowKind.WAIVER);
+        assertThat(org.veridger.domain.rule.VerificationRowKind.fromWireValue(null)).isEmpty();
+        assertThat(org.veridger.domain.rule.VerificationRowKind.fromWireValue("other")).isEmpty();
+
+        assertThat(org.veridger.domain.rule.AdminSignInMethod.parse(" passkey "))
+                .contains(org.veridger.domain.rule.AdminSignInMethod.PASSKEY);
+        assertThat(org.veridger.domain.rule.AdminSignInMethod.parse("oidc"))
+                .contains(org.veridger.domain.rule.AdminSignInMethod.OIDC);
+        assertThat(org.veridger.domain.rule.AdminSignInMethod.parse("TOKEN"))
+                .contains(org.veridger.domain.rule.AdminSignInMethod.TOKEN);
+        assertThat(org.veridger.domain.rule.AdminSignInMethod.parse(null)).isEmpty();
+        assertThat(org.veridger.domain.rule.AdminSignInMethod.parse("  ")).isEmpty();
+        assertThat(org.veridger.domain.rule.AdminSignInMethod.parse("unknown")).isEmpty();
+
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.wireValues())
+                .containsExactly("minutes", "hours", "days");
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.fromWireValue(" HOURS "))
+                .contains(org.veridger.domain.rule.AdminSessionTtlUnit.HOURS);
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.fromWireValue(null)).isEmpty();
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.fromWireValue(" ")).isEmpty();
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.fromWireValue("weeks")).isEmpty();
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.displayUnitFor(1440))
+                .isEqualTo(org.veridger.domain.rule.AdminSessionTtlUnit.DAYS);
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.displayUnitFor(120))
+                .isEqualTo(org.veridger.domain.rule.AdminSessionTtlUnit.HOURS);
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.displayUnitFor(45))
+                .isEqualTo(org.veridger.domain.rule.AdminSessionTtlUnit.MINUTES);
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.DAYS.minutes()).isEqualTo(1440);
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.HOURS.minutes()).isEqualTo(60);
+        assertThat(org.veridger.domain.rule.AdminSessionTtlUnit.MINUTES.minutes()).isEqualTo(1);
+        assertThat(org.veridger.domain.rule.AdminSessionRevocationReason.values())
+                .containsExactly(
+                        org.veridger.domain.rule.AdminSessionRevocationReason.LOGOUT,
+                        org.veridger.domain.rule.AdminSessionRevocationReason.REVOKED,
+                        org.veridger.domain.rule.AdminSessionRevocationReason.REVOKED_ALL,
+                        org.veridger.domain.rule.AdminSessionRevocationReason.REUSE_DETECTED,
+                        org.veridger.domain.rule.AdminSessionRevocationReason.CLIENT_MISMATCH,
+                        org.veridger.domain.rule.AdminSessionRevocationReason.PASSKEY_CHANGED,
+                        org.veridger.domain.rule.AdminSessionRevocationReason.SIGN_IN_CHANGED);
+        assertThat(org.veridger.domain.rule.VerificationRowKind.VERIFICATION.wireValue()).isEqualTo("verification");
+        assertThat(org.veridger.domain.rule.VerificationRowKind.WAIVER.wireValue()).isEqualTo("waiver");
+        assertThat(org.veridger.domain.rule.DeliverableTarget.ISSUE.historyEntity()).isEqualTo(HistoryEntity.ISSUE);
+        assertThat(org.veridger.domain.rule.DeliverableTarget.SPEC.historyEntity()).isEqualTo(HistoryEntity.SPEC);
+        assertThat(org.veridger.domain.rule.DeliverableTarget.TASK.historyEntity()).isEqualTo(HistoryEntity.TASK);
 
         assertThat(transition("OPEN", "RESOLVED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();

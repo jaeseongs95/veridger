@@ -70,7 +70,8 @@ public class ListPages {
             filters.put("owner", filter.owner());
             filters.put("taskId", filter.taskId());
             filters.put("milestone", filter.milestone());
-            rows(model, screen, "/issues", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+            rows(model, screen, "/issues", filters, dates, filter.limit(), filter.cursor(), filter.back(),
+                    ListDateColumn.CREATED);
         }
         return new PageModel(model, screen.sessions());
     }
@@ -90,7 +91,8 @@ public class ListPages {
             filters.put("priority", filter.priority());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
-            rows(model, screen, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+            rows(model, screen, "/specs", filters, dates, filter.limit(), filter.cursor(), filter.back(),
+                    ListDateColumn.CREATED);
         }
         return new PageModel(model, screen.sessions());
     }
@@ -134,7 +136,8 @@ public class ListPages {
             filters.put("state", filter.state());
             filters.put("owner", filter.owner());
             filters.put("attention", filter.attention());
-            rows(model, screen, "/tasks", filters, dates, filter.limit(), filter.cursor(), filter.back(), "created");
+            rows(model, screen, "/tasks", filters, dates, filter.limit(), filter.cursor(), filter.back(),
+                    ListDateColumn.CREATED);
         }
         return new PageModel(model, screen.sessions());
     }
@@ -262,7 +265,7 @@ public class ListPages {
 
     /** The rows of the page, its sort links and its paging. */
     private static void rows(Map<String, Object> model, ListScreen<?> screen, String path, Map<String, String> filters,
-            ListDateFilter dates, Integer limit, String cursor, String back, String defaultSort) {
+            ListDateFilter dates, Integer limit, String cursor, String back, ListDateColumn defaultSort) {
         dates.populate(model, path, filters, limit, defaultSort);
         model.put("page", screen.page());
         model.put("paging", Paging.of(path, filters, limit, cursor, back, screen.page().nextCursor()));

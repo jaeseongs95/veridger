@@ -2,10 +2,12 @@
 
 package org.veridger.mcp.reflection;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -72,6 +74,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class ToolBinding {
 
     private static final Logger LOG = LoggerFactory.getLogger(ToolBinding.class);
+    private static final Object MISSING_PROPERTY = new Object();
 
     private final String name;
     private final Object bean;
@@ -111,6 +114,11 @@ public final class ToolBinding {
     /** The places of the input schema that hold a value of a closed set. */
     public List<ChoiceSlot> choiceSlots() {
         return choiceSlots;
+    }
+
+    /** Whether this tool declares a parameter with the given wire name. */
+    public boolean declaresParameter(String parameterName) {
+        return declaredParameters.contains(parameterName);
     }
 
     /**
@@ -247,23 +255,68 @@ public final class ToolBinding {
     private void checkChoice(ChoiceSlot slot, Object[] values, List<ValidationIssue> issues) {
         for (int i = 0; i < values.length; i++) {
             if (Objects.equals(parameters.get(i).name(), slot.parameter())) {
-                for (String candidate : texts(values[i])) {
-                    if (!slot.values().contains(candidate)) {
-                        issues.add(new ValidationIssue(parameters.get(i).name(), ValidationReason.UNKNOWN_VALUE,
-                                List.of(candidate), slot.values()));
-                    }
-                }
+                String[] segments = slot.path().split("\\.");
+                checkChoiceSegment(values[i], segments, 0, parameters.get(i).name(), slot.values(), issues);
             }
         }
     }
 
-    private static List<String> texts(Object value) {
-        return switch (value) {
-            case null -> List.of();
-            case String text -> List.of(text);
-            case List<?> list -> list.stream().filter(String.class::isInstance).map(String.class::cast).toList();
-            default -> List.of();
-        };
+    private void checkChoiceSegment(Object current, String[] segments, int index, String issuePath,
+            List<String> allowed, List<ValidationIssue> issues) {
+        if (current == null) {
+            return;
+        }
+        String segment = segments[index];
+        boolean isList = segment.endsWith("[]");
+        if (index == segments.length - 1) {
+            if (current instanceof String text) {
+                if (!allowed.contains(text)) {
+                    issues.add(new ValidationIssue(issuePath, ValidationReason.UNKNOWN_VALUE, List.of(text), allowed));
+                }
+            } else if (isList && current instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof String text && !allowed.contains(text)) {
+                        issues.add(new ValidationIssue(issuePath, ValidationReason.UNKNOWN_VALUE, List.of(text),
+                                allowed));
+                    }
+                }
+            }
+            return;
+        }
+        String nextSegment = segments[index + 1];
+        String nextProp = nextSegment.endsWith("[]") ? nextSegment.substring(0, nextSegment.length() - 2) : nextSegment;
+        if (isList && current instanceof List<?> list) {
+            for (int elemIdx = 0; elemIdx < list.size(); elemIdx++) {
+                Object elem = list.get(elemIdx);
+                if (elem != null && elem.getClass().isRecord()) {
+                    Object child = readRecordProperty(elem, nextProp);
+                    if (child != MISSING_PROPERTY) {
+                        checkChoiceSegment(child, segments, index + 1, issuePath + "[" + elemIdx + "]." + nextProp,
+                                allowed, issues);
+                    }
+                }
+            }
+        } else if (current.getClass().isRecord()) {
+            Object child = readRecordProperty(current, nextProp);
+            if (child != MISSING_PROPERTY) {
+                checkChoiceSegment(child, segments, index + 1, issuePath + "." + nextProp, allowed, issues);
+            }
+        }
+    }
+
+    private Object readRecordProperty(Object record, String wireName) {
+        for (RecordComponent component : record.getClass().getRecordComponents()) {
+            JsonProperty wire = component.getAnnotation(JsonProperty.class);
+            String key = wire == null || wire.value().isEmpty() ? component.getName() : wire.value();
+            if (Objects.equals(key, wireName)) {
+                try {
+                    return component.getAccessor().invoke(record);
+                } catch (IllegalAccessException | InvocationTargetException failure) {
+                    throw new IllegalStateException("tool " + name + " cannot read component " + key, failure);
+                }
+            }
+        }
+        return MISSING_PROPERTY;
     }
 
     private Object invoke(Object[] values) {

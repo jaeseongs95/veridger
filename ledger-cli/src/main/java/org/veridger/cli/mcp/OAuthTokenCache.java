@@ -240,7 +240,7 @@ public final class OAuthTokenCache {
         }
         BasicFileAttributes attributes = java.nio.file.Files.readAttributes(home, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isDirectory() || attributes.isSymbolicLink()
+        if (!OAuthCacheAncestors.plainDirectory(attributes)
                 || !Objects.equals(owner, java.nio.file.Files.getOwner(home, LinkOption.NOFOLLOW_LINKS))) {
             throw new IOException("Current user's home directory is unsafe for an OAuth cache");
         }
@@ -274,7 +274,7 @@ public final class OAuthTokenCache {
     private void requirePrivateFile(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
         BasicFileAttributes attributes = java.nio.file.Files.readAttributes(path, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isRegularFile() || attributes.isSymbolicLink()
+        if (!attributes.isRegularFile() || attributes.isSymbolicLink() || attributes.isOther()
                 || !Objects.equals(owner, java.nio.file.Files.getOwner(path, LinkOption.NOFOLLOW_LINKS))) {
             throw new IOException("OAuth cache file is not a private regular file");
         }

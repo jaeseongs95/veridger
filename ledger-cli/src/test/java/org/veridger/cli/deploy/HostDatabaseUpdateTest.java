@@ -9,13 +9,16 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -29,8 +32,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.cli.support.PostgresDriverJar;
@@ -41,6 +46,7 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
+import org.veridger.files.PosixAccess;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.testing.BroadAccess;
 import org.veridger.testing.database.TestDatabase;
@@ -351,6 +357,217 @@ class HostDatabaseUpdateTest {
     }
 
     @Test
+    void initAttachmentKeyCreatesKeyAndLocalYamlOnceAndPreservesExistingSettings() throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("attachments"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+        HostAccounts accounts = serviceAccountsMatching(settings, "veridger");
+
+        assertThat(runWithAccounts(accounts, "init-attachment-key", settings, "veridger")).isZero();
+        List<Path> createdKeys;
+        try (var stream = Files.list(keyDir)) {
+            createdKeys = stream.toList();
+        }
+        assertThat(createdKeys).hasSize(1);
+        String keyId = createdKeys.getFirst().getFileName().toString();
+        assertThat(keyId).matches("key-[0-9a-f]{16}");
+        byte[] keyBytes = Files.readAllBytes(createdKeys.getFirst());
+        assertThat(keyBytes).hasSize(32);
+        String firstLocal = Files.readString(settings.resolve(LOCAL));
+        assertThat(firstLocal).contains("ledger.attachments.active-key-id: '" + keyId + "'");
+        var parsed = new YamlPropertySourceLoader().load("local", new FileSystemResource(settings.resolve(LOCAL)));
+        assertThat(parsed.getFirst().getProperty("ledger.attachments.active-key-id")).isEqualTo(keyId);
+        if (FileKind.of(settings.getFileSystem()) == FileKind.POSIX) {
+            assertThat(PosixFilePermissions.toString(PosixAccess.read(createdKeys.getFirst()).mode()))
+                    .isEqualTo("rw-------");
+            assertThat(PosixFilePermissions.toString(PosixAccess.read(settings.resolve(LOCAL)).mode()))
+                    .isEqualTo("rw-r-----");
+        }
+
+        // Second run is idempotent: keeps the same key and local.yaml untouched (also via default CLI run)
+        assertThat(run("init-attachment-key", settings, "veridger")).isZero();
+        try (var stream = Files.list(keyDir)) {
+            assertThat(stream.map(p -> p.getFileName().toString()).toList()).containsExactly(keyId);
+        }
+        assertThat(Files.readAllBytes(createdKeys.getFirst())).isEqualTo(keyBytes);
+        assertThat(Files.readString(settings.resolve(LOCAL))).isEqualTo(firstLocal);
+
+        // Existing local.yaml without trailing newline preserves prior settings when appending active-key-id
+        Path secondEtc = Files.createDirectory(temp.resolve("settings-append"));
+        Path secondKeyDir = Files.createDirectory(secondEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(secondEtc.resolve(SETTINGS), attDir, secondKeyDir);
+        String existingOwner = "ledger:\n  admin:\n    sign-in: token";
+        Files.writeString(secondEtc.resolve(LOCAL), existingOwner);
+        assertThat(runWithAccounts(accounts, "init-attachment-key", secondEtc, "veridger")).isZero();
+        String merged = Files.readString(secondEtc.resolve(LOCAL));
+        assertThat(merged).startsWith(existingOwner + "\n");
+        var mergedYaml = new YamlPropertySourceLoader().load("local", new FileSystemResource(secondEtc.resolve(LOCAL)));
+        assertThat(mergedYaml.getFirst().getProperty("ledger.admin.sign-in")).isEqualTo("token");
+        assertThat(mergedYaml.getFirst().getProperty("ledger.attachments.active-key-id").toString())
+                .matches("key-[0-9a-f]{16}");
+
+        // Existing empty local.yaml and trailing-newline local.yaml both append without spurious blank lines
+        Path emptyLocalEtc = Files.createDirectory(temp.resolve("settings-empty-local"));
+        Path emptyLocalKeys = Files.createDirectory(emptyLocalEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(emptyLocalEtc.resolve(SETTINGS), attDir, emptyLocalKeys);
+        Files.writeString(emptyLocalEtc.resolve(LOCAL), "");
+        assertThat(runWithAccounts(accounts, "init-attachment-key", emptyLocalEtc, "veridger")).isZero();
+        assertThat(Files.readString(emptyLocalEtc.resolve(LOCAL))).startsWith("# Added by setup:");
+
+        Path trailingNewlineEtc = Files.createDirectory(temp.resolve("settings-trailing-nl"));
+        Path trailingNewlineKeys = Files.createDirectory(trailingNewlineEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(trailingNewlineEtc.resolve(SETTINGS), attDir, trailingNewlineKeys);
+        Files.writeString(trailingNewlineEtc.resolve(LOCAL), "ledger.attachments.active-key-id: '   '\n");
+        assertThat(runWithAccounts(accounts, "init-attachment-key", trailingNewlineEtc, "veridger")).isZero();
+        assertThat(Files.readString(trailingNewlineEtc.resolve(LOCAL)))
+                .startsWith("ledger.attachments.active-key-id: '   '\n# Added by setup:");
+
+        // Nested active-key-id already present in local.yaml does not create another key
+        Path nestedEtc = Files.createDirectory(temp.resolve("settings-nested"));
+        Path nestedKeyDir = Files.createDirectory(nestedEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(nestedEtc.resolve(SETTINGS), attDir, nestedKeyDir);
+        String nestedYaml = "ledger:\n  attachments:\n    active-key-id: key-0123456789abcdef\n";
+        Files.writeString(nestedEtc.resolve(LOCAL), nestedYaml);
+        assertThat(run("init-attachment-key", nestedEtc, "veridger")).isZero();
+        try (var stream = Files.list(nestedKeyDir)) {
+            assertThat(stream.toList()).isEmpty();
+        }
+        assertThat(Files.readString(nestedEtc.resolve(LOCAL))).isEqualTo(nestedYaml);
+
+        // No attachment settings or blank/partial attachment settings: no-op
+        Path noAttEtc = Files.createDirectory(temp.resolve("settings-no-att"));
+        writeSettings(noAttEtc.resolve(SETTINGS), URL, APP, "");
+        assertThat(run("init-attachment-key", noAttEtc, "veridger")).isZero();
+        assertThat(noAttEtc.resolve(LOCAL)).doesNotExist();
+
+        Path blankDirEtc = Files.createDirectory(temp.resolve("settings-blank-dir"));
+        Files.writeString(blankDirEtc.resolve(SETTINGS), "ledger.attachments.directory: '  '\n");
+        assertThat(run("init-attachment-key", blankDirEtc, "veridger")).isZero();
+        assertThat(blankDirEtc.resolve(LOCAL)).doesNotExist();
+
+        Path missingKeyDirSettingEtc = Files.createDirectory(temp.resolve("settings-missing-keydir"));
+        Files.writeString(missingKeyDirSettingEtc.resolve(SETTINGS),
+                "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n");
+        assertThat(run("init-attachment-key", missingKeyDirSettingEtc, "veridger")).isZero();
+        assertThat(missingKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
+
+        Path blankKeyDirSettingEtc = Files.createDirectory(temp.resolve("settings-blank-keydir"));
+        Files.writeString(blankKeyDirSettingEtc.resolve(SETTINGS),
+                "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n"
+                        + "ledger.attachments.key-directory: '   '\n");
+        assertThat(run("init-attachment-key", blankKeyDirSettingEtc, "veridger")).isZero();
+        assertThat(blankKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
+    }
+
+    @Test
+    @RequiresPosixPermissions
+    void initAttachmentKeyRefusesUnknownPosixServiceAccountViaDefaultHostLookup(CapturedOutput output) throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("unknown-svc-att"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+
+        assertThat(run("init-attachment-key", settings, "veridger-nonexistent-test-account")).isOne();
+        assertThat(output.getErr()).contains("host-update:");
+        try (var stream = Files.list(keyDir)) {
+            assertThat(stream.toList()).isEmpty();
+        }
+        assertThat(settings.resolve(LOCAL)).doesNotExist();
+    }
+
+    @Test
+    void initAttachmentKeyRefusesNullServiceAccountAndExistingKeyCollision() throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("collision-attachments"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> HostDatabaseUpdate.initAttachmentKey(settings, null, false, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Service account");
+
+        Path existingKey = keyDir.resolve("key-0123456789abcdef");
+        byte[] sentinel = new byte[] {1, 2, 3, 4};
+        Files.write(existingKey, sentinel);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null,
+                        () -> "key-0123456789abcdef"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("already exists");
+        assertThat(Files.readAllBytes(existingKey)).isEqualTo(sentinel);
+        assertThat(settings.resolve(LOCAL)).doesNotExist();
+    }
+
+    @Test
+    void initAttachmentKeyAppliesServiceOnlyModeToKeyAndRootGroupReadModeToLocalYaml() throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("posix-attachments"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+        UserPrincipal svcUser = () -> "veridger";
+        GroupPrincipal svcGroup = () -> "veridger";
+        HostAccounts accounts = new HostAccounts() {
+            @Override
+            public UserPrincipal user(FileSystem fs, String name) {
+                assertThat(name).isEqualTo("veridger");
+                return svcUser;
+            }
+
+            @Override
+            public UserPrincipal wellKnown(FileSystem fs, WellKnownAccount account) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public GroupPrincipal group(FileSystem fs, String name) {
+                assertThat(name).isEqualTo("veridger");
+                return svcGroup;
+            }
+        };
+        record Applied(Path parent, String mode, UserPrincipal owner, GroupPrincipal group) {}
+        List<Applied> calls = new ArrayList<>();
+
+        String keyId = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", true, accounts,
+                (path, mode, owner, group) -> calls.add(new Applied(path.getParent(), mode, owner, group)));
+
+        assertThat(keyId).matches("key-[0-9a-f]{16}");
+        assertThat(calls).containsExactly(
+                new Applied(keyDir, "rw-------", svcUser, svcGroup),
+                new Applied(settings, "rw-r-----", null, svcGroup));
+    }
+
+    @Test
+    void initAttachmentKeyRefusesInvalidArgumentsUnsafePathsAndKeyDirInsideAttachments(CapturedOutput output)
+            throws IOException {
+        assertThat(run("init-attachment-key", settings)).isOne();
+        assertThat(run("init-attachment-key", settings, "   ")).isOne();
+        assertThat(run("init-attachment-key", temp.resolve("missing-etc"), "veridger")).isOne();
+
+        Path attDir = Files.createDirectory(temp.resolve("att-root"));
+        Path insideKeyDir = Files.createDirectory(attDir.resolve("keys-inside"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, insideKeyDir);
+        assertThat(run("init-attachment-key", settings, "veridger")).isOne();
+        assertThat(output.getErr()).contains("must not be inside the attachment directory");
+
+        // Missing key directory is refused
+        Path missingKeyEtc = Files.createDirectory(temp.resolve("missing-key-etc"));
+        writeAttachmentSettings(missingKeyEtc.resolve(SETTINGS), attDir, missingKeyEtc.resolve("attachment-keys"));
+        assertThat(run("init-attachment-key", missingKeyEtc, "veridger")).isOne();
+
+        // Directory masquerading as local.yaml is refused
+        Path dirLocalEtc = Files.createDirectory(temp.resolve("dir-local-etc"));
+        Path dirLocalKeys = Files.createDirectory(dirLocalEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(dirLocalEtc.resolve(SETTINGS), attDir, dirLocalKeys);
+        Files.createDirectory(dirLocalEtc.resolve(LOCAL));
+        assertThat(run("init-attachment-key", dirLocalEtc, "veridger")).isOne();
+
+        // Multi-document local.yaml is refused
+        Path multiDocEtc = Files.createDirectory(temp.resolve("multi-doc-etc"));
+        Path multiDocKeys = Files.createDirectory(multiDocEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(multiDocEtc.resolve(SETTINGS), attDir, multiDocKeys);
+        Files.writeString(multiDocEtc.resolve(LOCAL), "a: 1\n---\nb: 2\n");
+        assertThat(run("init-attachment-key", multiDocEtc, "veridger")).isOne();
+    }
+
+    @Test
     void refusesUnknownOperationsAndExtraArguments(CapturedOutput output) {
         assertThat(HostDatabaseUpdate.run(new String[] {"host-update"})).isOne();
         assertThat(run("unknown")).isOne();
@@ -385,9 +602,53 @@ class HostDatabaseUpdateTest {
         return HostDatabaseUpdate.run(arguments(operation, args));
     }
 
+    private static int runWithAccounts(HostAccounts accounts, String operation, Object... args) {
+        return HostDatabaseUpdate.run(arguments(operation, args), InputStream::nullInputStream, accounts, PosixAccess::give);
+    }
+
+    private static HostAccounts serviceAccountsMatching(Path reference, String expectedName) throws IOException {
+        UserPrincipal owner;
+        GroupPrincipal group;
+        if (FileKind.of(reference.getFileSystem()) == FileKind.POSIX) {
+            PosixAccess.State state = PosixAccess.read(reference);
+            owner = state.owner();
+            group = state.group();
+        } else {
+            owner = () -> expectedName;
+            group = () -> expectedName;
+        }
+        return new HostAccounts() {
+            @Override
+            public UserPrincipal user(FileSystem fs, String name) {
+                assertThat(name).isEqualTo(expectedName);
+                return owner;
+            }
+
+            @Override
+            public UserPrincipal wellKnown(FileSystem fs, WellKnownAccount account) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public GroupPrincipal group(FileSystem fs, String name) {
+                assertThat(name).isEqualTo(expectedName);
+                return group;
+            }
+        };
+    }
+
     private static String[] arguments(String operation, Object... args) {
         return Stream.concat(Stream.of("host-update", operation), Arrays.stream(args).map(Object::toString))
                 .toArray(String[]::new);
+    }
+
+    private static void writeAttachmentSettings(Path path, Path attachmentDir, Path keyDir) throws IOException {
+        Files.writeString(path, """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attachmentDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
     }
 
     private static void writeSettings(Path path, String url, String app, String schema) throws IOException {

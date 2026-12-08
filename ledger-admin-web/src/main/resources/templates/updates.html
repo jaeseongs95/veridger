@@ -69,7 +69,7 @@
       <dt th:text="#{updates.queue.target}">Target version</dt>
       <dd class="code" th:text="${update.queueStatus().targetVersion()}">4.1.1</dd>
       <dt th:if="${!update.queueStatus().updatedAt().isEmpty()}" th:text="#{updates.queue.at}">Timestamp</dt>
-      <dd th:if="${!update.queueStatus().updatedAt().isEmpty()}" class="code" th:text="${update.queueStatus().updatedAt()}">2026-11-26T00:00:00Z</dd>
+      <dd th:if="${!update.queueStatus().updatedAt().isEmpty()}" class="num"><time th:replace="~{fragments :: time(${update.queueStatus().updatedAt()})}">2026-11-26T00:00:00Z</time></dd>
       <dt th:if="${!update.queueStatus().detail().isEmpty()}" th:text="#{updates.queue.detail}">Detail</dt>
       <dd th:if="${!update.queueStatus().detail().isEmpty()}" th:text="${update.queueStatus().detail()}">detail</dd>
     </dl>

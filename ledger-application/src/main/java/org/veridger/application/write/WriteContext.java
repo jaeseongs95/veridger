@@ -4,16 +4,21 @@ package org.veridger.application.write;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
@@ -172,5 +177,23 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
     /** Appends history immediately for a single write, or buffers it for canonical Tier 9 flush in a batch. */
     long appendHistory(HistoryWriter writer, HistoryWriter.Entry entry) {
         return batch == null ? writer.append(this, entry) : batch.deferHistory(this, entry);
+    }
+
+    /** Verification record ids retracted earlier in this batch, or empty outside a batch. */
+    Set<String> retractedVerifications() {
+        return batch == null ? Set.of() : batch.retractedVerifications();
+    }
+
+    /** Marks a verification recorded inside this batch so subsequent operations see its exact in-batch ordering. */
+    void markRecordedVerification(String id, VerificationVerdict verdict, long verNo,
+            List<VerificationRepository.Target> targets) {
+        if (batch != null) {
+            batch.recordVerification(id, verdict, verNo, targets);
+        }
+    }
+
+    /** The latest verification recorded for {@code (entity, targetId)} earlier in this batch, or empty outside a batch. */
+    Optional<VerificationRepository.Latest> latestBatchVerification(DeliverableTarget entity, String targetId) {
+        return batch == null ? Optional.empty() : batch.latestRecordedVerification(entity, targetId);
     }
 }

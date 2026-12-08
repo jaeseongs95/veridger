@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.Objects;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
@@ -98,8 +99,9 @@ public class Links {
                 filteredHref("/issues", project, "attention", kind.name());
             case SPEC_COMPLETED_NOT_VERIFIED -> filteredHref("/specs", project, "attention", kind.name());
             case TASK_UNKNOWN, DONE_NOT_VERIFIED -> filteredHref("/tasks", project, "attention", kind.name());
-            case CRITERION_NOT_MET -> filteredHref("/criteria", project, "state", "NOT_MET");
-            case CRITERION_COMPLETED_NOT_VERIFIED -> filteredHref("/criteria", project, "state", "COMPLETED");
+            case CRITERION_NOT_MET -> filteredHref("/criteria", project, "state", CriterionState.NOT_MET.name());
+            case CRITERION_COMPLETED_NOT_VERIFIED ->
+                filteredHref("/criteria", project, "state", CriterionState.COMPLETED.name());
         };
     }
 

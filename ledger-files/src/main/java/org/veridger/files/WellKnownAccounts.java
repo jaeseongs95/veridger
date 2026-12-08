@@ -3,6 +3,8 @@
 package org.veridger.files;
 
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * What the host calls the well-known accounts ({@link WellKnownAccount}). The business code asks for a meaning (the service
@@ -23,10 +25,32 @@ public interface WellKnownAccounts {
     String nameOf(WellKnownAccount account) throws IOException;
 
     /**
-     * The accounts of this host. Nothing is loaded or called until a name is asked for, so a host that never asks (a POSIX file
-     * system, or the client hook, which has no ACL of a service) never loads the Windows boundary class.
+     * The accounts of this host, lazily cached per {@link WellKnownAccount} for the lifetime of the JVM. Nothing is loaded or
+     * called until a name is asked for, so a host that never asks (a POSIX file system, or the client hook, which has no ACL of
+     * a service) never loads the Windows boundary class.
      */
     static WellKnownAccounts host() {
-        return account -> new WindowsAccountNames().nameOf(account);
+        return WindowsAccountNames::cachedNameOf;
+    }
+
+    /** Wraps {@code delegate} in a thread-safe per-account cache that caches successful resolutions only. */
+    static WellKnownAccounts cached(WellKnownAccounts delegate) {
+        ConcurrentMap<WellKnownAccount, String> cache = new ConcurrentHashMap<>();
+        Object lock = new Object();
+        return account -> {
+            String known = cache.get(account);
+            if (known != null) {
+                return known;
+            }
+            synchronized (lock) {
+                known = cache.get(account);
+                if (known != null) {
+                    return known;
+                }
+                String resolved = delegate.nameOf(account);
+                cache.put(account, resolved);
+                return resolved;
+            }
+        };
     }
 }

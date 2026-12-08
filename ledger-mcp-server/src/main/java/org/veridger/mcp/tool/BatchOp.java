@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchOpInput.MilestoneItems;
+import org.veridger.domain.rule.VerificationVerdict;
 
 /**
  * One operation inside {@code ledger_batch} on the wire: {@code op} selects the variant, and the whole batch shares a
@@ -87,7 +88,8 @@ public sealed interface BatchOp {
     record RecordVerification(@JsonProperty("project_id") String projectId,
             @JsonProperty("targets") List<VerificationTarget> targets,
             @JsonProperty("method_summary") String methodSummary,
-            @JsonProperty("items") List<VerificationItem> items, @JsonProperty("result") String result,
+            @JsonProperty("items") List<VerificationItem> items,
+            @JsonProperty("result") @Choice(from = VerificationVerdict.class) String result,
             @JsonProperty("reason") String reason, @JsonProperty("performed_at") String performedAt,
             @JsonProperty("environment") String environment,
             @JsonProperty("attachment_ids") List<String> attachmentIds) implements BatchOp {

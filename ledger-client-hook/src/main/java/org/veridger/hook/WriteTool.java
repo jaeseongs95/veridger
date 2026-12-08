@@ -69,7 +69,7 @@ public enum WriteTool {
         return Arrays.stream(values()).map(WriteTool::canonicalName).collect(Collectors.joining("|", "(", ")"));
     }
 
-    /** The write tool of the canonical name (exactly one of the nineteen), if it is one. */
+    /** The write tool of the canonical name (exactly one of the twenty), if it is one. */
     static Optional<WriteTool> ofName(String found) {
         return Arrays.stream(values()).filter(tool -> Objects.equals(tool.canonicalName, found)).findFirst();
     }

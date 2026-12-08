@@ -151,9 +151,9 @@ class LinksAndHistoryTest {
                 REASON, null, null, null, REQUEST, null, null);
     }
 
-    /** R9-D0055: the entity id of a history row is 300 characters (code points, as the column counts them), not 300 UTF-16 units. */
+    /** The entity id of a history row is 300 characters (code points, as the column counts them), not 300 UTF-16 units. */
     @Test
-    void r9D0055_theEntityIdOfAHistoryRowIsCountedInCharacters() {
+    void theEntityIdOfAHistoryRowIsCountedInCharacters() {
         String longest = "r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH);
         assertThat(HistoryEntry.MAX_ENTITY_ID_LENGTH).isEqualTo(300);
         assertThat(deliverableEntry(longest).entityId()).isEqualTo(longest);

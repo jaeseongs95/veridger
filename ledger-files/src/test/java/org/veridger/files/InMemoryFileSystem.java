@@ -5,6 +5,7 @@ package org.veridger.files;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
@@ -17,8 +18,11 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributeView;
@@ -76,6 +80,7 @@ final class InMemoryFileSystem extends FileSystem {
 
         boolean directory;
         boolean link;
+        boolean other;
         UserPrincipal owner = new Account("user");
         GroupPrincipal group = new Group("users");
         Set<PosixFilePermission> permissions = PosixFilePermissions.fromString("rwxr-xr-x");
@@ -89,13 +94,31 @@ final class InMemoryFileSystem extends FileSystem {
 
     private final Set<String> views;
     private final Map<String, Node> nodes = new HashMap<>();
+    private final Map<String, UserPrincipal> users = new HashMap<>();
     private final Provider provider = new Provider();
     private boolean offersPosixView = true;
     private boolean offersDosView = true;
     private boolean offersAclView = true;
+    private UserPrincipal persistentExposure;
 
     InMemoryFileSystem(Set<String> views) {
         this.views = views;
+    }
+
+    /** Registers a user principal name for {@link #getUserPrincipalLookupService()}. */
+    InMemoryFileSystem withUser(String name) {
+        users.put(name, new Account(name));
+        return this;
+    }
+
+    /** Causes {@link AclFileAttributeView#getAcl()} to always include a read grant to {@code strangerName}. */
+    InMemoryFileSystem withPersistentExposure(String strangerName) {
+        this.persistentExposure = new Account(strangerName);
+        return this;
+    }
+
+    Set<String> nodePaths() {
+        return Set.copyOf(nodes.keySet());
     }
 
     /** The provider no longer hands out the view of this name ({@code posix}, {@code dos} or {@code acl}) although the file system lists it. */
@@ -122,7 +145,22 @@ final class InMemoryFileSystem extends FileSystem {
                     } else if ("hashCode".equals(called)) {
                         return name.hashCode();
                     } else if ("equals".equals(called)) {
-                        return proxy == args[0];
+                        return args[0] instanceof Path other && other.getFileSystem() == self
+                                && name.equals(other.toString());
+                    } else if ("isAbsolute".equals(called)) {
+                        return name.startsWith("/");
+                    } else if ("getParent".equals(called)) {
+                        int slash = name.lastIndexOf('/');
+                        if (slash < 0 || "/".equals(name)) {
+                            return null;
+                        }
+                        return path(slash == 0 ? "/" : name.substring(0, slash));
+                    } else if ("getFileName".equals(called)) {
+                        int slash = name.lastIndexOf('/');
+                        return path(slash >= 0 ? name.substring(slash + 1) : name);
+                    } else if ("resolve".equals(called) && args != null && args.length == 1) {
+                        String child = args[0].toString();
+                        return path(name.endsWith("/") ? name + child : name + "/" + child);
                     }
                     throw new UnsupportedOperationException(called);
                 });
@@ -155,6 +193,10 @@ final class InMemoryFileSystem extends FileSystem {
         return new UserPrincipalLookupService() {
             @Override
             public UserPrincipal lookupPrincipalByName(String name) throws IOException {
+                UserPrincipal known = users.get(name);
+                if (known != null) {
+                    return known;
+                }
                 throw new UserPrincipalNotFoundException(name);
             }
 
@@ -258,7 +300,7 @@ final class InMemoryFileSystem extends FileSystem {
 
         @Override
         public boolean isRegularFile() {
-            return !node.directory && !node.link;
+            return !node.directory && !node.link && !node.other;
         }
 
         @Override
@@ -273,7 +315,7 @@ final class InMemoryFileSystem extends FileSystem {
 
         @Override
         public boolean isOther() {
-            return false;
+            return node.other;
         }
 
         @Override
@@ -416,7 +458,12 @@ final class InMemoryFileSystem extends FileSystem {
 
         @Override
         public List<AclEntry> getAcl() throws IOException {
-            return List.copyOf(existing(path).acl);
+            List<AclEntry> entries = new ArrayList<>(existing(path).acl);
+            if (persistentExposure != null) {
+                entries.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(persistentExposure)
+                        .setPermissions(Set.of(AclEntryPermission.READ_DATA)).build());
+            }
+            return List.copyOf(entries);
         }
 
         @Override
@@ -462,8 +509,60 @@ final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) {
-            throw new UnsupportedOperationException();
+        public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
+                throws IOException {
+            if (options.contains(StandardOpenOption.CREATE_NEW)) {
+                if (nodes.containsKey(path.toString())) {
+                    throw new FileAlreadyExistsException(path.toString());
+                }
+                Node node = add(path, false);
+                applyAttributes(node, attrs);
+            }
+            return new SeekableByteChannel() {
+                private boolean open = true;
+
+                @Override
+                public int read(ByteBuffer dst) {
+                    return -1;
+                }
+
+                @Override
+                public int write(ByteBuffer src) {
+                    int remaining = src.remaining();
+                    src.position(src.limit());
+                    return remaining;
+                }
+
+                @Override
+                public long position() {
+                    return 0;
+                }
+
+                @Override
+                public SeekableByteChannel position(long newPosition) {
+                    return this;
+                }
+
+                @Override
+                public long size() {
+                    return 0;
+                }
+
+                @Override
+                public SeekableByteChannel truncate(long size) {
+                    return this;
+                }
+
+                @Override
+                public boolean isOpen() {
+                    return open;
+                }
+
+                @Override
+                public void close() {
+                    open = false;
+                }
+            };
         }
 
         @Override
@@ -477,17 +576,26 @@ final class InMemoryFileSystem extends FileSystem {
                 throw new FileAlreadyExistsException(dir.toString());
             }
             Node node = add(dir, true);
+            applyAttributes(node, attrs);
+        }
+
+        private static void applyAttributes(Node node, FileAttribute<?>... attrs) {
             for (FileAttribute<?> attribute : attrs) {
                 if ("posix:permissions".equals(attribute.name()) && attribute.value() instanceof Set<?> permissions) {
                     node.permissions = permissions.stream().map(PosixFilePermission.class::cast)
                             .collect(Collectors.toUnmodifiableSet());
+                } else if ("acl:acl".equals(attribute.name()) && attribute.value() instanceof List<?> aclEntries) {
+                    node.acl = aclEntries.stream().map(AclEntry.class::cast)
+                            .collect(Collectors.toCollection(ArrayList::new));
                 }
             }
         }
 
         @Override
-        public void delete(Path path) {
-            throw new UnsupportedOperationException();
+        public void delete(Path path) throws IOException {
+            if (nodes.remove(path.toString()) == null) {
+                throw new NoSuchFileException(path.toString());
+            }
         }
 
         @Override

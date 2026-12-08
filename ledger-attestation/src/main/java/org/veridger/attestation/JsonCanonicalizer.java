@@ -20,10 +20,9 @@ import java.util.Objects;
  *
  * <p><b>Why this is self-built</b> (principle 2.1): the JDK has no JSON canonicaliser, and Jackson (which has none
  * either) is not a dependency of this module, which is JDK only so that the client hook and the server share the very
- * same class. The ECMAScript number text is made from the shortest decimal digits that read back as the same double:
- * the exact value is rounded to 1, 2, ... 17 significant digits until the result converts back to the double, which is
- * the definition of the algorithm of the RFC (and does not depend on how {@code Double.toString} of a given JDK
- * chooses its digits).
+ * same class. The ECMAScript number text is derived from the shortest decimal digits that read back as the same double
+ * via {@link Double#toString(double)} (JDK Schubfach) and formatted with the five ECMA-262 layouts required by RFC 8785
+ * section 3.2.2.3.
  *
  * <p>What the RFC makes an error is an error here, and, for integers, what the digest could not tell apart:
  * <ul>
@@ -59,8 +58,7 @@ public final class JsonCanonicalizer {
 
     private static final int ES_MAX_INTEGER_DIGITS = 21;
     private static final int ES_MIN_FRACTION_EXPONENT = -6;
-    private static final int MAX_PRECISION = 17;
-    private static final BigDecimal HALF = BigDecimal.valueOf(5, 1);
+    private static final MathContext ONE_DIGIT = new MathContext(1, RoundingMode.HALF_EVEN);
     /** The largest integer below which every integer is exactly a double: 2**53 - 1 (ECMAScript Number.MAX_SAFE_INTEGER). */
     private static final long MAX_SAFE_INTEGER = (1L << 53) - 1;
     /** Deeper values are refused: the canonical form is built recursively, and real tool arguments are shallow. */
@@ -250,28 +248,20 @@ public final class JsonCanonicalizer {
                 + "(RFC 7493 section 2.2); send it as a string");
     }
 
-    /** The decimal with the fewest significant digits (trailing zeros stripped) that converts back to the double. */
+    /**
+     * The decimal with the fewest significant digits (trailing zeros stripped) that converts back to the double.
+     * Uses JDK {@link Double#toString(double)} (shortest round-trip Schubfach) and collapses the few tiny subnormals
+     * where {@code Double.toString} prints two digits in scientific notation even though a one-digit decimal converts
+     * back to the same double as required by ECMA-262 / RFC 8785.
+     */
     private static BigDecimal shortestDigits(double magnitude) {
-        BigDecimal exact = exactDouble(magnitude);
-        for (int precision = 1; precision < MAX_PRECISION; precision++) {
-            BigDecimal candidate = exact.round(new MathContext(precision, RoundingMode.HALF_EVEN));
-            if (candidate.doubleValue() == magnitude) {
-                return candidate.stripTrailingZeros();
+        BigDecimal decimal = new BigDecimal(Double.toString(magnitude)).stripTrailingZeros();
+        if (decimal.precision() == 2) {
+            BigDecimal oneDigit = decimal.round(ONE_DIGIT);
+            if (oneDigit.doubleValue() == magnitude) {
+                return oneDigit.stripTrailingZeros();
             }
         }
-        return exact.round(new MathContext(MAX_PRECISION, RoundingMode.HALF_EVEN)).stripTrailingZeros();
-    }
-
-    /** Exact mathematical value of a finite positive IEEE-754 double from its raw bits. */
-    private static BigDecimal exactDouble(double magnitude) {
-        long bits = Double.doubleToRawLongBits(magnitude);
-        int rawExponent = (int) ((bits >>> 52) & 0x7FFL);
-        long rawSignificand = bits & 0x000F_FFFF_FFFF_FFFFL;
-        long significand = rawExponent == 0 ? rawSignificand : (rawSignificand | 0x0010_0000_0000_0000L);
-        int binaryExponent = rawExponent == 0 ? -1074 : rawExponent - 1075;
-        BigDecimal value = BigDecimal.valueOf(significand);
-        return binaryExponent >= 0
-                ? value.multiply(BigDecimal.TWO.pow(binaryExponent))
-                : value.multiply(HALF.pow(-binaryExponent));
+        return decimal;
     }
 }

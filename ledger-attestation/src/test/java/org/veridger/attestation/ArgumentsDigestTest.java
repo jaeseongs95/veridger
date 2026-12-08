@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -50,7 +52,7 @@ class ArgumentsDigestTest {
                 Arguments.of(123456789012345680000d, "123456789012345680000"), Arguments.of(1e21, "1e+21"),
                 Arguments.of(1e-6, "0.000001"), Arguments.of(1e-7, "1e-7"), Arguments.of(5e-324, "5e-324"),
                 Arguments.of(1.7976931348623157e308, "1.7976931348623157e+308"),
-                // changed by audit2 (N2): the integers 9007199254740992L and 9007199254740993L are refused (ATT-037); the
+                // Integers outside the exact IEEE 754 range (9007199254740992L, 9007199254740993L) are refused; the
                 // double 9007199254740992 is a decimal and keeps its text
                 Arguments.of(9007199254740992d, "9007199254740992"), Arguments.of(9007199254740991L, "9007199254740991"),
                 Arguments.of(-9007199254740991L, "-9007199254740991"),
@@ -79,7 +81,7 @@ class ArgumentsDigestTest {
 
     @ParameterizedTest
     @MethodSource("integersOutOfRange")
-    @DisplayName("ATT-037 (audit2 N2) an integer outside [-(2**53)+1, (2**53)-1] is an IllegalArgumentException, alone, nested and in the digest")
+    @DisplayName("An integer outside [-(2**53)+1, (2**53)-1] is an IllegalArgumentException, alone, nested and in the digest")
     void integersBeyondTheExactRangeAreRefused(Number integer) {
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(integer)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(List.of(map("a", integer))))
@@ -98,7 +100,7 @@ class ArgumentsDigestTest {
     }
 
     @Test
-    @DisplayName("ATT-038 (audit2 N2) a decimal number stays the text of its double as RFC 8785 says: 0.10 is 0.1, 1e300 and a BigDecimal beyond 2**53 are accepted; a Number type that is no JSON number is refused")
+    @DisplayName("A decimal number stays the text of its double as RFC 8785 says: 0.10 is 0.1, 1e300 and a BigDecimal beyond 2**53 are accepted; a Number type that is no JSON number is refused")
     void decimalsKeepTheTextOfTheirDouble() {
         assertThat(ArgumentsDigest.of(map("n", new BigDecimal("0.10")))).isEqualTo(ArgumentsDigest.of(map("n", 0.1)));
         assertThat(JsonCanonicalizer.canonicalize(new BigDecimal("0.10"))).isEqualTo("0.1");
@@ -107,6 +109,66 @@ class ArgumentsDigestTest {
         assertThat(JsonCanonicalizer.canonicalize(1.5f)).isEqualTo("1.5");
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(new java.util.concurrent.atomic.AtomicLong(1)))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("RFC 8785 section 3.2.2.3: asymmetric 2^p boundaries and tiny subnormals match ECMA-262 shortest decimal")
+    void powersOfTwoAndSubnormalsMatchRfc8785ShortestDecimal() {
+        assertThat(JsonCanonicalizer.canonicalize(Math.scalb(1.0, -24))).isEqualTo("5.960464477539063e-8");
+        assertThat(JsonCanonicalizer.canonicalize(Math.scalb(1.0, -44))).isEqualTo("5.684341886080802e-14");
+        assertThat(JsonCanonicalizer.canonicalize(Math.scalb(1.0, 89))).isEqualTo("6.189700196426902e+26");
+        assertThat(JsonCanonicalizer.canonicalize(Math.scalb(1.0, -1017))).isEqualTo("7.120236347223045e-307");
+
+        // Subnormals where Double.toString prints two digits in scientific notation while ECMA-262 requires one digit
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(1L))).isEqualTo("5e-324");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(2L))).isEqualTo("1e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(3L))).isEqualTo("1.5e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(10L))).isEqualTo("5e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(12L))).isEqualTo("6e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(14L))).isEqualTo("7e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(16L))).isEqualTo("8e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(18L))).isEqualTo("9e-323");
+        assertThat(JsonCanonicalizer.canonicalize(Double.longBitsToDouble(20L))).isEqualTo("1e-322");
+
+        // Verify all 2,098 powers of two (p = -1074..1023) satisfy shortest round-trip and closest-even tie breaking
+        for (int p = -1074; p <= 1023; p++) {
+            double d = Math.scalb(1.0, p);
+            String canonical = JsonCanonicalizer.canonicalize(d);
+            assertThat(Double.parseDouble(canonical)).as("round-trip 2^%d (%s)", p, canonical).isEqualTo(d);
+            BigDecimal actual = new BigDecimal(canonical).stripTrailingZeros();
+            BigDecimal expected = referenceShortest(d);
+            assertThat(actual).as("shortest digits for 2^%d (%s)", p, canonical).isEqualByComparingTo(expected);
+        }
+    }
+
+    private static BigDecimal referenceShortest(double magnitude) {
+        BigDecimal exact = new BigDecimal(magnitude);
+        for (int precision = 1; precision < 17; precision++) {
+            BigDecimal down = exact.round(new MathContext(precision, RoundingMode.FLOOR));
+            BigDecimal up = exact.round(new MathContext(precision, RoundingMode.CEILING));
+            boolean downOk = down.doubleValue() == magnitude;
+            boolean upOk = up.doubleValue() == magnitude;
+            if (downOk && upOk) {
+                if (down.compareTo(up) == 0) {
+                    return down.stripTrailingZeros();
+                }
+                int cmp = exact.subtract(down).compareTo(up.subtract(exact));
+                if (cmp < 0) {
+                    return down.stripTrailingZeros();
+                }
+                if (cmp > 0) {
+                    return up.stripTrailingZeros();
+                }
+                return down.unscaledValue().testBit(0) ? up.stripTrailingZeros() : down.stripTrailingZeros();
+            }
+            if (downOk) {
+                return down.stripTrailingZeros();
+            }
+            if (upOk) {
+                return up.stripTrailingZeros();
+            }
+        }
+        return exact.round(new MathContext(17, RoundingMode.HALF_EVEN)).stripTrailingZeros();
     }
 
     @Test

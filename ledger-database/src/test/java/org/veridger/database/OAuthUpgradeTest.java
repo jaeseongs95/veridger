@@ -258,6 +258,65 @@ class OAuthUpgradeTest {
         }
     }
 
+    @Test
+    @DisplayName("upgrading from V39 to V40 preserves existing oauth_auth_code rows and widens client_state to 4096 characters")
+    void v39ToV40UpgradePreservesAuthCodesAndWidensClientState() throws IOException {
+        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+            DataSource owner = schema.dataSource();
+            JdbcClient jdbc = JdbcClient.create(owner);
+            assertThat(migrator(owner, shippedFilesUpTo(39)).migrate()).endsWith(39);
+
+            Timestamp ts = Timestamp.from(T0);
+            Timestamp later = Timestamp.from(T0.plusSeconds(120));
+            jdbc.sql("""
+                    INSERT INTO oauth_client (client_id, secret_hash, client_name, redirect_uris_json, reg_kind,
+                                              auth_method, created_at, created_by)
+                    VALUES ('oc_v39', NULL, 'Existing Client', '["http://127.0.0.1:8080/cb"]', 'DCR', 'NONE',
+                            :ts, 'dcr:anonymous')
+                    """).param("ts", ts).update();
+            String existingState = "s".repeat(950);
+            jdbc.sql("""
+                    INSERT INTO oauth_auth_code (id, handoff_hash, code_hash, client_id, author_id, owner_identity,
+                                                 redirect_uri, client_state, code_challenge, resource_uri,
+                                                 granted_scopes, issued_at, handoff_expires_at, handed_off_at,
+                                                 expires_at, consumed_at, family_id)
+                    VALUES (1, :hh, NULL, 'oc_v39', 'oauth:v39', 'passkey:owner', 'http://127.0.0.1:8080/cb',
+                            :state, 'challenge-v39', 'https://mcp.example.test/mcp', 'mcp:tools', :ts, :later,
+                            NULL, :later, NULL, NULL)
+                    """).param("hh", "a".repeat(64)).param("state", existingState).param("ts", ts)
+                    .param("later", later).update();
+
+            assertThat(migrator(owner, shippedFilesUpTo(40)).migrate()).containsExactly(40);
+
+            assertThat(jdbc.sql("SELECT client_state FROM oauth_auth_code WHERE id = 1").query(String.class).single())
+                    .isEqualTo(existingState);
+
+            String longState = "x".repeat(4096);
+            assertThat(jdbc.sql("""
+                    INSERT INTO oauth_auth_code (id, handoff_hash, code_hash, client_id, author_id, owner_identity,
+                                                 redirect_uri, client_state, code_challenge, resource_uri,
+                                                 granted_scopes, issued_at, handoff_expires_at, handed_off_at,
+                                                 expires_at, consumed_at, family_id)
+                    VALUES (2, :hh, NULL, 'oc_v39', 'oauth:v40', 'passkey:owner', 'http://127.0.0.1:8080/cb',
+                            :state, 'challenge-v40', 'https://mcp.example.test/mcp', 'mcp:tools', :ts, :later,
+                            NULL, :later, NULL, NULL)
+                    """).param("hh", "b".repeat(64)).param("state", longState).param("ts", ts)
+                    .param("later", later).update()).isEqualTo(1);
+            assertThat(jdbc.sql("SELECT client_state FROM oauth_auth_code WHERE id = 2").query(String.class).single())
+                    .isEqualTo(longState);
+            assertThatThrownBy(() -> jdbc.sql("""
+                    INSERT INTO oauth_auth_code (id, handoff_hash, code_hash, client_id, author_id, owner_identity,
+                                                 redirect_uri, client_state, code_challenge, resource_uri,
+                                                 granted_scopes, issued_at, handoff_expires_at, handed_off_at,
+                                                 expires_at, consumed_at, family_id)
+                    VALUES (3, :hh, NULL, 'oc_v39', 'oauth:v40-too-long', 'passkey:owner', 'http://127.0.0.1:8080/cb',
+                            :state, 'challenge-v40', 'https://mcp.example.test/mcp', 'mcp:tools', :ts, :later,
+                            NULL, :later, NULL, NULL)
+                    """).param("hh", "c".repeat(64)).param("state", "y".repeat(4097)).param("ts", ts)
+                    .param("later", later).update()).isInstanceOf(DataIntegrityViolationException.class);
+        }
+    }
+
     private static List<String> concat(List<String> first, List<String> second) {
         List<String> all = new ArrayList<>(first);
         all.addAll(second);

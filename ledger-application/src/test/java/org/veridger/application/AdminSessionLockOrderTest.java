@@ -32,6 +32,8 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
@@ -49,7 +51,7 @@ class AdminSessionLockOrderTest {
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
     private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
-    private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
+    private static final SignInBinding TOKEN = new SignInBinding(AdminSignInMethod.TOKEN, "1e".repeat(32));
     private static final String CLIENT = "Chrome / Windows";
     private static final String USER = "dXNlci1oYW5kbGU";
 
@@ -223,7 +225,7 @@ class AdminSessionLockOrderTest {
         assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(0), null, OWNER),
                 () -> sessions.updatePolicy(15, "minutes", OWNER))).containsExactly(null, null);
         assertThat(passkeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
-                .revocationReason()).isEqualTo("PASSKEY_CHANGED"));
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED));
         assertThat(sessions.hasEnded(tokenFamilies.getFirst())).as("the lowering ended the token family").isTrue();
         assertThat(repository.findFamily(tokenFamilies.getFirst()).orElseThrow().revokedAt()).isNull();
         assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
@@ -234,9 +236,9 @@ class AdminSessionLockOrderTest {
         assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(1), null, OWNER),
                 () -> sessions.revokeAll(OWNER))).containsExactly(null, null);
         assertThat(morePasskeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
-                .revocationReason()).isEqualTo("PASSKEY_CHANGED"));
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED));
         assertThat(moreTokenFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
-                .revocationReason()).isEqualTo("REVOKED_ALL"));
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.REVOKED_ALL));
         assertThat(audit(s, "SESSION_REVOKED_ALL")).last().as("the revocation counts the families it revoked")
                 .isEqualTo("revoked=2");
     }
@@ -264,7 +266,8 @@ class AdminSessionLockOrderTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
         assertThat(audit(s, "SESSION_REVOKED")).hasSize(revokedRows);
-        assertThat(repository.findFamily(family).orElseThrow().revocationReason()).isEqualTo("LOGOUT");
+        assertThat(repository.findFamily(family).orElseThrow().revocationReason())
+                .isEqualTo(AdminSessionRevocationReason.LOGOUT);
 
         sessions.revokeFamily(family, OWNER);
         assertThat(audit(s, "SESSION_REVOKED")).as("a family that is already revoked is left as it is, unaudited")
@@ -291,5 +294,164 @@ class AdminSessionLockOrderTest {
                         conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
         assertThat(sessions.currentPolicy().ttlMinutes()).isEqualTo(60);
         assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows);
+    }
+
+    @Test
+    @DisplayName("ASB-LOCK-05: pruning locks and re-verifies each admin_session_family row before deleting child tokens so a concurrent revocation entering the retention window preserves both family and tokens")
+    void pruneConcurrentWithRevocationPreservesFamilyAndTokens(Scenario s) throws Exception {
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        String familyId = "a" + UUID.randomUUID().toString().substring(1);
+        Instant longAgo = Instant.parse("1999-06-01T00:00:00Z");
+        Instant cutoff = longAgo.plus(Duration.ofDays(10));
+        String tokenHash = org.veridger.domain.value.Sha256.ofText("admin-retention-" + familyId).hex();
+        s.ctx().tx(() -> {
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(familyId, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
+                    null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
+                    longAgo.minus(Duration.ofDays(1)), longAgo.minus(Duration.ofDays(1)), longAgo, null, null, null));
+            repository.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId,
+                    longAgo.minus(Duration.ofDays(1)), null));
+            return null;
+        });
+
+        try {
+            HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> repository.revokeFamily(
+                    familyId, cutoff.plusSeconds(60), OWNER.value(), AdminSessionRevocationReason.REUSE_DETECTED));
+            int holder = revoking.awaitHeld();
+            Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                    repository.pruneExpiredAndRevoked(cutoff, 200)));
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+            revoking.release();
+
+            AdminSessionRepository.PruneResult result = prune.get(60, TimeUnit.SECONDS);
+            assertThat(result.deletedFamilies()).isZero();
+            assertThat(result.deletedTokens()).isZero();
+            assertThat(repository.findFamily(familyId)).isPresent().get()
+                    .extracting(AdminSessionRepository.FamilyRow::revocationReason)
+                    .isEqualTo(AdminSessionRevocationReason.REUSE_DETECTED);
+            assertThat(repository.findToken(tokenHash)).as("child admin session token must be preserved during retention")
+                    .isPresent();
+        } finally {
+            // Remove the historical-timestamp test fixture so later tests in the shared schema see no pre-2000 rows.
+            s.ctx().tx(() -> {
+                s.ctx().jdbc().sql("DELETE FROM admin_session_token WHERE family_id = :id").param("id", familyId).update();
+                s.ctx().jdbc().sql("DELETE FROM admin_session_family WHERE family_id = :id").param("id", familyId).update();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("admin session pruning locks unrotated tokens before family rows so concurrent restore and policy expiry capping never deadlock")
+    void pruneAndRestoreWithPolicyCapNeverDeadlock(Scenario s) throws Exception {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        TestClock clock = s.bean(TestClock.class);
+        Instant now = clock.instant();
+        // Create a session 20 days ago under a 30-day policy so lowering the policy to 15 minutes moves its expiry
+        // past the 1-day retention cutoff immediately.
+        sessions.updatePolicy(30, "days", OWNER);
+        clock.set(now.minus(Duration.ofDays(20)));
+        AdminSessionService.IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
+        clock.set(now);
+        sessions.updatePolicy(15, "minutes", OWNER);
+
+        String tokenHash = org.veridger.domain.value.Sha256.ofText(issued.rawToken()).hex();
+        Instant cutoff = now.minus(AdminSessionService.MIN_RETENTION);
+
+        // Hold the unrotated token row (as restoreAndRotate does before touchFamily), then start pruneExpiredAndRevoked:
+        // prune must wait on the token without holding admin_session_family, so locking the family inside the holder
+        // succeeds immediately without a deadlock.
+        HeldTransaction<Boolean> tokenHolder = HeldTransaction.start(s.ctx(),
+                () -> repository.lockUnrotatedToken(tokenHash));
+        int holder = tokenHolder.awaitHeld();
+        Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                repository.pruneExpiredAndRevoked(cutoff, 200)));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+
+        boolean familyFreeWhilePruneWaitsOnToken = s.ctx().tx(() -> !s.ctx().jdbc()
+                .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE SKIP LOCKED")
+                .param("id", issued.familyId()).query(String.class).list().isEmpty());
+        assertThat(familyFreeWhilePruneWaitsOnToken)
+                .as("prune must not hold admin_session_family while waiting for an unrotated admin_session_token")
+                .isTrue();
+
+        tokenHolder.release();
+        AdminSessionRepository.PruneResult result = prune.get(60, TimeUnit.SECONDS);
+        assertThat(result.deletedFamilies()).isGreaterThanOrEqualTo(1);
+        assertThat(repository.findFamily(issued.familyId())).isEmpty();
+        assertThat(repository.findToken(tokenHash)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("admin session pruning and multi-family revocations lock shared families in canonical ascending family id order without deadlocking")
+    void pruneAndMultiFamilyMutationsShareAscendingFamilyOrder(Scenario s) throws Exception {
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        String suffix = UUID.randomUUID().toString().substring(1);
+        String low = "a" + suffix;
+        String middle = "b" + suffix;
+        String high = "c" + suffix;
+        Instant base = s.bean(TestClock.class).instant().plus(Duration.ofHours(1));
+        Instant cutoff = base.plus(Duration.ofDays(10));
+        // Insert three live families whose last_seen_at / expires_at are ordered high -> middle -> low (opposite of id ASC).
+        s.ctx().tx(() -> {
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(high, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
+                    null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
+                    base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(1)), base, null, null, null));
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(middle, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
+                    null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
+                    base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(2)), base.plusSeconds(60),
+                    null, null, null));
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(low, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
+                    null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
+                    base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(3)), base.plusSeconds(120),
+                    null, null, null));
+            return null;
+        });
+
+        HeldTransaction<Integer> middleRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE")
+                .param("id", middle).query(String.class).list().size());
+        int holder = middleRow.awaitHeld();
+        Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                repository.pruneExpiredAndRevoked(cutoff, 200)));
+        int pruning = waiterFor(s, holder);
+        Future<Integer> revokeAll = Parallel.start(() -> sessions.revokeAll(OWNER));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), pruning);
+        middleRow.release();
+
+        assertThat(prune.get(60, TimeUnit.SECONDS).deletedFamilies()).isGreaterThanOrEqualTo(3);
+        assertThat(revokeAll.get(60, TimeUnit.SECONDS)).isGreaterThanOrEqualTo(0);
+        assertThat(repository.findFamily(low)).isEmpty();
+        assertThat(repository.findFamily(middle)).isEmpty();
+        assertThat(repository.findFamily(high)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("admin session pruning skips a family whose unrotated token is rotated concurrently instead of deleting a freshly rotated family")
+    void pruneSkipsFamilyWhenUnrotatedTokenRotatesConcurrently(Scenario s) throws Exception {
+        AdminSessionService sessions = s.bean(AdminSessionService.class);
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        TestClock clock = s.bean(TestClock.class);
+        Instant now = clock.instant();
+        AdminSessionService.IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
+        String tokenHash = org.veridger.domain.value.Sha256.ofText(issued.rawToken()).hex();
+        Instant futureCutoff = issued.expiresAt().plus(Duration.ofDays(2));
+
+        HeldTransaction<Boolean> rotating = HeldTransaction.start(s.ctx(),
+                () -> repository.markTokenRotated(tokenHash, now));
+        int holder = rotating.awaitHeld();
+        Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                repository.pruneExpiredAndRevoked(futureCutoff, 200)));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        rotating.release();
+
+        AdminSessionRepository.PruneResult result = prune.get(60, TimeUnit.SECONDS);
+        assertThat(result.deletedFamilies()).isZero();
+        assertThat(repository.findFamily(issued.familyId())).isPresent();
     }
 }

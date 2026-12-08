@@ -18,7 +18,7 @@ plugins {
 }
 
 group = "org.veridger"
-version = "15.0.0"
+version = "15.0.1"
 
 spotless {
     java {
@@ -144,7 +144,7 @@ val ledgerTestPasswordFiles = listOf(
 )
 
 // The modules whose tests use the test database. Their test tasks are never up to date and never taken from, or stored in, the
-// build cache: the state of the database is an input that Gradle cannot see (docs/testing/TEST_CASES.md section 30, BLD-DB-01).
+// build cache: the state of the database is an input that Gradle cannot see.
 val databaseModules = setOf("ledger-database", "ledger-application", "ledger-mcp-server", "ledger-admin-web", "ledger-cli",
     "ledger-migrate-1x", "ledger-system-test")
 
@@ -152,27 +152,25 @@ val databaseModules = setOf("ledger-database", "ledger-application", "ledger-mcp
 val pitestModules = setOf("ledger-domain", "ledger-attestation", "ledger-files", "ledger-seed", "ledger-hook-client")
 
 // The one test database is a shared external resource: each test JVM opens up to 10 connections to its role, which has a
-// connection limit. With parallel execution on, the test tasks of the database modules must not run at the same time (docs/testing/
-// TEST_CASES.md section 30, BLD-DB-03). Every such task uses this service, and the service allows one user at a time; no other task
-// is held back by it, and it is a correctness constraint of the resource, not a limit of the machine (workers stay a command argument).
+// connection limit. With parallel execution on, the test tasks of the database modules must not run at the same time.
+// Every such task uses this service, and the service allows one user at a time; no other task is held back by it, and it is
+// a correctness constraint of the resource, not a limit of the machine (workers stay a command argument).
 abstract class TestDatabaseService : BuildService<BuildServiceParameters.None>
 
 val testDatabaseService = gradle.sharedServices.registerIfAbsent("ledgerTestDatabase", TestDatabaseService::class.java) {
     maxParallelUsages = 1
 }
 
-// ARC-005 / DRV-014: no JDBC driver, JPA, migration tool, Lombok or CLI framework on any runtime classpath.
+// Runtime classpath guard: no JDBC driver, JPA, migration tool, Lombok or CLI framework on any runtime classpath.
 // "org.hibernate.orm" (not "org.hibernate"): the Jakarta Validation implementation is org.hibernate.validator, which is allowed; the ORM stays forbidden.
 val forbiddenRuntime = listOf(
     "org.postgresql", "com.h2database", "com.mysql", "org.mariadb.jdbc", "com.oracle.database.jdbc",
     "com.microsoft.sqlserver", "org.liquibase", "org.flywaydb", "org.hibernate.orm", "jakarta.persistence",
     "org.projectlombok", "info.picocli", "org.springframework.shell", "org.zeroturnaround",
 )
-// The one exception (DRV-014, SETUP): the H2 driver, on ledger-seed and on ledger-cli (which uses it) only. H2 gives the format of
-// the seed bundle, the initial data of a new installation that `ledger-cli setup` moves into the ledger database, and nothing
-// else: the ledger database is always a DBMS the operator installs (user decision 「dbms 설치가 전제라니까?」, 「h2는 그런목적으로만
-// 쓰라고.」), the product refuses to register H2 as it, and the MCP server and the admin web keep zero JDBC drivers. The system test
-// (DRV-013) looks for the driver in the built jars of the three applications.
+// Single exception: the H2 driver on ledger-seed and ledger-cli only, solely for reading the packaged installation seed bundle
+// that `ledger-cli setup` copies into the operator's DBMS. The product refuses to register H2 as a ledger database, and the
+// MCP server and admin web carry zero JDBC drivers (verified by the packaged system tests).
 val embeddedDriverGroup = "com.h2database"
 val embeddedDriverModules = setOf("ledger-seed", "ledger-cli")
 
@@ -247,7 +245,9 @@ subprojects {
         }
     }
 
-    if (project.name in pitestModules) {
+    val pitestRequested = gradle.startParameter.taskNames.any { it == "pitest" || it.endsWith(":pitest") }
+        || providers.gradleProperty("pitest").map { it.equals("true", ignoreCase = true) }.getOrElse(false)
+    if (project.name in pitestModules && pitestRequested) {
         apply(plugin = "info.solidsoft.pitest")
         extensions.configure<info.solidsoft.gradle.pitest.PitestPluginExtension> {
             pitestVersion.set(rootProject.libs.versions.pitest.get())
@@ -278,11 +278,24 @@ subprojects {
         // The Boot BOM pins every managed version; the Spring AI BOM is declared for the later MCP modules.
         "implementation"(platform(rootProject.libs.spring.boot.bom))
         "implementation"(platform(rootProject.libs.spring.ai.bom))
-        // Jackson 3.2.1, which the WebAuthn4J of Spring Security 7.1.2 needs, above the 3.1.7 of the Boot BOM (see libs.versions.toml).
+        // Jackson 3.2.4, above the Boot BOM baseline (see libs.versions.toml).
         "implementation"(platform(rootProject.libs.jackson.bom))
+        constraints {
+            "implementation"(rootProject.libs.tomcat.embed.core)
+            "implementation"(rootProject.libs.tomcat.embed.el)
+            "implementation"(rootProject.libs.tomcat.embed.websocket)
+            "testImplementation"(rootProject.libs.postgresql)
+        }
         "testImplementation"("org.junit.jupiter:junit-jupiter")
         "testImplementation"("org.assertj:assertj-core")
         "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+    }
+    pluginManager.withPlugin("java-test-fixtures") {
+        dependencies {
+            constraints {
+                "testFixturesImplementation"(rootProject.libs.postgresql)
+            }
+        }
     }
 
     // The PostgreSQL JDBC driver jar, for the tests that register a driver jar by its path (the test selects the one jar).
@@ -294,7 +307,7 @@ subprojects {
     if (usesDatabase) {
         dependencies {
             "postgresDriverJar"(platform(rootProject.libs.spring.boot.bom))
-            "postgresDriverJar"("org.postgresql:postgresql")
+            "postgresDriverJar"(rootProject.libs.postgresql)
         }
     }
 
@@ -333,10 +346,10 @@ subprojects {
             exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         }
         if (usesDatabase) {
-            // The test database is the PostgreSQL of the test PC (docs/testing/TEST_CASES.md 1.4a, 1.4b). Each setting is a Gradle
-            // property with a default and reaches the test JVM as a system property. The two password file properties carry
-            // the PATH of a one-line file only: the test support reads the file, and the value is never a property, a log
-            // line or a message. A test that cannot reach the database fails; it is not skipped.
+            // The test database is the local PostgreSQL instance. Each setting is a Gradle property with a default and reaches
+            // the test JVM as a system property. The two password file properties carry the PATH of a one-line file only: the
+            // test support reads the file, and the value is never a property, a log line or a message. A test that cannot reach
+            // the database fails; it is not skipped.
             ledgerTestDatabase.forEach { (name, fallback) ->
                 systemProperty(name, ledgerTestProperty(name) ?: fallback)
             }

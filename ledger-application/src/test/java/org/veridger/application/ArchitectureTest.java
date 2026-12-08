@@ -41,7 +41,7 @@ class ArchitectureTest {
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.application");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
 
-    /** ARC-PRN-01 .. 06 (TEST_CASES.md section 25): what this module allows of each rule (key to reason). */
+    /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
             PrincipleRules.OR_ELSE_NULL, Map.of());
 
@@ -178,23 +178,39 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-038: every owner operation of the services names its actor; no main code has an actor-less path or "
-            + "the system actor")
+    @DisplayName("ARC-038: every owner operation of the services names its actor; only the explicitly allowed server sign-in revocation uses the system actor")
     void arc038_ownerOperationsNameTheirActor() throws java.io.IOException {
-        Set<String> operations = Set.of("grant", "revoke", "syncProjectGrants", "set", "seed");
-        for (Class<?> service : List.of(org.veridger.application.admin.GrantService.class,
-                org.veridger.application.admin.CommonCodeService.class)) {
+        Map<Class<?>, Set<String>> operationsByService = Map.of(
+                org.veridger.application.admin.GrantService.class, Set.of("grant", "revoke", "syncProjectScopes"),
+                org.veridger.application.admin.CommonCodeService.class, Set.of("set", "seed"));
+        for (Map.Entry<Class<?>, Set<String>> entry : operationsByService.entrySet()) {
+            Class<?> service = entry.getKey();
+            Set<String> matched = new java.util.HashSet<>();
             for (java.lang.reflect.Method method : service.getDeclaredMethods()) {
-                if (java.lang.reflect.Modifier.isPublic(method.getModifiers()) && operations.contains(method.getName())) {
+                if (java.lang.reflect.Modifier.isPublic(method.getModifiers())
+                        && entry.getValue().contains(method.getName())) {
+                    matched.add(method.getName());
                     assertThat(method.getParameterTypes()).as(method.toString())
                             .contains(org.veridger.domain.value.OwnerIdentity.class);
                 }
             }
+            assertThat(matched)
+                    .as("every expected owner operation on %s must exist", service.getSimpleName())
+                    .containsExactlyInAnyOrderElementsOf(entry.getValue());
         }
+        Pattern systemConst = Pattern.compile("\"system\"");
+        Pattern ownerIdentityOf = Pattern.compile("OwnerIdentity\\.of\\s*\\(");
+        Set<String> allowedSystemActorFiles = Set.of("AdminSessionService.java");
         try (Stream<Path> files = java.nio.file.Files.walk(MAIN_JAVA)) {
             for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
-                assertThat(java.nio.file.Files.readString(file)).as(file.toString()).doesNotContain("OwnerIdentity.SYSTEM")
+                String source = java.nio.file.Files.readString(file);
+                assertThat(source).as(file.toString()).doesNotContain("OwnerIdentity.SYSTEM")
                         .doesNotContain("OwnerIdentity.of(\"system\")");
+                if (!allowedSystemActorFiles.contains(file.getFileName().toString())) {
+                    assertThat(ownerIdentityOf.matcher(source).find() && systemConst.matcher(source).find())
+                            .as("%s must not construct a system OwnerIdentity via a constant", file)
+                            .isFalse();
+                }
             }
         }
     }

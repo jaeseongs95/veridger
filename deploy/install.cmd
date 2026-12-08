@@ -13,7 +13,7 @@ rem   deploy\install.cmd --java <java-exe> [--stdin] <jars-dir> <winsw.exe> <dri
 rem
 rem One-stop interactive/release usage (downloads the release JARs from GitHub Releases, verifies the SSH signature of SHA256SUMS
 rem with the pinned release key and then the SHA-256 of each file, and installs nothing if either fails):
-rem   deploy\install.cmd --java <java-exe> --download [latest|v15.0.0]
+rem   deploy\install.cmd --java <java-exe> --download [latest|v15.0.1]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
 rem The Java is required: give --java <path-to-java.exe> as the very first argument, before --stdin, --download and the others:
@@ -86,14 +86,13 @@ goto :run_install
 
 :download_mode
 set "VI_VER=%~2"
-if "%VI_VER%"=="" set "VI_VER=v15.0.0"
-set "DL_GUID="
-for /f "usebackq delims=" %%G in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "DL_GUID=%%G"
-if not defined DL_GUID (
-  echo install.cmd: failed to generate temporary directory id
+if "%VI_VER%"=="" set "VI_VER=v15.0.1"
+set "DL_DIR="
+for /f "usebackq delims=" %%G in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('veridger-release-' + [guid]::NewGuid().ToString('N'))"`) do set "DL_DIR=%%G"
+if not defined DL_DIR (
+  echo install.cmd: failed to generate download directory path
   exit /b 1
 )
-set "DL_DIR=%TEMP%\veridger-release-%DL_GUID%"
 set "VI_DIR=%DL_DIR%"
 echo install.cmd: downloading Veridger release (%VI_VER%) and verifying the signature of SHA256SUMS and the SHA-256 of each file ...
 set "VI_MODE=download"
@@ -209,6 +208,8 @@ exit /b 1
 
 :ask
 set "%2="
+if not defined VI_STAGE (echo install.cmd: staging folder is not set& exit /b 1)
+if not exist "%VI_STAGE%\." (echo install.cmd: staging folder does not exist& exit /b 1)
 rem the answer goes to a file, not into a for /f command: a parenthesis in the path of java ("Program Files (x86)") would end that command early;
 rem the file is in the folder of the copies of the release files, which only administrators can change
 set "VI_ASK=%VI_STAGE%\veridger-ask-%RANDOM%.txt"
@@ -233,9 +234,12 @@ if "%VI_RC%"=="2" (echo install.cmd: --java must be the path of java.exe below a
 echo install.cmd: --java could not be checked& exit /b 1
 
 :verify_local
+set "VI_SIGNED_LOCAL="
 set "VI_MODE=local"
 set "VI_DIR=%JARS_ARG%"
-call :run_ps || exit /b 1
+call :run_ps
+if "%ERRORLEVEL%"=="10" (set "VI_SIGNED_LOCAL=1" & exit /b 0)
+if not "%ERRORLEVEL%"=="0" exit /b 1
 exit /b 0
 
 :check_trusted_file
@@ -286,7 +290,8 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
 # taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
 # environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
-# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline). The files ssh-keygen needs and writes live in $work,
+# an ACL-protected folder (never the shared %TEMP% folder).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
   $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
@@ -295,9 +300,10 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
   if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
     throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
   }
-  $allowed = [System.IO.Path]::GetTempFileName()
-  $stdout = [System.IO.Path]::GetTempFileName()
-  $stderr = [System.IO.Path]::GetTempFileName()
+  if (-not $work) { throw 'Verification work folder is missing' }
+  $allowed = Join-Path $work 'allowed-signers'
+  $stdout = Join-Path $work 'ssh-keygen.out'
+  $stderr = Join-Path $work 'ssh-keygen.err'
   try {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
@@ -402,17 +408,89 @@ $winswSha256 = @{
   '136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812' = 'WinSW.NET2.exe'
 }
 
-# Test-PlainItem <path>: the item is there and is no symbolic link or junction (a reparse point), or the reason is thrown.
+# Test-PlainItem <path>: the item and every folder above it up to the drive root are there and are no symbolic link or junction
+# (a reparse point), or the reason is thrown.
 function Test-PlainItem($path) {
-  $item = Get-Item -LiteralPath $path -Force
-  if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw ($path + ' is a link or junction: the release files are not taken from it') }
+  $cur = [System.IO.Path]::GetFullPath($path)
+  while ($cur) {
+    $item = Get-Item -LiteralPath $cur -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw ($cur + ' is a link or junction: the release files are not taken from it') }
+    $cur = [System.IO.Path]::GetDirectoryName($cur)
+  }
+}
+
+# New-WorkFolderSecurity <isAdmin> <userSid>: builds a protected DirectorySecurity granting FullControl to SYSTEM and
+# BUILTIN\Administrators (S-1-5-32-544) only when elevated (excluding the personal user SID so standard-privilege processes
+# under a split token cannot tamper with it), or SYSTEM and the invoking user SID when standard-user.
+function New-WorkFolderSecurity([bool]$isAdmin, [System.Security.Principal.SecurityIdentifier]$userSid) {
+  $owner = if ($isAdmin) { New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544') } else { $userSid }
+  $system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+  $security = New-Object System.Security.AccessControl.DirectorySecurity
+  $security.SetAccessRuleProtection($true, $false)
+  $security.SetOwner($owner)
+  foreach ($sid in @($system, $owner)) {
+    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+  }
+  return [pscustomobject]@{ Owner = $owner; Security = $security }
+}
+
+# Test-IsolatedFolder <path> <expectedOwnerSid>: the folder is no reparse point, its access list is protected (no inherited
+# entry), its owner is the expected one and its entries match exactly SYSTEM and that owner; otherwise the reason is thrown.
+function Test-IsolatedFolder($path, $expectedOwnerSid) {
+  Test-PlainItem $path
+  $acl = Get-Acl -LiteralPath $path
+  $expected = @('S-1-5-18', $expectedOwnerSid)
+  if (-not $acl.AreAccessRulesProtected) { throw ($path + ' inherits access entries: the release files are not copied into it') }
+  if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $expectedOwnerSid) { throw ($path + ' has another owner: the release files are not copied into it') }
+  $seen = @()
+  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+    if ($rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or $expected -notcontains $rule.IdentityReference.Value) {
+      throw ($path + ' gives access to ' + $rule.IdentityReference.Value + ': the release files are not copied into it')
+    }
+    $seen += $rule.IdentityReference.Value
+  }
+  foreach ($sidVal in $expected) {
+    if ($seen -notcontains $sidVal) { throw ($path + ' is missing access entry ' + $sidVal + ': the release files are not copied into it') }
+  }
+}
+
+# New-IsolatedFolder <path>: creates a fresh folder at <path> with an explicit, non-inherited ACL (SYSTEM and Administrators
+# when elevated, SYSTEM and current user when standard-user), refusing any pre-existing entry including broken links and
+# verifying the resulting ACL.
+function New-IsolatedFolder($path) {
+  if (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue) { throw ($path + ' exists already: the isolated folder could not be made') }
+  $parent = Split-Path -Parent $path
+  Test-PlainItem $parent
+  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
+  $isAdmin = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+  $spec = New-WorkFolderSecurity $isAdmin $identity.User
+  $null = [System.IO.Directory]::CreateDirectory($path, $spec.Security)
+  try {
+    Test-IsolatedFolder $path $spec.Owner.Value
+  } catch {
+    $created = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($created -and -not ($created.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+      Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    throw
+  }
+  return $path
+}
+
+# New-VerifyWorkFolder: creates a fresh folder below ProgramData with an access list of its own (SYSTEM and Administrators
+# when elevated, SYSTEM and the current account when standard-user), so verification never writes into a shared temp folder.
+function New-VerifyWorkFolder {
+  $parent = [Environment]::GetFolderPath('CommonApplicationData')
+  $path = Join-Path $parent ('veridger-verify-' + [guid]::NewGuid().ToString('N'))
+  return (New-IsolatedFolder $path)
 }
 
 # New-StagingFolder <path>: creates the folder with an access list of its own (no inherited entry) that gives full control to SYSTEM
 # and to the owner (Administrators) only, and checks the result: a folder that was there already, a link or junction, another owner
 # or any other entry is refused. A process of the user without administrator rights can then neither write to it nor change it.
 function New-StagingFolder($path) {
-  if (Test-Path -LiteralPath $path) { throw ($path + ' exists already: the release files are not copied into a folder that was there before') }
+  if (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue) { throw ($path + ' exists already: the release files are not copied into a folder that was there before') }
   $parent = Split-Path -Parent $path
   Test-PlainItem $parent
   $owner = New-Object System.Security.Principal.SecurityIdentifier($env:VI_STAGE_OWNER)
@@ -424,12 +502,20 @@ function New-StagingFolder($path) {
     $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
   }
   $null = [System.IO.Directory]::CreateDirectory($path, $security)
-  Test-StagingFolder $path
+  try {
+    Test-StagingFolder $path
+  } catch {
+    $created = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($created -and -not ($created.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+      Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    throw
+  }
 }
 
 # Copy-PlainFile <source> <destination>: copies a file that is there, is a file and is no link or junction, or throws the reason.
 function Copy-PlainFile($source, $destination) {
-  if (-not $source -or -not (Test-Path -LiteralPath $source)) { throw ('The file ' + $source + ' is missing') }
+  if (-not $source -or -not (Get-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue)) { throw ('The file ' + $source + ' is missing') }
   Test-PlainItem $source
   if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw ($source + ' is not a file') }
   Copy-Item -LiteralPath $source -Destination $destination
@@ -438,27 +524,22 @@ function Copy-PlainFile($source, $destination) {
 # Test-StagingFolder <path>: the folder is no reparse point, its access list is its own, its owner is the expected one and every
 # entry is one of SYSTEM or that owner; otherwise the reason is thrown.
 function Test-StagingFolder($path) {
-  Test-PlainItem $path
-  $acl = Get-Acl -LiteralPath $path
-  $allowed = @('S-1-5-18', $env:VI_STAGE_OWNER)
-  if (-not $acl.AreAccessRulesProtected) { throw ($path + ' inherits access entries: the release files are not copied into it') }
-  if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $env:VI_STAGE_OWNER) { throw ($path + ' has another owner: the release files are not copied into it') }
-  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
-    if ($allowed -notcontains $rule.IdentityReference.Value) { throw ($path + ' gives access to ' + $rule.IdentityReference.Value + ': the release files are not copied into it') }
-  }
+  Test-IsolatedFolder $path $env:VI_STAGE_OWNER
 }
 
+try {
 if ($mode -eq 'stage') {
   # The release files (the jars, the host updater, SHA256SUMS and its signature) are copied to the folder of $env:VI_STAGE, which
   # only administrators can change, and checked there again: the installer runs and installs only these copies.
   $stage = $env:VI_STAGE
   New-StagingFolder $stage
   try {
+    Test-PlainItem $dir
     $names = @($serverJars) + @('SHA256SUMS', 'SHA256SUMS.sig', 'veridger-updater.cmd')
     foreach ($f in $names) {
       $source = Join-Path $dir $f
-      if ($f -eq 'veridger-updater.cmd' -and -not (Test-Path -LiteralPath $source) -and $env:VI_UPDATER) { $source = $env:VI_UPDATER }
-      if (-not (Test-Path -LiteralPath $source)) {
+      if ($f -eq 'veridger-updater.cmd' -and -not (Get-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue) -and $env:VI_UPDATER) { $source = $env:VI_UPDATER }
+      if (-not (Get-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue)) {
         if ($serverJars -contains $f) { throw ($f + ' is missing in ' + $dir) }
         continue
       }
@@ -468,9 +549,10 @@ if ($mode -eq 'stage') {
     }
     $sumsPath = Join-Path $stage 'SHA256SUMS'
     $sigPath = Join-Path $stage 'SHA256SUMS.sig'
-    # a downloaded release has to carry SHA256SUMS and its signature; a directory of jars is checked when its copies carry either
-    if ($env:DL_DIR -or (Test-Path -LiteralPath $sumsPath) -or (Test-Path -LiteralPath $sigPath)) {
+    # a downloaded release or a local directory that carried a manifest/signature at :verify_local cannot downgrade to unsigned
+    if ($env:DL_DIR -or $env:VI_SIGNED_LOCAL -eq '1' -or (Test-Path -LiteralPath $sumsPath) -or (Test-Path -LiteralPath $sigPath)) {
       if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' has no SHA256SUMS: the release is not installed') }
+      $work = $stage
       Test-ReleaseSignature $sumsPath $sigPath
       $expected = if ($env:VI_VER -and $env:DL_DIR) { $env:VI_VER } else { 'latest' }
       $null = Test-ReleaseVersion $sumsPath $expected
@@ -508,19 +590,30 @@ if ($mode -eq 'stage') {
 
 if ($mode -eq 'local') {
   # A directory of release files that was given as the jars directory is verified when it carries SHA256SUMS or its signature:
-  # both must be there, the signature must be valid, and the files must match. A directory of jars that you built yourself has
-  # neither and is used as it is (a build of your own is not signed).
+  # both must be there, the signature must be valid, and the files must match. Exit 10 signals to :stage that this directory
+  # was identified as a signed release so removal of SHA256SUMS/SHA256SUMS.sig before :stage cannot downgrade it to unsigned.
+  # A directory of jars that you built yourself has neither and is used from its staged copy (exit 0).
+  Test-PlainItem $dir
   $sumsPath = Join-Path $dir 'SHA256SUMS'
   $sigPath = Join-Path $dir 'SHA256SUMS.sig'
-  if (-not (Test-Path -LiteralPath $sumsPath) -and -not (Test-Path -LiteralPath $sigPath)) { exit 0 }
+  $sumsEntry = Get-Item -LiteralPath $sumsPath -Force -ErrorAction SilentlyContinue
+  $sigEntry = Get-Item -LiteralPath $sigPath -Force -ErrorAction SilentlyContinue
+  if (-not $sumsEntry -and -not $sigEntry) { exit 0 }
+  if ($sumsEntry) { Test-PlainItem $sumsPath }
+  if ($sigEntry) { Test-PlainItem $sigPath }
   if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' holds SHA256SUMS.sig but no SHA256SUMS') }
-  Test-ReleaseSignature $sumsPath $sigPath
+  $work = New-VerifyWorkFolder
+  try {
+    Test-ReleaseSignature $sumsPath $sigPath
+  } finally {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+  }
   $null = Test-ReleaseVersion $sumsPath 'latest'
   $localNames = $serverJars
   if (Test-Path -LiteralPath (Join-Path $dir 'veridger-updater.cmd') -PathType Leaf) { $localNames += 'veridger-updater.cmd' }
   Test-Sha256Entries $sumsPath $dir $localNames
   Write-Host 'Signature and SHA-256 verification passed.'
-  exit 0
+  exit 10
 }
 
 if ($mode -eq 'updater') {
@@ -532,18 +625,28 @@ if ($mode -eq 'updater') {
 }
 
 $ver = $env:VI_VER
-New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $base = if ($ver -eq 'latest') { 'https://github.com/jaeseongs95/veridger/releases/latest/download' } elseif ($ver -match '^v[0-9]+\.[0-9]+\.[0-9]+$') { 'https://github.com/jaeseongs95/veridger/releases/download/' + $ver } else { throw 'Invalid version tag' }
-foreach ($f in @('SHA256SUMS', 'SHA256SUMS.sig')) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
-Test-ReleaseSignature (Join-Path $dir 'SHA256SUMS') (Join-Path $dir 'SHA256SUMS.sig')
-$releaseTag = Test-ReleaseVersion (Join-Path $dir 'SHA256SUMS') $ver
-Write-Host ('The signature is valid for release ' + $releaseTag + '.')
-foreach ($f in $serverJars) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
-# the signed SHA256SUMS says whether the release has the host updater: if it lists it, it has to be downloaded and to match
-$toCheck = $serverJars
-if ((Get-Sha256Entries (Join-Path $dir 'SHA256SUMS')).ContainsKey('veridger-updater.cmd')) {
-  Invoke-HttpsDownload ($base + '/veridger-updater.cmd') (Join-Path $dir 'veridger-updater.cmd')
-  $toCheck += 'veridger-updater.cmd'
+$null = New-IsolatedFolder $dir
+try {
+  foreach ($f in @('SHA256SUMS', 'SHA256SUMS.sig')) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
+  $work = $dir
+  Test-ReleaseSignature (Join-Path $dir 'SHA256SUMS') (Join-Path $dir 'SHA256SUMS.sig')
+  $releaseTag = Test-ReleaseVersion (Join-Path $dir 'SHA256SUMS') $ver
+  Write-Host ('The signature is valid for release ' + $releaseTag + '.')
+  foreach ($f in $serverJars) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
+  # the signed SHA256SUMS says whether the release has the host updater: if it lists it, it has to be downloaded and to match
+  $toCheck = $serverJars
+  if ((Get-Sha256Entries (Join-Path $dir 'SHA256SUMS')).ContainsKey('veridger-updater.cmd')) {
+    Invoke-HttpsDownload ($base + '/veridger-updater.cmd') (Join-Path $dir 'veridger-updater.cmd')
+    $toCheck += 'veridger-updater.cmd'
+  }
+  Test-Sha256Entries (Join-Path $dir 'SHA256SUMS') $dir $toCheck
+  Write-Host 'Signature and SHA-256 verification passed.'
+} catch {
+  Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+  throw
 }
-Test-Sha256Entries (Join-Path $dir 'SHA256SUMS') $dir $toCheck
-Write-Host 'Signature and SHA-256 verification passed.'
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}

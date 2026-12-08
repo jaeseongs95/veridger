@@ -41,6 +41,7 @@ public class LedgerIssueSaveTool implements ToolAdapter {
             @McpToolParam(description = "field.root_cause", required = false) String root_cause,
             @McpToolParam(description = "field.owner_actor_id", required = false) String owner_actor_id,
             @McpToolParam(description = "param.save_milestone", required = false) String milestone,
+            @McpToolParam(description = "param.save_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.issue_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.reason", required = true) String reason,
@@ -49,6 +50,6 @@ public class LedgerIssueSaveTool implements ToolAdapter {
         return WriteOutputs.saved(save.save(_hostAttestation,
                 new SaveCommand(operationKey, HistoryEntity.ISSUE.token(), id, expected_version,
                         FieldsInput.issue(project_id, title, category, severity, symptom, root_cause, owner_actor_id),
-                        reason, milestone)));
+                        reason, milestone, milestone_id)));
     }
 }

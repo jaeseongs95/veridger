@@ -16,6 +16,7 @@ import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
@@ -42,7 +43,9 @@ class OAuthKeyBootstrapRetiredTest {
                 + "WHERE key_id = :kid").param("kid", active.keyId()).update();
         OAuthSigningKey retired = rows.findByKeyId(active.keyId()).orElseThrow();
 
-        assertThatThrownBy(() -> bootstrap.reconcileDatabase(disk)).isInstanceOf(InfrastructureException.class);
+        assertThatThrownBy(() -> bootstrap.reconcileDatabase(disk))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE));
 
         assertThat(rows.findByKeyId(active.keyId())).contains(retired);
         assertThat(bootstrap.listVerifyingKeys()).extracting(OAuthSigningKey::keyId).doesNotContain(active.keyId());

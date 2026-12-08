@@ -341,4 +341,60 @@ class InMemoryViewsTest {
                 fileSystem -> new FileProtection.Acl(OWNER));
         assertThat(acl).containsInstanceOf(FileProtection.Acl.class);
     }
+
+    @Test
+    @DisplayName("ACL, DOS, POSIX, and PrivateFolder operations refuse links, reparse points, non-directories, and missing views")
+    void linkReparseNonDirectoryAndMissingViewGuards() throws IOException {
+        InMemoryFileSystem aclFs = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        List<AclEntry> ownerEntries = new FileProtection.Acl(OWNER).entries(true);
+        FileProtection.Acl protection = new FileProtection.Acl(OWNER);
+
+        Path reparseDir = aclFs.path("C:/junction");
+        Node reparseNode = aclFs.add(reparseDir, true);
+        reparseNode.other = true;
+        assertThatThrownBy(() -> AclAccess.read(reparseDir)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> AclAccess.set(reparseDir, ownerEntries)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> AclAccess.restore(reparseDir, ownerEntries)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> protection.openExposure(reparseDir)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> protection.settle(reparseDir, true)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PrivateFolder.ensure(reparseDir, fs -> ownerEntries))
+                .isInstanceOf(FileSystemException.class);
+
+        Path regularFile = aclFs.path("C:/regular");
+        aclFs.add(regularFile, false);
+        assertThatThrownBy(() -> PrivateFolder.ensure(regularFile, fs -> ownerEntries))
+                .isInstanceOf(FileSystemException.class);
+
+        Path emptyDesired = aclFs.path("C:/empty-acl");
+        assertThat(PrivateFolder.ensure(emptyDesired, fs -> List.of()))
+                .containsInstanceOf(FileProtection.Exposure.EmptyAcl.class);
+
+        InMemoryFileSystem noAclView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl");
+        Path plainNoAcl = noAclView.path("C:/plain");
+        noAclView.add(plainNoAcl, true);
+        assertThatThrownBy(() -> AclAccess.set(plainNoAcl, ownerEntries)).isInstanceOf(IOException.class)
+                .hasMessageContaining("no ACLs");
+        assertThatThrownBy(() -> AclAccess.restore(plainNoAcl, ownerEntries)).isInstanceOf(IOException.class)
+                .hasMessageContaining("no ACLs");
+        assertThatThrownBy(() -> protection.openExposure(plainNoAcl)).isInstanceOf(IOException.class)
+                .hasMessageContaining("no ACLs");
+
+        InMemoryFileSystem dosFs = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY);
+        Path dosJunction = dosFs.path("C:/dos-junction");
+        Node dosJunctionNode = dosFs.add(dosJunction, true);
+        dosJunctionNode.other = true;
+        assertThatThrownBy(() -> FileModes.makeReadOnly(dosJunction)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> FileModes.makeWritable(dosJunction)).isInstanceOf(FileSystemException.class);
+        assertThat(dosJunctionNode.readOnly).isFalse();
+
+        InMemoryFileSystem posixFs = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+        Path posixOther = posixFs.path("/other");
+        Node posixOtherNode = posixFs.add(posixOther, true);
+        posixOtherNode.other = true;
+        assertThatThrownBy(() -> FileModes.apply(posixOther, FileModes.PRIVATE)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PosixAccess.give(posixOther, FileModes.PRIVATE_DIRECTORY, null, null))
+                .isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> new FileProtection.Posix().openExposure(posixOther))
+                .isInstanceOf(FileSystemException.class);
+    }
 }

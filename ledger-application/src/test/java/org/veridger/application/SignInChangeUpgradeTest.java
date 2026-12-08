@@ -36,6 +36,7 @@ import org.veridger.apptest.LedgerTestInfrastructure.SchemaMigrated;
 import org.veridger.apptest.LedgerTestSettings;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaInitializer;
 import org.veridger.testing.database.TestSchemaServices;
@@ -48,8 +49,8 @@ import org.veridger.testing.database.TestSchemaServices;
  */
 class SignInChangeUpgradeTest {
 
-    private static final SignInBinding CONFIGURED = new SignInBinding("TOKEN", "pbkdf2-sha256$600000$" + "a1".repeat(16)
-            + "$" + "c0".repeat(32));
+    private static final SignInBinding CONFIGURED = new SignInBinding(AdminSignInMethod.TOKEN,
+            "pbkdf2-sha256$600000$" + "a1".repeat(16) + "$" + "c0".repeat(32));
     private static final String EARLIER = "pbkdf2-sha256$600000$" + "a1".repeat(16) + "$" + "e1".repeat(32);
 
     @TempDir

@@ -58,8 +58,12 @@ class AdrToolsTest {
                 .contains("PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED", "DEPRECATED");
         assertThat(SchemaView.of(session.mapper(), session.tool("ledger_adr").inputSchema()).required())
                 .containsExactly("id");
-        assertThat(SchemaView.of(session.mapper(), session.tool("ledger_adrs").inputSchema()).required())
-                .containsExactly("project");
+        SchemaView listAdrs = SchemaView.of(session.mapper(), session.tool("ledger_adrs").inputSchema());
+        assertThat(listAdrs.required()).containsExactly("project");
+        assertThat(listAdrs.at("status").orElseThrow().allowed())
+                .containsExactly("valid", "all", "PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED", "DEPRECATED");
+        assertThat(save.at("links[].kind").orElseThrow().allowed())
+                .containsExactly("issue", "spec", "task", "milestone");
         assertThat(session.tool("ledger_adr_save").description()).contains("adr_update", "ADR_DECIDED");
     }
 
@@ -172,5 +176,32 @@ class AdrToolsTest {
         JsonNode history = session.ok("ledger_history", Map.of("project", scenario.projectId(), "entity", "adr"),
                 JsonNode.class);
         assertThat(history.at("/items/0/entity_id").asString()).isEqualTo(adr.id());
+
+        // ADR-50 / ADR-51 over MCP: link and unlink by milestone_id after rename, with positive history_id on link-only calls
+        String milestoneId = issueMilestone.path("milestone_id").asString();
+        scenario.bean(MilestoneService.class).update(scenario.projectId(), milestoneId, "M-ADR-RENAMED", null);
+        AdrOutputs.AdrSaved unlinked = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "id", adr.id(),
+                "expected_version", 1, "links", List.of(Map.of("kind", "milestone", "id", milestoneId, "remove", true))),
+                AdrOutputs.AdrSaved.class);
+        assertThat(unlinked.historyId()).isPositive();
+        assertThat(session.ok("ledger_adr", Map.of("id", adr.id()), JsonNode.class).at("/milestones")).isEmpty();
+
+        AdrOutputs.AdrSaved relinked = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "id", adr.id(),
+                "expected_version", 1, "links", List.of(Map.of("kind", "milestone", "id", milestoneId))),
+                AdrOutputs.AdrSaved.class);
+        assertThat(relinked.historyId()).isPositive();
+        assertThat(session.ok("ledger_adr", Map.of("id", adr.id()), JsonNode.class).at("/milestones/0/name").asString())
+                .isEqualTo("M-ADR-RENAMED");
+
+        // Invalid nested link kind and invalid status filter are rejected via @Choice validation
+        ToolError badLinkKind = session.failed("ledger_adr_save", call(Scenario.AUTHOR, "id", adr.id(),
+                "expected_version", 1, "links", List.of(Map.of("kind", "unknown_kind", "id", milestoneId))));
+        assertThat(badLinkKind.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(badLinkKind.issues()).extracting(ToolError.Issue::path).containsExactly("links[0].kind");
+
+        ToolError badStatusFilter = session.failed("ledger_adrs", Map.of("project", scenario.projectId(),
+                "status", "NOT_A_STATUS"));
+        assertThat(badStatusFilter.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(badStatusFilter.issues()).extracting(ToolError.Issue::path).containsExactly("status");
     }
 }

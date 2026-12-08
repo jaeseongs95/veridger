@@ -2,6 +2,7 @@
 
 package org.veridger.domain.rule;
 
+import java.util.Objects;
 import java.util.Optional;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
@@ -17,8 +18,8 @@ public sealed interface LifecycleState extends Token
 
     /** An independent reviewer may return a reported outcome to the working state. */
     static boolean isReviewReturn(String from, String to) {
-        return ("RESOLVED".equals(from) && "OPEN".equals(to))
-                || ("COMPLETED".equals(from) && "ACTIVE".equals(to));
+        return (Objects.equals(IssueStatus.RESOLVED.name(), from) && Objects.equals(IssueStatus.OPEN.name(), to))
+                || (Objects.equals(TaskState.COMPLETED.name(), from) && Objects.equals(TaskState.ACTIVE.name(), to));
     }
 
     /**
@@ -28,13 +29,26 @@ public sealed interface LifecycleState extends Token
      * the two names, so this only says which moves are candidates.
      */
     static boolean isReviewReversal(String from, String to) {
-        return ("OPEN".equals(from) && ("RESOLVED".equals(to) || "VERIFIED".equals(to)))
-                || ("ACTIVE".equals(from) && ("COMPLETED".equals(to) || "VERIFIED".equals(to)));
+        return (Objects.equals(IssueStatus.OPEN.name(), from)
+                && (Objects.equals(IssueStatus.RESOLVED.name(), to) || Objects.equals(IssueStatus.VERIFIED.name(), to)))
+                || (Objects.equals(TaskState.ACTIVE.name(), from)
+                && (Objects.equals(TaskState.COMPLETED.name(), to) || Objects.equals(TaskState.VERIFIED.name(), to)));
     }
 
-    /** The reported state a return from {@code returned} left: {@code OPEN} came from {@code RESOLVED}, {@code ACTIVE} from {@code COMPLETED}. */
+    /**
+     * The reported state a return from {@code returned} left: {@code OPEN} came from {@code RESOLVED}, {@code ACTIVE}
+     * from {@code COMPLETED}.
+     *
+     * @throws IllegalArgumentException when {@code returned} is not a review-returned working state
+     */
     static String reportedStateOf(String returned) {
-        return "OPEN".equals(returned) ? "RESOLVED" : "COMPLETED";
+        if (Objects.equals(IssueStatus.OPEN.name(), returned)) {
+            return IssueStatus.RESOLVED.name();
+        }
+        if (Objects.equals(TaskState.ACTIVE.name(), returned)) {
+            return TaskState.COMPLETED.name();
+        }
+        throw new IllegalArgumentException("not a review-returned working state: " + returned);
     }
 
     @Override

@@ -14,8 +14,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +37,7 @@ class BoundariesAndExceptionsTest {
             .importPackages("org.veridger");
 
     @Test
-    @DisplayName("ARC-BND-01 / REM-014: LedgerException hierarchy is closed and sealed")
+    @DisplayName("LedgerException hierarchy is closed and sealed")
     void ledgerExceptionIsSealedAndClosed() {
         assertThat(LedgerException.class.isSealed()).isTrue();
         Class<?>[] permitted = LedgerException.class.getPermittedSubclasses();
@@ -44,7 +46,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-02 / REM-011 (F10): deleted ServiceAccountAccess wrapper is absent and ServicePrincipalAcl lives in ledger-files")
+    @DisplayName("Deleted ServiceAccountAccess wrapper is absent and ServicePrincipalAcl lives in ledger-files")
     void noServiceAccountAccessWrapperAnywhere() {
         noClasses().should().dependOnClassesThat()
                 .haveFullyQualifiedName("org.veridger.application.attachment.ServiceAccountAccess")
@@ -52,21 +54,22 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-03 / REM-013 (D7): LedgerRefusals is a Spring @Component bean without static translate helpers")
+    @DisplayName("LedgerRefusals is a Spring @Component bean with non-static translate")
     void ledgerRefusalsIsComponentWithoutStaticTranslate() {
         assertThat(LedgerRefusals.class.isAnnotationPresent(Component.class)).isTrue();
-        for (Method m : LedgerRefusals.class.getDeclaredMethods()) {
-            if ("translate".equals(m.getName())) {
-                assertThat(Modifier.isStatic(m.getModifiers())).as("translate must be an instance method").isFalse();
-            }
-        }
+        List<Method> translateMethods = Arrays.stream(LedgerRefusals.class.getDeclaredMethods())
+                .filter(m -> "translate".equals(m.getName()))
+                .toList();
+        assertThat(translateMethods).as("LedgerRefusals must declare translate").isNotEmpty();
+        assertThat(translateMethods).allSatisfy(
+                m -> assertThat(Modifier.isStatic(m.getModifiers())).as("translate must be an instance method").isFalse());
         classes().that().haveFullyQualifiedName(LedgerRefusals.class.getName())
                 .should().beAnnotatedWith(Component.class)
                 .check(ALL_MAIN);
     }
 
     @Test
-    @DisplayName("ARC-BND-04 / REM-014: @Transactional is confined to @Service classes outside ledger-migrate-1x")
+    @DisplayName("@Transactional is confined to @Service classes outside ledger-migrate-1x")
     void transactionalOnlyOnServices() {
         noClasses().that().areNotAnnotatedWith(Service.class)
                 .and().resideOutsideOfPackage("org.veridger.migrate1x..")
@@ -79,7 +82,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-05 / REM-014: pure JDK and domain modules stay free of illegal Spring or downstream layer dependencies")
+    @DisplayName("Pure JDK and domain modules stay free of illegal Spring or downstream layer dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
         noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..")
                 .should().dependOnClassesThat().resideInAnyPackage(
@@ -95,16 +98,30 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-06 (F9): file protection and attachment store never call symlink-following Files.setOwner or setPosixFilePermissions")
+    @DisplayName("No production class calls symlink-following Files.setOwner or Files.setPosixFilePermissions")
     void noSymlinkFollowingOwnerOrPosixMutators() {
-        noClasses().that().resideInAnyPackage("org.veridger.files..", "org.veridger.application.attachment..")
+        var rule = noClasses()
                 .should().callMethod(Files.class, "setOwner", Path.class, UserPrincipal.class)
-                .orShould().callMethod(Files.class, "setPosixFilePermissions", Path.class, Set.class)
-                .check(ALL_MAIN);
+                .orShould().callMethod(Files.class, "setPosixFilePermissions", Path.class, Set.class);
+        rule.check(ALL_MAIN);
+
+        JavaClasses fixture = new ClassFileImporter().importClasses(UnsafeFileMutatorSample.class);
+        String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
+        assertThat(report).contains("setOwner", "setPosixFilePermissions");
+    }
+
+    private static final class UnsafeFileMutatorSample {
+        void changeOwner(Path p, UserPrincipal owner) throws java.io.IOException {
+            Files.setOwner(p, owner);
+        }
+
+        void changeMode(Path p, Set<PosixFilePermission> perms) throws java.io.IOException {
+            Files.setPosixFilePermissions(p, perms);
+        }
     }
 
     @Test
-    @DisplayName("ARC-BND-07 (R9-D0095-B): JNA is used only by the package-private boundary classes WindowsAccountNames and WindowsIsolatedProcess, reached only by WellKnownAccounts and ResidentLauncher respectively, and the foreign function API is absent")
+    @DisplayName("JNA is used only by the package-private boundary classes WindowsAccountNames and WindowsIsolatedProcess, reached only by WellKnownAccounts and ResidentLauncher respectively, and the foreign function API is absent")
     void theOperatingSystemIsCalledFromOneBoundaryClass() {
         String accountBoundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
         String processBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";

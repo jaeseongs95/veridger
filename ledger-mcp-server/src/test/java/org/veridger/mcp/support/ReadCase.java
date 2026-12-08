@@ -17,7 +17,7 @@ public record ReadCase(String tool, Function<Seed, Object> arguments) {
         return arguments.apply(seed);
     }
 
-    /** The seventeen read tools of the 2.0 contract. */
+    /** The nineteen read tools of the 2.0 contract. */
     public static List<ReadCase> all() {
         return List.of(
                 new ReadCase("ledger_get", seed -> new Calls.Ids(List.of(seed.issue(), seed.spec(), seed.task()))),
@@ -36,6 +36,8 @@ public record ReadCase(String tool, Function<Seed, Object> arguments) {
                 new ReadCase("ledger_projects", seed -> new Calls.Nothing()),
                 new ReadCase("ledger_codes", seed -> new Calls.Nothing()),
                 new ReadCase("ledger_adr", seed -> new Calls.IdOnly(seed.adr())),
-                new ReadCase("ledger_adrs", seed -> new Calls.ProjectOnly(seed.project())));
+                new ReadCase("ledger_adrs", seed -> new Calls.ProjectOnly(seed.project())),
+                new ReadCase("ledger_verification", seed -> new Calls.IdOnly(seed.verification())),
+                new ReadCase("ledger_verifications", seed -> new Calls.ProjectOnly(seed.project())));
     }
 }

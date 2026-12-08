@@ -67,7 +67,6 @@ public class MilestoneService {
     public static final int MAX_BULK_STATUS = 50;
 
     /** The length of {@code milestone.id} ({@code VARCHAR(200)}), in characters (code points) as the database counts them. */
-    private static final int MAX_MILESTONE_ID_LENGTH = 200;
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
     /** A milestone; {@code sortOrder} is its place in the order of its project (a larger value is a later milestone). */
@@ -323,7 +322,7 @@ public class MilestoneService {
      */
     public boolean changeStatus(String rawProject, String milestoneId, MilestoneStatus target, boolean force,
             OwnerIdentity actor) {
-        String canonicalId = validateMilestoneId("milestone_id", milestoneId);
+        String canonicalId = MilestoneIds.required("milestone_id", milestoneId);
         return !changeStatuses(rawProject, List.of(canonicalId), target, force, actor).changed().isEmpty();
     }
 
@@ -345,7 +344,7 @@ public class MilestoneService {
         }
         Set<String> deduped = new LinkedHashSet<>(rawIds.size());
         for (String rawId : rawIds) {
-            deduped.add(validateMilestoneId("milestone_ids", rawId));
+            deduped.add(MilestoneIds.required("milestone_ids", rawId));
         }
         List<String> sortedIds = deduped.stream().sorted().toList();
         projectPinner.pin(project);
@@ -527,23 +526,6 @@ public class MilestoneService {
         }
         String head = String.join(", ", blocked.subList(0, MAX_BLOCKED_SUMMARY_ITEMS));
         return head + " +" + (blocked.size() - MAX_BLOCKED_SUMMARY_ITEMS) + " more";
-    }
-
-    private static String validateMilestoneId(String field, String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw ValidationException.invalid(field, ValidationReason.REQUIRED);
-        }
-        if (raw.codePointCount(0, raw.length()) > MAX_MILESTONE_ID_LENGTH) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    String.valueOf(MAX_MILESTONE_ID_LENGTH));
-        }
-        for (int i = 0; i < raw.length(); i++) {
-            if (Character.isISOControl(raw.charAt(i))) {
-                throw ValidationException.invalid(field, ValidationReason.MUST_MATCH,
-                        "printable characters without control characters");
-            }
-        }
-        return raw;
     }
 
     private void requireAvailableName(ProjectId project, String name) {

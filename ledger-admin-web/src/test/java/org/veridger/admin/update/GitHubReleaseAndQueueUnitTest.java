@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -27,6 +28,8 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.client.RestClient;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -224,5 +227,216 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of(), Map.of(), "", "owner",
                 Instant.parse("2026-11-27T00:00:00Z")))
                 .isInstanceOf(IOException.class).hasMessageContaining("already pending");
+    }
+
+    @Test
+    @DisplayName("FileUpdateQueue refuses symbolic links and directory junctions at staged, update root, and ancestor segments")
+    void fileUpdateQueueRefusesLinksAndJunctionsAtEverySegment(@TempDir Path dir) throws IOException {
+        Path sample = dir.resolve("sample.jar");
+        Files.writeString(sample, "jar-bytes", StandardCharsets.UTF_8);
+        ReleaseInfo release = new ReleaseInfo("v4.3.1", SemVer.parse("4.3.1").orElseThrow(), "", List.of(), 7);
+        Instant now = Instant.parse("2026-11-27T00:00:00Z");
+
+        // 1. Staged subdirectory replaced by a directory link/junction pointing outside
+        Path updateDir = Files.createDirectory(dir.resolve("update-with-linked-staged"));
+        Path outside = Files.createDirectory(dir.resolve("outside-staged"));
+        Path stagedLink = updateDir.resolve("staged");
+        org.veridger.admin.support.TestDirectoryLinks.create(stagedLink, outside);
+        try {
+            FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", updateDir));
+            assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                    Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                    .isInstanceOf(IOException.class).hasMessageContaining("refusing symbolic link or reparse point");
+            assertThat(outside).isEmptyDirectory();
+            assertThat(updateDir.resolve("request.properties")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(stagedLink);
+        }
+
+        // 2. Update root itself is a directory link/junction
+        Path realUpdate = Files.createDirectory(dir.resolve("real-update"));
+        Files.writeString(realUpdate.resolve("status.properties"), "state=SUCCEEDED\ntargetVersion=4.3.1\n",
+                StandardCharsets.UTF_8);
+        Path linkedUpdate = dir.resolve("linked-update");
+        org.veridger.admin.support.TestDirectoryLinks.create(linkedUpdate, realUpdate);
+        try {
+            FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedUpdate));
+            assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+            assertThatThrownBy(queue::createVerificationDirectory).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                    Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                    .isInstanceOf(IOException.class);
+            assertThat(realUpdate.resolve("staged")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedUpdate);
+        }
+
+        // 3. Ancestor above update directory is a directory link/junction
+        Path realParent = Files.createDirectory(dir.resolve("real-parent"));
+        Path nestedUpdate = Files.createDirectory(realParent.resolve("update"));
+        Files.writeString(nestedUpdate.resolve("status.properties"), "state=FAILED\ndetail=old\n",
+                StandardCharsets.UTF_8);
+        Path linkedParent = dir.resolve("linked-parent");
+        org.veridger.admin.support.TestDirectoryLinks.create(linkedParent, realParent);
+        try {
+            FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedParent.resolve("update")));
+            assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+            assertThatThrownBy(queue::createVerificationDirectory).isInstanceOf(IOException.class)
+                    .hasMessageContaining("ancestor");
+            assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                    Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                    .isInstanceOf(IOException.class).hasMessageContaining("ancestor");
+            assertThat(nestedUpdate.resolve("staged")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedParent);
+        }
+    }
+
+    @Test
+    @DisplayName("FileUpdateQueue reads pending request files and safely degrades to IDLE on non-regular, corrupt, or unreadable state paths")
+    void fileUpdateQueueReadStatusHandlesPendingRequestCorruptAndUnreadableStates(@TempDir Path dir) throws IOException {
+        Path fileAsDir = Files.writeString(dir.resolve("not-a-directory"), "plain file", StandardCharsets.UTF_8);
+        FileUpdateQueue fileQueue = new FileUpdateQueue(props("http://127.0.0.1:8080", fileAsDir));
+        assertThat(fileQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+
+        Path updateDir = Files.createDirectory(dir.resolve("update-states"));
+        FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", updateDir));
+
+        // Valid request.properties reports PENDING with targetVersion and requestedAt
+        Path requestFile = updateDir.resolve("request.properties");
+        Files.writeString(requestFile, "targetVersion=4.4.0\nrequestedAt=2026-12-08T12:00:00Z\n", StandardCharsets.UTF_8);
+        UpdateStatus pending = queue.readStatus();
+        assertThat(pending.state()).isEqualTo(UpdateStatus.State.PENDING);
+        assertThat(pending.targetVersion()).isEqualTo("4.4.0");
+        assertThat(pending.updatedAt()).isEqualTo("2026-12-08T12:00:00Z");
+        Files.delete(requestFile);
+
+        // Directory masquerading as request.properties is ignored and falls through to status.properties
+        Files.createDirectory(requestFile);
+        Path statusFile = updateDir.resolve("status.properties");
+        Files.writeString(statusFile, "state=SUCCEEDED\ntargetVersion=4.4.0\n", StandardCharsets.UTF_8);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.SUCCEEDED);
+        Files.delete(requestFile);
+
+        // Empty status.properties -> IDLE
+        Files.writeString(statusFile, "", StandardCharsets.UTF_8);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+
+        // Malformed unicode escape in status.properties -> caught IllegalArgumentException -> IDLE
+        Files.writeString(statusFile, "state=\\uZZZZ\n", StandardCharsets.UTF_8);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+
+        // Directory masquerading as status.properties -> IDLE
+        Files.delete(statusFile);
+        Files.createDirectory(statusFile);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        Files.delete(statusFile);
+
+        // I/O failure verifying update directory -> IDLE
+        FaultFileSystem attrFailFs = new FaultFileSystem(FileSystems.getDefault())
+                .failing(Operation.READ_ATTRIBUTES, p -> p.equals(updateDir));
+        FileUpdateQueue unreadableDirQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", attrFailFs.wrap(updateDir)));
+        assertThat(unreadableDirQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+
+        // I/O failure verifying status.properties -> isSafeStateFile catches IOException -> IDLE
+        Files.writeString(statusFile, "state=SUCCEEDED\ntargetVersion=4.4.0\n", StandardCharsets.UTF_8);
+        FaultFileSystem statusAttrFailFs = new FaultFileSystem(FileSystems.getDefault())
+                .failing(Operation.READ_ATTRIBUTES, p -> p.equals(statusFile));
+        FileUpdateQueue unreadableStatusQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", statusAttrFailFs.wrap(updateDir)));
+        assertThat(unreadableStatusQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+
+        // I/O failure opening status.properties channel -> loadProperties catches IOException -> IDLE
+        FaultFileSystem readFailFs = new FaultFileSystem(FileSystems.getDefault())
+                .failing(Operation.READ, p -> p.equals(statusFile));
+        FileUpdateQueue unreadableReadQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", readFailFs.wrap(updateDir)));
+        assertThat(unreadableReadQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+
+        // Canonical path mismatch on status.properties -> refused -> IDLE
+        Path outsideDir = Files.createDirectory(dir.resolve("outside-status"));
+        FaultFileSystem escapeStatusFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.equals(statusFile) ? outsideDir.resolve("status.properties") : null);
+        FileUpdateQueue escapedStatusQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", escapeStatusFs.wrap(updateDir)));
+        assertThat(escapedStatusQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+    }
+
+    @Test
+    @DisplayName("FileUpdateQueue rejects non-directory and canonical-path-escaping update, verification, and staged paths")
+    void fileUpdateQueueRejectsNonDirectoryAndCanonicalEscapePaths(@TempDir Path dir) throws IOException {
+        Path outside = Files.createDirectory(dir.resolve("outside-target"));
+        Path sample = Files.writeString(dir.resolve("sample.jar"), "jar-bytes", StandardCharsets.UTF_8);
+        ReleaseInfo release = new ReleaseInfo("v4.4.0", SemVer.parse("4.4.0").orElseThrow(), "", List.of(), 7);
+        Instant now = Instant.parse("2026-12-08T12:00:00Z");
+
+        // 1. Update directory appears as non-directory after createDirectories
+        Path nonDirUpdate = dir.resolve("non-dir-update");
+        FaultFileSystem nonDirUpdateFs = new FaultFileSystem(FileSystems.getDefault())
+                .nonDirectories(p -> p.equals(nonDirUpdate));
+        FileUpdateQueue nonDirUpdateQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", nonDirUpdateFs.wrap(nonDirUpdate)));
+        assertThatThrownBy(nonDirUpdateQueue::createVerificationDirectory)
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("update directory is not a real directory");
+
+        // 2. Update directory canonical path differs from parent.toRealPath().resolve(name)
+        Path swappedUpdate = Files.createDirectory(dir.resolve("swapped-update"));
+        FaultFileSystem swappedUpdateFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.equals(swappedUpdate) ? outside : null);
+        FileUpdateQueue swappedUpdateQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", swappedUpdateFs.wrap(swappedUpdate)));
+        assertThat(swappedUpdateQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThatThrownBy(swappedUpdateQueue::createVerificationDirectory)
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("refusing symbolic link or reparse point");
+
+        // 3. Verification directory appears non-directory after creation
+        Path verifyNonDirRoot = Files.createDirectory(dir.resolve("verify-nondir-root"));
+        FaultFileSystem verifyNonDirFs = new FaultFileSystem(FileSystems.getDefault())
+                .nonDirectories(p -> p.getFileName() != null && p.getFileName().toString().startsWith(".verify-"));
+        FileUpdateQueue verifyNonDirQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", verifyNonDirFs.wrap(verifyNonDirRoot)));
+        assertThatThrownBy(verifyNonDirQueue::createVerificationDirectory)
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("verification directory is not a real directory");
+
+        // 4. Verification directory resolves outside update directory
+        Path verifyEscapeRoot = Files.createDirectory(dir.resolve("verify-escape-root"));
+        FaultFileSystem verifyEscapeFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.getFileName() != null && p.getFileName().toString().startsWith(".verify-")
+                        ? outside : null);
+        FileUpdateQueue verifyEscapeQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", verifyEscapeFs.wrap(verifyEscapeRoot)));
+        assertThatThrownBy(verifyEscapeQueue::createVerificationDirectory)
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("verification directory resolved outside update directory");
+
+        // 5. Staged artifact resolves outside staging directory after atomic move
+        Path stageEscapeRoot = Files.createDirectory(dir.resolve("stage-escape-root"));
+        FaultFileSystem stageEscapeFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.getFileName() != null && "ledger-cli.jar".equals(p.getFileName().toString())
+                        ? outside.resolve("ledger-cli.jar") : null);
+        FileUpdateQueue stageEscapeQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", stageEscapeFs.wrap(stageEscapeRoot)));
+        assertThatThrownBy(() -> stageEscapeQueue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("staged artifact resolved outside staging directory");
+        assertThat(stageEscapeRoot.resolve("request.properties")).doesNotExist();
+
+        // 6. Staged directory resolves outside update directory
+        Path stageDirEscapeRoot = Files.createDirectory(dir.resolve("staged-dir-escape-root"));
+        FaultFileSystem stageDirEscapeFs = new FaultFileSystem(FileSystems.getDefault())
+                .realPaths((p, opts) -> p.getFileName() != null && "staged".equals(p.getFileName().toString())
+                        ? outside : null);
+        FileUpdateQueue stageDirEscapeQueue = new FileUpdateQueue(
+                props("http://127.0.0.1:8080", stageDirEscapeFs.wrap(stageDirEscapeRoot)));
+        assertThatThrownBy(() -> stageDirEscapeQueue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("staged directory resolved outside update directory");
+        assertThat(stageDirEscapeRoot.resolve("request.properties")).doesNotExist();
     }
 }

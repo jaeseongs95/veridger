@@ -7,8 +7,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -90,6 +94,44 @@ class RequestSizeFilterUnknownLengthTest {
         assertThat(passed.get()).isFalse();
         assertThat(resTooLarge.getStatus()).isEqualTo(413);
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
+    }
+
+    @Test
+    @DisplayName("BufferedBodyRequest exposes buffered application/x-www-form-urlencoded parameters and content length after unknown-length buffering")
+    void bufferedFormRequestExposesParametersAndContentLength() throws Exception {
+        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+                DataSize.ofKilobytes(4), Duration.ofSeconds(5));
+        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, handler, ex) -> null);
+
+        byte[] formBytes = "grant_type=authorization_code&scope=mcp%3Atools+offline_access&flag&dup=a&dup=b&"
+                .getBytes(StandardCharsets.UTF_8);
+        MockHttpServletRequest formReq = unknownLengthRequest(formBytes);
+        formReq.setContentType("application/x-www-form-urlencoded; charset=UTF-8");
+        AtomicReference<HttpServletRequest> seen = new AtomicReference<>();
+        filter.doFilter(formReq, new MockHttpServletResponse(), (req, res) -> seen.set((HttpServletRequest) req));
+
+        HttpServletRequest wrapped = seen.get();
+        assertThat(wrapped).isNotNull();
+        assertThat(wrapped.getContentLength()).isEqualTo(formBytes.length);
+        assertThat(wrapped.getContentLengthLong()).isEqualTo(formBytes.length);
+        assertThat(wrapped.getParameter("grant_type")).isEqualTo("authorization_code");
+        assertThat(wrapped.getParameter("scope")).isEqualTo("mcp:tools offline_access");
+        assertThat(wrapped.getParameter("flag")).isEmpty();
+        assertThat(wrapped.getParameterValues("dup")).containsExactly("a", "b");
+        assertThat(wrapped.getParameter("missing")).isNull();
+        assertThat(wrapped.getParameterValues("missing")).isNull();
+        assertThat(Collections.list(wrapped.getParameterNames()))
+                .containsExactly("grant_type", "scope", "flag", "dup");
+        Map<String, String[]> map = wrapped.getParameterMap();
+        assertThat(map).containsKeys("grant_type", "scope", "flag", "dup");
+
+        MockHttpServletRequest jsonReq = unknownLengthRequest("{\"k\":\"v\"}".getBytes(StandardCharsets.UTF_8));
+        jsonReq.setContentType("application/json");
+        jsonReq.addParameter("q", "1");
+        AtomicReference<HttpServletRequest> seenJson = new AtomicReference<>();
+        filter.doFilter(jsonReq, new MockHttpServletResponse(), (req, res) -> seenJson.set((HttpServletRequest) req));
+        assertThat(seenJson.get().getParameter("q")).isEqualTo("1");
+        assertThat(seenJson.get().getParameter("k")).isNull();
     }
 
     private static MockHttpServletRequest unknownLengthRequest(byte[] body) {

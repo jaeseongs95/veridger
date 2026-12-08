@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
@@ -109,6 +110,9 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private volatile boolean closing;
     private final KeepAliveScheduler keepAliveScheduler;
     private final Disposable idleSweepSubscription;
+    private final ReentrantLock keepAliveTickLock = new ReentrantLock();
+    private final Condition keepAliveTicked = keepAliveTickLock.newCondition();
+    private long keepAliveTicks;
     private volatile Predicate<String> liveFamilies = familyId -> true;
 
     @Autowired
@@ -138,12 +142,15 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 .build();
         if (keepAliveInterval != null) {
             this.keepAliveScheduler = KeepAliveScheduler
-                    .builder(() -> closing ? Flux.empty()
-                            : Flux.fromIterable(sessions.values())
-                                    .filter(entry -> entry.session.hasListeningStream()
-                                            && !releaseIfRevoked(entry))
-                                    .map(entry -> entry.session)
-                                    .cast(McpSession.class))
+                    .builder(() -> {
+                        recordKeepAliveTick();
+                        return closing ? Flux.empty()
+                                : Flux.fromIterable(sessions.values())
+                                        .filter(entry -> entry.session.hasListeningStream()
+                                                && !releaseIfRevoked(entry))
+                                        .map(entry -> entry.session)
+                                        .cast(McpSession.class);
+                    })
                     .initialDelay(keepAliveInterval)
                     .interval(keepAliveInterval)
                     .onPingFailure(failed -> {
@@ -160,7 +167,54 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         Duration sweepInterval = computeSweepInterval(sessionIdleTimeout);
         this.idleSweepSubscription = Flux.interval(sweepInterval, sweepInterval)
-                .subscribe(tick -> evictIdleSessions());
+                .subscribe(tick -> runIdleSweep(),
+                        err -> LOG.warn("idle MCP session sweep stream terminated unexpectedly: {}",
+                                err.getMessage(), err));
+    }
+
+    private void recordKeepAliveTick() {
+        keepAliveTickLock.lock();
+        try {
+            keepAliveTicks++;
+            keepAliveTicked.signalAll();
+        } finally {
+            keepAliveTickLock.unlock();
+        }
+    }
+
+    /** Current number of keep-alive scheduler ticks observed since startup. */
+    public long keepAliveTickCount() {
+        keepAliveTickLock.lock();
+        try {
+            return keepAliveTicks;
+        } finally {
+            keepAliveTickLock.unlock();
+        }
+    }
+
+    /** Waits deterministically until the keep-alive scheduler has reached {@code targetTickCount} or {@code timeout} elapses. */
+    public boolean awaitKeepAliveTicks(long targetTickCount, Duration timeout) throws InterruptedException {
+        long remainingNanos = timeout.toNanos();
+        keepAliveTickLock.lock();
+        try {
+            while (keepAliveTicks < targetTickCount) {
+                if (remainingNanos <= 0L) {
+                    return false;
+                }
+                remainingNanos = keepAliveTicked.awaitNanos(remainingNanos);
+            }
+            return true;
+        } finally {
+            keepAliveTickLock.unlock();
+        }
+    }
+
+    private void runIdleSweep() {
+        try {
+            evictIdleSessions();
+        } catch (RuntimeException failure) {
+            LOG.warn("idle MCP session sweep failed: {}", failure.getMessage(), failure);
+        }
     }
 
     static Duration computeSweepInterval(Duration idleTimeout) {
@@ -394,8 +448,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     private void closeEvictedSession(SessionEntry entry) {
         LOG.debug("evicting idle MCP session {}", entry.session.getId());
-        entry.session.closeGracefully().subscribe(ignored -> {
-        }, err -> LOG.debug("error closing evicted MCP session {}: {}", entry.session.getId(), err.getMessage()));
+        try {
+            entry.session.closeGracefully().subscribe(ignored -> {
+            }, err -> LOG.debug("error closing evicted MCP session {}: {}", entry.session.getId(), err.getMessage()));
+        } catch (RuntimeException failure) {
+            LOG.debug("error initiating close of evicted MCP session {}: {}", entry.session.getId(),
+                    failure.getMessage());
+        }
     }
 
     private SessionEntry acquireSession(String sessionId, String expectedPrincipalKey, boolean trackRequest) {
@@ -510,15 +569,20 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
                             .message("Session ID required in mcp-session-id header").build());
         }
-        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), true);
-        if (entry == null) {
-            return ServerResponse.status(HttpStatus.NOT_FOUND)
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Session not found").build());
-        }
-        McpStreamableServerSession session = entry.session;
-        McpTransportContext transportContext = buildTransportContext(principal);
         if (message instanceof McpSchema.JSONRPCRequest req) {
+            SessionEntry verified = acquireSession(sessionId, principal.sessionKey(), false);
+            if (verified == null) {
+                return ServerResponse.status(HttpStatus.NOT_FOUND)
+                        .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+                                .message("Session not found").build());
+            }
+            McpTransportContext transportContext = buildTransportContext(principal);
             return ServerResponse.sse(sseBuilder -> {
+                SessionEntry active = acquireSession(sessionId, principal.sessionKey(), true);
+                if (active == null) {
+                    sseBuilder.complete();
+                    return;
+                }
                 SseSessionTransport transport = new SseSessionTransport(sessionId, sseBuilder);
                 sseBuilder.onComplete(transport::markClosed);
                 sseBuilder.onTimeout(transport::markClosed);
@@ -527,7 +591,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     transport.markClosed();
                 });
                 try {
-                    session.responseStream(transport).handle(req)
+                    active.session.responseStream(transport).handle(req)
                             .contextWrite(ctx -> ctx.put(McpTransportContext.KEY, transportContext))
                             .block();
                 } catch (McpError error) {
@@ -536,11 +600,18 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     try {
                         transport.close();
                     } finally {
-                        finishRequest(entry);
+                        finishRequest(active);
                     }
                 }
             }, Duration.ZERO);
         }
+        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), true);
+        if (entry == null) {
+            return ServerResponse.status(HttpStatus.NOT_FOUND)
+                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Session not found").build());
+        }
+        McpStreamableServerSession session = entry.session;
+        McpTransportContext transportContext = buildTransportContext(principal);
         try {
             if (message instanceof McpSchema.JSONRPCResponse response) {
                 session.accept(response)

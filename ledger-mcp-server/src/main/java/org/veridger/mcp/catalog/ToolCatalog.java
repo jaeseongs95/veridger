@@ -27,7 +27,10 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.context.CallerScope;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -199,10 +202,25 @@ public class ToolCatalog implements SmartInitializingSingleton {
                     Object boundAuthor = transportContext == null ? null
                             : transportContext.get(OAuthCallerAuthentication.TRANSPORT_AUTHOR_KEY);
                     if (boundAuthor instanceof AuthorId oauthAuthor) {
+                        if (binding.declaresParameter(ArgumentsDigest.ATTESTATION_MEMBER)
+                                && hasHostAttestation(request.arguments())) {
+                            return results.run(() -> {
+                                throw new TrustException(TrustCode.ATTESTATION_BINDING_MISMATCH, List.of("session"),
+                                        Map.of("field", List.of("session")));
+                            });
+                        }
                         return CallerScope.supplyAs(oauthAuthor, () -> invokeTool(request, output, binding));
                     }
                     return invokeTool(request, output, binding);
                 }).build();
+    }
+
+    private static boolean hasHostAttestation(Map<String, Object> arguments) {
+        if (arguments == null) {
+            return false;
+        }
+        Object presented = arguments.get(ArgumentsDigest.ATTESTATION_MEMBER);
+        return presented instanceof String text && !text.isBlank();
     }
 
     private CallToolResult invokeTool(CallToolRequest request, SchemaDocument output, ToolBinding binding) {

@@ -12,6 +12,7 @@ import java.util.OptionalLong;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -68,24 +69,40 @@ public class VerificationGate {
 
     /** The status of the completion of an issue or task of {@code project} as it is now (the console shows it before a move). */
     public Status status(HistoryEntity entity, String id, ProjectId project) {
+        return status(entity, id, project, null);
+    }
+
+    private Status status(HistoryEntity entity, String id, ProjectId project, WriteContext ctx) {
         boolean required = verifications.verifyRequired(project.value());
-        String kind = entity.name();
-        Optional<VerificationRepository.Latest> latest = verifications.latestStanding(kind, id);
+        DeliverableTarget kind = DeliverableTarget.of(entity);
+        Optional<VerificationRepository.Latest> inBatch = ctx == null
+                ? Optional.empty()
+                : ctx.latestBatchVerification(kind, id);
+        if (inBatch.isPresent()) {
+            VerificationRepository.Latest found = inBatch.orElseThrow();
+            if (found.verdict() == VerificationVerdict.FAIL) {
+                return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict().name());
+            }
+            return new Status(required, null, found.id(), found.verdict().name());
+        }
+        Optional<VerificationRepository.Latest> latest = ctx == null
+                ? verifications.latestStanding(kind, id)
+                : verifications.latestStanding(kind, id, ctx.retractedVerifications());
         if (latest.isEmpty()) {
             return new Status(required, VerificationGap.NONE, null, null);
         }
         VerificationRepository.Latest found = latest.orElseThrow();
-        if (Objects.equals(VerificationVerdict.FAIL.name(), found.verdict())) {
-            return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict());
+        if (found.verdict() == VerificationVerdict.FAIL) {
+            return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict().name());
         }
         OptionalLong returned = verifications.lastReturn(kind, id);
         if (returned.isPresent()) {
             OptionalLong created = verifications.creation(found.id());
             if (created.isPresent() && created.getAsLong() < returned.getAsLong()) {
-                return new Status(required, VerificationGap.STALE_AFTER_RETURN, found.id(), found.verdict());
+                return new Status(required, VerificationGap.STALE_AFTER_RETURN, found.id(), found.verdict().name());
             }
         }
-        return new Status(required, null, found.id(), found.verdict());
+        return new Status(required, null, found.id(), found.verdict().name());
     }
 
     /**
@@ -97,20 +114,21 @@ public class VerificationGate {
      * @return the waiver reason to record with the completion, or empty when nothing is waived
      * @throws TransitionException VERIFICATION_REQUIRED when the completion needs a passing record and has no waiver reason
      */
-    Optional<String> requireForCompletion(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
-            String waiverReason) {
-        return Optional.ofNullable(waiverOf(entity, id, project, to, waiverReason));
+    Optional<String> requireForCompletion(WriteContext ctx, HistoryEntity entity, String id, ProjectId project,
+            LifecycleState to, String waiverReason) {
+        return Optional.ofNullable(waiverOf(ctx, entity, id, project, to, waiverReason));
     }
 
     /**
      * As {@link #requireForCompletion}, for a caller that keeps the answer in a field: the waiver reason to record with the
      * completion, or null when nothing is waived.
      */
-    String waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to, String waiverReason) {
+    String waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+            String waiverReason) {
         if (!covers(entity, to)) {
             return null;
         }
-        Status status = status(entity, id, project);
+        Status status = status(entity, id, project, ctx);
         if (!status.blocks()) {
             return null;
         }
@@ -136,11 +154,12 @@ public class VerificationGate {
             String reason) {
         java.time.Instant now = clock.instant();
         String by = ctx.author().value();
+        DeliverableTarget kind = DeliverableTarget.of(entity);
         if (ctx.isBatched()) {
             ctx.batch().afterHistory(historyId, realId -> verifications.insertWaiver(new VerificationRepository.Waiver(realId,
-                    project.value(), entity.name(), id, toState, reason, by, now)));
+                    project.value(), kind, id, toState, reason, by, now)));
         } else {
-            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(), entity.name(), id, toState,
+            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(), kind, id, toState,
                     reason, by, now));
         }
     }

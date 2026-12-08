@@ -41,6 +41,7 @@ import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.database.repository.PasskeyRepository;
@@ -466,7 +467,7 @@ class AdminSessionWebTest {
         String passkeyFamily = (String) passkeySession.browser().session()
                 .getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
         IssuedSession tokenFamily = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
-                new SignInBinding("TOKEN", null), null);
+                new SignInBinding(AdminSignInMethod.TOKEN, null), null);
         Browser tokenBrowser = Browser.signedIn(mvc);
         tokenBrowser.session().setAttribute(AdminSessionCookies.FAMILY_ID_ATTR, tokenFamily.familyId());
 

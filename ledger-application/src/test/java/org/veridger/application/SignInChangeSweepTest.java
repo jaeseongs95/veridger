@@ -25,6 +25,8 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
@@ -38,11 +40,11 @@ class SignInChangeSweepTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String CLIENT = "Chrome / Windows";
-    private static final SignInBinding CURRENT_TOKEN = new SignInBinding("TOKEN", "pbkdf2-sha256$600000$" + "a1".repeat(16)
-            + "$" + "c0".repeat(32));
-    private static final SignInBinding EARLIER_TOKEN = new SignInBinding("TOKEN", "pbkdf2-sha256$600000$" + "a1".repeat(16)
-            + "$" + "e1".repeat(32));
-    private static final SignInBinding OIDC = new SignInBinding("OIDC", "sha256$" + "0d".repeat(32));
+    private static final SignInBinding CURRENT_TOKEN = new SignInBinding(AdminSignInMethod.TOKEN,
+            "pbkdf2-sha256$600000$" + "a1".repeat(16) + "$" + "c0".repeat(32));
+    private static final SignInBinding EARLIER_TOKEN = new SignInBinding(AdminSignInMethod.TOKEN,
+            "pbkdf2-sha256$600000$" + "a1".repeat(16) + "$" + "e1".repeat(32));
+    private static final SignInBinding OIDC = new SignInBinding(AdminSignInMethod.OIDC, "sha256$" + "0d".repeat(32));
 
     @AfterEach
     void revokeEverySession(Scenario s) {
@@ -90,7 +92,8 @@ class SignInChangeSweepTest {
                 family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN).familyId(),
                 family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId(),
                 family(s, OWNER, SignInBinding.ofPasskey()).familyId(),
-                family(s, OwnerIdentity.of("token:owner"), new SignInBinding("TOKEN", null)).familyId());
+                family(s, OwnerIdentity.of("token:owner"),
+                        new SignInBinding(AdminSignInMethod.TOKEN, null)).familyId());
         assertThat(service.overview(null).activeSessions()).extracting(ActiveSessionView::familyId)
                 .containsExactlyInAnyOrder(current, other.get(0), other.get(1), other.get(2), other.get(3));
         long before = lastAuditId(s);
@@ -99,13 +102,13 @@ class SignInChangeSweepTest {
 
         assertThat(other).allSatisfy(id -> {
             FamilyRow family = row(s, id);
-            assertThat(family.revocationReason()).as(id).isEqualTo("SIGN_IN_CHANGED");
+            assertThat(family.revocationReason()).as(id).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
             assertThat(family.revokedBy()).as(id).isEqualTo("system");
             assertThat(family.revokedAt()).as(id).isEqualTo(now);
         });
         assertThat(row(s, current).revokedAt()).isNull();
         assertThat(row(s, expired).revokedAt()).as("an expired family is not revoked").isNull();
-        assertThat(row(s, alreadyRevoked).revocationReason()).isEqualTo("LOGOUT");
+        assertThat(row(s, alreadyRevoked).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(service.overview(null).activeSessions()).extracting(ActiveSessionView::familyId)
                 .containsExactly(current);
         assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly("system|admin-session|revoked=4");
@@ -138,7 +141,8 @@ class SignInChangeSweepTest {
         assertThat(free).as("no family row is held while the counter is waited for")
                 .containsExactlyInAnyOrderElementsOf(families);
         assertThat(running.get(60, TimeUnit.SECONDS)).isEqualTo(3);
-        assertThat(families).allSatisfy(id -> assertThat(row(s, id).revocationReason()).isEqualTo("SIGN_IN_CHANGED"));
+        assertThat(families).allSatisfy(id -> assertThat(row(s, id).revocationReason())
+                .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED));
     }
 
     @Test
@@ -150,21 +154,22 @@ class SignInChangeSweepTest {
         String other = family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
         long before = lastAuditId(s);
         HeldTransaction<Boolean> signOut = HeldTransaction.start(s.ctx(), () -> s.bean(AdminSessionRepository.class)
-                .revokeFamily(signedOut, s.ctx().clock().instant(), "self", "LOGOUT"));
+                .revokeFamily(signedOut, s.ctx().clock().instant(), "self", AdminSessionRevocationReason.LOGOUT));
         int holder = signOut.awaitHeld();
         Future<Integer> sweep = Parallel.start(() -> service.revokeFamiliesOfOtherSignIns(CURRENT_TOKEN));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
         assertThat(signOut.release()).isTrue();
 
         assertThat(sweep.get(60, TimeUnit.SECONDS)).isEqualTo(1);
-        assertThat(row(s, signedOut).revocationReason()).isEqualTo("LOGOUT");
-        assertThat(row(s, other).revocationReason()).isEqualTo("SIGN_IN_CHANGED");
+        assertThat(row(s, signedOut).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
+        assertThat(row(s, other).revocationReason()).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
         assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly("system|admin-session|revoked=1");
 
         IssuedSession earlier = family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
         long beforeRestore = lastAuditId(s);
         HeldTransaction<Boolean> secondSignOut = HeldTransaction.start(s.ctx(), () -> s.bean(
-                AdminSessionRepository.class).revokeFamily(earlier.familyId(), s.ctx().clock().instant(), "self", "LOGOUT"));
+                AdminSessionRepository.class).revokeFamily(earlier.familyId(), s.ctx().clock().instant(), "self",
+                        AdminSessionRevocationReason.LOGOUT));
         int secondHolder = secondSignOut.awaitHeld();
         Future<RestoreStatus> restore = Parallel.start(() -> service.restoreAndRotate(earlier.rawToken(), CLIENT,
                 CURRENT_TOKEN).status());
@@ -172,7 +177,7 @@ class SignInChangeSweepTest {
         assertThat(secondSignOut.release()).isTrue();
 
         assertThat(restore.get(60, TimeUnit.SECONDS)).isEqualTo(RestoreStatus.REJECTED);
-        assertThat(row(s, earlier.familyId()).revocationReason()).isEqualTo("LOGOUT");
+        assertThat(row(s, earlier.familyId()).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(lastAuditId(s)).as("no audit row for a family the restore did not revoke").isEqualTo(beforeRestore);
     }
 
@@ -186,7 +191,8 @@ class SignInChangeSweepTest {
         assertThat(service.restoreAndRotate(earlier.rawToken(), CLIENT, CURRENT_TOKEN).status())
                 .isEqualTo(RestoreStatus.REJECTED);
 
-        assertThat(row(s, earlier.familyId()).revocationReason()).isEqualTo("SIGN_IN_CHANGED");
+        assertThat(row(s, earlier.familyId()).revocationReason())
+                .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
         assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly(
                 "system|" + earlier.familyId().substring(0, 8) + "|familyId=" + earlier.familyId());
         long afterFirst = lastAuditId(s);

@@ -92,10 +92,17 @@ record HostKeyFile(String server) {
 
     /** The content of the file for a pair; the caller zeroes the returned bytes after writing them. */
     byte[] encode(KeyPair pair) {
-        String text = SERVER_PREFIX + server + "\n"
-                + PRIVATE_PREFIX + Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded()) + "\n"
-                + PUBLIC_PREFIX + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()) + "\n";
-        return text.getBytes(StandardCharsets.UTF_8);
+        byte[] privateDer = pair.getPrivate().getEncoded();
+        try {
+            String text = SERVER_PREFIX + server + "\n"
+                    + PRIVATE_PREFIX + Base64.getEncoder().encodeToString(privateDer) + "\n"
+                    + PUBLIC_PREFIX + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()) + "\n";
+            return text.getBytes(StandardCharsets.UTF_8);
+        } finally {
+            if (privateDer != null) {
+                Arrays.fill(privateDer, (byte) 0);
+            }
+        }
     }
 
     /**

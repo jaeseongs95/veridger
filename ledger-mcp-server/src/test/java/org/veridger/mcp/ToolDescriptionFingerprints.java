@@ -398,7 +398,7 @@ final class ToolDescriptionFingerprints {
     }
 
     private static List<String> choiceValues(Choice choice) {
-        Set<String> values = new LinkedHashSet<>();
+        Set<String> values = new LinkedHashSet<>(Arrays.asList(choice.fixed()));
         Set<String> only = Set.of(choice.only());
         for (Class<? extends Enum<?>> type : choice.from()) {
             for (Enum<?> constant : type.getEnumConstants()) {

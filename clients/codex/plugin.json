@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "veridger-host-attestation",
-  "version": "15.0.0",
+  "version": "15.0.1",
   "description": "Fill ledger host attestation from Codex session metadata.",
   "extensions": {
     "com.openai": {

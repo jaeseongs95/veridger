@@ -41,7 +41,7 @@ class ArchitectureTest {
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
     private static final Path TEST_JAVA = Path.of("src", "test", "java");
 
-    /** ARC-PRN-01 .. 06 (TEST_CASES.md section 25): what this module allows of each rule (key to reason). */
+    /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
             PrincipleRules.BEAN_OF_OWN_TYPE, Map.of(
                     "LedgerDataSourceConfiguration.registeredDriver",
@@ -71,7 +71,13 @@ class ArchitectureTest {
                             + "serialize concurrent project moves with links, edits and corrections without altering version",
                     "IssueMergeGuardImpl.java",
                     "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires conditional status guards on issue to serialize "
-                            + "two-row merge cycles and concurrent merge-versus-verify transitions without altering version"));
+                            + "two-row merge cycles and concurrent merge-versus-verify transitions without altering version",
+                    "OAuthTokenRepository.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) with non-cascading FK from oauth_refresh_token requires "
+                            + "locking and re-verifying the parent oauth_token_family retention predicate before deleting child tokens",
+                    "AdminSessionRepository.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) with non-cascading FK from admin_session_token requires "
+                            + "locking and re-verifying the parent admin_session_family retention predicate before deleting child tokens"));
 
     static Stream<PrincipleRules.Rule> principleRules() {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();

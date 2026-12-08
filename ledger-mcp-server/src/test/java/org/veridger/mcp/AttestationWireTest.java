@@ -139,7 +139,7 @@ class AttestationWireTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("MCW-032: a signed but ungranted author is SESSION_NOT_GRANTED for all 12 keyed write tools and writes nothing")
+    @DisplayName("MCW-032: a signed but ungranted author is SESSION_NOT_GRANTED for all 14 keyed write tools and writes nothing")
     void ungrantedAuthorIsRefused(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         int before = Ledger.history(session, seed.project()).size();

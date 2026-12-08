@@ -16,13 +16,16 @@
   </div>
 
   <p class="list-summary" data-grants-summary>
-    <span th:text="#{grants.summary.sessions(${sessionTotal})}">75 sessions</span>
-    <span aria-hidden="true">·</span>
-    <a th:href="${grantedHref}" th:text="#{grants.summary.granted(${grantedCount})}">71 with permissions</a>
-    <span aria-hidden="true">·</span>
-    <a th:href="${noneHref}" th:text="#{grants.summary.none(${noneCount})}">4 without permissions</a>
-    <span aria-hidden="true">·</span>
-    <span th:text="#{grants.summary.projects(${#lists.size(choice.projects())})}">8 active projects</span>
+    <span class="summary-stat" th:text="#{grants.summary.sessions(${sessionTotal})}">75 sessions</span>
+    <span class="summary-sep" aria-hidden="true">·</span>
+    <a class="count-pill" th:href="${grantedHref}"
+       th:attr="aria-current=${filter.statusValue().name() == 'GRANTED'} ? 'true'"
+       th:text="#{grants.summary.granted(${grantedCount})}">71 with permissions</a>
+    <a class="count-pill" th:href="${noneHref}"
+       th:attr="aria-current=${filter.statusValue().name() == 'NONE'} ? 'true'"
+       th:text="#{grants.summary.none(${noneCount})}">4 without permissions</a>
+    <span class="summary-sep" aria-hidden="true">·</span>
+    <span class="summary-stat" th:text="#{grants.summary.projects(${#lists.size(choice.projects())})}">8 active projects</span>
   </p>
 
   <form method="get" th:action="@{/grants}" class="filters grants-filters" data-session-toolbar
@@ -32,7 +35,9 @@
       <input id="session-search" name="q" type="search" autocomplete="off" th:value="${filter.q()}">
     </div>
     <details class="grants-filter-fold" data-grants-filter-fold>
-      <summary class="button secondary btn-sm" th:text="#{grants.filter.more(${filter.narrowingCount()})}">Filters (0)</summary>
+      <summary class="button secondary btn-sm grants-filter-toggle"
+               th:classappend="${filter.narrowingCount() > 0} ? 'is-active'"
+               th:text="#{grants.filter.more(${filter.narrowingCount()})}">Filters (0)</summary>
       <div class="filter-grid grants-filter-grid">
         <div class="filter-field">
           <label for="grant-host-filter" th:text="#{grants.filter.host}">Host</label>
@@ -159,7 +164,9 @@
           </tbody>
         </table>
       </div>
-      <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+      <th:block th:if="${!#lists.isEmpty(rows) or paging.hasPrevious() or paging.hasNext()}">
+        <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+      </th:block>
     </section>
 
     <section class="grants-detail" aria-labelledby="session-detail-title">
@@ -174,7 +181,13 @@
       </div>
 
       <div th:if="${detail == null and !selectionRequested}" class="grants-detail-placeholder">
-        <h2 id="session-detail-title" class="sr-only" th:text="#{grants.detail.title}">Session detail</h2>
+        <span class="grants-detail-placeholder-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <path d="M9 4v16M13 9h5M13 13h5"></path>
+          </svg>
+        </span>
+        <h2 id="session-detail-title" th:text="#{grants.detail.title}">Session detail</h2>
         <p class="hint" th:text="#{grants.detail.choose}">Choose a session in the list to see and change its permissions.</p>
       </div>
 

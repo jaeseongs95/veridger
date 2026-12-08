@@ -303,7 +303,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         String newOwner = nextOwner == null ? null : nextOwner.value();
         Snapshot before = Snapshot.IssueRow.of(row);
         if (row.status() == IssueStatus.OPEN && mark.done() && !known.exists()) {
-            String waived = verificationGate.waiverOf(HistoryEntity.ISSUE, id.value(), row.projectId(),
+            String waived = verificationGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
                     IssueStatus.RESOLVED, mark.waiver());
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(nextOwner, now);
             long version = rows.saveIssue(after).version();
@@ -363,7 +363,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         boolean canComplete = row.state() == TaskState.PLANNED || row.state() == TaskState.ACTIVE
                 || row.state() == TaskState.BLOCKED;
         TaskState nextState = canComplete && mark.done() && !known.exists() ? TaskState.COMPLETED : row.state();
-        String waived = nextState == row.state() ? null : verificationGate.waiverOf(HistoryEntity.TASK,
+        String waived = nextState == row.state() ? null : verificationGate.waiverOf(ctx, HistoryEntity.TASK,
                 id.value(), pinnedProject, nextState, mark.waiver());
         Task after = new Task(row.id(), row.projectId(), row.title(), row.purpose(), row.successCondition(), nextState,
                 nextOwner, row.originRef(), row.originQuote(), row.version(), row.createdAt(), now, row.createdBy(),

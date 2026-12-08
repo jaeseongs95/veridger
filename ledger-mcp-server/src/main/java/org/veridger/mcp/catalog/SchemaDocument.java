@@ -68,17 +68,17 @@ final class SchemaDocument {
     /** Restricts the property to the values; no values leaves it as it is. */
     void restrict(String path, List<String> values) {
         if (!values.isEmpty()) {
-            node(path).ifPresent(node -> node.put("enum", new ArrayList<>(values)));
+            nodes(path).forEach(node -> node.put("enum", new ArrayList<>(values)));
         }
     }
 
     Optional<String> description(String path) {
-        return node(path).map(node -> node.get(DESCRIPTION)).filter(String.class::isInstance)
+        return nodes(path).stream().findFirst().map(node -> node.get(DESCRIPTION)).filter(String.class::isInstance)
                 .map(String.class::cast);
     }
 
     void describe(String path, String text) {
-        node(path).ifPresent(node -> node.put(DESCRIPTION, text));
+        nodes(path).forEach(node -> node.put(DESCRIPTION, text));
     }
 
     void addResponseOptions(String fieldsDescription, String structuredDescription) {
@@ -191,22 +191,49 @@ final class SchemaDocument {
         root.put(PROPERTIES, copy(envelopeProps));
     }
 
-    private Optional<Map<String, Object>> node(String path) {
-        Map<String, Object> current = root;
+    private List<Map<String, Object>> nodes(String path) {
+        List<Map<String, Object>> current = List.of(root);
         for (String segment : StringUtils.delimitedListToStringArray(path, ".")) {
             boolean item = segment.endsWith("[]");
             String name = item ? segment.substring(0, segment.length() - 2) : segment;
-            Map<String, Object> properties = map(resolve(current).get(PROPERTIES));
-            Map<String, Object> next = map(properties == null ? null : properties.get(name));
-            if (next == null) {
-                return Optional.empty();
+            List<Map<String, Object>> next = new ArrayList<>();
+            for (Map<String, Object> node : current) {
+                for (Map<String, Object> candidate : variants(resolve(node))) {
+                    Map<String, Object> properties = map(candidate.get(PROPERTIES));
+                    Map<String, Object> field = map(properties == null ? null : properties.get(name));
+                    if (field == null) {
+                        continue;
+                    }
+                    Map<String, Object> target = item ? map(resolve(field).get("items")) : field;
+                    if (target != null) {
+                        next.add(resolve(target));
+                    }
+                }
             }
-            current = item ? map(resolve(next).get("items")) : next;
-            if (current == null) {
-                return Optional.empty();
+            if (next.isEmpty()) {
+                return List.of();
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    private List<Map<String, Object>> variants(Map<String, Object> resolved) {
+        for (String keyword : List.of("anyOf", "oneOf")) {
+            if (resolved.get(keyword) instanceof List<?> branches && !branches.isEmpty()) {
+                List<Map<String, Object>> out = new ArrayList<>(branches.size());
+                for (Object branch : branches) {
+                    Map<String, Object> branchMap = map(branch);
+                    if (branchMap != null) {
+                        out.add(resolve(branchMap));
+                    }
+                }
+                if (!out.isEmpty()) {
+                    return out;
+                }
             }
         }
-        return Optional.of(resolve(current));
+        return List.of(resolved);
     }
 
     /** The definition a {@code $ref} points to, or the node itself. */

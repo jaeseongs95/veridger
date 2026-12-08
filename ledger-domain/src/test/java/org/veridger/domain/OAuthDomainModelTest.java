@@ -18,8 +18,10 @@ import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
@@ -63,6 +65,19 @@ class OAuthDomainModelTest {
                 .contains(OAuthClientAuthMethod.CLIENT_SECRET_BASIC);
         assertThat(OAuthClientAuthMethod.fromWireValue("private_key_jwt")).isEmpty();
         assertThat(OAuthClientAuthMethod.fromWireValue(null)).isEmpty();
+        assertThat(OAuthClientAuthMethod.wireValues())
+                .containsExactly("none", "client_secret_post", "client_secret_basic");
+
+        assertThat(OAuthGrantType.wireValues()).containsExactly("authorization_code", "refresh_token");
+        assertThat(OAuthGrantType.fromWireValue("authorization_code")).contains(OAuthGrantType.AUTHORIZATION_CODE);
+        assertThat(OAuthGrantType.fromWireValue("refresh_token")).contains(OAuthGrantType.REFRESH_TOKEN);
+        assertThat(OAuthGrantType.fromWireValue("client_credentials")).isEmpty();
+        assertThat(OAuthGrantType.fromWireValue(null)).isEmpty();
+
+        assertThat(OAuthResponseType.wireValues()).containsExactly("code");
+        assertThat(OAuthResponseType.fromWireValue("code")).contains(OAuthResponseType.CODE);
+        assertThat(OAuthResponseType.fromWireValue("token")).isEmpty();
+        assertThat(OAuthResponseType.fromWireValue(null)).isEmpty();
 
         OAuthSigningKey active = new OAuthSigningKey("0123456789abcdef0123456789abcdef", "pub",
                 OAuthKeyState.ACTIVE, now, null);

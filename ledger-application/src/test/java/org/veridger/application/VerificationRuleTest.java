@@ -45,6 +45,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.OwnerIdentity;
@@ -205,7 +206,7 @@ class VerificationRuleTest {
         assertThat(s.changes(historyId).entries().get("verification_waived").after()).isEqualTo(WAIVER);
         VerificationRepository.Waiver waiver = repo(s).waiver(historyId).orElseThrow();
         assertThat(waiver.reason()).isEqualTo(WAIVER);
-        assertThat(waiver.targetEntity()).isEqualTo(kind.name());
+        assertThat(waiver.targetEntity()).isEqualTo(DeliverableTarget.of(kind));
         assertThat(waiver.targetId()).isEqualTo(id);
         assertThat(waiver.toState()).isEqualTo(done(kind));
         assertThat(waiver.projectId()).isEqualTo(s.projectId());
@@ -838,7 +839,13 @@ class VerificationRuleTest {
 
     static Stream<Arguments> damagedPositions() {
         return Stream.of(Arguments.of(null, "X-VER-0001"), Arguments.of("V", "X-VER-0001"), Arguments.of("12X", "X-VER-0001"),
-                Arguments.of("tenV", "X-VER-0001"), Arguments.of("12W", "not-a-number"));
+                Arguments.of("tenV", "X-VER-0001"), Arguments.of("12W", "not-a-number"),
+                Arguments.of("9999999999999999999V", "X-VER-0001"),
+                Arguments.of("-9999999999999999999V", "X-VER-0001"),
+                Arguments.of("-9223372036854775808V", "X-VER-0001"),
+                Arguments.of("9223372036854775807V", "X-VER-0001"),
+                Arguments.of("-62135596800000001V", "X-VER-0001"),
+                Arguments.of("253402300800000000V", "X-VER-0001"));
     }
 
     private static VerificationReadService.Query query(String project, String target, String kind, String show,
@@ -890,5 +897,169 @@ class VerificationRuleTest {
         VerificationReadService.ForTarget older = reads.forTarget(HistoryEntity.TASK, task, s.projectId(), 1);
         assertThat(older.latest().id()).isEqualTo(ids.get(3));
         assertThat(older.recent()).extracting(VerificationReadService.Summary::id).containsExactly(ids.get(4));
+    }
+
+    @Test
+    @DisplayName("VER-44: a batch that retracts the sole PASS record before transition or record_deliverable(mark_done=true) is refused with VERIFICATION_REQUIRED (NONE) and rolls back; retracting a latest FAIL after an earlier PASS lets completion succeed atomically")
+    void sameBatchRetractionUpdatesVerificationGate(Scenario s) {
+        s.requireVerification();
+        BatchService batches = s.bean(BatchService.class);
+
+        // 1. Retracting the sole PASS record before transition(RESOLVED) fails with NONE and rolls back the retraction
+        String issueForTransition = target(s, HistoryEntity.ISSUE);
+        RecordVerificationResult onlyPass = verify(s, "PASS", HistoryEntity.ISSUE, issueForTransition);
+        LedgerException transitionFailure = Expect.failure(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.Correct(onlyPass.historyId(), "Retracting the sole passing record in batch.", null),
+                new BatchOpInput.Transition("issue", issueForTransition, s.issue(issueForTransition).version(), "RESOLVED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR)))),
+                TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(transitionFailure.args()).containsExactly("issue", issueForTransition, "NONE", "-");
+        assertThat(s.issue(issueForTransition).status().name()).isEqualTo("OPEN");
+        assertThat(repo(s).retraction(onlyPass.id())).as("rolled-back batch leaves no retraction").isEmpty();
+
+        // 2. Retracting the sole PASS record before record_deliverable(default mark_done=true) also fails with NONE
+        String taskForDeliverable = target(s, HistoryEntity.TASK);
+        RecordVerificationResult taskPass = verify(s, "PASS", HistoryEntity.TASK, taskForDeliverable);
+        LedgerException deliverableFailure = Expect.failure(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.Correct(taskPass.historyId(), "Retracting the sole task pass in batch.", null),
+                new BatchOpInput.RecordDeliverable("task", taskForDeliverable, "code_change", Scenario.ref('d'),
+                        Scenario.REASON, "repo/e2e", "Deliverable after same-batch retraction", null, null, null, null,
+                        s.archivedAttachment(Scenario.AUTHOR), null))),
+                TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(deliverableFailure.args()).containsExactly("task", taskForDeliverable, "NONE", "-");
+        assertThat(s.task(taskForDeliverable).state().name()).isEqualTo("PLANNED");
+        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_id = ?", taskForDeliverable)).isZero();
+        assertThat(repo(s).retraction(taskPass.id())).isEmpty();
+
+        // 3. Retracting a latest FAIL record after an earlier PASS allows completion in the same batch atomically
+        String recovered = target(s, HistoryEntity.ISSUE);
+        verify(s, "PASS", HistoryEntity.ISSUE, recovered);
+        RecordVerificationResult latestFail = verify(s, "FAIL", HistoryEntity.ISSUE, recovered);
+        var committed = batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.Correct(latestFail.historyId(), "Retracting mistaken failure in same batch.", null),
+                new BatchOpInput.Transition("issue", recovered, s.issue(recovered).version(), "RESOLVED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR))));
+        assertThat(committed.results()).hasSize(2);
+        assertThat(s.issue(recovered).status().name()).isEqualTo("RESOLVED");
+        assertThat(repo(s).retraction(latestFail.id())).isPresent();
+    }
+
+    @Test
+    @DisplayName("VER-45: moving a free-text task from a project with higher ver_no (PASS) to a project with lower ver_no (FAIL) never hides the newer FAIL on completion, forTarget, recent, or latest_only")
+    void crossProjectTaskMoveUsesGlobalRecordingOrder(Scenario s) {
+        s.requireVerification();
+        String other = s.otherProject();
+        s.bean(ProjectService.class).setVerificationRequired(other, true, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, other, "task");
+        s.grant(Scenario.AUTHOR, other, "deliverable");
+        s.grant(Scenario.AUTHOR, other, "verification_record");
+
+        // Advance source project's ver_no above 1 so its PASS gets ver_no = 2 while destination project starts at ver_no = 1
+        String dummy = s.newTask("advance source ver_no").id();
+        verify(s, "PASS", HistoryEntity.TASK, dummy);
+
+        String movedTask = "move-task-" + Scenario.uuid().substring(0, 8);
+        s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
+                s.create("task", movedTask, s.taskFields("moved task")));
+        RecordVerificationResult oldPass = verify(s, "PASS", HistoryEntity.TASK, movedTask);
+        assertThat(oldPass.id()).endsWith("-VER-0002");
+
+        // Move task to destination project and record FAIL (ver_no = 1) at the exact same clock instant
+        s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
+                s.edit("task", movedTask, 1L, java.util.Map.of("project_id", other)));
+        RecordVerificationResult newerFail = s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
+                new RecordVerificationCommand(Scenario.uuid(), other, List.of(new TargetInput("task", movedTask)),
+                        "Checked after moving to destination project.", List.of(item("post-move check", "FAIL")),
+                        "FAIL", Scenario.REASON, null, "local workstation", null));
+        assertThat(newerFail.id()).endsWith("-VER-0001");
+
+        // 1. Completion via transition and deliverable must fail with LATEST_FAILED naming newerFail
+        LedgerException transFail = Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", movedTask, s.task(movedTask).version(), "COMPLETED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null)),
+                TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(transFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
+
+        LedgerException delivFail = Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(
+                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable(s, "task", movedTask, 'm', null, null))),
+                TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(delivFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
+
+        // 2. forTarget and recent order newerFail first despite lower ver_no
+        VerificationReadService reads = s.bean(VerificationReadService.class);
+        VerificationReadService.ForTarget state = reads.forTarget(HistoryEntity.TASK, movedTask, other, 5);
+        assertThat(state.status()).isEqualTo("LATEST_FAILED");
+        assertThat(state.latest().id()).isEqualTo(newerFail.id());
+        assertThat(state.recent()).extracting(VerificationReadService.Summary::id)
+                .containsExactly(newerFail.id(), oldPass.id());
+
+        // 3. list(latest_only=true) returns ONLY newerFail across all projects and excludes stale oldPass in source project
+        VerificationReadService.ListPage latestAll = reads.list(new VerificationReadService.Query(
+                null, movedTask, null, null, null, null, null, 20, null, true));
+        assertThat(ids(latestAll)).containsExactly(newerFail.id());
+        VerificationReadService.ListPage latestSource = reads.list(new VerificationReadService.Query(
+                s.projectId(), movedTask, null, null, null, null, null, 20, null, true));
+        assertThat(latestSource.rows()).isEmpty();
+
+        // 4. Retracting newerFail restores oldPass as latest standing record and allows completion
+        retract(s, Scenario.AUTHOR, newerFail);
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", movedTask, s.task(movedTask).version(), "COMPLETED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null));
+        assertThat(s.task(movedTask).state().name()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName("VER-46: moving a free-text specification across projects preserves global recording order in forTarget and latest_only, and a batch with records across a project move honors exact in-batch sequence")
+    void crossProjectSpecMoveAndSameBatchSequence(Scenario s) {
+        s.requireVerification();
+        String other = s.otherProject();
+        s.bean(ProjectService.class).setVerificationRequired(other, true, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, other, "spec");
+        s.grant(Scenario.AUTHOR, other, "task");
+        s.grant(Scenario.AUTHOR, other, "verification_record");
+
+        // Advance source project ver_no so source PASS > destination FAIL ver_no
+        verify(s, "PASS", HistoryEntity.TASK, s.newTask("bump ver_no").id());
+
+        String movedSpec = "move-spec-" + Scenario.uuid().substring(0, 8);
+        s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
+                s.create("spec", movedSpec, s.specFields("moved spec")));
+        RecordVerificationResult specPass = verify(s, "PASS", HistoryEntity.SPEC, movedSpec);
+        s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
+                s.edit("spec", movedSpec, 1L, java.util.Map.of("project_id", other)));
+        RecordVerificationResult specFail = s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
+                new RecordVerificationCommand(Scenario.uuid(), other, List.of(new TargetInput("spec", movedSpec)),
+                        "Spec check after move.", List.of(item("spec check", "FAIL")),
+                        "FAIL", Scenario.REASON, null, null, null));
+
+        VerificationReadService reads = s.bean(VerificationReadService.class);
+        VerificationReadService.ForTarget specState = reads.forTarget(HistoryEntity.SPEC, movedSpec, other, 5);
+        assertThat(specState.status()).isEqualTo("LATEST_FAILED");
+        assertThat(specState.latest().id()).isEqualTo(specFail.id());
+        assertThat(specState.recent()).extracting(VerificationReadService.Summary::id)
+                .containsExactly(specFail.id(), specPass.id());
+        assertThat(ids(reads.list(new VerificationReadService.Query(
+                null, movedSpec, "spec", null, null, null, null, 20, null, true))))
+                .containsExactly(specFail.id());
+
+        // In one batch: PASS in source (higher ver_no), then move to other, then FAIL in other (lower ver_no), then COMPLETED -> must refuse!
+        String batchTask = "batch-move-" + Scenario.uuid().substring(0, 8);
+        s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
+                s.create("task", batchTask, s.taskFields("batch moved task")));
+        LedgerException batchFail = Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(
+                        new BatchOpInput.RecordVerification(s.projectId(), List.of(new TargetInput("task", batchTask)),
+                                "Pass before move.", List.of(item("pre-move", "PASS")), "PASS", Scenario.REASON, null, null, null),
+                        new BatchOpInput.Save("task",
+                                org.veridger.application.support.Fields.of(java.util.Map.of("project_id", other)),
+                                Scenario.REASON, batchTask, 1L),
+                        new BatchOpInput.RecordVerification(other, List.of(new TargetInput("task", batchTask)),
+                                "Fail after move.", List.of(item("post-move", "FAIL")), "FAIL", Scenario.REASON, null, null, null),
+                        new BatchOpInput.Transition("task", batchTask, 2L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE,
+                                null, null, s.archivedAttachment(Scenario.AUTHOR)))),
+                TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(batchFail.args().get(2)).isEqualTo("LATEST_FAILED");
+        assertThat(s.task(batchTask).state().name()).isEqualTo("PLANNED");
     }
 }

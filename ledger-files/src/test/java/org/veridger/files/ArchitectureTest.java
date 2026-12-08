@@ -24,7 +24,7 @@ import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
-/** REM-007 (D-0045): the files module is plain JDK code shared by the server, the CLI and the hook. */
+/** Shared POSIX/ACL file protection module used by the server, the CLI, and the hook. */
 class ArchitectureTest {
 
     private static final JavaClasses classes = new ClassFileImporter()
@@ -43,7 +43,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("REM-007 the module uses no network, process, reflection, JDBC, Spring, Jackson or other product module")
+    @DisplayName("The module uses no network, process, reflection, JDBC, Spring, Jackson or other product module")
     void onlyTheJdkCore() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage(
                         "java.net..", "javax.net..", "java.sql..", "javax.sql..",
@@ -58,7 +58,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-B JNA is used by the boundary class WindowsAccountNames alone (no java.lang.foreign), and that class is reached by WellKnownAccounts alone (so a host without ACLs never loads it)")
+    @DisplayName("JNA is used by the boundary class WindowsAccountNames alone (no java.lang.foreign), and that class is reached by WellKnownAccounts alone (so a host without ACLs never loads it)")
     void theNativeBoundaryIsOneClass() {
         String boundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..")
@@ -71,7 +71,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("REM-007 no mutable static state")
+    @DisplayName("No mutable static state")
     void noMutableStatics() {
         fields().that().areStatic().should().beFinal().check(classes);
     }

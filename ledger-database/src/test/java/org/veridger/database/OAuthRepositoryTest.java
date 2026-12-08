@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -268,6 +269,47 @@ class OAuthRepositoryTest {
                 .doesNotContain(unused, revoked, expired);
         assertThat(tokens.findLiveFamiliesWithoutRefreshToken(START.plusSeconds(60), 2))
                 .extracting(OAuthTokenFamily::familyId).containsExactly(none, usedOnly);
+    }
+
+    @Test
+    @DisplayName("oauth_auth_code persists client_state values up to 4096 characters and rejects 4097 characters")
+    void authCodeClientStateAllowsUpTo4096CharsAndRejects4097() {
+        String clientId = "cid-state-" + UUID.randomUUID();
+        AuthorId author = AuthorId.of("oauth:st-" + UUID.randomUUID().toString().substring(0, 8));
+        ctx.tx(() -> {
+            clients.insert(new ClientRow(clientId, null, "Long State Client",
+                    JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                    OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
+            return null;
+        });
+
+        String state1500 = "a".repeat(1500);
+        String handoff1500 = Sha256.ofText("h1500-" + UUID.randomUUID()).hex();
+        String state4096 = "b".repeat(4096);
+        String handoff4096 = Sha256.ofText("h4096-" + UUID.randomUUID()).hex();
+        ctx.tx(() -> {
+            authCodes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE), handoff1500, null, clientId,
+                    author, "passkey:owner", "http://127.0.0.1:8080/cb", state1500, "challenge-1500",
+                    "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
+                    START.plusSeconds(120), null, null));
+            authCodes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE), handoff4096, null, clientId,
+                    author, "passkey:owner", "http://127.0.0.1:8080/cb", state4096, "challenge-4096",
+                    "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
+                    START.plusSeconds(120), null, null));
+            return null;
+        });
+        assertThat(authCodes.findByHandoffHash(handoff1500).orElseThrow().clientState()).isEqualTo(state1500);
+        assertThat(authCodes.findByHandoffHash(handoff4096).orElseThrow().clientState()).isEqualTo(state4096);
+
+        String state4097 = "c".repeat(4097);
+        String handoff4097 = Sha256.ofText("h4097-" + UUID.randomUUID()).hex();
+        assertThatThrownBy(() -> ctx.tx(() -> {
+            authCodes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE), handoff4097, null, clientId,
+                    author, "passkey:owner", "http://127.0.0.1:8080/cb", state4097, "challenge-4097",
+                    "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
+                    START.plusSeconds(120), null, null));
+            return null;
+        })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     private static OAuthTokenFamily family(String familyId, String clientId, AuthorId author, Instant expiresAt,

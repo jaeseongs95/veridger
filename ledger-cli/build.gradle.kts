@@ -18,7 +18,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-validation")
     // Reads and fingerprints the public key of a session key (JDK only, shared with the hook and the server).
     implementation(project(":ledger-attestation"))
-    // Shared owner-only POSIX/ACL file protection (JDK only, shared with the server and the hook).
+    // Shared owner-only POSIX/ACL file protection, shared with the server and the hook.
     implementation(project(":ledger-files"))
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     implementation(libs.mcp.sdk)
@@ -26,7 +26,7 @@ dependencies {
     // Standard OAuth authorization-code/refresh grant clients; versions follow the Spring Boot BOM.
     implementation("org.springframework.security:spring-security-oauth2-client")
     // The seed bundle (the initial data of a new installation) and its reader; the H2 driver that reads it comes with this
-    // module and is on the runtime class path of this tool only (the root build, DRV-014, allows it nowhere else).
+    // module and is on the runtime class path of this tool only (the root build allows it nowhere else).
     implementation(project(":ledger-seed"))
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
@@ -50,19 +50,15 @@ tasks.jar {
 
 tasks.bootJar {
     archiveFileName = "ledger-cli.jar"
-    // On Windows this program asks the operating system for the name of a well-known account (the service account, SYSTEM, the
-    // administrators) by its SID, with the foreign function API of the JDK (java.lang.foreign), in one class (WindowsAccountNames of
-    // ledger-files; R9-D0095-A). Java 25 restricts it and warns on the standard error of a program that has not allowed it, so the jar
-    // allows it itself with the main attribute of its manifest, which applies to the code of an executable jar started with
-    // `java -jar` (the installers, the services and the README all start it so): no command line option, no change of an output.
-    // Sources: JEP 454 (https://openjdk.org/jeps/454, "Restricted methods"), JEP 472 (https://openjdk.org/jeps/472, which names the
-    // manifest attribute) and the JAR File Specification of Java SE 25 ("Main Attributes").
+    // On Windows this program resolves well-known account SIDs via JNA in WindowsAccountNames (ledger-files). Java 25
+    // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
+    // to avoid stderr warnings when launched with `java -jar`.
     manifest {
         attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }
 }
 
-// The seed bundle (SETUP): the build writes the H2 file ledger-seed.mv.db from the text files of src/seed with a Java program
+// The seed bundle: the build writes the H2 file ledger-seed.mv.db from the text files of src/seed with a Java program
 // (SeedBuilder of ledger-seed, run on the JVM of the build) and packs it with the tool as a resource. The binary is generated,
 // never committed; the text files are the source and the only place the defaults of an installation are written.
 val seedBuilder = configurations.create("seedBuilder") {
@@ -85,7 +81,7 @@ val generateSeed = tasks.register<JavaExec>("generateSeed") {
     outputs.dir(seedOutput).withPropertyName("seedOutput")
 }
 // The one place of the install defaults is src/seed/install-defaults.properties: the seed bundle carries it for the Java code, and
-// this puts the instance name into application.properties, whose placeholders are read before any bean exists (SET-053).
+// this puts the instance name into application.properties, whose placeholders are read before any bean exists.
 val installDefaultsFile = seedSources.file("install-defaults.properties")
 // The file is read through a provider, so that the configuration cache knows it as an input of the build and a change of it is seen.
 val installDefaultsInstanceName = providers.fileContents(installDefaultsFile).asBytes.map { bytes ->
@@ -105,16 +101,15 @@ run {
     }
 }
 
-// DOC-001 .. DOC-029: the documentation tests read the READMEs, the release notes and the sources of the other modules as
+// The documentation tests read the READMEs, the release notes and the sources of the other modules as
 // text. The root of the repository is passed in, never guessed, and the files are inputs, so a change of a document or of
 // the code a document mirrors runs the tests again.
 val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
 tasks.test {
     inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
     systemProperty("ledger.test.cli-jar", hostUpdateCliJar.get().asFile.absolutePath)
-    // PCS-031: the test of the effective rights of the service account calls the Windows API (GetEffectiveRightsFromAclW) with the
-    // foreign function API, which Java 25 restricts; and so does the product, in one class (R9-D0095-A). The executable jar allows
-    // it with its manifest, a test JVM is given the option.
+    // Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which
+    // Java 25 restricts unless native access is enabled; the executable jar allows it via manifest, while a test JVM receives the flag.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("ledger.docs.root", rootProject.layout.projectDirectory.asFile.absolutePath)
     inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
@@ -126,7 +121,7 @@ tasks.test {
 }
 
 // mcp-check is tested against an MCP server started in the test: the MCP Java SDK server over Streamable HTTP in an embedded
-// Tomcat. Tomcat brings the servlet classes, and the tests of the CLI itself assert that the CLI has none (CLI-002), so these
+// Tomcat. Tomcat brings the servlet classes, and the tests of the CLI itself assert that the CLI has none, so these
 // tests have a source set and a test task of their own: it sees what the tests see (the test classes and their dependencies)
 // and adds Tomcat. Boot excludes tomcat-annotations-api and uses the Jakarta annotations API instead; so does this.
 val serverTest: SourceSet = sourceSets.create("serverTest") {

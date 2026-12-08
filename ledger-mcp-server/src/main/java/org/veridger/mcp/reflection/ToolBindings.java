@@ -3,6 +3,7 @@
 package org.veridger.mcp.reflection;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -99,17 +100,31 @@ public final class ToolBindings {
         }
         Class<?> inner = list ? resolvable.getGeneric(0).resolve(Object.class) : raw;
         if (inner.isRecord()) {
-            for (RecordComponent component : inner.getRecordComponents()) {
-                JsonProperty wire = component.getAnnotation(JsonProperty.class);
-                String key = wire == null ? component.getName() : wire.value();
-                collect(parameter, here + "." + key, component, component.getGenericType(), codes, choices);
+            collectRecord(parameter, here, inner, codes, choices);
+        } else {
+            JsonSubTypes subTypes = inner.getAnnotation(JsonSubTypes.class);
+            if (subTypes != null) {
+                for (JsonSubTypes.Type sub : subTypes.value()) {
+                    if (sub.value().isRecord()) {
+                        collectRecord(parameter, here, sub.value(), codes, choices);
+                    }
+                }
             }
         }
     }
 
-    /** The allowed values of a closed set: the wire token of a constant that has one, otherwise its name. */
+    private void collectRecord(String parameter, String here, Class<?> recordType, List<CodeSlot> codes,
+            List<ChoiceSlot> choices) {
+        for (RecordComponent component : recordType.getRecordComponents()) {
+            JsonProperty wire = component.getAnnotation(JsonProperty.class);
+            String key = wire == null ? component.getName() : wire.value();
+            collect(parameter, here + "." + key, component, component.getGenericType(), codes, choices);
+        }
+    }
+
+    /** The allowed values of a closed set: fixed literals followed by the wire token (or name) of each enum constant. */
     private static List<String> values(Choice choice) {
-        Set<String> values = new LinkedHashSet<>();
+        Set<String> values = new LinkedHashSet<>(Arrays.asList(choice.fixed()));
         Set<String> only = Set.of(choice.only());
         for (Class<? extends Enum<?>> type : choice.from()) {
             for (Enum<?> constant : type.getEnumConstants()) {

@@ -52,7 +52,7 @@ import org.springframework.stereotype.Component;
  * number of this chunk and kept when it holds the same bytes, and the chunk is a conflict when it holds others. Shorter: the
  * file is damaged. The tail is never cut off, because it may be the segment of a request that is still running.
  *
- * <p>What the lock keeps apart, and what it does not (R9-D0095 g): it keeps the appenders of one upload apart inside the one
+ * <p>What the lock keeps apart, and what it does not: it keeps the appenders of one upload apart inside the one
  * process that appends, the MCP server ({@code AttachmentFlow}: the tools {@code artifact_chunk} and {@code artifact_finish}). Inside
  * one JVM the file lock table of the JDK refuses a second lock on the same file ({@link OverlappingFileLockException}) whatever the
  * operating system does; between two processes the lock is the lock of the operating system, and on a POSIX system such a lock is

@@ -31,6 +31,8 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
@@ -193,8 +195,9 @@ class AdminSessionPruneTest {
             int tokens) {
         AdminSessionRepository repository = scenario.bean(AdminSessionRepository.class);
         String id = Scenario.uuid();
-        repository.insertFamily(new FamilyRow(id, OWNER.value(), name, "PASSKEY", null, CLIENT, hash(CLIENT), created,
-                created, expires, revoked, revoked == null ? null : OWNER.value(), revoked == null ? null : "REVOKED"));
+        repository.insertFamily(new FamilyRow(id, OWNER.value(), name, AdminSignInMethod.PASSKEY, null, CLIENT,
+                hash(CLIENT), created, created, expires, revoked, revoked == null ? null : OWNER.value(),
+                revoked == null ? null : AdminSessionRevocationReason.REVOKED));
         for (int t = 0; t < tokens; t++) {
             repository.insertToken(new TokenRow(hash(id + "#" + t), id, created, null));
         }

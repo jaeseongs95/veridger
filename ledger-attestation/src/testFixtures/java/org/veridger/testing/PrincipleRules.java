@@ -28,8 +28,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The architecture rules of the development principles that every module holds for its production code (ARC-PRN-01 ..
- * ARC-PRN-06, docs/testing/TEST_CASES.md section 25): one place per rule. A rule answers its {@link Finding}s; a module test
+ * Architecture rules for the development principles that every module holds for its production code:
+ * one place per rule. A rule answers its {@link Finding}s; a module test
  * names its allow list (rule id, key, reason) and asks {@link #problems}: a finding that is not allowed, an allowed key that
  * has no reason and an allowed key that no finding uses (a list that outlives the code it excused) are all problems.
  *
@@ -49,8 +49,8 @@ public final class PrincipleRules {
     public static final String NO_NON_DEFAULT_PROPAGATION = "TXP-001";
     public static final String NO_LOCK_ONLY_UPDATE = "TXP-002";
     public static final String NO_TRANSACTION_ONLY_BEAN = "TXP-003";
-    /** W7-EMB-01: the product has no profile of the name that used to let a test bring its own database. */
-    public static final String NO_EMBEDDED_PROFILE = "W7-EMB-01";
+    /** The product has no embedded-database test profile in production sources. */
+    public static final String NO_EMBEDDED_PROFILE = "no-embedded-profile";
 
     private static final String OWN_PACKAGE = "org.veridger.";
     private static final String BEAN = "org.springframework.context.annotation.Bean";
@@ -112,7 +112,7 @@ public final class PrincipleRules {
     }
 
     /**
-     * The six rules of the principles and the one of W7-EMB-01 for a module.
+     * All principle rules for a module (including the no-embedded-profile guard).
      *
      * @param classes  the production classes
      * @param mainJava the main sources
@@ -132,7 +132,7 @@ public final class PrincipleRules {
                 rule(NO_TRANSACTION_ONLY_BEAN, () -> transactionOnlyBeans(classes), allowed));
     }
 
-    /** W7-EMB-01: the text {@code "embedded"} (or {@code "!embedded"}) as a string in a main source: a profile that only tests use. */
+    /** Rejects the string {@code "embedded"} (or {@code "!embedded"}) in main sources: no test-only database profile. */
     public static List<Finding> embeddedProfile(Path mainJava) {
         List<Finding> found = new ArrayList<>();
         for (Path file : javaFiles(mainJava)) {

@@ -16,6 +16,7 @@ import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SchemaView;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.VerificationItem;
@@ -177,5 +178,40 @@ class VerificationToolsTest {
         assertThat(detail.verification().status()).isEqualTo("NONE");
         assertThat(detail.verification().recent()).singleElement()
                 .satisfies(summary -> assertThat(summary.retracted()).isTrue());
+    }
+
+    @Test
+    @DisplayName("verification tools publish JSON Schema enums on closed sets and reject invalid nested @Choice values")
+    void closedSetEnumsAndNestedChoiceValidation(McpSession session, Scenario scenario) {
+        SchemaView recordSchema = SchemaView.of(session.mapper(), session.tool("ledger_record_verification").inputSchema());
+        assertThat(recordSchema.at("targets[].entity").orElseThrow().allowed()).containsExactly("issue", "spec", "task");
+        assertThat(recordSchema.at("items[].outcome").orElseThrow().allowed()).containsExactly("PASS", "FAIL", "NA");
+        assertThat(recordSchema.at("result").orElseThrow().allowed()).containsExactly("PASS", "FAIL");
+
+        SchemaView listSchema = SchemaView.of(session.mapper(), session.tool("ledger_verifications").inputSchema());
+        assertThat(listSchema.at("target_kind").orElseThrow().allowed()).containsExactly("issue", "spec", "task");
+
+        String issue = issue(session, scenario, "choice check");
+        ToolError badEntity = session.failed("ledger_record_verification",
+                recordArgs(scenario, "bogus_entity", issue, "PASS", "PASS"));
+        assertThat(badEntity.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(badEntity.issues()).extracting(ToolError.Issue::path).containsExactly("targets[0].entity");
+
+        ToolError badOutcome = session.failed("ledger_record_verification",
+                recordArgs(scenario, "issue", issue, "PASS", "MAYBE"));
+        assertThat(badOutcome.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(badOutcome.issues()).extracting(ToolError.Issue::path).containsExactly("items[0].outcome");
+
+        Args badBatchOp = recordArgs(scenario, "issue", issue, "UNKNOWN", "PASS")
+                .without("operationKey").without("_hostAttestation").with("op", "record_verification");
+        ToolError badBatchResult = session.failed("ledger_batch", Args.of().with("ops", List.of(badBatchOp))
+                .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR));
+        assertThat(badBatchResult.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(badBatchResult.issues()).extracting(ToolError.Issue::path).containsExactly("ops[0].result");
+
+        ToolError badTargetKind = session.failed("ledger_verifications",
+                Args.of().with("project", scenario.projectId()).with("target_kind", "bogus"));
+        assertThat(badTargetKind.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(badTargetKind.issues()).extracting(ToolError.Issue::path).containsExactly("target_kind");
     }
 }

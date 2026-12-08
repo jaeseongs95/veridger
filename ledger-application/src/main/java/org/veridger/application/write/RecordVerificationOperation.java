@@ -26,6 +26,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
@@ -98,7 +99,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         String method = TextRule.METHOD_SUMMARY.required(c.methodSummary());
         List<VerificationRepository.Item> items = items(c.items());
         VerificationVerdict verdict = Tokens.parse("result", c.result(), VerificationVerdict.values());
-        items.stream().filter(item -> Objects.equals(CheckOutcome.FAIL.name(), item.outcome())).findFirst()
+        items.stream().filter(item -> item.outcome() == CheckOutcome.FAIL).findFirst()
                 .filter(failed -> verdict == VerificationVerdict.PASS).ifPresent(failed -> {
                     throw ValidationException.invalid("result", ValidationReason.VERDICT_CONTRADICTS_ITEMS,
                             Integer.toString(failed.no()));
@@ -116,7 +117,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .with("items", new CanonicalPayload.Items(items.stream()
                         .map(i -> (CanonicalPayload) CanonicalPayload.Fields.empty().text("what", i.what())
                                 .text("how", i.how()).text("expected", i.expected()).text("actual", i.actual())
-                                .text("outcome", i.outcome()))
+                                .text("outcome", i.outcome().name()))
                         .toList()))
                 .text("result", verdict.name())
                 .text("performed_at", ChangeSet.text(performedAt))
@@ -156,9 +157,10 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         long number = ids.nextVerificationNo(row.code());
         VerificationId id = VerificationId.of(row.code(), number);
         List<VerificationRepository.Target> stored = targets.stream()
-                .map(t -> new VerificationRepository.Target(t.entity().name(), t.id())).toList();
-        verifications.insert(new VerificationRepository.Stored(id.value(), project.value(), number, verdict.name(), method,
+                .map(t -> new VerificationRepository.Target(DeliverableTarget.of(t.entity()), t.id())).toList();
+        verifications.insert(new VerificationRepository.Stored(id.value(), project.value(), number, verdict, method,
                 environment, performedAt == null ? now : performedAt, now, ctx.author().value()), stored, items, evidence);
+        ctx.markRecordedVerification(id.value(), verdict, number, stored);
         List<String> targetIds = targets.stream().map(TargetRef::id).toList();
         ChangeSet changes = ChangeSet.empty()
                 .with("targets", null, String.join(", ", targetIds))
@@ -166,7 +168,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .with("method_summary", null, method)
                 .with("items", null, Integer.toString(items.size()))
                 .with("failed_items", null, Long.toString(items.stream()
-                        .filter(i -> Objects.equals(CheckOutcome.FAIL.name(), i.outcome())).count()))
+                        .filter(i -> i.outcome() == CheckOutcome.FAIL).count()))
                 .with("performed_at", null, ChangeSet.text(performedAt == null ? now : performedAt))
                 .with("environment", null, environment)
                 .with("attachment_ids", null, evidence.isEmpty() ? null : String.join(", ", evidence));
@@ -232,7 +234,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                     text(path + ".how", TextRule.CHECK_DETAIL, item.how(), false),
                     text(path + ".expected", TextRule.CHECK_DETAIL, item.expected(), false),
                     text(path + ".actual", TextRule.CHECK_DETAIL, item.actual(), false),
-                    Tokens.parse(path + ".outcome", item.outcome(), CheckOutcome.values()).name()));
+                    Tokens.parse(path + ".outcome", item.outcome(), CheckOutcome.values())));
         }
         return List.copyOf(out);
     }

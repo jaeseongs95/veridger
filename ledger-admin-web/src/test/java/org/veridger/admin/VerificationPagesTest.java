@@ -6,13 +6,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.View;
+import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -69,6 +79,10 @@ class VerificationPagesTest {
     private TaskRepository tasks;
     @Autowired
     private ProjectService projects;
+    @Autowired
+    private ThymeleafViewResolver viewResolver;
+    @Autowired
+    private WebApplicationContext webApplicationContext;
 
     private Seeded project() {
         Seeded project = seeds.project();
@@ -227,6 +241,7 @@ class VerificationPagesTest {
                 .contains("bench 2").contains("Verification records are never changed.")
                 .contains("id=\"verification-same-target\"").contains("aria-current=\"true\"").contains(first)
                 .contains("id=\"verification-back\" href=\"/verifications?project=" + project.project() + "\"")
+                .contains("href=\"/history?project=" + project.project() + "&amp;entity=verification&amp;entityId=" + second + "\"")
                 .contains("id=\"verification-retract-open\"");
         assertThat(page(browser, "/verifications/" + second + "?from=https://elsewhere.example/"))
                 .contains("id=\"verification-back\" href=\"/verifications\"");
@@ -242,7 +257,12 @@ class VerificationPagesTest {
         Browser browser = Browser.signedIn(mvc);
         String uri = "/verifications/" + recorded.id();
 
-        post(browser, uri, uri + "/retract", "reason", "short").andExpect(status().isBadRequest());
+        String refused = post(browser, uri, uri + "/retract", "reason", "short").andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("id=\"modal-verification-retract\"")
+                .contains("data-open-on-load=\"true\"")
+                .contains("role=\"alert\"")
+                .contains(">short</textarea>");
         assertThat(verifications.retraction(recorded.id())).isEmpty();
         post(browser, uri, uri + "/retract", "reason", "Recorded against the wrong task by mistake.",
                 "operationKey", UUID.randomUUID().toString())
@@ -256,6 +276,7 @@ class VerificationPagesTest {
         assertThat(row.correctsId()).isEqualTo(recorded.historyId());
         String after = page(browser, uri);
         assertThat(after).contains("id=\"verification-retracted\"").contains("Recorded against the wrong task by mistake.")
+                .containsPattern("id=\"verification-retracted\"[\\s\\S]*?<time datetime=\"[^\"]+\"")
                 .contains("The verification record was retracted.").doesNotContain("id=\"verification-retract-open\"");
     }
 
@@ -313,6 +334,36 @@ class VerificationPagesTest {
         assertThat(row.toState()).isEqualTo("COMPLETED");
         assertThat(verifications.waiver(row.id()).orElseThrow().reason()).isEqualTo(WAIVER);
         assertThat(verifications.waiver(row.id()).orElseThrow().waivedBy()).isEqualTo("user:owner");
+        String afterWaiver = page(browser, uri);
+        assertThat(afterWaiver).containsPattern("verification-waived[\\s\\S]*?<time datetime=\"[^\"]+\"");
+    }
+
+    @Test
+    @DisplayName("Detail templates (issue, spec, task) render cleanly without verification-card when verification model attribute is null")
+    void detailTemplatesRenderCleanlyWhenVerificationIsNull() throws Exception {
+        Seeded project = project();
+        String issue = seeds.issue(project, "Issue with null verification");
+        String spec = seeds.spec(project, "Spec with null verification");
+        String task = seeds.task(project, "Task with null verification");
+        Browser browser = Browser.signedIn(mvc);
+
+        for (String[] target : List.of(
+                new String[] {"issue", "/issues/" + issue},
+                new String[] {"spec", "/specs/detail?id=" + spec},
+                new String[] {"task", "/tasks/detail?id=" + task})) {
+            MvcResult result = browser.perform(browser.get(target[1])).andExpect(status().isOk()).andReturn();
+            Map<String, Object> model = new LinkedHashMap<>(result.getModelAndView().getModel());
+            model.put("verification", null);
+            MockHttpServletRequest req = result.getRequest();
+            req.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            View view = viewResolver.resolveViewName(target[0], Locale.ENGLISH);
+            assertThat(view).as("resolved view for %s", target[0]).isNotNull();
+            view.render(model, req, res);
+            assertThat(res.getContentAsString()).as("rendered %s with null verification", target[0])
+                    .contains("id=\"status-change\"")
+                    .doesNotContain("id=\"verification-card\"");
+        }
     }
 
     @Test

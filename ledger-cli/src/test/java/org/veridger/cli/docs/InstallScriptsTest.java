@@ -153,8 +153,11 @@ class InstallScriptsTest {
         assertThat(script).contains("secret-set ledger.jdbc.password --if-absent $STDIN",
                 "token-generate ledger.admin.token --print",
                 "token-generate ledger.mcp.token --print --copy-to=ledger.admin.agent-token",
+                "host-update init-attachment-key \"$ETC\" \"$SVC\"",
                 "setup --owner-account=\"$OWNER\" --app-account=\"$APP_ACCOUNT\" $STDIN",
                 "veridger-updater.sh", "PathExists=$ETC/update/request.properties");
+        assertThat(firstIndex(code, "driver-register")).isLessThan(firstIndex(code, "init-attachment-key"));
+        assertThat(firstIndex(code, "init-attachment-key")).isLessThan(firstIndex(code, "setup --owner-account="));
 
         Properties usage = usageTexts();
         Set<String> known = new TreeSet<>(Stream.of(CliCommand.values()).map(CliCommand::cliName).toList());

@@ -4,12 +4,17 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -34,6 +39,10 @@ import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
+import org.veridger.attestation.ArgumentsDigest;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.oauth.OAuthDiscoveryController.AuthorizationServerMetadata;
@@ -43,6 +52,8 @@ import org.veridger.mcp.oauth.OAuthErrorBody;
 import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
 import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.KeyRing;
+import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
@@ -85,6 +96,9 @@ class OAuthServerFlowTest {
 
     @Autowired
     private OAuthConsentService consent;
+
+    @Autowired
+    private KeyRing keys;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
@@ -155,6 +169,12 @@ class OAuthServerFlowTest {
         assertThat(asm.tokenEndpoint()).isEqualTo("http://127.0.0.1:8765/oauth/token");
         assertThat(asm.registrationEndpoint()).isEqualTo("http://127.0.0.1:8765/oauth/register");
         assertThat(asm.codeChallengeMethodsSupported()).containsExactly("S256");
+        assertThat(asm.responseTypesSupported()).containsExactlyElementsOf(OAuthResponseType.wireValues());
+        assertThat(asm.grantTypesSupported()).containsExactlyElementsOf(OAuthGrantType.wireValues());
+        assertThat(asm.tokenEndpointAuthMethodsSupported())
+                .containsExactlyElementsOf(OAuthClientAuthMethod.wireValues());
+        assertThat(asm.revocationEndpointAuthMethodsSupported())
+                .containsExactlyElementsOf(OAuthClientAuthMethod.wireValues());
 
         Reply jwksReply = rawHttp.get("/.well-known/jwks.json");
         assertThat(jwksReply.status()).isEqualTo(200);
@@ -361,5 +381,168 @@ class OAuthServerFlowTest {
 
         Reply readAfterRevoke = rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), bearer1);
         assertThat(readAfterRevoke.status()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("POST /oauth/token and /oauth/revoke reject URL query parameters, accept chunked form bodies within max-request-size, and return 413 when oversized")
+    void queryParametersAreRefusedAndChunkedFormBodiesWork() throws Exception {
+        String redirectUri = "http://127.0.0.1:54322/oauth/callback";
+        HttpRequest dcrReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"Chunked Client\","
+                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
+                        + "\"token_endpoint_auth_method\":\"none\"}"))
+                .build();
+        HttpResponse<String> dcrResp = httpClient.send(dcrReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(dcrResp.statusCode()).isEqualTo(201);
+        String clientId = json.readValue(dcrResp.body(), RegistrationResponseBody.class).clientId();
+
+        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-chunked-regression";
+        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
+                new AuthorizeQuery(clientId, redirectUri, "code", "st-chunk", pkceChallenge(verifier), "S256",
+                        EXPECTED_RESOURCE, "mcp:tools offline_access", EXPECTED_RESOURCE),
+                "oauth:chunked-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null), OWNER);
+        String code = extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
+
+        // 1. Credentials/parameters in URL query string are strictly refused with 400 invalid_request (even with empty body)
+        String tokenQuery = "grant_type=authorization_code&client_id=" + clientId + "&code=" + code
+                + "&redirect_uri=" + URLEncoder.encode(redirectUri, StandardCharsets.UTF_8)
+                + "&code_verifier=" + verifier + "&resource=" + URLEncoder.encode(EXPECTED_RESOURCE, StandardCharsets.UTF_8);
+        HttpRequest queryTokenReq = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/oauth/token?" + tokenQuery))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> queryTokenResp = httpClient.send(queryTokenReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(queryTokenResp.statusCode()).isEqualTo(400);
+        assertThat(json.readValue(queryTokenResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
+
+        // 2. Real Transfer-Encoding: chunked POST /oauth/token within 4KB limit succeeds with 200 OK
+        String chunkedTokenReply = sendChunkedForm("/oauth/token", tokenQuery);
+        assertThat(chunkedTokenReply).startsWith("HTTP/1.1 200 ");
+        String tokenJson = chunkedTokenReply.substring(chunkedTokenReply.indexOf("\r\n\r\n") + 4);
+        TokenResponseBody issued = json.readValue(extractJsonObject(tokenJson), TokenResponseBody.class);
+        assertThat(issued.accessToken()).isNotBlank();
+        assertThat(issued.refreshToken()).isNotBlank();
+
+        // 3. URL query string on POST /oauth/revoke is refused with 400 invalid_request
+        String revokeQuery = "client_id=" + clientId + "&token=" + issued.refreshToken()
+                + "&token_type_hint=refresh_token";
+        HttpRequest queryRevokeReq = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + "/oauth/revoke?" + revokeQuery))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> queryRevokeResp = httpClient.send(queryRevokeReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(queryRevokeResp.statusCode()).isEqualTo(400);
+        assertThat(json.readValue(queryRevokeResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
+
+        // 4. Real Transfer-Encoding: chunked POST /oauth/revoke within limit succeeds with 200 OK
+        String chunkedRevokeReply = sendChunkedForm("/oauth/revoke", revokeQuery);
+        assertThat(chunkedRevokeReply).startsWith("HTTP/1.1 200 ");
+
+        // 5. Oversized Transfer-Encoding: chunked POST /oauth/token (> 4KB) is refused with 413 PAYLOAD_TOO_LARGE
+        String oversizedReply = sendChunkedForm("/oauth/token", "grant_type=refresh_token&refresh_token=" + "x".repeat(5000));
+        assertThat(oversizedReply).startsWith("HTTP/1.1 413 ").contains("PAYLOAD_TOO_LARGE");
+    }
+
+    @Test
+    @DisplayName("OAuth 2.1 MCP session unconditionally refuses a valid host-signed _hostAttestation and never executes as another author")
+    void oauthSessionRejectsValidHostSignedAttestation(Scenario scenario, McpSession hookSession, RawHttp rawHttp)
+            throws Exception {
+        keys.enroll();
+        String redirectUri = "http://127.0.0.1:54323/oauth/callback";
+        HttpRequest dcrReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"ReadOnly OAuth Client\","
+                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
+                        + "\"token_endpoint_auth_method\":\"none\"}"))
+                .build();
+        String clientId = json.readValue(
+                httpClient.send(dcrReq, HttpResponse.BodyHandlers.ofString()).body(),
+                RegistrationResponseBody.class).clientId();
+
+        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-identity-confusion";
+        // OAuth session has NO write grants on the project
+        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
+                new AuthorizeQuery(clientId, redirectUri, "code", "st-id", pkceChallenge(verifier), "S256",
+                        EXPECTED_RESOURCE, "mcp:tools", EXPECTED_RESOURCE),
+                "oauth:readonly-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null), OWNER);
+        String code = extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
+        HttpResponse<String> tokResp = postForm("/oauth/token", Map.of(
+                "grant_type", "authorization_code",
+                "client_id", clientId,
+                "code", code,
+                "redirect_uri", redirectUri,
+                "code_verifier", verifier,
+                "resource", EXPECTED_RESOURCE), null);
+        assertThat(tokResp.statusCode()).isEqualTo(200);
+        TokenResponseBody tokens = json.readValue(tokResp.body(), TokenResponseBody.class);
+        Header bearer = Header.bearer(tokens.accessToken());
+        String oauthSession = rawHttp.openSession(bearer);
+
+        // Forge a call carrying a genuinely valid host-signed _hostAttestation for Scenario.AUTHOR (who HAS full grants)
+        String opKey = Calls.freshKey();
+        Map<String, Object> writeArgs = new LinkedHashMap<>();
+        writeArgs.put("project_id", scenario.projectId());
+        writeArgs.put("title", "must not be written as victim author");
+        writeArgs.put("category", "bug");
+        writeArgs.put("severity", "P2");
+        writeArgs.put("symptom", "none");
+        writeArgs.put("root_cause", "none");
+        writeArgs.put("reason", Scenario.REASON);
+        writeArgs.put("operationKey", opKey);
+        String validWriteToken = keys.token(Scenario.AUTHOR, "ledger_issue_save", opKey, ArgumentsDigest.of(writeArgs));
+        writeArgs.put("_hostAttestation", validWriteToken);
+
+        Reply writeReply = rawHttp.callTool(oauthSession, "ledger_issue_save", writeArgs, bearer);
+        ApiResult<?> writeResult = json.readValue(
+                json.writeValueAsString(rawHttp.toolResult(writeReply).structuredContent()), ApiResult.class);
+        assertThat(writeResult.ok()).isFalse();
+        assertThat(writeResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+        assertThat(Ledger.history(hookSession, scenario.projectId())).isEmpty();
+
+        Map<String, Object> whoamiArgs = new LinkedHashMap<>();
+        String validWhoamiToken = keys.token(Scenario.AUTHOR, "ledger_whoami", "", ArgumentsDigest.of(whoamiArgs));
+        whoamiArgs.put("_hostAttestation", validWhoamiToken);
+        Reply whoamiReply = rawHttp.callTool(oauthSession, "ledger_whoami", whoamiArgs, bearer);
+        ApiResult<?> whoamiResult = json.readValue(
+                json.writeValueAsString(rawHttp.toolResult(whoamiReply).structuredContent()), ApiResult.class);
+        assertThat(whoamiResult.ok()).isFalse();
+        assertThat(whoamiResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+    }
+
+    private String sendChunkedForm(String path, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        int mid = Math.max(1, bytes.length / 2);
+        String headers = "POST " + path + " HTTP/1.1\r\n"
+                + "Host: 127.0.0.1:" + port + "\r\n"
+                + "Content-Type: application/x-www-form-urlencoded\r\n"
+                + "Accept: application/json\r\n"
+                + "Transfer-Encoding: chunked\r\n"
+                + "Connection: close\r\n\r\n";
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(5000);
+            OutputStream out = socket.getOutputStream();
+            out.write(headers.getBytes(StandardCharsets.UTF_8));
+            out.write((Integer.toHexString(mid) + "\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(bytes, 0, mid);
+            out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            if (bytes.length > mid) {
+                out.write((Integer.toHexString(bytes.length - mid) + "\r\n").getBytes(StandardCharsets.UTF_8));
+                out.write(bytes, mid, bytes.length - mid);
+                out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+            out.write("0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            InputStream in = socket.getInputStream();
+            return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readAllBytes())).toString();
+        }
+    }
+
+    private static String extractJsonObject(String rawBody) {
+        int start = rawBody.indexOf('{');
+        int end = rawBody.lastIndexOf('}');
+        return rawBody.substring(start, end + 1);
     }
 }

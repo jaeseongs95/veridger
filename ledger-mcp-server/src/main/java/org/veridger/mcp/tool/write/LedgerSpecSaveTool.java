@@ -39,6 +39,7 @@ public class LedgerSpecSaveTool implements ToolAdapter {
             @McpToolParam(description = "field.origin_ref", required = false) String origin_ref,
             @McpToolParam(description = "field.origin_quote", required = false) String origin_quote,
             @McpToolParam(description = "param.save_milestone", required = false) String milestone,
+            @McpToolParam(description = "param.save_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.spec_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.reason", required = true) String reason,
@@ -48,6 +49,6 @@ public class LedgerSpecSaveTool implements ToolAdapter {
                 new SaveCommand(operationKey, HistoryEntity.SPEC.token(), id, expected_version,
                         FieldsInput.spec(project_id, parent_id, title, summary, acceptance_criteria, priority,
                                 owner_actor_id, origin_ref, origin_quote),
-                        reason, milestone)));
+                        reason, milestone, milestone_id)));
     }
 }
