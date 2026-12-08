@@ -162,4 +162,31 @@ class LegacySchemaRepositoryTest {
             assertThat(repository.holdsTable("schema_history")).isFalse();
         }
     }
+
+    @Test
+    @DisplayName("dropping a role after dropping the legacy schema in the same transaction resolves current_database() without EmptyResultDataAccessException")
+    void dropResolvesDatabaseCatalogAfterSchemaDropInSameTransaction() throws SQLException {
+        try (LegacyLedger legacy = LegacyFixtures.withDatabaseObjects(LegacyFixtures.rich())) {
+            try (Connection conn = legacy.admin().getConnection()) {
+                conn.setAutoCommit(false);
+                try {
+                    javax.sql.DataSource singleConn = new org.springframework.jdbc.datasource.SingleConnectionDataSource(
+                            conn, true);
+                    LegacySchemaRepository repository = new LegacySchemaRepository(
+                            JdbcClient.create(singleConn), singleConn, legacy.schema(), List.of());
+                    List<LegacyObject> objects = new java.util.ArrayList<>(repository.inventory(Set.of()).objects());
+                    objects.add(new LegacyObject.Named(Kind.ROLE, "nonexistent_role_after_schema_drop"));
+
+                    // DROP SCHEMA runs first, then ROLE drop resolves current_database() and executes REVOKE on the
+                    // database; PostgreSQL rejects the nonexistent role name rather than failing with
+                    // EmptyResultDataAccessException on a dropped information_schema.schemata row.
+                    assertThatThrownBy(() -> repository.drop(objects))
+                            .isNotInstanceOf(org.springframework.dao.EmptyResultDataAccessException.class)
+                            .hasMessageContaining("nonexistent_role_after_schema_drop");
+                } finally {
+                    conn.rollback();
+                }
+            }
+        }
+    }
 }

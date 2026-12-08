@@ -60,7 +60,7 @@ public class LegacyTargetRepository {
         this.dataSource = dataSource;
     }
 
-    private static List<String> dataTables() {
+    static List<String> dataTables() {
         List<String> names = new ArrayList<>();
         for (LegacyTable table : LegacyTable.values()) {
             if (!table.targetMayHoldOtherRows()) {
@@ -72,8 +72,27 @@ public class LegacyTargetRepository {
         names.add("spec_task");
         names.add("milestone");
         names.add("milestone_item");
+        names.add("criterion_version_link");
+        names.add("adr");
+        names.add("adr_link");
+        names.add("verification");
+        names.add("verification_target");
+        names.add("verification_item");
+        names.add("verification_evidence");
+        names.add("verification_retraction");
+        names.add("verification_waiver");
+        names.add("attachment");
+        names.add("attachment_file");
+        names.add("upload_staging");
+        names.add("request_receipt");
+        names.add("ledger_session");
         names.add("session_key");
         names.add("session_token");
+        names.add("host_key");
+        names.add("oauth_client");
+        names.add("oauth_auth_code");
+        names.add("oauth_token_family");
+        names.add("oauth_refresh_token");
         return List.copyOf(names);
     }
 
@@ -169,6 +188,23 @@ public class LegacyTargetRepository {
         for (String statement : HistoryProjectIdFill.statements()) {
             jdbc.sql(statement).update();
         }
+    }
+
+    /**
+     * Backfills generation-1 {@code ledger_session} rows for every imported {@code session_grant} author using the same
+     * rules as schema migration V23 ({@code session_no = 1}, {@code use_yn = 'Y'} while any grant is unrevoked,
+     * {@code del_yn = 'N'}, {@code history_after_id = 0}), so imported sessions appear in session listings and support
+     * revoke/delete operations.
+     */
+    public void fillLedgerSessions() {
+        jdbc.sql("""
+                INSERT INTO ledger_session (author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at)
+                SELECT g.author_id, 1, NULL,
+                  CASE WHEN MAX(CASE WHEN g.revoked_at IS NULL THEN 1 ELSE 0 END) = 1 THEN 'Y' ELSE 'N' END,
+                  'N', 0, NULL
+                FROM session_grant g
+                GROUP BY g.author_id
+                """).update();
     }
 
     /**

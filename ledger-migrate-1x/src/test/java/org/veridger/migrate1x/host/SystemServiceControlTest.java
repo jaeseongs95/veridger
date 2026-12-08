@@ -30,6 +30,19 @@ class SystemServiceControlTest {
         }
     }
 
+    /** Emits more than 128 KiB across stdout and stderr to exceed OS pipe buffer sizes. */
+    public static final class LargeOutputEmitter {
+        public static void main(String[] args) {
+            String line = "x".repeat(1024);
+            for (int i = 0; i < 80; i++) {
+                System.out.println(line);
+                System.err.println(line);
+            }
+            System.out.flush();
+            System.err.flush();
+        }
+    }
+
     private static String currentJavaExecutable() {
         return ProcessHandle.current().info().command().orElseThrow();
     }
@@ -82,5 +95,19 @@ class SystemServiceControlTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @Test
+    @DisplayName("drains large combined stdout and stderr concurrently without pipe deadlock and caps retained output")
+    void drainsLargeOutputConcurrentlyWithoutDeadlock() {
+        SystemServiceControl control = new SystemServiceControl();
+        String javaExe = currentJavaExecutable();
+        String classpath = System.getProperty("java.class.path");
+
+        Result result = control.run(List.of(javaExe, "-cp", classpath, LargeOutputEmitter.class.getName()));
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.output().getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+                .isEqualTo(SystemServiceControl.MAX_OUTPUT);
     }
 }

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.driver;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Driver;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Properties;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+
+/**
+ * Unit tests for {@link BackupConnections} verifying null-password handling and suppressed rollback-exception
+ * preservation on read-only backup connections.
+ */
+class BackupConnectionsTest {
+
+    private static final String URL = "jdbc:postgresql://127.0.0.1:5432/backup_copy";
+    private static final DriverRegistration REGISTRATION = new DriverRegistration(
+            Path.of("driver.jar"), "org.postgresql.Driver", "0".repeat(64), Instant.EPOCH);
+
+    private static RegisteredDriver registeredDriver(Driver driver) {
+        RegisteredDriver registered = mock(RegisteredDriver.class);
+        when(registered.driver()).thenReturn(driver);
+        return registered;
+    }
+
+    @Test
+    @DisplayName("omits password property when char[] password is null instead of throwing NullPointerException")
+    void omitsPasswordPropertyWhenPasswordArrayIsNull() throws SQLException {
+        DriverLoader loader = mock(DriverLoader.class);
+        Driver driver = mock(Driver.class);
+        Connection connection = mock(Connection.class);
+        RegisteredDriver registered = registeredDriver(driver);
+        when(loader.load(REGISTRATION)).thenReturn(registered);
+        when(driver.connect(eq(URL), any(Properties.class))).thenReturn(connection);
+
+        String result = BackupConnections.read(loader, REGISTRATION, URL, "reader", null, null, conn -> "ok");
+
+        assertThat(result).isEqualTo("ok");
+        ArgumentCaptor<Properties> props = ArgumentCaptor.forClass(Properties.class);
+        verify(driver).connect(eq(URL), props.capture());
+        assertThat(props.getValue().getProperty("user")).isEqualTo("reader");
+        assertThat(props.getValue().containsKey("password")).isFalse();
+        verify(connection).setReadOnly(true);
+        verify(connection).setAutoCommit(false);
+        verify(connection).rollback();
+    }
+
+    @Test
+    @DisplayName("preserves original SQLException and attaches rollback SQLException as suppressed")
+    void preservesOriginalSqlExceptionWhenFinallyRollbackAlsoFails() throws SQLException {
+        DriverLoader loader = mock(DriverLoader.class);
+        Driver driver = mock(Driver.class);
+        Connection connection = mock(Connection.class);
+        RegisteredDriver registered = registeredDriver(driver);
+        when(loader.load(REGISTRATION)).thenReturn(registered);
+        when(driver.connect(eq(URL), any(Properties.class))).thenReturn(connection);
+
+        SQLException workFailure = new SQLException("read query failed", "42P01");
+        SQLException rollbackFailure = new SQLException("connection reset during rollback", "08006");
+        doThrow(rollbackFailure).when(connection).rollback();
+
+        assertThatThrownBy(() -> BackupConnections.read(loader, REGISTRATION, URL, "reader", "pw".toCharArray(), null,
+                conn -> {
+                    throw workFailure;
+                }))
+                .isInstanceOfSatisfying(InfrastructureException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
+                    assertThat(ex.getCause()).isSameAs(workFailure);
+                    assertThat(workFailure.getSuppressed()).containsExactly(rollbackFailure);
+                });
+    }
+
+    @Test
+    @DisplayName("propagates rollback SQLException when work succeeds")
+    void propagatesRollbackSqlExceptionWhenWorkSucceeds() throws SQLException {
+        DriverLoader loader = mock(DriverLoader.class);
+        Driver driver = mock(Driver.class);
+        Connection connection = mock(Connection.class);
+        RegisteredDriver registered = registeredDriver(driver);
+        when(loader.load(REGISTRATION)).thenReturn(registered);
+        when(driver.connect(eq(URL), any(Properties.class))).thenReturn(connection);
+
+        SQLException rollbackFailure = new SQLException("rollback failed", "08006");
+        doThrow(rollbackFailure).when(connection).rollback();
+
+        assertThatThrownBy(() -> BackupConnections.read(loader, REGISTRATION, URL, "reader", "pw".toCharArray(), null,
+                conn -> "done"))
+                .isInstanceOfSatisfying(InfrastructureException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
+                    assertThat(ex.getCause()).isSameAs(rollbackFailure);
+                });
+    }
+}
