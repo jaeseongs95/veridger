@@ -2,18 +2,23 @@
 
 package org.veridger.application.read;
 
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 import org.veridger.application.write.VerificationGate;
-import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.SpecRepository;
-import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.database.repository.VerificationRepository;
@@ -23,12 +28,9 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationGap;
-import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.SpecId;
-import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VerificationId;
@@ -45,6 +47,14 @@ public class VerificationReadService {
 
     /** The kinds a record can be about. */
     private static final HistoryEntity[] TARGET_KINDS = {HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK};
+    private static final Pattern CURSOR_MICROS = Pattern.compile("-?[0-9]{1,19}");
+    private static final Pattern CURSOR_WAIVER_ID = Pattern.compile("[0-9]{1,18}");
+    /** Portable SQL TIMESTAMP bounds across supported DBMSs (year 0001..9999 UTC). */
+    private static final Instant MIN_CURSOR_INSTANT = Instant.parse("0001-01-01T00:00:00Z");
+    private static final Instant MAX_CURSOR_INSTANT = Instant.parse("9999-12-31T23:59:59.999999Z");
+
+    private record TargetKey(HistoryEntity entity, String id) {
+    }
 
     /** A target of a record with the title and state it has now; {@code found} is false when the row is not there. */
     public record TargetView(String entity, String id, String title, String state, boolean found) {
@@ -115,21 +125,16 @@ public class VerificationReadService {
     private final VerificationRepository verifications;
     private final VerificationQueryRepository queries;
     private final VerificationGate gate;
-    private final IssueRepository issues;
-    private final SpecRepository specs;
-    private final TaskRepository tasks;
+    private final EntityLookupRepository lookup;
     private final ProjectRepository projects;
     private final Cursors cursors;
 
     public VerificationReadService(VerificationRepository verifications, VerificationQueryRepository queries,
-            VerificationGate gate, IssueRepository issues, SpecRepository specs, TaskRepository tasks,
-            ProjectRepository projects, Cursors cursors) {
+            VerificationGate gate, EntityLookupRepository lookup, ProjectRepository projects, Cursors cursors) {
         this.verifications = verifications;
         this.queries = queries;
         this.gate = gate;
-        this.issues = issues;
-        this.specs = specs;
-        this.tasks = tasks;
+        this.lookup = lookup;
         this.projects = projects;
         this.cursors = cursors;
     }
@@ -142,7 +147,7 @@ public class VerificationReadService {
         String kind = entity.name();
         List<Summary> newest = verifications.recent(kind, id, MaxRows.of(recent)).stream()
                 .map(VerificationReadService::summary).toList();
-        Summary latest = status.latestId() == null ? null : latestOf(newest, status.latestId(), kind, id);
+        Summary latest = status.latestId() == null ? null : latestOf(newest, status.latestId());
         boolean enforced = entity != HistoryEntity.SPEC;
         return new ForTarget(status.required(), enforced, status.gap().map(VerificationGap::name).orElse("PASSED"), latest,
                 newest, verifications.countFor(kind, id),
@@ -150,17 +155,21 @@ public class VerificationReadService {
     }
 
     /**
-     * The summary of the latest standing record {@code latestId}: from the newest records when it is among them, else from all
-     * records of the target (the newer ones were retracted).
+     * The summary of the latest standing record {@code latestId}: from the newest records when it is among them, else by
+     * direct primary-key lookup so any number of newer retracted records never hides it.
      */
-    private Summary latestOf(List<Summary> newest, String latestId, String kind, String id) {
+    private Summary latestOf(List<Summary> newest, String latestId) {
         Optional<Summary> shown = newest.stream().filter(s -> Objects.equals(s.id(), latestId)).findFirst();
         if (shown.isPresent()) {
             return shown.orElseThrow();
         }
-        // the latest standing record is a record of the target, so it is among all of them
-        return summary(verifications.recent(kind, id, MaxRows.of(MaxRows.MAX)).stream()
-                .filter(s -> Objects.equals(s.id(), latestId)).findFirst().orElseThrow());
+        return summary(verifications.summaryById(latestId).orElseThrow());
+    }
+
+    /** The newest records sharing at least one target with {@code verificationId}, newest first. */
+    public List<Summary> recentSharingTargets(String verificationId, int limit) {
+        return verifications.recentForTargets(verifications.targets(verificationId), MaxRows.of(limit)).stream()
+                .map(VerificationReadService::summary).toList();
     }
 
     /** The retraction of a record, or null while it stands. */
@@ -178,9 +187,11 @@ public class VerificationReadService {
         VerificationId id = VerificationId.of(rawId);
         VerificationRepository.Stored stored = verifications.find(id.value())
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("verification", id.value())));
+        List<VerificationRepository.Target> recordTargets = verifications.targets(stored.id());
+        Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated = hydrateTargets(recordTargets);
         return new Detail(stored.id(), stored.projectId(), stored.verdict(), stored.methodSummary(), stored.environment(),
                 stored.performedAt(), stored.recordedAt(), stored.createdBy(),
-                verifications.targets(stored.id()).stream().map(this::targetView).toList(),
+                recordTargets.stream().map(t -> targetView(t, hydrated)).toList(),
                 verifications.items(stored.id()).stream().map(i -> new ItemView(i.no(), i.what(), i.how(), i.expected(),
                         i.actual(), i.outcome())).toList(),
                 verifications.evidence(stored.id()),
@@ -198,7 +209,16 @@ public class VerificationReadService {
         KeysetPage<VerificationQueryRepository.Row> page = queries.page(filter, maxRows, after);
         Map<String, List<VerificationRepository.Target>> targets = verifications.targetsOf(page.rows().stream()
                 .filter(row -> !row.waiver()).map(VerificationQueryRepository.Row::id).toList());
-        List<Row> rows = page.rows().stream().map(row -> row(row, targets)).toList();
+        List<VerificationRepository.Target> allTargets = new ArrayList<>();
+        for (VerificationQueryRepository.Row row : page.rows()) {
+            if (row.waiver()) {
+                allTargets.add(new VerificationRepository.Target(row.targetEntity(), row.targetId()));
+            } else {
+                allTargets.addAll(targets.getOrDefault(row.id(), List.of()));
+            }
+        }
+        Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated = hydrateTargets(allTargets);
+        List<Row> rows = page.rows().stream().map(row -> row(row, targets, hydrated)).toList();
         String next = null;
         if (page.truncated()) {
             VerificationQueryRepository.Cursor last = page.rows().getLast().cursor();
@@ -235,38 +255,75 @@ public class VerificationReadService {
         }
         char kind = sortKey.charAt(sortKey.length() - 1);
         String micros = sortKey.substring(0, sortKey.length() - 1);
-        if ((kind != 'W' && kind != 'V') || !micros.matches("-?[0-9]{1,19}")) {
+        if ((kind != 'W' && kind != 'V') || !CURSOR_MICROS.matcher(micros).matches()) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
         }
-        if (kind == 'W' && !position.id().matches("[0-9]{1,18}")) {
+        if (kind == 'W' && !CURSOR_WAIVER_ID.matcher(position.id()).matches()) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
         }
-        return new VerificationQueryRepository.Cursor(Instant.EPOCH.plus(Long.parseLong(micros), ChronoUnit.MICROS),
-                kind == 'W', position.id());
+        long epochMicros;
+        try {
+            epochMicros = Long.parseLong(micros);
+        } catch (NumberFormatException invalid) {
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
+        }
+        Instant at;
+        try {
+            at = Instant.EPOCH.plus(epochMicros, ChronoUnit.MICROS);
+        } catch (ArithmeticException | DateTimeException invalid) {
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
+        }
+        if (at.isBefore(MIN_CURSOR_INSTANT) || at.isAfter(MAX_CURSOR_INSTANT)) {
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
+        }
+        return new VerificationQueryRepository.Cursor(at, kind == 'W', position.id());
     }
 
-    private Row row(VerificationQueryRepository.Row row, Map<String, List<VerificationRepository.Target>> targets) {
+    private Row row(VerificationQueryRepository.Row row, Map<String, List<VerificationRepository.Target>> targets,
+            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated) {
         if (row.waiver()) {
             return new Row("waiver", row.at(), null, row.historyId(), row.projectId(), null, false, row.actor(), null, 0, 0,
-                    0, 0, 0, List.of(targetView(new VerificationRepository.Target(row.targetEntity(), row.targetId()))),
+                    0, 0, 0, List.of(targetView(new VerificationRepository.Target(row.targetEntity(), row.targetId()), hydrated)),
                     row.toState(), row.reason());
         }
         return new Row("verification", row.at(), row.id(), null, row.projectId(), row.verdict(), row.retracted(), row.actor(),
                 row.performedAt(), row.items(), row.passed(), row.failed(), row.notApplicable(), row.evidence(),
-                targets.getOrDefault(row.id(), List.of()).stream().map(this::targetView).toList(), null, null);
+                targets.getOrDefault(row.id(), List.of()).stream().map(t -> targetView(t, hydrated)).toList(), null, null);
     }
 
-    private TargetView targetView(VerificationRepository.Target target) {
-        String token = HistoryEntity.valueOf(target.entity()).token();
-        Optional<TargetView> found = switch (HistoryEntity.valueOf(target.entity())) {
-            case ISSUE -> IssueId.parse(target.id()).flatMap(issues::findById)
-                    .map(i -> new TargetView(token, target.id(), i.title(), i.status().name(), true));
-            case SPEC -> SpecId.parse(target.id()).flatMap(specs::findById)
-                    .map(s -> new TargetView(token, target.id(), s.title(), s.status().name(), true));
-            default -> TaskId.parse(target.id()).flatMap(tasks::findById)
-                    .map(t -> new TargetView(token, target.id(), t.title(), t.state().name(), true));
-        };
-        return found.orElseGet(() -> new TargetView(token, target.id(), null, null, false));
+    private Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrateTargets(
+            Collection<VerificationRepository.Target> targets) {
+        if (targets.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> issueIds = new LinkedHashSet<>();
+        Set<String> specIds = new LinkedHashSet<>();
+        Set<String> taskIds = new LinkedHashSet<>();
+        for (VerificationRepository.Target target : targets) {
+            HistoryEntity entity = HistoryEntity.valueOf(target.entity());
+            if (entity == HistoryEntity.ISSUE) {
+                issueIds.add(target.id());
+            } else if (entity == HistoryEntity.SPEC) {
+                specIds.add(target.id());
+            } else {
+                taskIds.add(target.id());
+            }
+        }
+        Map<TargetKey, EntityLookupRepository.TargetSummaryRow> byKey = new HashMap<>();
+        for (EntityLookupRepository.TargetSummaryRow row : lookup.targetSummaries(issueIds, specIds, taskIds)) {
+            byKey.put(new TargetKey(row.entity(), row.id()), row);
+        }
+        return byKey;
+    }
+
+    private static TargetView targetView(VerificationRepository.Target target,
+            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated) {
+        HistoryEntity entity = HistoryEntity.valueOf(target.entity());
+        EntityLookupRepository.TargetSummaryRow found = hydrated.get(new TargetKey(entity, target.id()));
+        if (found != null) {
+            return new TargetView(entity.token(), target.id(), found.title(), found.state(), true);
+        }
+        return new TargetView(entity.token(), target.id(), null, null, false);
     }
 
     private static Summary summary(VerificationRepository.Summary s) {

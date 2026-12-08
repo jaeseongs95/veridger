@@ -46,6 +46,8 @@ public record SqlText(String name, String raw) {
         NULLS_NOT_DISTINCT(Group.VENDOR_SYNTAX, "\\bNULLS\\s+NOT\\s+DISTINCT\\b"),
         ROW_VALUE_COMPARISON(Group.VENDOR_SYNTAX, "\\(\\s*[\\w.]+\\s*,\\s*[\\w.]+\\s*\\)\\s*(<=|>=|<|>|=)\\s*\\("),
         PARTIAL_INDEX(Group.VENDOR_SYNTAX, "\\bCREATE\\s+(UNIQUE\\s+)?INDEX\\b[^;]*\\bWHERE\\b"),
+        TIMESTAMP_LITERAL(Group.VENDOR_SYNTAX, "\\b(?:TIMESTAMP|DATE|TIME)\\s*''"),
+        SELECT_WITHOUT_FROM(Group.VENDOR_SYNTAX, "(?s)\\bSELECT\\b(?:(?!\\bFROM\\b|\\bSELECT\\b|;).)*?\\bWHERE\\b"),
         TRIGGER(Group.DDL_OBJECT, "\\bCREATE\\s+(OR\\s+REPLACE\\s+)?TRIGGER\\b"),
         PROCEDURE(Group.DDL_OBJECT, "\\bCREATE\\s+(OR\\s+REPLACE\\s+)?PROCEDURE\\b"),
         FUNCTION(Group.DDL_OBJECT, "\\bCREATE\\s+(OR\\s+REPLACE\\s+)?FUNCTION\\b"),

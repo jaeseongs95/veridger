@@ -64,8 +64,7 @@ public final class LegacySchemaRepository {
             + "WHERE sequence_schema = :schema";
     private static final String HOLDS_TABLE = "SELECT COUNT(*) FROM information_schema.tables "
             + "WHERE table_schema = :schema AND table_name = :table";
-    private static final String CATALOG = "SELECT catalog_name FROM information_schema.schemata "
-            + "WHERE schema_name = :schema";
+    private static final String CATALOG = "SELECT current_database()";
 
     // pg_catalog from here on: what the standard views do not answer (see the class comment)
     private static final String ROUTINES = "SELECT p.proname, p.prokind, "
@@ -242,9 +241,9 @@ public final class LegacySchemaRepository {
         return quote.isBlank() ? "" : quote;
     }
 
-    /** The database the legacy schema is in. */
+    /** The database the connection is attached to (survives dropping the legacy schema earlier in the transaction). */
     private String catalog() {
-        return jdbc.sql(CATALOG).param(SCHEMA_PARAMETER, schema).query(String.class).single();
+        return jdbc.sql(CATALOG).query(String.class).single();
     }
 
     private List<LegacyObject> triggers() {

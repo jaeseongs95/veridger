@@ -111,13 +111,7 @@ public class VerificationScreens {
         model.put("detail", detail);
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
-        Map<String, VerificationReadService.Summary> same = new LinkedHashMap<>();
-        for (VerificationReadService.TargetView target : detail.targets()) {
-            verifications.forTarget(HistoryEntity.valueOf(target.entity().toUpperCase(java.util.Locale.ROOT)), target.id(),
-                    detail.projectId(), SAME_TARGET).recent().forEach(summary -> same.putIfAbsent(summary.id(), summary));
-        }
-        model.put("sameTarget", same.values().stream()
-                .sorted((a, b) -> b.recordedAt().compareTo(a.recordedAt())).limit(SAME_TARGET).toList());
+        model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
         model.put("retractOperationKey", UUID.randomUUID().toString());
         Stream<String> authors = Stream.concat(Stream.of(detail.performedBy()),
                 detail.retraction() == null ? Stream.empty() : Stream.of(detail.retraction().retractedBy()));

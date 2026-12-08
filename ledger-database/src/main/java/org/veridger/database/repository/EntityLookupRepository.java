@@ -126,6 +126,52 @@ public class EntityLookupRepository {
             Instant updatedAt) {
     }
 
+    /** Batched display metadata (title and current state) for hydrating verification targets without N+1 queries. */
+    public record TargetSummaryRow(HistoryEntity entity, String id, String title, String state) {
+    }
+
+    public List<TargetSummaryRow> targetSummaries(Collection<String> issueIds, Collection<String> specIds,
+            Collection<String> taskIds) {
+        List<TargetSummaryRow> out = new ArrayList<>();
+        if (issueIds != null && !issueIds.isEmpty()) {
+            Set<String> asked = new HashSet<>(issueIds);
+            for (List<String> chunk : chunks(issueIds)) {
+                jdbc.sql("SELECT id, title, status FROM issue WHERE id IN (:ids)")
+                        .param("ids", chunk)
+                        .query((rs, n) -> new TargetSummaryRow(HistoryEntity.ISSUE, rs.getString("id"),
+                                rs.getString("title"), rs.getString("status")))
+                        .list().stream()
+                        .filter(row -> asked.contains(row.id()))
+                        .forEach(out::add);
+            }
+        }
+        if (specIds != null && !specIds.isEmpty()) {
+            Set<String> asked = new HashSet<>(specIds);
+            for (List<String> chunk : chunks(specIds)) {
+                jdbc.sql("SELECT id, title, status FROM spec WHERE id IN (:ids)")
+                        .param("ids", chunk)
+                        .query((rs, n) -> new TargetSummaryRow(HistoryEntity.SPEC, rs.getString("id"),
+                                rs.getString("title"), rs.getString("status")))
+                        .list().stream()
+                        .filter(row -> asked.contains(row.id()))
+                        .forEach(out::add);
+            }
+        }
+        if (taskIds != null && !taskIds.isEmpty()) {
+            Set<String> asked = new HashSet<>(taskIds);
+            for (List<String> chunk : chunks(taskIds)) {
+                jdbc.sql("SELECT id, title, state FROM task WHERE id IN (:ids)")
+                        .param("ids", chunk)
+                        .query((rs, n) -> new TargetSummaryRow(HistoryEntity.TASK, rs.getString("id"),
+                                rs.getString("title"), rs.getString("state")))
+                        .list().stream()
+                        .filter(row -> asked.contains(row.id()))
+                        .forEach(out::add);
+            }
+        }
+        return out;
+    }
+
     private static final String ISSUE_EFFECTIVE_OWNER = "COALESCE(owner_actor_id, "
             + "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
             + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = 'ISSUE' AND d2.target_id = issue.id)))";

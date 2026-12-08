@@ -8,11 +8,14 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -212,7 +215,11 @@ public class CriterionVersionLinkService {
     /** Every link with its milestone and status as the ledger is now; nothing is written (the list and the dry run). */
     @Transactional(readOnly = true)
     public List<Entry> plan(List<Link> links) {
-        return links.stream().map(this::entry).toList();
+        if (links.isEmpty()) {
+            return List.of();
+        }
+        PlanContext context = loadPlanContext(links);
+        return links.stream().map(link -> entry(link, context)).toList();
     }
 
     /**
@@ -255,23 +262,78 @@ public class CriterionVersionLinkService {
         return plan(links);
     }
 
-    private Entry entry(Link link) {
-        Optional<Criterion> found = CriterionId.parse(link.criterionId()).flatMap(criteria::findById);
-        boolean discarded = archive.audited(OwnerAction.CRIT_LINK_DISCARDED, subject(link));
-        if (found.isEmpty()) {
+    private record ProjectMilestones(Map<String, MilestoneRepository.Entry> byId,
+            Map<String, MilestoneRepository.Entry> byName) {
+        static final ProjectMilestones EMPTY = new ProjectMilestones(Map.of(), Map.of());
+    }
+
+    private record ArchiveKey(String projectId, String criterionId, String versionName) {
+    }
+
+    private record PlanContext(Map<String, Criterion> criteriaById,
+            Map<String, ProjectMilestones> milestonesByProject,
+            Set<ArchiveKey> archivedKeys,
+            Set<String> discardedSubjects) {
+    }
+
+    private PlanContext loadPlanContext(List<Link> links) {
+        Set<String> projectIds = new LinkedHashSet<>();
+        Set<CriterionId> parsedCriterionIds = new LinkedHashSet<>();
+        Set<String> rawCriterionIds = new LinkedHashSet<>();
+        Set<String> subjects = new LinkedHashSet<>();
+        for (Link link : links) {
+            projectIds.add(link.projectId());
+            rawCriterionIds.add(link.criterionId());
+            CriterionId.parse(link.criterionId()).ifPresent(parsedCriterionIds::add);
+            subjects.add(subject(link));
+        }
+        Map<String, Criterion> criteriaById = new HashMap<>();
+        if (!parsedCriterionIds.isEmpty()) {
+            List<CriterionId> batch = new ArrayList<>(parsedCriterionIds);
+            for (int start = 0; start < batch.size(); start += 500) {
+                List<CriterionId> chunk = batch.subList(start, Math.min(start + 500, batch.size()));
+                for (Criterion criterion : criteria.findByIdIn(chunk)) {
+                    if (parsedCriterionIds.contains(criterion.id())) {
+                        criteriaById.put(criterion.id().value(), criterion);
+                    }
+                }
+            }
+        }
+        Map<String, Map<String, MilestoneRepository.Entry>> idsByProject = new HashMap<>();
+        Map<String, Map<String, MilestoneRepository.Entry>> namesByProject = new HashMap<>();
+        for (MilestoneRepository.Entry milestone : milestones.list(projectIds, true)) {
+            idsByProject.computeIfAbsent(milestone.projectId(), ignored -> new LinkedHashMap<>())
+                    .put(milestone.id(), milestone);
+            namesByProject.computeIfAbsent(milestone.projectId(), ignored -> new LinkedHashMap<>())
+                    .put(milestone.name(), milestone);
+        }
+        Map<String, ProjectMilestones> milestonesByProject = new HashMap<>();
+        for (String projectId : projectIds) {
+            milestonesByProject.put(projectId, new ProjectMilestones(
+                    idsByProject.getOrDefault(projectId, Map.of()),
+                    namesByProject.getOrDefault(projectId, Map.of())));
+        }
+        Set<ArchiveKey> archivedKeys = new HashSet<>();
+        archive.archivedOf(rawCriterionIds).values().forEach(rows -> rows.forEach(row ->
+                archivedKeys.add(new ArchiveKey(row.projectId(), row.criterionId(), row.versionName()))));
+        Set<String> discardedSubjects = archive.auditedSubjects(OwnerAction.CRIT_LINK_DISCARDED, subjects);
+        return new PlanContext(criteriaById, milestonesByProject, archivedKeys, discardedSubjects);
+    }
+
+    private Entry entry(Link link, PlanContext context) {
+        Criterion criterion = context.criteriaById().get(link.criterionId());
+        boolean discarded = context.discardedSubjects().contains(subject(link));
+        if (criterion == null) {
             return new Entry(link, null, null, Match.NONE, Status.NO_CRITERION, discarded);
         }
-        Criterion criterion = found.orElseThrow();
-        Map<String, MilestoneRepository.Entry> byId = new LinkedHashMap<>();
-        Map<String, MilestoneRepository.Entry> byName = new LinkedHashMap<>();
-        for (MilestoneRepository.Entry milestone : milestones.list(List.of(link.projectId()), true)) {
-            byId.put(milestone.id(), milestone);
-            byName.put(milestone.name(), milestone);
-        }
-        MilestoneRepository.Entry sameId = link.versionId() == null ? null : byId.get(link.versionId());
-        MilestoneRepository.Entry sameName = byName.get(link.versionName());
+        ProjectMilestones projectMilestones = context.milestonesByProject()
+                .getOrDefault(link.projectId(), ProjectMilestones.EMPTY);
+        MilestoneRepository.Entry sameId = link.versionId() == null ? null : projectMilestones.byId().get(link.versionId());
+        MilestoneRepository.Entry sameName = projectMilestones.byName().get(link.versionName());
         MilestoneRepository.Entry milestone;
         Match match;
+        boolean alreadyRestored = context.archivedKeys()
+                .contains(new ArchiveKey(link.projectId(), link.criterionId(), link.versionName()));
         if (sameId != null && (sameName == null || Objects.equals(sameId.name(), link.versionName()))) {
             milestone = sameId;
             match = Match.ID;
@@ -280,10 +342,10 @@ public class CriterionVersionLinkService {
             match = Match.NAME;
         } else {
             return new Entry(link, null, null, Match.NONE,
-                    restored(link) ? Status.RESTORED : Status.NO_MATCH, discarded);
+                    alreadyRestored ? Status.RESTORED : Status.NO_MATCH, discarded);
         }
         Status status;
-        if (restored(link)) {
+        if (alreadyRestored) {
             status = Status.RESTORED;
         } else if (Objects.equals(milestone.id(), criterion.milestoneId())) {
             // a milestone id is unique in the ledger, so the same id is the criterion's own milestone in its own project
@@ -292,10 +354,6 @@ public class CriterionVersionLinkService {
             status = Status.RESTORABLE;
         }
         return new Entry(link, milestone.id(), milestone.name(), match, status, discarded);
-    }
-
-    private boolean restored(Link link) {
-        return archive.exists(link.projectId(), link.criterionId(), link.versionName());
     }
 
     /** The changes of a history row; a row whose changes cannot be read has none here (it names no version). */

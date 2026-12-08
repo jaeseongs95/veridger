@@ -2,11 +2,14 @@
 
 package org.veridger.migrate1x.host;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.veridger.cli.FailureException;
 import org.veridger.migrate1x.tool.MigrationError;
 import org.springframework.stereotype.Component;
@@ -19,34 +22,77 @@ import org.springframework.stereotype.Component;
  * {@link Stop1xCommand} and the validated name of the instance (no shell, no argument from the operator that is not
  * validated), and the tests of the tool never reach it (they record the calls through {@link ServiceControl}).
  *
- * <p>Ceiling: the output of the program is read after it ended (at most {@value #MAX_OUTPUT} bytes are kept); the programs this
- * tool runs print a few lines, so no pipe fills up while the process runs.
+ * <p>The combined output stream is drained concurrently on a daemon reader thread while waiting for process exit so a
+ * verbose child cannot block on a full OS pipe buffer; at most {@value #MAX_OUTPUT} bytes are retained in memory.
  */
 @Component
 class SystemServiceControl implements ServiceControl {
 
     /** A service manager answers in seconds; a program that has not ended after this is stopped and reported. */
     private static final Duration TIMEOUT = Duration.ofSeconds(120);
-    private static final int MAX_OUTPUT = 64 * 1024;
+    static final int MAX_OUTPUT = 64 * 1024;
+    private static final int DRAIN_BUFFER_SIZE = 4096;
+    private static final long READER_JOIN_MS = 5000;
 
     @Override
     public Result run(List<String> command) {
         String shown = String.join(" ", command);
         try {
             Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            if (!process.waitFor(TIMEOUT.toSeconds(), java.util.concurrent.TimeUnit.SECONDS)) {
+            ByteArrayOutputStream captured = new ByteArrayOutputStream();
+            AtomicReference<IOException> readFailure = new AtomicReference<>();
+            Thread drainer = new Thread(() -> drain(process.getInputStream(), captured, readFailure),
+                    "service-control-output-drainer");
+            drainer.setDaemon(true);
+            drainer.start();
+            boolean finished;
+            try {
+                finished = process.waitFor(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
                 process.destroyForcibly();
+                Thread.currentThread().interrupt();
+                throw new FailureException(MigrationError.SERVICE_COMMAND_FAILED, e, shown, "interrupted");
+            }
+            if (!finished) {
+                process.destroyForcibly();
+                joinQuietly(drainer);
                 throw new FailureException(MigrationError.SERVICE_COMMAND_FAILED, shown, "timeout");
             }
-            try (InputStream output = process.getInputStream()) {
-                return new Result(process.exitValue(), new String(output.readNBytes(MAX_OUTPUT), StandardCharsets.UTF_8));
+            drainer.join(READER_JOIN_MS);
+            if (readFailure.get() != null) {
+                throw readFailure.get();
             }
+            return new Result(process.exitValue(), captured.toString(StandardCharsets.UTF_8));
         } catch (IOException e) {
             // only the kind of the failure: the text of an exception may hold more than the operator needs
             throw new FailureException(MigrationError.SERVICE_COMMAND_FAILED, e, shown, e.getClass().getSimpleName());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new FailureException(MigrationError.SERVICE_COMMAND_FAILED, e, shown, "interrupted");
+        }
+    }
+
+    private static void drain(InputStream output, ByteArrayOutputStream captured,
+            AtomicReference<IOException> readFailure) {
+        try (InputStream stream = output) {
+            byte[] buffer = new byte[DRAIN_BUFFER_SIZE];
+            int read;
+            while ((read = stream.read(buffer)) != -1) {
+                int remaining = MAX_OUTPUT - captured.size();
+                if (remaining > 0) {
+                    captured.write(buffer, 0, Math.min(read, remaining));
+                }
+            }
+        } catch (IOException e) {
+            readFailure.set(e);
+        }
+    }
+
+    private static void joinQuietly(Thread drainer) {
+        try {
+            drainer.join(READER_JOIN_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 }

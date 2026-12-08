@@ -50,8 +50,10 @@ public final class BackupConnections {
             registered.requireAccepts(url);
             Properties properties = new Properties();
             properties.setProperty("user", account);
-            // ceiling: the JDBC driver takes the password as a String, so one copy lives until the read ends
-            properties.setProperty("password", String.valueOf(password));
+            if (password != null) {
+                // ceiling: the JDBC driver takes the password as a String, so one copy lives until the read ends
+                properties.setProperty("password", String.valueOf(password));
+            }
             try (Connection connection = registered.driver().connect(url, properties)) {
                 return readOnly(connection, schema, work);
             } catch (SQLException e) {
@@ -65,13 +67,25 @@ public final class BackupConnections {
     private static <T> T readOnly(Connection connection, String schema, Work<T> work) throws SQLException {
         connection.setReadOnly(true);
         connection.setAutoCommit(false);
+        SQLException failure = null;
         try {
             if (schema != null) {
                 connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
             }
             return work.run(connection);
+        } catch (SQLException e) {
+            failure = e;
+            throw e;
         } finally {
-            connection.rollback();
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackFailure) {
+                if (failure != null) {
+                    failure.addSuppressed(rollbackFailure);
+                } else {
+                    throw rollbackFailure;
+                }
+            }
         }
     }
 }
