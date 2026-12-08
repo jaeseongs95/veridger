@@ -40,7 +40,7 @@
   </th:block>
   <div th:each="w : ${state.waivers()}" class="alert alert-warning verification-waived">
     <span aria-hidden="true">&#9888; </span>
-    <strong th:text="#{verificationCard.waived(${w.waivedAt()})}">Completed without verification:</strong>
+    <strong><span th:text="#{verificationCard.waived}">Completed without verification</span> (<time th:replace="~{fragments :: time(${w.waivedAt()})}">t</time>):</strong>
     <span class="pre-wrap" th:text="${w.reason()}">reason</span>
   </div>
   <a id="verification-all" th:href="@{/verifications(target=${id})}" th:text="#{verificationCard.all}">All verifications of this item</a>

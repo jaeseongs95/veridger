@@ -130,6 +130,7 @@ public class VerificationScreens {
             PageModel page = verification(form.id());
             Map<String, Object> model = new LinkedHashMap<>(page.attributes());
             model.put("retractFailed", true);
+            model.put("retractReason", form.reason());
             return new PageModel(model, page.sessions());
         });
         String key = form.operationKey() == null || form.operationKey().isBlank() ? UUID.randomUUID().toString()

@@ -223,6 +223,14 @@ class LabelsAndPasskeyUnitTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("scheme, host and port only");
         assertThatThrownBy(() -> new PasskeyRelyingParty(
+                adminProps(List.of("example.com"), "example.com", List.of("https://example.com#frag")), defaultServer))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("scheme, host and port only");
+        assertThatThrownBy(() -> new PasskeyRelyingParty(
+                adminProps(List.of("example.com"), "example.com", List.of("https://example.com#")), defaultServer))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("scheme, host and port only");
+        assertThatThrownBy(() -> new PasskeyRelyingParty(
                 adminProps(List.of("example.com"), "example.com", List.of("https://evil.org")), defaultServer))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("not ledger.admin.passkey.rp-id");

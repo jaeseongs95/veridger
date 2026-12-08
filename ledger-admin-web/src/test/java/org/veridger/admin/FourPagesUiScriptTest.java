@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
@@ -34,10 +36,14 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
 import org.veridger.application.write.RecordVerificationService;
+import org.veridger.application.write.SaveCommand;
+import org.veridger.application.write.SaveService;
+import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -96,6 +102,8 @@ class FourPagesUiScriptTest {
     private ProjectService projects;
     @Autowired
     private RecordVerificationService verifications;
+    @Autowired
+    private SaveService saves;
 
     @TempDir
     private Path work;
@@ -185,6 +193,8 @@ class FourPagesUiScriptTest {
                     const editBtn = document.querySelector(".project-actions > button[data-modal-open='modal-project-edit']");
                     const details = document.querySelector(".disclosure.project-links");
                     const summary = details.querySelector("summary.button");
+                    const quickLinks = [...details.querySelectorAll(".project-links-list a")].map((a) => a.getAttribute("href"));
+                    const editCloseSvg = Boolean(document.querySelector("#modal-project-edit .modal-close svg"));
                     const dStyle = getComputedStyle(details);
                     const sStyle = getComputedStyle(summary);
                     const eRect = editBtn.getBoundingClientRect();
@@ -197,7 +207,10 @@ class FourPagesUiScriptTest {
                       detailsBorderTop: dStyle.borderTopWidth,
                       detailsPaddingTop: dStyle.paddingTop,
                       summaryBorderStyle: sStyle.borderTopStyle,
-                      heightDiff: Math.abs(Math.round(eRect.height - sRect.height))
+                      heightDiff: Math.abs(Math.round(eRect.height - sRect.height)),
+                      hasAdrQuickLink: quickLinks.some((h) => h && h.startsWith("/adrs?project=")),
+                      hasVerificationQuickLink: quickLinks.some((h) => h && h.startsWith("/verifications?project=")),
+                      editCloseSvg
                     });
                     """);
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
@@ -208,6 +221,9 @@ class FourPagesUiScriptTest {
             assertThat(res.get("detailsPaddingTop").asString()).isEqualTo("0px");
             assertThat(res.get("summaryBorderStyle").asString()).isEqualTo("solid");
             assertThat(res.get("heightDiff").asInt()).isLessThanOrEqualTo(2);
+            assertThat(res.get("hasAdrQuickLink").asBoolean()).isTrue();
+            assertThat(res.get("hasVerificationQuickLink").asBoolean()).isTrue();
+            assertThat(res.get("editCloseSvg").asBoolean()).isTrue();
         }
     }
 
@@ -268,6 +284,29 @@ class FourPagesUiScriptTest {
                 """);
         assertThat(selectedRes.get("overflow").asInt()).isLessThanOrEqualTo(0);
         assertThat(selectedRes.get("identityDirection").asString()).isEqualTo("row");
+
+        JsonNode mobileList = run(html, 390, 844, """
+                const summary = document.querySelector(".grants-filter-fold > summary.button");
+                window.uip.done({
+                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  summaryBorderStyle: getComputedStyle(summary).borderTopStyle
+                });
+                """);
+        assertThat(mobileList.get("overflow").asInt()).as("/grants mobile list overflow").isLessThanOrEqualTo(0);
+        assertThat(mobileList.get("summaryBorderStyle").asString()).isEqualTo("solid");
+
+        JsonNode mobileSelected = run(selectedHtml, 390, 844, """
+                const back = document.querySelector(".detail-back");
+                window.uip.done({
+                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  hasBackLink: Boolean(back && back.getBoundingClientRect().height > 0)
+                });
+                """);
+        assertThat(mobileSelected.get("overflow").asInt()).as("/grants mobile detail overflow").isLessThanOrEqualTo(0);
+        assertThat(mobileSelected.get("hasBackLink").asBoolean()).isTrue();
+
+        String emptyGrantsHtml = render(owner, "/grants?host=" + host + "&q=no-such-session", "ko");
+        assertThat(emptyGrantsHtml).doesNotContain("class=\"pager\"");
     }
 
     @Test
@@ -303,6 +342,19 @@ class FourPagesUiScriptTest {
         if (res.get("hasEmptyClients").asBoolean()) {
             assertThat(res.get("pagersWhenEmpty").asInt()).isLessThanOrEqualTo(1);
         }
+
+        JsonNode mobileOauth = run(html, 390, 844, """
+                const enableFold = document.querySelector(".oauth-enable-fold");
+                const sections = [...document.querySelectorAll(".oauth-section-pill")];
+                window.uip.done({
+                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  closedAtStart: !enableFold.open,
+                  sectionPillCount: sections.length
+                });
+                """);
+        assertThat(mobileOauth.get("overflow").asInt()).as("/oauth mobile overflow").isLessThanOrEqualTo(0);
+        assertThat(mobileOauth.get("closedAtStart").asBoolean()).isTrue();
+        assertThat(mobileOauth.get("sectionPillCount").asInt()).isEqualTo(2);
     }
 
     @Test
@@ -379,11 +431,28 @@ class FourPagesUiScriptTest {
         assertThat(projectsCursors.get("editActiveSelect").asString()).isEqualTo("pointer");
 
         JsonNode verificationsCursors = run(render(owner, "/verifications?project=" + project.project(), "ko"), 1440, 900, """
+                const latest = document.getElementById("latest");
+                const latestLabel = document.querySelector("label[for='latest']");
+                const enabledLabelCursor = getComputedStyle(latestLabel).cursor;
+                latest.disabled = true;
+                const disabledCheckboxLabelCursor = getComputedStyle(latestLabel).cursor;
+                latest.disabled = false;
+                const radio = document.createElement("input");
+                radio.type = "radio";
+                radio.id = "uip-disabled-radio";
+                radio.disabled = true;
+                const radioLabel = document.createElement("label");
+                radioLabel.htmlFor = "uip-disabled-radio";
+                radioLabel.textContent = "Disabled radio";
+                document.body.append(radio, radioLabel);
+                const disabledRadioLabelCursor = getComputedStyle(radioLabel).cursor;
                 window.uip.done({
                   countPill: getComputedStyle(document.querySelector("#verification-counts a.count-pill")).cursor,
                   projectSelect: getComputedStyle(document.getElementById("project")).cursor,
-                  latestCheckbox: getComputedStyle(document.getElementById("latest")).cursor,
-                  latestLabel: getComputedStyle(document.querySelector("label[for='latest']")).cursor,
+                  latestCheckbox: getComputedStyle(latest).cursor,
+                  latestLabel: enabledLabelCursor,
+                  disabledCheckboxLabelCursor,
+                  disabledRadioLabelCursor,
                   verificationLink: getComputedStyle(document.querySelector("a.verification-link")).cursor
                 });
                 """);
@@ -391,7 +460,101 @@ class FourPagesUiScriptTest {
         assertThat(verificationsCursors.get("projectSelect").asString()).isEqualTo("pointer");
         assertThat(verificationsCursors.get("latestCheckbox").asString()).isEqualTo("pointer");
         assertThat(verificationsCursors.get("latestLabel").asString()).isEqualTo("pointer");
+        assertThat(verificationsCursors.get("disabledCheckboxLabelCursor").asString()).isEqualTo("not-allowed");
+        assertThat(verificationsCursors.get("disabledRadioLabelCursor").asString()).isEqualTo("not-allowed");
         assertThat(verificationsCursors.get("verificationLink").asString()).isEqualTo("pointer");
+    }
+
+    @Test
+    @DisplayName("Criteria milestone links never nest details/summary inside anchors even for 80-character milestone names")
+    void criteriaLongMilestoneLinkHasNoNestedDetails() throws Exception {
+        Seeded project = seeds.project();
+        String longMilestone = "Release 2026 Q4 Extended Acceptance Milestone Verification Gate Pipeline 80chars";
+        assertThat(longMilestone.length()).isGreaterThan(48).isLessThanOrEqualTo(100);
+        seeds.milestone(project, longMilestone);
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("project_id", project.project());
+        fields.put("milestone_name", longMilestone);
+        fields.put("code", "GATE-01");
+        fields.put("goal_label", "Readiness");
+        fields.put("criterion_text", "Long milestone name renders without interactive nesting.");
+        saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
+                project.code() + "-C-0001", 0L, criterionFields(fields), Seeds.REASON));
+
+        Browser owner = Browser.signedIn(mvc);
+        String html = render(owner, "/criteria?project=" + project.project(), "ko");
+        JsonNode res = run(html, 1440, 900, """
+                const link = document.querySelector(".criteria-table tbody a.criterion-milestone-link");
+                link.focus();
+                let clickedHref = null;
+                link.addEventListener("click", (event) => {
+                  event.preventDefault();
+                  clickedHref = link.getAttribute("href");
+                });
+                link.click();
+                const enterEvent = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+                link.dispatchEvent(enterEvent);
+                window.uip.done({
+                  nestedDetailsInAnchor: document.querySelectorAll("a details, a summary").length,
+                  hasLink: Boolean(link),
+                  focused: document.activeElement === link,
+                  title: link ? link.getAttribute("title") : "",
+                  text: link ? link.textContent.trim() : "",
+                  clickedHref: clickedHref || "",
+                  detailsOpenCount: document.querySelectorAll(".criteria-table tbody details[open]").length
+                });
+                """);
+        assertThat(res.get("nestedDetailsInAnchor").asInt()).isZero();
+        assertThat(res.get("hasLink").asBoolean()).isTrue();
+        assertThat(res.get("focused").asBoolean()).isTrue();
+        assertThat(res.get("title").asString()).isEqualTo(longMilestone);
+        assertThat(res.get("text").asString()).isEqualTo(longMilestone);
+        assertThat(res.get("clickedHref").asString()).contains("/criteria?project=" + project.project());
+        assertThat(res.get("detailsOpenCount").asInt()).isZero();
+    }
+
+    @Test
+    @DisplayName("passkey.js respects prefers-reduced-motion: reduce when scrolling the status banner into view")
+    void passkeyRespectsReducedMotionPreference() throws Exception {
+        String baseHtml = """
+                <!DOCTYPE html>
+                <html lang="en"><head><meta charset="utf-8"></head><body>
+                <p id="passkey-status" data-failed="Failed" data-unsupported="Unsupported" tabindex="-1" hidden></p>
+                <button id="passkey-signin" type="button">Sign in</button>
+                <script src="/js/passkey.js" defer></script>
+                </body></html>
+                """;
+        for (boolean reduced : List.of(true, false)) {
+            String stub = """
+                    <script>
+                    window.__scrollBehaviors = [];
+                    window.matchMedia = (q) => ({ matches: %s && q.includes("prefers-reduced-motion"), media: q });
+                    Object.defineProperty(window, "PublicKeyCredential", { value: undefined, configurable: true });
+                    Element.prototype.scrollIntoView = function (opts) {
+                      window.__scrollBehaviors.push(opts && opts.behavior);
+                    };
+                    </script>
+                    """.formatted(reduced);
+            String html = baseHtml.replace("<head>", "<head>" + stub);
+            JsonNode res = run(html, 1024, 768, """
+                    window.uip.done({
+                      behaviors: window.__scrollBehaviors,
+                      statusHidden: document.getElementById("passkey-status").hidden
+                    });
+                    """);
+            assertThat(res.get("statusHidden").asBoolean()).isFalse();
+            assertThat(texts(res.get("behaviors"))).containsExactly(reduced ? "auto" : "smooth");
+        }
+    }
+
+    private static FieldsInput criterionFields(Map<String, String> raw) {
+        return new FieldsInput(patch(raw, "project_id"), null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, patch(raw, "milestone_name"), patch(raw, "goal_label"), patch(raw, "code"),
+                patch(raw, "criterion_text"));
+    }
+
+    private static Patch<String> patch(Map<String, String> raw, String key) {
+        return raw.containsKey(key) ? Patch.set(raw.get(key)) : null;
     }
 
     private String render(Browser owner, String uri, String language) throws Exception {

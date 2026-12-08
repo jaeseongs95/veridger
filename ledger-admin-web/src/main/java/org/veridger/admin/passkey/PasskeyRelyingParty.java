@@ -99,7 +99,8 @@ public final class PasskeyRelyingParty {
             throw new IllegalArgumentException("ledger.admin.passkey.origins: " + origin
                     + " must use https (only localhost may use http)");
         }
-        if (uri.getPath() != null && !uri.getPath().isEmpty() || uri.getQuery() != null || uri.getUserInfo() != null) {
+        if (uri.getPath() != null && !uri.getPath().isEmpty() || uri.getQuery() != null || uri.getUserInfo() != null
+                || uri.getFragment() != null) {
             throw new IllegalArgumentException("ledger.admin.passkey.origins: " + origin
                     + " must be scheme, host and port only");
         }

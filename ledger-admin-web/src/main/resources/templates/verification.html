@@ -45,7 +45,7 @@
     </div>
     <div class="page-header-actions">
       <a th:if="${v.historyId() != null}" class="button secondary btn-sm"
-         th:href="@{/history(entity='verification', entityId=${v.id()})}" th:text="#{verification.history}">Full history</a>
+         th:href="@{/history(project=${v.projectId()}, entity='verification', entityId=${v.id()})}" th:text="#{verification.history}">Full history</a>
       <button th:if="${v.retraction() == null}" id="verification-retract-open" type="button" class="button danger btn-sm"
               data-modal-open="modal-verification-retract" aria-haspopup="dialog" aria-controls="modal-verification-retract"
               th:text="#{verification.retract}">Retract this record</button>
@@ -54,7 +54,7 @@
 
   <div th:if="${v.retraction() != null}" id="verification-retracted" class="alert alert-warning" role="note">
     <span aria-hidden="true">&#9888; </span>
-    <span th:text="#{verification.retractedNotice(${v.retraction().retractedAt()}, ${@sessionNames.label(v.retraction().retractedBy(), v.retraction().retractedAt())}, ${v.retraction().reason()})}">Retracted</span>
+    <span><span th:text="#{verification.retractedNotice(${@sessionNames.label(v.retraction().retractedBy(), v.retraction().retractedAt())})}">Retracted</span> (<time th:replace="~{fragments :: time(${v.retraction().retractedAt()})}">t</time>): <span class="pre-wrap" th:text="${v.retraction().reason()}">reason</span></span>
   </div>
 
   <section class="card" aria-labelledby="verification-method-heading">
@@ -117,6 +117,7 @@
   </section>
 
   <dialog th:if="${v.retraction() == null}" id="modal-verification-retract" class="modal-dialog modal-dialog-sm"
+          th:attr="data-open-on-load=${#bools.isTrue(retractFailed)}"
           aria-labelledby="modal-verification-retract-title">
     <div class="modal-header">
       <div class="modal-title-group">
@@ -128,11 +129,16 @@
       </button>
     </div>
     <div class="modal-body">
+      <div th:if="${#bools.isTrue(retractFailed) and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
       <form id="verification-retract-form" method="post" th:action="@{/verifications/{id}/retract(id=${v.id()})}" class="form-wide">
         <input type="hidden" name="operationKey" th:value="${retractOperationKey}">
         <div class="form-field">
           <label for="retract-reason" th:text="#{verification.retract.reason}">Reason</label>
-          <textarea id="retract-reason" name="reason" required minlength="10" maxlength="1000" rows="3"></textarea>
+          <textarea id="retract-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                    th:text="${retractReason != null ? retractReason : ''}"></textarea>
         </div>
         <div class="modal-footer">
           <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
