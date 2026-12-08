@@ -198,6 +198,91 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
+    @DisplayName("init-attachment-key refuses a symbolic link or NTFS junction at the settings or attachment key directory")
+    void initAttachmentKeyRefusesJunctionOrSymlinkAtSettingsOrKeyDirectory(CapturedOutput output) throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("att-junction-data"));
+        Path realKeys = Files.createDirectory(temp.resolve("outside-keys"));
+        Path linkedKeys = settings.resolve("attachment-keys");
+        Files.writeString(settings.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attDir.toString().replace('\\', '/'), linkedKeys.toString().replace('\\', '/')));
+
+        createDirectoryLink(linkedKeys, realKeys);
+        try {
+            assertThat(run("init-attachment-key", settings, "veridger")).isOne();
+            assertThat(realKeys).isEmptyDirectory();
+            assertThat(settings.resolve("local.yaml")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedKeys);
+        }
+
+        Path realEtc = Files.createDirectory(temp.resolve("real-etc"));
+        Path realEtcKeys = Files.createDirectory(realEtc.resolve("attachment-keys"));
+        Files.writeString(realEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attDir.toString().replace('\\', '/'), realEtcKeys.toString().replace('\\', '/')));
+        Path linkedEtc = temp.resolve("linked-etc");
+        createDirectoryLink(linkedEtc, realEtc);
+        try {
+            assertThat(run("init-attachment-key", linkedEtc, "veridger")).isOne();
+            assertThat(realEtcKeys).isEmptyDirectory();
+            assertThat(realEtc.resolve("local.yaml")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedEtc);
+        }
+
+        // Ancestor link above settings directory is also refused
+        Path realParent = Files.createDirectory(temp.resolve("real-parent"));
+        Path childEtc = Files.createDirectory(realParent.resolve("etc"));
+        Path childKeys = Files.createDirectory(childEtc.resolve("attachment-keys"));
+        Files.writeString(childEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attDir.toString().replace('\\', '/'), childKeys.toString().replace('\\', '/')));
+        Path linkedParent = temp.resolve("linked-parent");
+        createDirectoryLink(linkedParent, realParent);
+        try {
+            assertThat(run("init-attachment-key", linkedParent.resolve("etc"), "veridger")).isOne();
+            assertThat(output.getErr()).contains("symbolic link ancestor");
+            assertThat(childKeys).isEmptyDirectory();
+            assertThat(childEtc.resolve("local.yaml")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedParent);
+        }
+
+        // Link at local.yaml and oversized local.yaml are both refused before creating any key
+        Path localLinkEtc = Files.createDirectory(temp.resolve("local-link-etc"));
+        Path localLinkKeys = Files.createDirectory(localLinkEtc.resolve("attachment-keys"));
+        Files.writeString(localLinkEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attDir.toString().replace('\\', '/'), localLinkKeys.toString().replace('\\', '/')));
+        Path localTargetDir = Files.createDirectory(temp.resolve("local-target-dir"));
+        Path localLink = localLinkEtc.resolve("local.yaml");
+        createDirectoryLink(localLink, localTargetDir);
+        try {
+            assertThat(run("init-attachment-key", localLinkEtc, "veridger")).isOne();
+            assertThat(localLinkKeys).isEmptyDirectory();
+        } finally {
+            Files.deleteIfExists(localLink);
+        }
+
+        Files.write(localLink, new byte[1024 * 1024 + 1]);
+        assertThat(run("init-attachment-key", localLinkEtc, "veridger")).isOne();
+        assertThat(localLinkKeys).isEmptyDirectory();
+    }
+
+    @Test
     @DisplayName("I0145: WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
     void windowsAccessRequireTrustedOwnerRefusesLinksAndUntrustedOwners() throws IOException {
         WindowsAccess access = new WindowsAccess();

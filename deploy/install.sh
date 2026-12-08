@@ -378,6 +378,7 @@ as_svc secret-set ledger.jdbc.password --if-absent $STDIN
 as_svc token-generate ledger.admin.token --print
 as_svc token-generate ledger.mcp.token --print --copy-to=ledger.admin.agent-token
 as_svc driver-register --jar="$ETC/drivers/${DRIVER_JAR##*/}" --class="$DRIVER_CLASS"
+"$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update init-attachment-key "$ETC" "$SVC"
 if [ -n "$PG_DUMP" ]; then
   [ "$DRIVER_CLASS" = org.postgresql.Driver ] || die "automatic schema updates require org.postgresql.Driver"
   "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update provision "$LIB" "$ETC" "$DRIVER_JAR" "$PG_DUMP" "$OWNER" "$JDBC_URL" "$APP_ACCOUNT" $STDIN
