@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -134,8 +135,9 @@ class SecurityHardeningTest {
             assertThat(rejected).isEqualTo(3);
             assertThat(transport.activeSessionCount()).isEqualTo(3);
 
-            // Wait past multiple keep-alive intervals (100ms): POST-only sessions without SSE streams must remain alive
-            Thread.sleep(350L);
+            // Wait deterministically for multiple keep-alive ticks: POST-only sessions without SSE streams must remain alive
+            long ticksBefore = transport.keepAliveTickCount();
+            assertThat(transport.awaitKeepAliveTicks(ticksBefore + 3, Duration.ofSeconds(5))).isTrue();
             for (String session : opened) {
                 assertThat(http.listTools(session, BEARER).status()).isEqualTo(200);
             }

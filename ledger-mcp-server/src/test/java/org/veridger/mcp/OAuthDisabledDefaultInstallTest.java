@@ -47,6 +47,13 @@ class OAuthDisabledDefaultInstallTest {
     private static final List<String> RELEASED_401_HEADER_NAMES = List.of("cache-control", "expires", "pragma",
             "www-authenticate", "x-content-type-options", "x-frame-options", "x-xss-protection");
 
+    /**
+     * Same headers for {@code /mcp} when {@code ledger.mcp.allowed-origins} is configured (as in {@link McpServerTest}):
+     * Spring's CORS filter adds {@code Vary} on the CORS-enabled MCP endpoint.
+     */
+    private static final List<String> RELEASED_401_MCP_HEADER_NAMES = List.of("cache-control", "expires", "pragma",
+            "vary", "www-authenticate", "x-content-type-options", "x-frame-options", "x-xss-protection");
+
     @LocalServerPort
     private int port;
 
@@ -61,9 +68,9 @@ class OAuthDisabledDefaultInstallTest {
                 Header.bearer("not-the-token-0123456789"));
         Reply probe = http.get("/mcp");
 
-        assertReleasedChallenge(missing, RELEASED_401_HEADER_NAMES);
-        assertReleasedChallenge(wrong, RELEASED_401_HEADER_NAMES);
-        assertReleasedChallenge(probe, RELEASED_401_HEADER_NAMES);
+        assertReleasedChallenge(missing, RELEASED_401_MCP_HEADER_NAMES);
+        assertReleasedChallenge(wrong, RELEASED_401_MCP_HEADER_NAMES);
+        assertReleasedChallenge(probe, RELEASED_401_MCP_HEADER_NAMES);
     }
 
     @Test

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.BatchResults;
@@ -141,7 +142,7 @@ class OperationKeyTest {
     // ---------------------------------------------------------------------------------------------- OPK-005 (wire)
 
     /** An operation of a batch and a key that the operation must not carry. */
-    private record OpWithKey(String op, Calls.Op operation, String key) {
+    private record OpWithKey(String op, Object operation, String key) {
 
         @Override
         public String toString() {
@@ -156,8 +157,27 @@ class OperationKeyTest {
                 new OpWithKey("record_deliverable", Calls.Op.recordDeliverable("I-1", "rev-1"), null),
                 new OpWithKey("record_case", Calls.Op.recordCase("I-1", "seen"), null),
                 new OpWithKey("link", Calls.Op.link("issue_task", "I-1", "T-1"), null),
-                new OpWithKey("correct", Calls.Op.correct(1), null))
+                new OpWithKey("correct", Calls.Op.correct(1), null),
+                new OpWithKey("milestone", Args.of().with("op", "milestone").with("project_id", "p")
+                        .with("name", "M1").with("reason", Scenario.REASON), null),
+                new OpWithKey("record_verification", Args.of().with("op", "record_verification")
+                        .with("project_id", "p")
+                        .with("targets", List.of(java.util.Map.of("entity", "issue", "id", "I-1")))
+                        .with("method_summary", "checked")
+                        .with("items", List.of(java.util.Map.of("what", "c", "how", "h", "expected", "e",
+                                "actual", "e", "outcome", "PASS")))
+                        .with("result", "PASS").with("reason", Scenario.REASON), null))
                 .flatMap(op -> Stream.of(KEY, "request_id").map(key -> new OpWithKey(op.op(), op.operation(), key)));
+    }
+
+    @Test
+    @DisplayName("WriteCase.all() matches ToolContract.WRITE and WriteCase.keyed() covers every keyed write tool")
+    void writeCaseCoversAllContractWriteTools() {
+        assertThat(WriteCase.all()).extracting(WriteCase::tool)
+                .containsExactlyInAnyOrderElementsOf(ToolContract.WRITE);
+        assertThat(WriteCase.keyed()).extracting(WriteCase::tool)
+                .containsExactlyInAnyOrderElementsOf(
+                        ToolContract.WRITE.stream().filter(t -> !"ledger_whoami".equals(t)).toList());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -166,8 +186,10 @@ class OperationKeyTest {
             + "refused as unknown at ops[i].<key> and nothing is written")
     void anOperationCarriesNoKey(OpWithKey given, McpSession session, Scenario scenario) {
         String batchKey = Calls.freshKey();
+        Args opArgs = given.operation() instanceof Args prepared ? prepared
+                : Args.from(session.mapper(), given.operation());
         List<Object> ops = List.of(Args.from(session.mapper(), Calls.Op.recordCase("I-1", "first")),
-                Args.from(session.mapper(), given.operation()).with(given.key(), UUID.randomUUID().toString()));
+                opArgs.with(given.key(), UUID.randomUUID().toString()));
         Args call = Args.from(session.mapper(), new Calls.Batch(List.of(), batchKey, Scenario.AUTHOR)).with("ops", ops);
 
         ToolError error = session.failed("ledger_batch", call);

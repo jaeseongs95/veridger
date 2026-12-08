@@ -13,6 +13,7 @@ import java.time.Duration;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.veridger.application.oauth.OAuthProtocolError;
@@ -81,6 +82,22 @@ class OAuthTokenControllerChallengeTest {
         OAuthTokenService unused = mock(OAuthTokenService.class);
         refused(() -> controller(unused).token(null, BASIC), OAuthErrorCode.INVALID_REQUEST, false);
         refused(() -> controller(unused).revoke(null, BASIC), OAuthErrorCode.INVALID_REQUEST, false);
+        verifyNoInteractions(unused);
+    }
+
+    @Test
+    @DisplayName("POST /oauth/token and /oauth/revoke reject any URL query string with invalid_request before calling the service")
+    void queryStringParametersAreRefused() {
+        OAuthTokenService unused = mock(OAuthTokenService.class);
+        OAuthTokenController endpoint = controller(unused);
+        MockHttpServletRequest withQuery = new MockHttpServletRequest("POST", "/oauth/token");
+        withQuery.setQueryString("grant_type=authorization_code&client_id=oc_test");
+        MockHttpServletRequest withEmptyQuery = new MockHttpServletRequest("POST", "/oauth/revoke");
+        withEmptyQuery.setQueryString("");
+
+        refused(() -> endpoint.token(form(), null, withQuery), OAuthErrorCode.INVALID_REQUEST, false);
+        refused(() -> endpoint.revoke(form(), null, withQuery), OAuthErrorCode.INVALID_REQUEST, false);
+        refused(() -> endpoint.revoke(form(), null, withEmptyQuery), OAuthErrorCode.INVALID_REQUEST, false);
         verifyNoInteractions(unused);
     }
 }

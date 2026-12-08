@@ -6,7 +6,9 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.AdrReadService;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.mcp.tool.AdrOutputs;
+import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
@@ -28,7 +30,8 @@ public class LedgerAdrsTool implements ToolAdapter {
     @McpTool(name = "ledger_adrs", description = "tool.ledger_adrs", generateOutputSchema = true)
     public ReadOutputs.Items<AdrOutputs.AdrRow> adrs(
             @McpToolParam(description = "param.adr_project", required = true) String project,
-            @McpToolParam(description = "param.adr_status_filter", required = false) String status,
+            @McpToolParam(description = "param.adr_status_filter", required = false)
+            @Choice(from = AdrStatus.class, fixed = {AdrReadService.VALID, AdrReadService.ALL}) String status,
             @McpToolParam(description = "param.adr_query", required = false) String query,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {

@@ -24,7 +24,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
-/** HK-010: the client manifests call the jar with the right argument, their matchers select exactly the ten write tools and the five attachment tools. */
+/** HK-010: the client manifests call the jar with the right argument, their matchers select exactly the fifteen write tools and the five attachment tools. */
 class ManifestTest {
 
     private static final Path CLIENTS = Path.of(System.getProperty("ledger.hook.clients"));

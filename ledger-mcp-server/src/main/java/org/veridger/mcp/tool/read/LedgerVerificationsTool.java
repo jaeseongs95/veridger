@@ -6,6 +6,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.VerificationReadService;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ToolAdapter;
@@ -30,7 +31,8 @@ public class LedgerVerificationsTool implements ToolAdapter {
     public VerificationOutputs.Page verifications(
             @McpToolParam(description = "param.project", required = false) String project,
             @McpToolParam(description = "param.verification_target_id", required = false) String target_id,
-            @McpToolParam(description = "param.verification_target_kind", required = false) String target_kind,
+            @McpToolParam(description = "param.verification_target_kind", required = false)
+            @Choice(from = DeliverableTarget.class) String target_kind,
             @McpToolParam(description = "param.verification_show", required = false)
             @Choice(from = VerificationShow.class) String show,
             @McpToolParam(description = "param.verification_actor", required = false) String actor,

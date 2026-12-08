@@ -251,7 +251,8 @@ public final class ReadOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record ReadinessSummary(@JsonProperty("name") String name, @JsonProperty("description") String description,
+    public record ReadinessSummary(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
+            @JsonProperty("description") String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
@@ -465,9 +466,9 @@ public final class ReadOutputs {
     }
 
     private static ReadinessSummary readiness(StatsService.ReadinessSummary r) {
-        return r == null ? null : new ReadinessSummary(r.name(), r.description(), r.status(), r.openIssues(),
-                r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(), r.criteriaTotal(),
-                r.criteriaMet(), r.criteriaNotMet(), r.criteriaAwaitingVerification());
+        return r == null ? null : new ReadinessSummary(r.milestoneId(), r.name(), r.description(), r.status(),
+                r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(),
+                r.criteriaTotal(), r.criteriaMet(), r.criteriaNotMet(), r.criteriaAwaitingVerification());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {

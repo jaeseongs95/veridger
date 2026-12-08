@@ -24,6 +24,7 @@ import io.modelcontextprotocol.spec.McpStreamableServerTransport;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import java.io.IOException;
@@ -232,6 +233,19 @@ class BoundedTransportEdgeTest {
 
         McpStreamableServerSession inFlightSession = stubMockSession("s-inflight");
         when(inFlightSession.closeGracefully()).thenReturn(Mono.empty());
+        CountDownLatch inFlightStarted = new CountDownLatch(1);
+        CountDownLatch releaseInFlight = new CountDownLatch(1);
+        McpStreamableServerSession.McpStreamableServerSessionStream responseStream = mock(
+                McpStreamableServerSession.McpStreamableServerSessionStream.class);
+        when(inFlightSession.responseStream(any())).thenReturn(responseStream);
+        when(responseStream.handle(any(McpSchema.JSONRPCRequest.class))).thenAnswer(inv -> Mono.fromRunnable(() -> {
+            inFlightStarted.countDown();
+            try {
+                releaseInFlight.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
 
         McpStreamableServerSession freshSession = stubMockSession("s-fresh");
         when(freshSession.closeGracefully()).thenReturn(Mono.empty());
@@ -240,25 +254,42 @@ class BoundedTransportEdgeTest {
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
         assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
 
-        // Start a POST request on s-inflight without executing writeTo yet so inFlight stays 1.
+        // Execute the SSE callback on a background thread blocked in handle() so inFlight is genuinely 1.
         MockHttpServletRequest pendingPing = postRequest("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}", "s-inflight");
         pendingPing.setAsyncSupported(true);
         ServerResponse pendingResponse = dispatch(transport, pendingPing);
         assertThat(pendingResponse.statusCode()).isEqualTo(HttpStatus.OK);
+        MockHttpServletResponse sseOut = new MockHttpServletResponse();
+        AtomicReference<Throwable> sseFailure = new AtomicReference<>();
+        Thread sseWorker = new Thread(() -> {
+            try {
+                pendingResponse.writeTo(pendingPing, sseOut, sseContext);
+            } catch (ServletException | IOException failure) {
+                sseFailure.set(failure);
+            }
+        });
+        sseWorker.start();
+        try {
+            assertThat(inFlightStarted.await(5, TimeUnit.SECONDS)).isTrue();
 
-        // Advance 25s and initialize s-fresh so it stays within the 30s timeout when we advance another 10s.
-        now.set(now.get().plusSeconds(25));
-        assertThat(dispatch(transport, initRequest(3)).statusCode()).isEqualTo(HttpStatus.OK);
+            // Advance 25s and initialize s-fresh so it stays within the 30s timeout when we advance another 10s.
+            now.set(now.get().plusSeconds(25));
+            assertThat(dispatch(transport, initRequest(3)).statusCode()).isEqualTo(HttpStatus.OK);
 
-        // Advance +10s (total 35s since s-expired and s-inflight, 10s since s-fresh).
-        now.set(now.get().plusSeconds(10));
-        transport.evictIdleSessions();
+            // Advance +10s (total 35s since s-expired and s-inflight, 10s since s-fresh).
+            now.set(now.get().plusSeconds(10));
+            transport.evictIdleSessions();
 
-        // Only s-expired should have been evicted; s-inflight (inFlight=1) and s-fresh (10s old) remain.
-        assertThat(transport.activeSessionCount()).isEqualTo(2);
-        verify(expiredFailingClose).closeGracefully();
-        verify(inFlightSession, never()).closeGracefully();
-        verify(freshSession, never()).closeGracefully();
+            // Only s-expired should have been evicted; s-inflight (inFlight=1) and s-fresh (10s old) remain.
+            assertThat(transport.activeSessionCount()).isEqualTo(2);
+            verify(expiredFailingClose).closeGracefully();
+            verify(inFlightSession, never()).closeGracefully();
+            verify(freshSession, never()).closeGracefully();
+        } finally {
+            releaseInFlight.countDown();
+            sseWorker.join(5000);
+        }
+        assertThat(sseFailure.get()).isNull();
     }
 
     @Test
@@ -597,6 +628,58 @@ class BoundedTransportEdgeTest {
         for (AsyncListener listener : List.copyOf(async.getListeners())) {
             listener.onError(new AsyncEvent(async, error));
         }
+    }
+
+    @Test
+    @DisplayName("idle sweep continues after a transient exception and an unstarted SSE POST does not leak inFlight")
+    void idleSweepSurvivesExceptionAndUnstartedSseDoesNotLeakInFlight() throws Exception {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
+        AtomicInteger clockCalls = new AtomicInteger();
+        Clock flakyClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                int call = clockCalls.incrementAndGet();
+                if (call == 3) {
+                    throw new IllegalStateException("transient clock fault");
+                }
+                return now.get();
+            }
+        };
+        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+                Duration.ofMillis(200), 2L, flakyClock);
+        McpStreamableServerSession session = mock(McpStreamableServerSession.class);
+        when(session.getId()).thenReturn("s-unstarted-sse");
+        CountDownLatch evicted = new CountDownLatch(1);
+        when(session.closeGracefully()).thenAnswer(inv -> {
+            evicted.countDown();
+            return Mono.empty();
+        });
+        transport.setSessionFactory(init -> new McpStreamableServerSession.McpStreamableServerSessionInit(
+                session, Mono.just(initializeResult())));
+
+        ServerResponse initResp = dispatch(transport, initRequest(1));
+        assertThat(initResp.statusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(transport.activeSessionCount()).isEqualTo(1);
+
+        // JSON-RPC request POST returns ServerResponse.sse(...) whose callback never starts
+        ServerResponse sseResp = dispatch(transport,
+                postRequest("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}",
+                        "s-unstarted-sse"));
+        assertThat(sseResp.statusCode()).isEqualTo(HttpStatus.OK);
+
+        now.set(now.get().plusSeconds(10));
+        assertThat(evicted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(transport.activeSessionCount()).isZero();
     }
 
     private static Clock mutableClock(AtomicReference<Instant> now) {

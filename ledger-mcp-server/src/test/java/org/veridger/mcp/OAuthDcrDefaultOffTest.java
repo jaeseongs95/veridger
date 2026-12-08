@@ -9,11 +9,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.mcp.support.BrowserHttp;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Reply;
@@ -39,6 +41,9 @@ class OAuthDcrDefaultOffTest {
         registry.add("ledger.mcp.oauth.key-directory", () -> oauthKeyDir.resolve("keys").toString());
     }
 
+    @LocalServerPort
+    private int port;
+
     @Autowired
     private LedgerMcpProperties properties;
 
@@ -46,7 +51,7 @@ class OAuthDcrDefaultOffTest {
     private OAuthAdminService admin;
 
     @Test
-    @DisplayName("OAS-12: with OAuth on and dynamic registration not set, registration is off: POST /oauth/register is 404 and registers nothing, and the authorization server metadata has no registration_endpoint")
+    @DisplayName("OAS-12: with OAuth on and dynamic registration not set, registration is off: POST /oauth/register is 404 regardless of Content-Type or body syntax and registers nothing, and the authorization server metadata has no registration_endpoint")
     void dynamicRegistrationIsOffByDefault(RawHttp http) {
         assertThat(properties.oauth().dcrEnabled()).isFalse();
         assertThat(properties.oauth().dcrMaxClients())
@@ -56,6 +61,10 @@ class OAuthDcrDefaultOffTest {
         Reply registration = http.postText("/oauth/register",
                 "{\"client_name\":\"Any\",\"redirect_uris\":[\"http://127.0.0.1:51234/oauth/callback\"]}");
         assertThat(registration.status()).isEqualTo(404);
+
+        BrowserHttp browser = new BrowserHttp(port);
+        assertThat(browser.post("/oauth/register", "application/json", "{bad").status()).isEqualTo(404);
+        assertThat(browser.post("/oauth/register", "text/plain", "not json").status()).isEqualTo(404);
         assertThat(admin.listClients()).hasSize(clientsBefore);
 
         Reply metadata = http.get("/.well-known/oauth-authorization-server");

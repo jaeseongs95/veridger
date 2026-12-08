@@ -17,7 +17,7 @@ import tools.jackson.core.JacksonException;
  * <p>The tool names that are stamped are {@code mcp__<server>__<tool>}, or {@code mcp__<server>__<prefix>_<tool>}
  * when the tool reaches the host through a gateway that prefixes the tool names with the name of its upstream (for
  * example {@code mcp__ledger__ledger_ledger_issue_save} or {@code mcp__veridger__ledger_ledger_issue_save}). The tool
- * is one of the fourteen {@code ledger_<op>} tools or one of the five attachment tools {@code artifact_begin},
+ * is one of the fifteen {@code ledger_<op>} tools or one of the five attachment tools {@code artifact_begin},
  * {@code artifact_chunk}, {@code artifact_finish}, {@code artifact_status}, {@code artifact_read}, exactly. The prefix
  * before the tool must be either the server segment itself or one of Veridger's canonical gateway prefixes
  * ({@code ledger} or {@code veridger}): a look-alike or unrelated upstream that names its tool

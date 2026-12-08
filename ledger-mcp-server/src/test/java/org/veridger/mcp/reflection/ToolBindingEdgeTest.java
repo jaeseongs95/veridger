@@ -70,7 +70,7 @@ class ToolBindingEdgeTest {
     public record VariantA(String name) implements TaggedVariant {
     }
 
-    public record VariantB(int size) implements TaggedVariant {
+    public record VariantB(int size, @Choice(from = Color.class) String accent) implements TaggedVariant {
     }
 
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "kind")
@@ -90,6 +90,7 @@ class ToolBindingEdgeTest {
                 @McpToolParam(required = false) @Choice(from = Color.class) String color,
                 @McpToolParam(required = false) @Choice(from = Color.class) List<String> colors,
                 @McpToolParam(required = false) NestedChoiceRecord recordWithChoice,
+                @McpToolParam(required = false) List<NestedChoiceRecord> recordsWithChoice,
                 String unannotated) {
             return title + ":" + count + ":" + unannotated;
         }
@@ -263,29 +264,41 @@ class ToolBindingEdgeTest {
     void choiceValidationAndMetadataCollection() {
         ToolBinding main = find(new SampleAdapter(), "sample_bind");
 
-        assertThat(main.codeSlots()).singleElement().satisfies(slot -> {
-            assertThat(slot.path()).isEqualTo("recordWithChoice.severity");
-            assertThat(slot.group()).isEqualTo(CodeGroup.ISSUE_SEVERITY);
-            assertThat(slot.fixed()).containsExactly("NONE");
-        });
+        assertThat(main.codeSlots()).extracting(CodeSlot::path)
+                .containsExactly("recordWithChoice.severity", "recordsWithChoice[].severity");
+        assertThat(main.codeSlots().getFirst().group()).isEqualTo(CodeGroup.ISSUE_SEVERITY);
+        assertThat(main.codeSlots().getFirst().fixed()).containsExactly("NONE");
         assertThat(main.choiceSlots()).extracting(ChoiceSlot::path)
-                .containsExactly("color", "colors[]", "recordWithChoice.color");
+                .containsExactly("variant.accent", "color", "colors[]", "recordWithChoice.color",
+                        "recordsWithChoice[].color");
 
-        // Valid scalar choice, list choice, and record carrying a @Choice component (exercises default branch in texts())
+        // Valid scalar choice, list choice, nested record, list of records, and polymorphic subtype
         Map<String, Object> validArgs = new LinkedHashMap<>();
         validArgs.put("title", "ok");
         validArgs.put("color", "RED");
         validArgs.put("colors", List.of("GREEN", "BLUE"));
         validArgs.put("recordWithChoice", Map.of("color", "RED", "severity", "NONE"));
+        validArgs.put("recordsWithChoice", List.of(Map.of("color", "BLUE", "severity", "NONE")));
+        validArgs.put("variant", Map.of("kind", "beta", "size", 3, "accent", "GREEN"));
         assertThat(main.call(validArgs)).isEqualTo("ok:null:null");
 
-        // Invalid scalar and list choice values produce UNKNOWN_VALUE with allowed values
-        assertThatThrownBy(() -> main.call(Map.of("title", "ok", "color", "PURPLE", "colors", List.of("RED", "YELLOW"))))
+        // Invalid scalar, list, nested record, record-list, and subtype @Choice values produce UNKNOWN_VALUE
+        assertThatThrownBy(() -> main.call(Map.of("title", "ok", "color", "PURPLE",
+                "colors", List.of("RED", "YELLOW"),
+                "recordWithChoice", Map.of("color", "ORANGE", "severity", "NONE"),
+                "recordsWithChoice", List.of(Map.of("color", "RED"), Map.of("color", "CYAN")),
+                "variant", Map.of("kind", "beta", "size", 1, "accent", "PINK"))))
                 .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).containsExactly(
+                        new ValidationIssue("variant.accent", ValidationReason.UNKNOWN_VALUE, List.of("PINK"),
+                                List.of("RED", "GREEN", "BLUE")),
                         new ValidationIssue("color", ValidationReason.UNKNOWN_VALUE, List.of("PURPLE"),
                                 List.of("RED", "GREEN", "BLUE")),
                         new ValidationIssue("colors", ValidationReason.UNKNOWN_VALUE, List.of("YELLOW"),
-                                List.of("RED", "GREEN", "BLUE"))));
+                                List.of("RED", "GREEN", "BLUE")),
+                        new ValidationIssue("recordWithChoice.color", ValidationReason.UNKNOWN_VALUE, List.of("ORANGE"),
+                                List.of("RED", "GREEN", "BLUE")),
+                        new ValidationIssue("recordsWithChoice[1].color", ValidationReason.UNKNOWN_VALUE,
+                                List.of("CYAN"), List.of("RED", "GREEN", "BLUE"))));
 
         // @Choice that filters out every constant throws IllegalStateException at bind time
         assertThatThrownBy(() -> bindings.bind(new EmptyChoiceAdapter()))

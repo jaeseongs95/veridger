@@ -37,6 +37,7 @@ public class LedgerTaskSaveTool implements ToolAdapter {
             @McpToolParam(description = "field.origin_ref", required = false) String origin_ref,
             @McpToolParam(description = "field.origin_quote", required = false) String origin_quote,
             @McpToolParam(description = "param.save_milestone", required = false) String milestone,
+            @McpToolParam(description = "param.save_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.task_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.reason", required = true) String reason,
@@ -46,6 +47,6 @@ public class LedgerTaskSaveTool implements ToolAdapter {
                 new SaveCommand(operationKey, HistoryEntity.TASK.token(), id, expected_version,
                         FieldsInput.task(project_id, title, purpose, success_condition, owner_actor_id, origin_ref,
                                 origin_quote),
-                        reason, milestone)));
+                        reason, milestone, milestone_id)));
     }
 }

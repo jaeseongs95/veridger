@@ -18,6 +18,7 @@ import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.mcp.support.BrowserHttp;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 
@@ -86,6 +87,42 @@ class OAuthEndpointOriginsTest {
         assertThat(allowedRegistration.status()).isEqualTo(201);
         assertThat(allowedRegistration.header("Access-Control-Allow-Origin")).contains(McpTestSettings.ALLOWED_ORIGIN);
         assertThat(admin.listClients()).hasSize(clientsBefore + 1);
+    }
+
+    @Test
+    @DisplayName("/mcp accepts CORS preflight from allowed origins with MCP headers, exposes Mcp-Session-Id on POST /mcp, and rejects disallowed origins")
+    void mcpEndpointAppliesConfiguredCorsAndExposesSessionId(RawHttp rawHttp) {
+        BrowserHttp browser = new BrowserHttp(port);
+
+        Reply allowedPreflight = browser.preflight("/mcp", McpTestSettings.ALLOWED_ORIGIN,
+                "POST", "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID");
+        assertThat(allowedPreflight.status()).isEqualTo(200);
+        assertThat(allowedPreflight.header("Access-Control-Allow-Origin")).contains(McpTestSettings.ALLOWED_ORIGIN);
+        assertThat(allowedPreflight.header("Access-Control-Allow-Methods")).hasValueSatisfying(
+                m -> assertThat(m).contains("GET").contains("POST").contains("DELETE").contains("OPTIONS"));
+        assertThat(allowedPreflight.header("Access-Control-Allow-Headers")).hasValueSatisfying(
+                h -> assertThat(h).containsIgnoringCase("Authorization")
+                        .containsIgnoringCase("MCP-Protocol-Version")
+                        .containsIgnoringCase("Mcp-Session-Id")
+                        .containsIgnoringCase("Last-Event-ID"));
+        assertThat(allowedPreflight.header("Access-Control-Allow-Credentials")).isEmpty();
+
+        Reply disallowedPreflight = browser.preflight("/mcp", OTHER_ORIGIN, "POST", "Authorization, Content-Type");
+        assertThat(disallowedPreflight.status()).isEqualTo(403);
+        assertThat(disallowedPreflight.header("Access-Control-Allow-Origin")).isEmpty();
+
+        Reply allowedInit = rawHttp.initialize(Header.bearer(McpTestSettings.TOKEN),
+                Header.origin(McpTestSettings.ALLOWED_ORIGIN));
+        assertThat(allowedInit.status()).isEqualTo(200);
+        assertThat(allowedInit.header("Access-Control-Allow-Origin")).contains(McpTestSettings.ALLOWED_ORIGIN);
+        assertThat(allowedInit.header("Access-Control-Expose-Headers")).hasValueSatisfying(
+                h -> assertThat(h).containsIgnoringCase("Mcp-Session-Id"));
+        allowedInit.header("Mcp-Session-Id").ifPresent(
+                sid -> rawHttp.delete("/mcp", Header.bearer(McpTestSettings.TOKEN), Header.session(sid)));
+
+        Reply disallowedPost = rawHttp.initialize(Header.bearer(McpTestSettings.TOKEN), Header.origin(OTHER_ORIGIN));
+        assertThat(disallowedPost.status()).isEqualTo(403);
+        assertThat(disallowedPost.header("Access-Control-Allow-Origin")).isEmpty();
     }
 
     @Test

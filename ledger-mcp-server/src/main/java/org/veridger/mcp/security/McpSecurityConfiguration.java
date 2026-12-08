@@ -3,8 +3,10 @@
 package org.veridger.mcp.security;
 
 import jakarta.servlet.DispatcherType;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +25,9 @@ import org.springframework.security.web.firewall.HttpFirewall;
 import org.springframework.security.web.firewall.HttpStatusRequestRejectedHandler;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.oauth.McpBearerAuthenticationProvider;
 import org.veridger.mcp.oauth.OAuthBearerEntryPoint;
@@ -63,8 +68,13 @@ public class McpSecurityConfiguration {
     @Bean
     @Order(3)
     SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
-            OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin) throws Exception {
+            OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin,
+            LedgerMcpProperties properties, McpServerStreamableHttpProperties streamableProperties) throws Exception {
         AuthenticationManager agents = new ProviderManager(bearerTokens);
+        if (!properties.allowedOrigins().isEmpty()) {
+            http.cors(cors -> cors.configurationSource(
+                    corsConfigurationSource(streamableProperties.getMcpEndpoint(), properties.allowedOrigins())));
+        }
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // the CSRF filter keeps answering a request without a bearer token that it checks (the handler below turns
@@ -81,5 +91,23 @@ public class McpSecurityConfiguration {
                         .authenticationManagerResolver(request -> agents)
                         .authenticationEntryPoint(bearerEntryPoint))
                 .build();
+    }
+
+    /**
+     * The CORS configuration of the MCP endpoint when allowed origins are configured: the configured origins with the
+     * Streamable HTTP MCP methods/headers and {@code Access-Control-Expose-Headers: Mcp-Session-Id} without
+     * credentials. Applied strictly to the MCP endpoint so {@code /healthz} keeps its own origin status contract.
+     */
+    static CorsConfigurationSource corsConfigurationSource(String mcpEndpoint, List<String> allowedOrigins) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(List.copyOf(allowedOrigins));
+        config.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "MCP-Protocol-Version",
+                "Mcp-Session-Id", "Last-Event-ID"));
+        config.setExposedHeaders(List.of("Mcp-Session-Id"));
+        config.setAllowCredentials(false);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration(mcpEndpoint, config);
+        return source;
     }
 }

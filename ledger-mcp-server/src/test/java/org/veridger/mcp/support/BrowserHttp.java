@@ -32,9 +32,14 @@ public final class BrowserHttp {
 
     /** A CORS preflight of a POST with a JSON body from the origin. */
     public Reply preflight(String path, String origin) {
+        return preflight(path, origin, "POST", "content-type");
+    }
+
+    /** A CORS preflight with explicit requested method and headers from the origin. */
+    public Reply preflight(String path, String origin, String requestMethod, String requestHeaders) {
         return send(request(path, List.of(Header.origin(origin),
-                new Header("Access-Control-Request-Method", "POST"),
-                new Header("Access-Control-Request-Headers", "content-type")))
+                new Header("Access-Control-Request-Method", requestMethod),
+                new Header("Access-Control-Request-Headers", requestHeaders)))
                 .method("OPTIONS", BodyPublishers.noBody()).build());
     }
 

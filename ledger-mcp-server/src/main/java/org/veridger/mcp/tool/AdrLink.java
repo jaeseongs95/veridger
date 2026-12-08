@@ -5,13 +5,17 @@ package org.veridger.mcp.tool;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.domain.rule.HistoryEntity;
 
 /**
  * One link of {@code ledger_adr_save} on the wire: {@code kind} is {@code issue}, {@code spec}, {@code task} or
  * {@code milestone}, {@code id} is the record id or (for {@code milestone}) the {@code milestone_id} or milestone name,
  * and {@code remove} removes the link.
  */
-public record AdrLink(@JsonProperty("kind") String kind, @JsonProperty("id") String id,
+public record AdrLink(
+        @JsonProperty("kind") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "MILESTONE"})
+        String kind,
+        @JsonProperty("id") String id,
         @JsonProperty("remove") Boolean remove) {
 
     /** The link as the application takes it; a missing entry stays missing (and is refused there). */
