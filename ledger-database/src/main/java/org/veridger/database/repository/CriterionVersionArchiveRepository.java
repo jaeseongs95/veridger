@@ -7,10 +7,12 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -125,6 +127,24 @@ public class CriterionVersionArchiveRepository {
         return jdbc.sql("SELECT subject FROM owner_audit WHERE operation = :operation AND subject = :subject")
                 .param("operation", operation.name()).param("subject", subject)
                 .query(String.class).list().stream().anyMatch(found -> Objects.equals(found, subject));
+    }
+
+    /** Exact subset of {@code subjects} that already have an {@code owner_audit} row for {@code operation}. */
+    public Set<String> auditedSubjects(OwnerAction operation, Collection<String> subjects) {
+        if (subjects == null || subjects.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> asked = Set.copyOf(subjects);
+        Set<String> found = new HashSet<>();
+        for (List<String> chunk : InLists.chunks(asked)) {
+            jdbc.sql("SELECT subject FROM owner_audit WHERE operation = :operation AND subject IN (:subjects)")
+                    .param("operation", operation.name())
+                    .param("subjects", chunk)
+                    .query(String.class).list().stream()
+                    .filter(asked::contains)
+                    .forEach(found::add);
+        }
+        return Set.copyOf(found);
     }
 
     private static Archived map(ResultSet rs) throws SQLException {

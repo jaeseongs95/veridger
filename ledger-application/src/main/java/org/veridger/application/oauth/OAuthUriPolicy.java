@@ -27,6 +27,8 @@ public final class OAuthUriPolicy {
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
     private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
     private static final Pattern IPV4_OCTET = Pattern.compile("[0-9]{1,3}");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final Pattern DOT = Pattern.compile("\\.");
 
     private OAuthUriPolicy() {
     }
@@ -183,7 +185,7 @@ public final class OAuthUriPolicy {
         }
         Set<String> tokens = new LinkedHashSet<>();
         tokens.add(SCOPE_MCP_TOOLS);
-        for (String part : rawScope.strip().split("\\s+")) {
+        for (String part : WHITESPACE.split(rawScope.strip())) {
             if (!part.isEmpty()) {
                 if (!ALLOWED_SCOPE_SET.contains(part)) {
                     return Optional.empty();
@@ -207,9 +209,9 @@ public final class OAuthUriPolicy {
         if (narrowedScope == null || narrowedScope.isBlank()) {
             return Optional.of(grantedScopes);
         }
-        Set<String> grantedSet = Set.of(grantedScopes.strip().split("\\s+"));
+        Set<String> grantedSet = Set.of(WHITESPACE.split(grantedScopes.strip()));
         Set<String> requested = new LinkedHashSet<>();
-        for (String part : narrowedScope.strip().split("\\s+")) {
+        for (String part : WHITESPACE.split(narrowedScope.strip())) {
             if (!part.isEmpty()) {
                 if (!grantedSet.contains(part)) {
                     return Optional.empty();
@@ -237,7 +239,7 @@ public final class OAuthUriPolicy {
         if ("localhost".equals(host) || "[::1]".equals(host)) {
             return true;
         }
-        String[] octets = host.split("\\.", -1);
+        String[] octets = DOT.split(host, -1);
         if (octets.length != 4 || !"127".equals(octets[0])) {
             return false;
         }
@@ -254,7 +256,7 @@ public final class OAuthUriPolicy {
         if (scopes == null || scopes.isBlank()) {
             return false;
         }
-        return List.of(scopes.strip().split("\\s+")).contains(scope);
+        return List.of(WHITESPACE.split(scopes.strip())).contains(scope);
     }
 
     private static String normalizePath(String rawPath) {
