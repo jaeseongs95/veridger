@@ -54,7 +54,7 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
 `gradle.properties`는 Gradle 구성 캐시, 빌드 캐시, 병렬 실행을 켭니다(`org.gradle.configuration-cache`, `org.gradle.caching`,
 `org.gradle.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
-`ledger-admin-web`, `ledger-cli`, `ledger-system-test`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
+`ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
 매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 병렬 실행에서도 이 시험은 하나씩 차례로 실행합니다. 시험 데이터베이스 역할에는 연결 수 제한이 있어,
 시험 JVM 여러 개가 동시에 연결하면 그 제한을 넘기 때문입니다. 다른 모듈의 시험은 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
@@ -88,7 +88,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-client-hook`, `ledger-migrate-1x`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.

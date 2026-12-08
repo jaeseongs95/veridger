@@ -80,4 +80,30 @@ class ReleaseProcedureDocsTest {
                     "`release-publish.yml`", "quality figures", "coverage and duplicated lines", "Read the milestone again");
         }
     }
+
+    @Test
+    @DisplayName("AGENTS.md operational deployment gate requires independent approval, zero open blockers, and chronological pre-start ledger task registration")
+    void contributorRulesEnforceOperationalDeploymentAndChronologicalLedgerGates() {
+        String rules = Repository.read("AGENTS.md").replaceAll("\\s+", " ");
+        assertThat(rules).contains("## 운영 배포 게이트", "사전 독립 감사 승인(`VERIFIED`/`MET`)", "이월 차단 결함이 0건",
+                "작성자 자체 보고 상태(`RESOLVED`/`COMPLETED`)만으로는 운영 배포를 실행할 수 없다",
+                "착수하기 전에 장부 작업을 먼저 생성·연결하고 `ACTIVE`로 전환", "사후에 장부 작업을 소급 등록하지 않는다");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Language.class)
+    @DisplayName("Both operations guides enforce independent pre-deployment verification and chronological ledger registration")
+    void operationsGuidesEnforcePreDeploymentAndChronologicalLedgerGates(Language language) {
+        String text = Repository.read(language == Language.KO ? "docs/operations.ko.md" : "docs/operations.md")
+                .replaceAll("\\s+", " ");
+        if (language == Language.KO) {
+            assertThat(text).contains("사전 독립 감사 승인", "독립 검수 승인(`VERIFIED` 또는 `MET`)", "이월 차단 결함이 0건",
+                    "시계열 장부 작업 등록", "`ACTIVE` 상태로 전환", "사후 소급 기록 대신");
+        } else {
+            assertThat(text).contains("Independent pre-deployment approval",
+                    "independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone)",
+                    "zero open blocking defects", "Chronological ledger registration",
+                    "transition it to `ACTIVE` before modifying the host", "rather than backfilling records");
+        }
+    }
 }
