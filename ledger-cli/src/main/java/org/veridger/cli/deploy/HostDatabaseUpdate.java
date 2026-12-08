@@ -22,13 +22,18 @@ import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.HashMap;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.EnumerablePropertySource;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.FileSystemResource;
 import org.veridger.cli.StreamCliOutput;
 import org.veridger.cli.secret.ConsoleSecretInput;
 import org.veridger.cli.secret.SecretInput;
@@ -42,8 +47,6 @@ import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.core.io.FileSystemResource;
 
 /** Internal commands used by the privileged host installers and updaters. The web service cannot read the migration files. */
 public final class HostDatabaseUpdate {
@@ -489,7 +492,7 @@ public final class HostDatabaseUpdate {
             }
             var documents = loader.load(name, new FileSystemResource(file));
             if (documents.size() > 1) {
-                throw new IOException("Use one document per YAML settings file for automatic schema updates");
+                validateMultiDocumentSettings(name, documents, keys);
             }
             for (var document : documents) {
                 for (String key : keys) {
@@ -501,6 +504,50 @@ public final class HostDatabaseUpdate {
             }
         }
         return properties;
+    }
+
+    private static void validateMultiDocumentSettings(String name, List<PropertySource<?>> documents, List<String> keys)
+            throws IOException {
+        for (PropertySource<?> document : documents) {
+            if (hasConditionalActivation(document)) {
+                throw new IOException("Refused multi-document YAML with conditional activation in " + name
+                        + "; use one document per YAML settings file for automatic schema updates");
+            }
+        }
+        var seen = new HashSet<String>();
+        for (PropertySource<?> document : documents) {
+            for (String key : keys) {
+                if ((document.containsProperty(key) || document.getProperty(key) != null) && !seen.add(key)) {
+                    throw new IOException("Refused conflicting duplicate setting '" + key + "' across YAML documents in "
+                            + name + "; use one document per YAML settings file for automatic schema updates");
+                }
+            }
+        }
+    }
+
+    private static boolean hasConditionalActivation(PropertySource<?> document) {
+        if (document.getProperty("spring.config.activate.on-profile") != null
+                || document.getProperty("spring.config.activate.on-cloud-platform") != null
+                || document.getProperty("spring.profiles") != null) {
+            return true;
+        }
+        if (document instanceof EnumerablePropertySource<?> enumerable) {
+            for (String propertyName : enumerable.getPropertyNames()) {
+                if (isConditionalActivationKey(propertyName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isConditionalActivationKey(String key) {
+        return "spring.config.activate".equals(key)
+                || key.startsWith("spring.config.activate.")
+                || key.startsWith("spring.config.activate[")
+                || "spring.profiles".equals(key)
+                || key.startsWith("spring.profiles.")
+                || key.startsWith("spring.profiles[");
     }
 
     private static void requireDatabaseMatch(Database saved, Database current) throws IOException {
