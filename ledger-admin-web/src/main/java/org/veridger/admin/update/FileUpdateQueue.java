@@ -5,13 +5,19 @@ package org.veridger.admin.update;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -21,7 +27,8 @@ import org.veridger.admin.app.LedgerAdminProperties;
 
 /**
  * File-backed {@link UpdateQueue} inside the admin web's writable settings directory ({@code ledger.admin.update.directory}).
- * Refuses symbolic links at every path segment and writes {@code request.properties} atomically via temporary rename so
+ * Refuses symbolic links and reparse points (including directory junctions) at every ancestor and child segment, verifies
+ * canonical resolution via {@link Path#toRealPath}, and writes {@code request.properties} atomically via temporary rename so
  * the external host updater never observes a half-written request.
  */
 @Component
@@ -42,17 +49,24 @@ public final class FileUpdateQueue implements UpdateQueue {
 
     @Override
     public UpdateStatus readStatus() {
-        if (Files.isSymbolicLink(directory) || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+        Path realDirectory;
+        try {
+            if (!isPlainDirectory(directory) || hasLinkOrReparseAncestor(directory)) {
+                return UpdateStatus.idle();
+            }
+            realDirectory = requireCanonicalDirectChild(directory);
+        } catch (IOException unreadable) {
+            LOG.warn("could not verify update directory {}", directory.getFileName(), unreadable);
             return UpdateStatus.idle();
         }
         Path request = directory.resolve(REQUEST_FILE);
-        if (Files.isRegularFile(request, LinkOption.NOFOLLOW_LINKS)) {
+        if (isSafeStateFile(request, realDirectory)) {
             Properties props = loadProperties(request);
             return new UpdateStatus(UpdateStatus.State.PENDING, props.getProperty("targetVersion", ""),
                     props.getProperty("requestedAt", ""), "");
         }
         Path status = directory.resolve(STATUS_FILE);
-        if (Files.isRegularFile(status, LinkOption.NOFOLLOW_LINKS)) {
+        if (isSafeStateFile(status, realDirectory)) {
             Properties props = loadProperties(status);
             UpdateStatus.State state = parseState(props.getProperty("state", "IDLE"));
             return new UpdateStatus(state, props.getProperty("targetVersion", ""),
@@ -63,53 +77,48 @@ public final class FileUpdateQueue implements UpdateQueue {
 
     @Override
     public Path createVerificationDirectory() throws IOException {
-        rejectSymlink(directory);
-        Files.createDirectories(directory);
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("update directory is not a real directory");
-        }
+        Path realDirectory = ensurePlainUpdateDirectory();
         Path verifyDir = directory.resolve(".verify-" + UUID.randomUUID());
-        rejectSymlink(verifyDir);
-        return Files.createDirectory(verifyDir);
+        rejectLinkOrReparse(verifyDir);
+        Path created = Files.createDirectory(verifyDir);
+        requirePlainChildDirectory(realDirectory, created, "verification");
+        return created;
     }
 
     @Override
     public void stageAndRequest(ReleaseInfo release, Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
             String sha256SumsContent, String requestedBy, Instant requestedAt) throws IOException {
-        rejectSymlink(directory);
-        Files.createDirectories(directory);
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("update directory is not a real directory");
-        }
+        Path realDirectory = ensurePlainUpdateDirectory();
         Path requestTarget = directory.resolve(REQUEST_FILE);
-        rejectSymlink(requestTarget);
+        rejectLinkOrReparse(requestTarget);
         if (Files.exists(requestTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("an update request is already pending");
         }
         Path staged = directory.resolve(STAGED_DIR);
-        rejectSymlink(staged);
+        rejectLinkOrReparse(staged);
         Files.createDirectories(staged);
-        if (!Files.isDirectory(staged, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("staged directory is not a real directory");
-        }
+        Path realStaged = requirePlainChildDirectory(realDirectory, staged, "staged");
 
         for (Map.Entry<String, Path> entry : verifiedJars.entrySet()) {
             Path destination = staged.resolve(entry.getKey()).normalize();
-            if (!destination.startsWith(staged)) {
+            if (!Objects.equals(destination.getParent(), staged)) {
                 throw new IOException("staged artifact path escaped staging directory");
             }
-            rejectSymlink(destination);
+            rejectLinkOrReparse(destination);
             Path jarTmp = staged.resolve(entry.getKey() + ".tmp");
-            rejectSymlink(jarTmp);
+            rejectLinkOrReparse(jarTmp);
             Files.copy(entry.getValue(), jarTmp, StandardCopyOption.REPLACE_EXISTING);
             Files.move(jarTmp, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            if (!Objects.equals(destination.toRealPath(), realStaged.resolve(destination.getFileName()))) {
+                throw new IOException("staged artifact resolved outside staging directory");
+            }
         }
 
         Path sumsTarget = staged.resolve(SHA256SUMS);
-        rejectSymlink(sumsTarget);
+        rejectLinkOrReparse(sumsTarget);
         Path sumsTmp = staged.resolve(SHA256SUMS + ".tmp");
-        rejectSymlink(sumsTmp);
-        Files.writeString(sumsTmp, sha256SumsContent, StandardCharsets.UTF_8);
+        rejectLinkOrReparse(sumsTmp);
+        writeUtf8NoFollow(sumsTmp, sha256SumsContent);
         Files.move(sumsTmp, sumsTarget, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 
         Properties request = new Properties();
@@ -122,26 +131,141 @@ public final class FileUpdateQueue implements UpdateQueue {
         }
 
         Path requestTmp = directory.resolve(REQUEST_FILE + ".tmp");
-        rejectSymlink(requestTmp);
-        try (Writer writer = Files.newBufferedWriter(requestTmp, StandardCharsets.UTF_8)) {
+        rejectLinkOrReparse(requestTmp);
+        try (Writer writer = Files.newBufferedWriter(requestTmp, StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE,
+                LinkOption.NOFOLLOW_LINKS)) {
             request.store(writer, "Veridger staged update request");
         }
         Files.move(requestTmp, requestTarget, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    private static void rejectSymlink(Path path) throws IOException {
-        if (Files.isSymbolicLink(path)) {
-            throw new IOException("refusing symbolic link in update directory: " + path.getFileName());
+    private Path ensurePlainUpdateDirectory() throws IOException {
+        rejectAncestorLinks(directory);
+        rejectLinkOrReparse(directory);
+        Files.createDirectories(directory);
+        rejectAncestorLinks(directory);
+        if (!isPlainDirectory(directory)) {
+            throw new IOException("update directory is not a real directory");
+        }
+        return requireCanonicalDirectChild(directory);
+    }
+
+    private static Path requireCanonicalDirectChild(Path path) throws IOException {
+        Path real = path.toRealPath();
+        Path parent = path.getParent();
+        if (parent != null && !Objects.equals(real, parent.toRealPath().resolve(path.getFileName()))) {
+            throw new IOException("refusing symbolic link or reparse point in update directory: " + path.getFileName());
+        }
+        return real;
+    }
+
+    private static Path requirePlainChildDirectory(Path realParent, Path child, String label) throws IOException {
+        rejectLinkOrReparse(child);
+        if (!isPlainDirectory(child)) {
+            throw new IOException(label + " directory is not a real directory");
+        }
+        Path realChild = child.toRealPath();
+        if (!Objects.equals(realChild, realParent.resolve(child.getFileName()))) {
+            throw new IOException(label + " directory resolved outside update directory");
+        }
+        return realChild;
+    }
+
+    private static boolean isSafeStateFile(Path file, Path realDirectory) {
+        try {
+            if (!isPlainRegularFile(file)) {
+                return false;
+            }
+            return Objects.equals(file.toRealPath(), realDirectory.resolve(file.getFileName()));
+        } catch (IOException unreadable) {
+            LOG.warn("could not verify update state file {}", file.getFileName(), unreadable);
+            return false;
+        }
+    }
+
+    private static boolean hasLinkOrReparseAncestor(Path path) throws IOException {
+        for (Path cursor = path.getParent(); cursor != null; cursor = cursor.getParent()) {
+            if (isLinkOrReparse(cursor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void rejectAncestorLinks(Path path) throws IOException {
+        if (hasLinkOrReparseAncestor(path)) {
+            throw new IOException("refusing symbolic link or reparse point ancestor for update directory");
+        }
+    }
+
+    private static boolean isLinkOrReparse(Path path) throws IOException {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            return attributes.isSymbolicLink() || attributes.isOther();
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
+    }
+
+    private static boolean isPlainDirectory(Path path) throws IOException {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            return attributes.isDirectory() && !attributes.isSymbolicLink() && !attributes.isOther();
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
+    }
+
+    private static boolean isPlainRegularFile(Path path) throws IOException {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            return attributes.isRegularFile() && !attributes.isSymbolicLink() && !attributes.isOther();
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
+    }
+
+    private static void rejectLinkOrReparse(Path path) throws IOException {
+        if (isLinkOrReparse(path)) {
+            throw new IOException("refusing symbolic link or reparse point in update directory: " + path.getFileName());
+        }
+    }
+
+    private static void writeUtf8NoFollow(Path file, String text) throws IOException {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            ByteBuffer buffer = ByteBuffer.wrap(bytes);
+            while (buffer.hasRemaining()) {
+                channel.write(buffer);
+            }
         }
     }
 
     private static Properties loadProperties(Path file) {
         try {
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_STATE_FILE_BYTES) {
+            if (!isPlainRegularFile(file) || Files.size(file) > MAX_STATE_FILE_BYTES) {
                 LOG.warn("refusing oversized or non-regular update state file {}", file.getFileName());
                 return new Properties();
             }
-            String raw = Files.readString(file, StandardCharsets.UTF_8);
+            String raw;
+            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                long size = channel.size();
+                if (size < 0 || size > MAX_STATE_FILE_BYTES) {
+                    LOG.warn("refusing oversized update state file {}", file.getFileName());
+                    return new Properties();
+                }
+                ByteBuffer buffer = ByteBuffer.allocate((int) size);
+                while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+                    // Read until EOF or the validated size.
+                }
+                buffer.flip();
+                raw = StandardCharsets.UTF_8.decode(buffer).toString();
+            }
             if (!raw.isEmpty() && raw.charAt(0) == '\uFEFF') {
                 raw = raw.substring(1);
             }

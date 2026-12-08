@@ -225,4 +225,67 @@ class GitHubReleaseAndQueueUnitTest {
                 Instant.parse("2026-11-27T00:00:00Z")))
                 .isInstanceOf(IOException.class).hasMessageContaining("already pending");
     }
+
+    @Test
+    @DisplayName("FileUpdateQueue refuses symbolic links and directory junctions at staged, update root, and ancestor segments")
+    void fileUpdateQueueRefusesLinksAndJunctionsAtEverySegment(@TempDir Path dir) throws IOException {
+        Path sample = dir.resolve("sample.jar");
+        Files.writeString(sample, "jar-bytes", StandardCharsets.UTF_8);
+        ReleaseInfo release = new ReleaseInfo("v4.3.1", SemVer.parse("4.3.1").orElseThrow(), "", List.of(), 7);
+        Instant now = Instant.parse("2026-11-27T00:00:00Z");
+
+        // 1. Staged subdirectory replaced by a directory link/junction pointing outside
+        Path updateDir = Files.createDirectory(dir.resolve("update-with-linked-staged"));
+        Path outside = Files.createDirectory(dir.resolve("outside-staged"));
+        Path stagedLink = updateDir.resolve("staged");
+        org.veridger.admin.support.TestDirectoryLinks.create(stagedLink, outside);
+        try {
+            FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", updateDir));
+            assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                    Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                    .isInstanceOf(IOException.class).hasMessageContaining("refusing symbolic link or reparse point");
+            assertThat(outside).isEmptyDirectory();
+            assertThat(updateDir.resolve("request.properties")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(stagedLink);
+        }
+
+        // 2. Update root itself is a directory link/junction
+        Path realUpdate = Files.createDirectory(dir.resolve("real-update"));
+        Files.writeString(realUpdate.resolve("status.properties"), "state=SUCCEEDED\ntargetVersion=4.3.1\n",
+                StandardCharsets.UTF_8);
+        Path linkedUpdate = dir.resolve("linked-update");
+        org.veridger.admin.support.TestDirectoryLinks.create(linkedUpdate, realUpdate);
+        try {
+            FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedUpdate));
+            assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+            assertThatThrownBy(queue::createVerificationDirectory).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                    Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                    .isInstanceOf(IOException.class);
+            assertThat(realUpdate.resolve("staged")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedUpdate);
+        }
+
+        // 3. Ancestor above update directory is a directory link/junction
+        Path realParent = Files.createDirectory(dir.resolve("real-parent"));
+        Path nestedUpdate = Files.createDirectory(realParent.resolve("update"));
+        Files.writeString(nestedUpdate.resolve("status.properties"), "state=FAILED\ndetail=old\n",
+                StandardCharsets.UTF_8);
+        Path linkedParent = dir.resolve("linked-parent");
+        org.veridger.admin.support.TestDirectoryLinks.create(linkedParent, realParent);
+        try {
+            FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedParent.resolve("update")));
+            assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+            assertThatThrownBy(queue::createVerificationDirectory).isInstanceOf(IOException.class)
+                    .hasMessageContaining("ancestor");
+            assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
+                    Map.of("ledger-cli.jar", "abc"), "abc  ledger-cli.jar\n", "owner", now))
+                    .isInstanceOf(IOException.class).hasMessageContaining("ancestor");
+            assertThat(nestedUpdate.resolve("staged")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedParent);
+        }
+    }
 }
