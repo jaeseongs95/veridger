@@ -450,18 +450,45 @@ class OAuthAccessTokenProviderTest {
 
             Path linkedCacheHome = profile("linked-cache");
             Files.createDirectory(linkedCacheHome.resolve(".veridger"));
-            link(cacheDirectory(linkedCacheHome), target);
+            Path linkedCacheDir = cacheDirectory(linkedCacheHome);
+            link(linkedCacheDir, target);
             Path linkedParentHome = profile("linked-parent");
-            link(linkedParentHome.resolve(".veridger"), target);
+            Path linkedParentDir = linkedParentHome.resolve(".veridger");
+            link(linkedParentDir, target);
+            Path linkedHome = temporaryDirectory.resolve("linked-home");
+            link(linkedHome, target);
             RecordingOutput output = new RecordingOutput();
+            try {
+                assertThat(provider(linkedCacheHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                        .login(server.endpoint("/mcp"))).isEqualTo("access-one");
+                assertThat(provider(linkedParentHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                        .login(server.endpoint("/mcp"))).isEqualTo("access-two");
+                server.tokenResponse(200, token("access-three", "refresh-three", 3600));
+                assertThat(provider(linkedHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
+                        .login(server.endpoint("/mcp"))).isEqualTo("access-three");
 
-            assertThat(provider(linkedCacheHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
-                    .login(server.endpoint("/mcp"))).isEqualTo("access-one");
-            assertThat(provider(linkedParentHome, output, new CopyOnWriteArrayList<>(), new AtomicInteger())
-                    .login(server.endpoint("/mcp"))).isEqualTo("access-two");
+                assertThat(output.warnings()).hasSize(3);
+                assertThat(target).isEmptyDirectory();
+            } finally {
+                Files.deleteIfExists(linkedCacheDir);
+                Files.deleteIfExists(linkedParentDir);
+                Files.deleteIfExists(linkedHome);
+            }
+        }
+    }
 
-            assertThat(output.warnings()).hasSize(2);
-            assertThat(target).isEmptyDirectory();
+    @Test
+    void callbackServerExplicitlyBindsIpv4LoopbackMatchingRedirectUri() throws IOException {
+        java.net.InetSocketAddress address = OAuthAccessTokenProvider.callbackBindAddress();
+        assertThat(address.getAddress()).isInstanceOf(java.net.Inet4Address.class);
+        assertThat(address.getAddress().getHostAddress()).isEqualTo("127.0.0.1");
+        assertThat(address.getPort()).isZero();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(address, 0);
+        try {
+            assertThat(server.getAddress().getAddress().getHostAddress()).isEqualTo("127.0.0.1");
+            assertThat(server.getAddress().getPort()).isPositive();
+        } finally {
+            server.stop(0);
         }
     }
 
@@ -1296,12 +1323,8 @@ class OAuthAccessTokenProviderTest {
         return view.getAcl();
     }
 
-    private static void link(Path link, Path target) {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            assumeTrue(false, "symbolic links cannot be created here: " + unavailable);
-        }
+    private static void link(Path link, Path target) throws IOException {
+        org.veridger.cli.support.TestDirectoryLinks.create(link, target);
     }
 
     private static Path cacheDirectory(Path home) {
