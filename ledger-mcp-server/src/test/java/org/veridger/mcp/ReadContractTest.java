@@ -33,6 +33,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -55,6 +56,13 @@ import tools.jackson.databind.JsonNode;
 /** MCR cases common to the 19 read tools: schemas, the removed SQL tools, the bearer. */
 @McpServerTest
 class ReadContractTest {
+
+    @Test
+    @DisplayName("ReadCase.all() matches ToolContract.READ without omissions")
+    void readCaseCoversAllContractReadTools() {
+        assertThat(ReadCase.all()).extracting(ReadCase::tool)
+                .containsExactlyInAnyOrderElementsOf(ToolContract.READ);
+    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
@@ -403,6 +411,7 @@ class ReadContractTest {
         assertThat(stats.tasks()).isEqualTo(1);
         assertThat(stats.criteria()).isEqualTo(1);
         assertThat(stats.readiness()).isNotNull();
+        assertThat(stats.readiness().milestoneId()).isNotBlank();
         assertThat(stats.readiness().name()).isEqualTo(name);
         assertThat(stats.readiness().openIssues()).isEqualTo(1);
 
@@ -533,6 +542,62 @@ class ReadContractTest {
         var attentionCall = session.call("ledger_attention", Args.of().with("project", seed.project())
                 .with("kind", "CRITERION_NOT_MET").with("milestone", "M1"));
         assertThat(attentionCall.isError()).isFalse();
+    }
+
+    @Test
+    @DisplayName("flat save tools (ledger_issue_save, ledger_spec_save, ledger_task_save) accept milestone_id across renames, reject mismatched milestone+milestone_id, and ledger_stats readiness reports milestone_id")
+    void flatSaveToolsAcceptMilestoneIdAndStatsReadinessCarriesMilestoneId(McpSession session, Scenario scenario) {
+        Seed seed = Seed.create(session, scenario);
+        var milestones = scenario.bean(MilestoneService.class);
+        String original = "Flat Scope";
+        String renamed = "Flat Scope Renamed";
+        milestones.add(seed.project(), original, null);
+        String milestoneId = milestones.list(seed.project(), true).stream()
+                .filter(m -> original.equals(m.name())).findFirst().orElseThrow().id();
+        milestones.update(seed.project(), milestoneId, renamed, "renamed scope");
+
+        WriteOutputs.Saved issue = session.ok("ledger_issue_save",
+                Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "issue by mid", Scenario.AUTHOR))
+                        .with("milestone_id", milestoneId),
+                WriteOutputs.Saved.class);
+        WriteOutputs.Saved spec = session.ok("ledger_spec_save",
+                Args.from(session.mapper(), Calls.SpecSave.create(seed.project(), "spec by mid", Scenario.AUTHOR))
+                        .with("milestone_id", milestoneId),
+                WriteOutputs.Saved.class);
+        WriteOutputs.Saved task = session.ok("ledger_task_save",
+                Args.from(session.mapper(), Calls.TaskSave.create(seed.project(), "task by mid", Scenario.AUTHOR))
+                        .with("milestone_id", milestoneId),
+                WriteOutputs.Saved.class);
+
+        assertThat(session.ok("ledger_issue", new Calls.IdOnly(issue.id()), ReadOutputs.Issue.class).milestones())
+                .containsExactly(new ReadOutputs.MilestoneRef(milestoneId, renamed));
+        assertThat(session.ok("ledger_spec", new Calls.IdOnly(spec.id()), ReadOutputs.Spec.class).milestones())
+                .containsExactly(new ReadOutputs.MilestoneRef(milestoneId, renamed));
+        assertThat(session.ok("ledger_task", new Calls.IdOnly(task.id()), ReadOutputs.Task.class).milestones())
+                .containsExactly(new ReadOutputs.MilestoneRef(milestoneId, renamed));
+
+        // Mismatched milestone name + milestone_id is refused with VALIDATION_FAILED on all 3 flat save tools
+        assertThat(session.failed("ledger_issue_save",
+                Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "mismatch issue", Scenario.AUTHOR))
+                        .with("milestone", original).with("milestone_id", milestoneId)).code())
+                .isEqualTo("VALIDATION_FAILED");
+        assertThat(session.failed("ledger_spec_save",
+                Args.from(session.mapper(), Calls.SpecSave.create(seed.project(), "mismatch spec", Scenario.AUTHOR))
+                        .with("milestone", original).with("milestone_id", milestoneId)).code())
+                .isEqualTo("VALIDATION_FAILED");
+        assertThat(session.failed("ledger_task_save",
+                Args.from(session.mapper(), Calls.TaskSave.create(seed.project(), "mismatch task", Scenario.AUTHOR))
+                        .with("milestone", original).with("milestone_id", milestoneId)).code())
+                .isEqualTo("VALIDATION_FAILED");
+
+        ReadOutputs.Stats stats = session.ok("ledger_stats",
+                Args.of().with("project", seed.project()).with("milestone_id", milestoneId), ReadOutputs.Stats.class);
+        assertThat(stats.readiness()).isNotNull();
+        assertThat(stats.readiness().milestoneId()).isEqualTo(milestoneId);
+        assertThat(stats.readiness().name()).isEqualTo(renamed);
+        assertThat(stats.readiness().totalIssues()).isEqualTo(1L);
+        assertThat(stats.readiness().totalSpecs()).isEqualTo(1L);
+        assertThat(stats.readiness().totalTasks()).isEqualTo(1L);
     }
 
     @Test

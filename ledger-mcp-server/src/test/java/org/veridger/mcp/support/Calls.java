@@ -302,6 +302,24 @@ public final class Calls {
         }
     }
 
+    /** A verification record ({@code ledger_record_verification}). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RecordVerification(String projectId, List<java.util.Map<String, Object>> targets,
+            String methodSummary, List<java.util.Map<String, Object>> items, String result, String reason,
+            @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static RecordVerification of(String projectId, String entity, String targetId, String author) {
+            return new RecordVerification(projectId,
+                    List.of(java.util.Map.of("entity", entity, "id", targetId)),
+                    "Checked the seeded record.",
+                    List.of(java.util.Map.of("what", "seed check", "how", "contract call", "expected", "ok",
+                            "actual", "ok", "outcome", "PASS")),
+                    "PASS", Scenario.REASON, freshKey(), author);
+        }
+    }
+
     /** A proposed architecture decision record of a project ({@code ledger_adr_save}). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
