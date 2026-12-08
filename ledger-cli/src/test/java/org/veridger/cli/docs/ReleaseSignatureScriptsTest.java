@@ -1101,6 +1101,89 @@ class ReleaseSignatureScriptsTest {
                 .doesNotContain("STAGE_UNEXPECTEDLY_PASSED");
     }
 
+    @Test
+    @DisplayName("install-hook.cmd never calls GetTempFileName or writes into TEMP/TMP and uses an ACL-protected isolated work folder")
+    void installHookCmdNeverUsesTempAndUsesIsolatedAclWorkFolder(@TempDir Path tmp) throws Exception {
+        String source = Repository.read("deploy/install-hook.cmd");
+        assertThat(source).doesNotContain("GetTempFileName").doesNotContain("$env:TEMP").doesNotContain("$env:TMP");
+        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+
+        Tools tools = Tools.requireKeygen();
+        Keys keys = Keys.make(tools, tmp);
+        Path script = cmdCopyWithKey("deploy/install-hook.cmd", tmp.resolve("install-hook.cmd"), keys.aPublic, "");
+        Path dir = tmp.resolve("jars-isolated");
+        prepare(tools, keys, dir, Sig.GOOD);
+        Path fakeJava = Files.writeString(tmp.resolve("fake-java.cmd"), "@echo off\r\necho " + ATTESTATION + "\r\n",
+                StandardCharsets.US_ASCII);
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        // Point TEMP/TMP to a regular file so any attempt to create a directory or file under %TEMP% fails immediately
+        Path unusableTemp = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.UTF_8);
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox"));
+        Path runner = Files.writeString(tmp.resolve("run-hook.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
+                + sandbox.hookInstaller(script)
+                + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
+        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
+        ChildEnvironment.put(builder.environment(), "USERPROFILE", home.toString());
+        ChildEnvironment.put(builder.environment(), "HOME", home.toString());
+        ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", local.toString());
+        ChildEnvironment.put(builder.environment(), "TEMP", unusableTemp.toString());
+        ChildEnvironment.put(builder.environment(), "TMP", unusableTemp.toString());
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        sandbox.apply(builder);
+
+        Process process = builder.start();
+        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
+        assertThat(process.exitValue()).as(out).isZero();
+        assertThat(local.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
+        // Work folder is cleaned up in finally
+        try (var children = Files.list(local)) {
+            assertThat(children.map(p -> p.getFileName().toString()))
+                    .noneMatch(name -> name.startsWith("veridger-hook-work-"));
+        }
+
+        // Verify New-HookWorkFolder creates a protected ACL restricted strictly to SYSTEM and current user
+        Matcher plainFn = Pattern.compile("(?ms)^function Test-PlainItem.*?^}").matcher(source);
+        Matcher workFn = Pattern.compile("(?ms)^function New-HookWorkFolder.*?^}").matcher(source);
+        assertThat(plainFn.find()).isTrue();
+        assertThat(workFn.find()).isTrue();
+        Path probe = Files.writeString(tmp.resolve("acl-probe.ps1"),
+                "$env:LOCALAPPDATA = '" + local.toString().replace("'", "''") + "'\r\n"
+                        + plainFn.group() + "\r\n" + workFn.group() + "\r\n"
+                        + "$w = New-HookWorkFolder\r\n"
+                        + "try {\r\n"
+                        + "  $acl = Get-Acl -LiteralPath $w\r\n"
+                        + "  $sids = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) -join ','\r\n"
+                        + "  Write-Output ('PROTECTED=' + $acl.AreAccessRulesProtected + ';SIDS=' + $sids + ';DIR=' + $w)\r\n"
+                        + "} finally { Remove-Item -Recurse -Force -LiteralPath $w -ErrorAction SilentlyContinue }\r\n",
+                StandardCharsets.UTF_8);
+        String probeOut = powershellRun(probe, "acl", "unused", "unused", null);
+        assertThat(probeOut).startsWith("0 PROTECTED=True;SIDS=").contains("S-1-5-18");
+
+        // Verify a directory junction on --jars is rejected by Test-PlainItem
+        Path targetDir = Files.createDirectories(tmp.resolve("junction-target"));
+        Path junction = tmp.resolve("jars-junction");
+        Process mklink = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", junction.toString(), targetDir.toString())
+                .redirectErrorStream(true).start();
+        assertThat(mklink.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(mklink.exitValue()).isZero();
+        Path runnerJunc = Files.writeString(tmp.resolve("run-junc.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
+                + sandbox.hookInstaller(script)
+                + "\" --hosts=claude --jars=\"" + junction + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
+        ProcessBuilder juncBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", runnerJunc.toString()).redirectErrorStream(true);
+        ChildEnvironment.put(juncBuilder.environment(), "USERPROFILE", home.toString());
+        ChildEnvironment.put(juncBuilder.environment(), "HOME", home.toString());
+        ChildEnvironment.put(juncBuilder.environment(), "LOCALAPPDATA", local.toString());
+        ChildEnvironment.remove(juncBuilder.environment(), "PSModulePath");
+        sandbox.apply(juncBuilder);
+        Process juncProc = juncBuilder.start();
+        String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
+        assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
+        assertThat(juncOut).contains("is a link or junction");
+    }
+
     /** The PowerShell part of a copy of install.cmd in its mode {@code stage}; the folder gets the account of the test as owner. */
     private static String installCmdStage(Path script, Path release, Path folder, Path scriptUpdater, Map<String, String> inputs)
             throws Exception {
