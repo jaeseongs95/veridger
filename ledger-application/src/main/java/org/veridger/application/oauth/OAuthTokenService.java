@@ -393,14 +393,15 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
         }
 
+        if (!tokens.lockLiveFamily(family.familyId(), now)) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
         if (!tokens.markRefreshTokenRotated(oldRefreshHash, now)) {
             tokens.revokeFamily(family.familyId(), now, "oauth:reuse-guard", OAuthRevocationReason.REUSE_DETECTED);
             OAuthOperationsLog.refreshTokenReused(client.clientId(), family.familyId());
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
-        if (!tokens.touchRefreshedFamily(family.familyId(), now)) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
-        }
+        tokens.touchRefreshedFamily(family.familyId(), now);
 
         String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
 

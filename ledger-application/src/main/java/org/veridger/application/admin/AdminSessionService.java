@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -217,7 +218,10 @@ public class AdminSessionService {
      * touch of a family that is lowered here waits for its row and then sees the lowered expiry.
      */
     private void capLiveExpiries(Duration limit, Instant now) {
-        for (FamilyRow family : repository.findLiveFamilies(now)) {
+        List<FamilyRow> ordered = repository.findLiveFamilies(now).stream()
+                .sorted(Comparator.comparing(FamilyRow::familyId, AdminSessionRepository.FAMILY_LOCK_ORDER))
+                .toList();
+        for (FamilyRow family : ordered) {
             Instant cap = family.createdAt().plus(limit);
             if (cap.isBefore(family.expiresAt())) {
                 repository.capExpiry(family.familyId(), cap);
@@ -346,8 +350,11 @@ public class AdminSessionService {
         // the token row first, without changing it: a restore whose token another one rotated meanwhile holds no family row,
         // so the revocation it may make takes the audit counter before the family row (the order of the locks above)
         if (!repository.lockUnrotatedToken(tokenHash)) {
-            TokenRow reloaded = repository.findToken(tokenHash).orElse(token);
-            return handleAlreadyRotated(reloaded, family, now, effectiveExpires);
+            Optional<TokenRow> reloaded = repository.findToken(tokenHash);
+            if (reloaded.isEmpty()) {
+                return rejected();
+            }
+            return handleAlreadyRotated(reloaded.orElseThrow(), family, now, effectiveExpires);
         }
         // then the family row, before the token is rotated and the next one issued, so a revocation that commits first
         // refuses the restore (nothing is rotated) and one that comes later waits for it and ends the family it restored
@@ -417,7 +424,10 @@ public class AdminSessionService {
         }
         return audit.recordFirst(SERVER, OwnerAction.SIGN_IN_CHANGED, "admin-session", () -> {
             int revoked = 0;
-            for (FamilyRow family : notAdmitted(configured, now)) {
+            List<FamilyRow> ordered = notAdmitted(configured, now).stream()
+                    .sorted(Comparator.comparing(FamilyRow::familyId, AdminSessionRepository.FAMILY_LOCK_ORDER))
+                    .toList();
+            for (FamilyRow family : ordered) {
                 if (repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED)) {
                     revoked++;
                 }

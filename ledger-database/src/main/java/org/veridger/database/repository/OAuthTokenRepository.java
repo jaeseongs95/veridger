@@ -144,15 +144,18 @@ public class OAuthTokenRepository {
     /** For each of the clients, how many of its families are not revoked and not expired at {@code now} (none: absent). */
     public Map<String, Long> countLiveFamiliesByClient(List<String> clientIds, Instant now) {
         Map<String, Long> counts = new HashMap<>();
-        if (clientIds.isEmpty()) {
+        if (clientIds == null || clientIds.isEmpty()) {
             return counts;
         }
-        jdbc.sql("SELECT client_id, COUNT(*) AS live FROM oauth_token_family WHERE client_id IN (:ids) "
-                + "AND revoked_at IS NULL AND expires_at > :now GROUP BY client_id")
-                .param("ids", clientIds)
-                .param("now", UtcTime.toDb(now))
-                .query((rs, n) -> Map.entry(rs.getString("client_id"), rs.getLong("live")))
-                .list().forEach(row -> counts.put(row.getKey(), row.getValue()));
+        Object nowParam = UtcTime.toDb(now);
+        for (List<String> chunk : InLists.chunks(clientIds)) {
+            jdbc.sql("SELECT client_id, COUNT(*) AS live FROM oauth_token_family WHERE client_id IN (:ids) "
+                    + "AND revoked_at IS NULL AND expires_at > :now GROUP BY client_id")
+                    .param("ids", chunk)
+                    .param("now", nowParam)
+                    .query((rs, n) -> Map.entry(rs.getString("client_id"), rs.getLong("live")))
+                    .list().forEach(row -> counts.put(row.getKey(), row.getValue()));
+        }
         return counts;
     }
 
@@ -202,6 +205,18 @@ public class OAuthTokenRepository {
                 + "WHERE token_hash = :hash AND rotated_at IS NULL")
                 .param("at", UtcTime.toDb(rotatedAt))
                 .param("hash", tokenHash)
+                .update() == 1;
+    }
+
+    /**
+     * Acquires a row lock on the token family while it remains unrevoked and unexpired, without modifying its
+     * timestamps, so refresh-token rotation locks the parent family before the child token.
+     */
+    public boolean lockLiveFamily(String familyId, Instant now) {
+        return jdbc.sql("UPDATE oauth_token_family SET refreshed_at = refreshed_at "
+                + "WHERE family_id = :id AND revoked_at IS NULL AND expires_at > :now")
+                .param("id", familyId)
+                .param("now", UtcTime.toDb(now))
                 .update() == 1;
     }
 
