@@ -31,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
-import org.veridger.files.ServicePrincipalAcl;
 
 /**
  * R9-D0096-G (owner only, capability not operating system name): the folder and the files of the state folder are reachable by
@@ -81,7 +80,19 @@ class OwnerOnlyFilesTest {
                     java.nio.file.attribute.PosixFilePermission.GROUP_READ));
             assertThat(protection().openExposure(folder.resolve("written"))).isPresent();
         } else if (FileSystems.getDefault().supportedFileAttributeViews().contains("acl")) {
-            assertThat(ServicePrincipalAcl.HARMLESS).isNotEmpty();
+            Path written = folder.resolve("written");
+            UserPrincipal everyone = FileSystems.getDefault().getUserPrincipalLookupService()
+                    .lookupPrincipalByName("Everyone");
+            AclFileAttributeView view = Files.getFileAttributeView(written, AclFileAttributeView.class);
+            List<AclEntry> widened = new ArrayList<>(view.getAcl());
+            widened.add(AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(everyone)
+                    .setPermissions(Set.of(AclEntryPermission.READ_DATA))
+                    .build());
+            view.setAcl(widened);
+            assertThat(protection().openExposure(written))
+                    .contains(new FileProtection.Exposure.AclPrincipal(everyone.getName()));
         }
     }
 

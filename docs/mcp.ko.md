@@ -12,9 +12,9 @@
 | 도구 | 채널 | 내용 |
 |---|---|---|
 | `ledger_whoami` | author | 호출자 신원을 확인하고 프로젝트별로 묶은 유효한 `grants`(`project`, `scopes`, 선택 `expiring`)를 조회합니다(읽기 전용) |
-| `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
-| `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone`, `id`, `expected_version`, `reason`) |
-| `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
+| `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
+| `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`) |
+| `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
 | `ledger_criterion_save` | author | 마일스톤 기준을 만들거나 수정합니다(`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone`(이름)이나 `milestone_id`는 기존 `ACTIVE` 마일스톤을 가리켜야 하며, 둘 다 주면 같은 마일스톤이어야 합니다 |
 | `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다 |
@@ -86,7 +86,7 @@
 항목 ID를 최대 200개까지 받습니다. 항목 연결·해제에는 유형별로 `issue_update`, `spec_update`, `task_update` 권한과
 `ACTIVE` 상태의 마일스톤이 필요합니다(`CLOSED`·`ARCHIVED` 마일스톤은 `MILESTONE_NOT_ACTIVE`로 거절됩니다). 사유는 작업의 `reason`
 또는 배치의 `default_reason`으로 지정하세요. 새 항목을 만들며 바로 `ACTIVE` 마일스톤에 연결할 때는 `ledger_issue_save`,
-`ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`을 지정합니다. 출시 기준은
+`ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`이나 `milestone_id`(둘 다 주면 같은 마일스톤)를 지정합니다. 출시 기준은
 `ledger_criterion_save`의 `milestone`이나 `milestone_id`로 하나의 마일스톤에 속합니다(둘 다 주면 같은 마일스톤이어야
 하며, 아니면 현재 이름을 담아 `milestone_id`에 `VALIDATION_FAILED`를 돌려줍니다).
 

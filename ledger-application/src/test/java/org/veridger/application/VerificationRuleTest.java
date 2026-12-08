@@ -45,6 +45,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.OwnerIdentity;
@@ -205,7 +206,7 @@ class VerificationRuleTest {
         assertThat(s.changes(historyId).entries().get("verification_waived").after()).isEqualTo(WAIVER);
         VerificationRepository.Waiver waiver = repo(s).waiver(historyId).orElseThrow();
         assertThat(waiver.reason()).isEqualTo(WAIVER);
-        assertThat(waiver.targetEntity()).isEqualTo(kind.name());
+        assertThat(waiver.targetEntity()).isEqualTo(DeliverableTarget.of(kind));
         assertThat(waiver.targetId()).isEqualTo(id);
         assertThat(waiver.toState()).isEqualTo(done(kind));
         assertThat(waiver.projectId()).isEqualTo(s.projectId());
@@ -838,7 +839,13 @@ class VerificationRuleTest {
 
     static Stream<Arguments> damagedPositions() {
         return Stream.of(Arguments.of(null, "X-VER-0001"), Arguments.of("V", "X-VER-0001"), Arguments.of("12X", "X-VER-0001"),
-                Arguments.of("tenV", "X-VER-0001"), Arguments.of("12W", "not-a-number"));
+                Arguments.of("tenV", "X-VER-0001"), Arguments.of("12W", "not-a-number"),
+                Arguments.of("9999999999999999999V", "X-VER-0001"),
+                Arguments.of("-9999999999999999999V", "X-VER-0001"),
+                Arguments.of("-9223372036854775808V", "X-VER-0001"),
+                Arguments.of("9223372036854775807V", "X-VER-0001"),
+                Arguments.of("-62135596800000001V", "X-VER-0001"),
+                Arguments.of("253402300800000000V", "X-VER-0001"));
     }
 
     private static VerificationReadService.Query query(String project, String target, String kind, String show,

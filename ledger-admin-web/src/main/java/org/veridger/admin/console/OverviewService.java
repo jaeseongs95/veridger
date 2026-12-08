@@ -23,7 +23,11 @@ import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -120,12 +124,13 @@ public class OverviewService {
         for (AttentionKind kind : AttentionKind.values()) {
             AttentionCount entry = switch (kind) {
                 case SPEC_COMPLETED_NOT_VERIFIED -> boundedCount(kind,
-                        countOf(currentStats.specsByStatus(), "COMPLETED"));
-                case TASK_UNKNOWN -> boundedCount(kind, countOf(currentStats.tasksByState(), "UNKNOWN"));
-                case DONE_NOT_VERIFIED -> boundedCount(kind, countOf(currentStats.tasksByState(), "COMPLETED"));
-                case CRITERION_NOT_MET -> boundedCount(kind, countOf(currentStats.criteriaByState(), "NOT_MET"));
+                        countOf(currentStats.specsByStatus(), SpecStatus.COMPLETED));
+                case TASK_UNKNOWN -> boundedCount(kind, countOf(currentStats.tasksByState(), TaskState.UNKNOWN));
+                case DONE_NOT_VERIFIED -> boundedCount(kind, countOf(currentStats.tasksByState(), TaskState.COMPLETED));
+                case CRITERION_NOT_MET -> boundedCount(kind,
+                        countOf(currentStats.criteriaByState(), CriterionState.NOT_MET));
                 case CRITERION_COMPLETED_NOT_VERIFIED -> boundedCount(kind,
-                        countOf(currentStats.criteriaByState(), "COMPLETED"));
+                        countOf(currentStats.criteriaByState(), CriterionState.COMPLETED));
                 case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER -> {
                     AttentionService.BoundedCount bc = issueCounts.get(kind);
                     yield bc == null ? new AttentionCount(kind, 0, false)
@@ -232,19 +237,19 @@ public class OverviewService {
                 }
             }
         }
-        long specsCompleted = countOf(s.specsByStatus(), "COMPLETED");
-        long tasksCompleted = countOf(s.tasksByState(), "COMPLETED");
-        long criteriaCompleted = countOf(s.criteriaByState(), "COMPLETED");
+        long specsCompleted = countOf(s.specsByStatus(), SpecStatus.COMPLETED);
+        long tasksCompleted = countOf(s.tasksByState(), TaskState.COMPLETED);
+        long criteriaCompleted = countOf(s.criteriaByState(), CriterionState.COMPLETED);
         long needsVerification = specsCompleted + tasksCompleted + criteriaCompleted;
-        long issuesOpen = countOf(s.issuesByStatus(), "OPEN");
-        long specsActive = countOf(s.specsByStatus(), "ACTIVE");
-        long tasksActive = countOf(s.tasksByState(), "ACTIVE");
-        long criteriaActive = countOf(s.criteriaByState(), "ACTIVE");
+        long issuesOpen = countOf(s.issuesByStatus(), IssueStatus.OPEN);
+        long specsActive = countOf(s.specsByStatus(), SpecStatus.ACTIVE);
+        long tasksActive = countOf(s.tasksByState(), TaskState.ACTIVE);
+        long criteriaActive = countOf(s.criteriaByState(), CriterionState.ACTIVE);
         long activeWork = issuesOpen + specsActive + tasksActive + criteriaActive;
-        long issuesDisputed = countOf(s.issuesByStatus(), "DISPUTED");
-        long specsBlocked = countOf(s.specsByStatus(), "BLOCKED");
-        long tasksBlocked = countOf(s.tasksByState(), "BLOCKED");
-        long criteriaNotMet = countOf(s.criteriaByState(), "NOT_MET");
+        long issuesDisputed = countOf(s.issuesByStatus(), IssueStatus.DISPUTED);
+        long specsBlocked = countOf(s.specsByStatus(), SpecStatus.BLOCKED);
+        long tasksBlocked = countOf(s.tasksByState(), TaskState.BLOCKED);
+        long criteriaNotMet = countOf(s.criteriaByState(), CriterionState.NOT_MET);
         long blockedDisputed = issuesDisputed + specsBlocked + tasksBlocked + criteriaNotMet;
         long totalItems = s.issues() + s.specs() + s.tasks() + s.criteria();
         List<AttentionService.HydratedItem> hydrated = attention.hydrate(base.attention());
@@ -255,8 +260,8 @@ public class OverviewService {
                 nonZero(s.specsByStatus()), nonZero(s.tasksByState()), nonZero(s.criteriaByState()));
     }
 
-    private static long countOf(Map<String, Long> map, String key) {
-        return map == null ? 0L : map.getOrDefault(key, 0L);
+    private static long countOf(Map<String, Long> map, Enum<?> key) {
+        return map == null ? 0L : map.getOrDefault(key.name(), 0L);
     }
 
     private static Map<String, Long> nonZero(Map<String, Long> map) {

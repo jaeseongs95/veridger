@@ -64,11 +64,15 @@ class OAuthEndpointNoOriginTest {
         BrowserHttp http = new BrowserHttp(port);
         int clientsBefore = admin.listClients().size();
 
-        for (String path : new String[] {"/oauth/register", "/oauth/token", "/oauth/revoke"}) {
+        for (String path : new String[] {"/oauth/register", "/oauth/token", "/oauth/revoke", "/mcp"}) {
             Reply preflight = http.preflight(path, ANY_ORIGIN);
             assertThat(preflight.header("Access-Control-Allow-Origin")).as(path).isEmpty();
             assertThat(preflight.header("Access-Control-Allow-Methods")).as(path).isEmpty();
         }
+        Reply mcpPreflight = http.preflight("/mcp", ANY_ORIGIN, "POST", "Authorization, Content-Type");
+        assertThat(mcpPreflight.status()).isIn(401, 403);
+        assertThat(mcpPreflight.header("Access-Control-Allow-Origin")).isEmpty();
+        assertThat(mcpPreflight.header("Access-Control-Expose-Headers")).isEmpty();
         Reply registration = http.post("/oauth/register", "application/json", REGISTRATION, Header.origin(ANY_ORIGIN));
         assertThat(registration.status()).isEqualTo(403);
         assertThat(registration.header("Access-Control-Allow-Origin")).isEmpty();

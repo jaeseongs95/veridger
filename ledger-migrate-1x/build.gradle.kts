@@ -1,7 +1,7 @@
-// The tool that moves a 1.x installation to 2.0 (docs/testing/TEST_CASES.md section 43, M1X): stop-1x, import-secrets-1x, import-1x and
+// The tool that moves a 1.x installation to 2.0: stop-1x, import-secrets-1x, import-1x and
 // retire-1x. A Spring Boot application with its own main on the same JVM, shipped as its own jar next to the other jars. It reads
 // the 1.x ledger and writes through the repositories of the 2.0 modules below; none of the 2.0 modules depends on it, and none
-// of the jars of the 2.0 services holds a class of it (M1X-002, M1X-006).
+// of the jars of the 2.0 services holds a class of it.
 
 plugins {
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-migrate-1x.jar); the version is the catalog Boot version.
@@ -27,7 +27,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
-    // The shared architecture and source rules (ARC-033: no operating system detection) live in the attestation test fixtures.
+    // The shared architecture and source rules (no operating system detection) live in the attestation test fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
     // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
     testImplementation(testFixtures(project(":ledger-domain")))
@@ -42,23 +42,19 @@ dependencies {
 
 tasks.bootJar {
     archiveFileName = "ledger-migrate-1x.jar"
-    // On Windows this program asks the operating system for the name of a well-known account (the service account, SYSTEM, the
-    // administrators) by its SID, with the foreign function API of the JDK (java.lang.foreign), in one class (WindowsAccountNames of
-    // ledger-files; R9-D0095-A). Java 25 restricts it and warns on the standard error of a program that has not allowed it, so the jar
-    // allows it itself with the main attribute of its manifest, which applies to the code of an executable jar started with
-    // `java -jar` (the installers, the services and the README all start it so): no command line option, no change of an output.
-    // Sources: JEP 454 (https://openjdk.org/jeps/454, "Restricted methods"), JEP 472 (https://openjdk.org/jeps/472, which names the
-    // manifest attribute) and the JAR File Specification of Java SE 25 ("Main Attributes").
+    // On Windows this program resolves well-known account SIDs via JNA in WindowsAccountNames (ledger-files). Java 25
+    // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
+    // to avoid stderr warnings when launched with `java -jar`.
     manifest {
         attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }
 }
 
-// M1X-006: the source scans of this module read the build scripts and the sources of the other modules as text. The root of the
+// The source scans of this module read the build scripts and the sources of the other modules as text. The root of the
 // repository is passed in, never guessed, and the files are inputs, so a change of them runs the tests again.
 tasks.test {
-    // The tests reach the Windows boundary (the names of the well-known accounts, R9-D0095-A) with the foreign function API, which
-    // Java 25 restricts; the executable jar allows it with its manifest, a test JVM is given the option.
+    // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is
+    // enabled; the executable jar allows it via manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("ledger.docs.root", rootProject.layout.projectDirectory.asFile.absolutePath)
     inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {

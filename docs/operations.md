@@ -19,6 +19,13 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 
 ## Update and migrate
 
+### Pre-deployment gates and ledger ordering
+
+- **Independent pre-deployment approval:** Deploy only releases whose milestone scope has completed independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking defects across the target release and carried-over blockers, and with all required CI and quality checks passing.
+- **Chronological ledger registration:** Before starting any high-risk production deployment, schema migration, or rollback, register the deployment task in the project ledger and transition it to `ACTIVE` before modifying the host. Record execution evidence, installed version, schema state, and `/healthz` checks in chronological order rather than backfilling records after unlogged host changes.
+
+### Update and migration procedure
+
 - For an update within a major version, open **Updates** and stage the verified release. Follow the [automatic PostgreSQL schema update procedure](installation.md#automatic-postgresql-schema-updates) to provision the updater's host configuration and migration credentials.
 - When the target release changes the schema, the host updater stops both services, creates a PostgreSQL dump, applies pending schema versions and application grants, then checks both services. Confirm the updater result, installed version, and both health checks.
 - Follow the target release notes for major-version upgrades. A new major version upgrades only from the last release of the previous one (15.x from 14.2.2: run the `migrate` of 14.2.2 once first, also when the schema is current); see the [upgrade path](compatibility.md#upgrade-path). Use the [1.x migration guide](migration.md) for a ledger imported from 1.x.

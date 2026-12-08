@@ -47,8 +47,6 @@ public class SearchQueryRepository {
     public record Position(Instant createdAt, Kind kind, String id) {
     }
 
-    private static final String EPOCH = "TIMESTAMP '1970-01-01 00:00:00'";
-
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -124,7 +122,7 @@ public class SearchQueryRepository {
     }
 
     private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String milestoneId) {
-        StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", EPOCH,
+        StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", null,
                 "milestone_criterion",
                 List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
                 filter, criterionAfter != null, milestoneId));
@@ -135,7 +133,7 @@ public class SearchQueryRepository {
         if (criterionAfter != null) {
             spec = spec.param("afterId", criterionAfter.id()).param("afterKind", criterionAfter.kind().name());
         }
-        return spec.query((rs, n) -> mapHit(rs)).list();
+        return spec.query((rs, n) -> mapCriterionHit(rs)).list();
     }
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
@@ -158,7 +156,12 @@ public class SearchQueryRepository {
         Kind kind = Kind.valueOf(rs.getString("kind"));
         Instant createdAt = UtcTime.read(rs, "created_at");
         return new Hit(kind, rs.getString("id"), rs.getString("project_id"), rs.getString("title"),
-                rs.getString("state"), kind == Kind.CRITERION ? null : createdAt);
+                rs.getString("state"), createdAt);
+    }
+
+    private static Hit mapCriterionHit(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Hit(Kind.CRITERION, rs.getString("id"), rs.getString("project_id"), rs.getString("title"),
+                rs.getString("state"), null);
     }
 
     private static String select(HistoryEntity entity, String title, String state, String created, String table,
@@ -172,9 +175,11 @@ public class SearchQueryRepository {
             default -> throw new IllegalArgumentException("Unsupported search entity");
         };
         StringBuilder sql = new StringBuilder("SELECT ").append(kind).append(" AS kind, id, project_id, ")
-                .append(title).append(" AS title, ").append(state).append(" AS state, ")
-                .append(created).append(" AS created_at FROM ").append(table)
-                .append(" c WHERE 1 = 1");
+                .append(title).append(" AS title, ").append(state).append(" AS state");
+        if (created != null) {
+            sql.append(", ").append(created).append(" AS created_at");
+        }
+        sql.append(" FROM ").append(table).append(" c WHERE 1 = 1");
         if (filter.project() != null) {
             sql.append(" AND project_id = :project");
         }

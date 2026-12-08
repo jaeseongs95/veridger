@@ -1,21 +1,25 @@
 # Versions of everything that is not managed by the Spring Boot BOM. Each entry carries its reason.
 [versions]
-springBoot = "4.1.2"
+springBoot = "4.1.3"
 springAi = "2.0.2"
 # MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.2 brings to the server (same SDK on both sides)
 mcpSdk = "2.1.0"
 archunit = "1.5.1"
 
 # Spring Security WebAuthn (passkeys): the module is separate from spring-security-web and its version is that of the Spring
-# Security which Spring Boot 4.1.2 manages (7.1.2); it brings WebAuthn4J (webauthn4j-core 0.31.10.RELEASE, Apache-2.0) and, through it,
-# Jackson 3 (databind and CBOR 3.2.1) and SLF4J. All Apache-2.0 or MIT: no GPL or AGPL.
-springSecurity = "7.1.2"
+# Security which Spring Boot 4.1.3 manages (7.1.3); it brings WebAuthn4J (webauthn4j-core 0.31.10.RELEASE, Apache-2.0) and, through it,
+# Jackson 3 (databind and CBOR) and SLF4J. All Apache-2.0 or MIT: no GPL or AGPL.
+springSecurity = "7.1.3"
 
-# Jackson 3 family (tools.jackson): the webauthn4j-core 0.31.10.RELEASE that Spring Security 7.1.2 declares
-# (spring-security-webauthn-7.1.2.pom) needs Jackson 3.2 and brings the tools.jackson:jackson-bom 3.2.1, while the Boot 4.1.2 BOM
-# manages 3.1.7. Gradle would resolve the family to 3.2.1 by conflict resolution anyway; this makes that explicit in one place
-# (3.1.7 is not forced, WebAuthn4J is not pinned).
-jackson = "3.2.1"
+# Jackson 3 family (tools.jackson): WebAuthn4J requires Jackson 3.2+ while the Boot 4.1.3 BOM manages 3.1.8.
+# Pinning jackson-bom 3.2.4 explicitly selects the patched 3.2.x line in one place.
+jackson = "3.2.4"
+
+# Apache Tomcat embedded modules: overrides the Boot 4.1.3 BOM baseline (11.0.27) to the patched 11.0.29 release.
+tomcat = "11.0.29"
+
+# PostgreSQL JDBC driver (test-only; never bundled on any runtime classpath): overrides the Boot 4.1.3 BOM baseline (42.7.14).
+postgresql = "42.7.15"
 spotless = "8.10.4"
 licenseReport = "3.1.5"
 sonarqube = "7.5.0.8588"
@@ -33,8 +37,16 @@ pitest = { id = "info.solidsoft.pitest", version.ref = "pitestPlugin" }
 [libraries]
 # The Jackson 3 BOM at the version of the comment of jackson above, declared next to the Boot BOM in build.gradle.kts.
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
-# Spring Security 7.1.2 WebAuthn support (sign-in, registration, the approval check): see the comment of springSecurity above.
+# Spring Security 7.1.3 WebAuthn support (sign-in, registration, the approval check): see the comment of springSecurity above.
 spring-security-webauthn = { module = "org.springframework.security:spring-security-webauthn", version.ref = "springSecurity" }
+# Patched Apache Tomcat embedded core (constraint applied across subprojects in build.gradle.kts).
+tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", version.ref = "tomcat" }
+# Patched Apache Tomcat embedded EL (constraint applied across subprojects in build.gradle.kts).
+tomcat-embed-el = { module = "org.apache.tomcat.embed:tomcat-embed-el", version.ref = "tomcat" }
+# Patched Apache Tomcat embedded WebSocket (constraint applied across subprojects in build.gradle.kts).
+tomcat-embed-websocket = { module = "org.apache.tomcat.embed:tomcat-embed-websocket", version.ref = "tomcat" }
+# Patched PostgreSQL JDBC driver (test-only).
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 # Declared at the root for the later MCP modules; no module of this slice uses it yet.
 spring-ai-bom = { module = "org.springframework.ai:spring-ai-bom", version.ref = "springAi" }

@@ -21,6 +21,9 @@ public @interface Choice {
     /** The enums whose constants make the set, in order. */
     Class<? extends Enum<?>>[] from();
 
+    /** Fixed literal values included before the enum constants (e.g. filter shorthands such as {@code valid}, {@code all}). */
+    String[] fixed() default {};
+
     /** When not empty, only the constants of {@link #from()} with these names. */
     String[] only() default {};
 

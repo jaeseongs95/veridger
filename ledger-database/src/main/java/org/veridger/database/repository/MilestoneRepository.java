@@ -155,7 +155,8 @@ public class MilestoneRepository {
         }
         String query = includeInactive ? READINESS_ALL_SQL : READINESS_ACTIVE_SQL;
         Map<String, List<Readiness>> out = new LinkedHashMap<>();
-        for (List<String> chunk : InLists.chunks(projects)) {
+        // READINESS_PREFIX binds :projects five times, so chunk size accounts for all five occurrences.
+        for (List<String> chunk : InLists.chunks(projects, 5)) {
             jdbc.sql(query).param("projects", chunk)
                     .query((rs, row) -> Map.entry(rs.getString("project_id"), new Readiness(
                             rs.getString("id"), rs.getString("name"), rs.getString("description"),
@@ -351,10 +352,14 @@ public class MilestoneRepository {
         requireLinkableKind(entity);
         return jdbc.sql("""
                 INSERT INTO milestone_item (project_id, item_kind, item_id, milestone_id)
-                SELECT :project, :kind, :item, :milestoneId WHERE NOT EXISTS (
-                  SELECT 1 FROM milestone_item
-                  WHERE project_id = :project AND item_kind = :kind AND item_id = :item AND milestone_id = :milestoneId
-                )
+                SELECT m.project_id, :kind, :item, m.id
+                FROM milestone m
+                WHERE m.project_id = :project AND m.id = :milestoneId
+                  AND NOT EXISTS (
+                    SELECT 1 FROM milestone_item ref
+                    WHERE ref.project_id = m.project_id AND ref.item_kind = :kind
+                      AND ref.item_id = :item AND ref.milestone_id = m.id
+                  )
                 """).param("project", project).param("kind", entity.token()).param("item", item)
                 .param("milestoneId", milestoneId).update() != 0;
     }

@@ -118,8 +118,8 @@ public class GrantPages {
         model.put("sessionTotal", sessionTotal);
         model.put("grantedCount", access.grantedCount());
         model.put("noneCount", sessionTotal - access.grantedCount());
-        model.put("grantedHref", filter.allWithStatus("granted").href());
-        model.put("noneHref", filter.allWithStatus("none").href());
+        model.put("grantedHref", filter.allWithStatus(SessionListStatus.GRANTED).href());
+        model.put("noneHref", filter.allWithStatus(SessionListStatus.NONE).href());
         model.put("matchingCount", access.matchingCount());
         model.put("rows", rows);
         model.put("selectionRequested", filter.selected() != null);

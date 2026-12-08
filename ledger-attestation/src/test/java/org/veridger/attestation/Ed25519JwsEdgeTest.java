@@ -8,6 +8,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.security.interfaces.EdECPublicKey;
+import java.security.spec.EdECPoint;
+import java.security.spec.NamedParameterSpec;
 import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,6 +64,84 @@ class Ed25519JwsEdgeTest {
         assertThatThrownBy(() -> Ed25519Jws.jwkThumbprintX(rsa.getPublic()))
                 .isInstanceOfSatisfying(AttestationException.class,
                         failure -> assertThat(failure.reason()).isEqualTo(AttestationException.Reason.KEY_INVALID));
+
+        KeyPair x25519 = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+        assertThat(x25519.getPublic().getEncoded()).hasSize(44);
+        assertThatThrownBy(() -> Ed25519Jws.jwkThumbprintX(x25519.getPublic()))
+                .isInstanceOfSatisfying(AttestationException.class,
+                        failure -> assertThat(failure.reason()).isEqualTo(AttestationException.Reason.KEY_INVALID));
+
+        KeyPair ed448 = KeyPairGenerator.getInstance("Ed448").generateKeyPair();
+        assertThatThrownBy(() -> Ed25519Jws.jwkThumbprintX(ed448.getPublic()))
+                .isInstanceOfSatisfying(AttestationException.class,
+                        failure -> assertThat(failure.reason()).isEqualTo(AttestationException.Reason.KEY_INVALID));
+
+        byte[] x25519Spki = x25519.getPublic().getEncoded();
+        EdECPublicKey realEd25519 = (EdECPublicKey) Ed25519Jws.generateKeyPair().getPublic();
+        for (EdECPublicKey bogus : new EdECPublicKey[] {
+            fakeEdKey(null, realEd25519.getEncoded(), realEd25519.getPoint()),
+            fakeEdKey(NamedParameterSpec.ED25519, null, realEd25519.getPoint()),
+            fakeEdKey(NamedParameterSpec.ED25519, new byte[43], realEd25519.getPoint()),
+            fakeEdKey(NamedParameterSpec.ED25519, x25519Spki, realEd25519.getPoint())
+        }) {
+            assertThatThrownBy(() -> Ed25519Jws.jwkThumbprintX(bogus))
+                    .isInstanceOfSatisfying(AttestationException.class,
+                            failure -> assertThat(failure.reason()).isEqualTo(AttestationException.Reason.KEY_INVALID));
+        }
+
+        for (PrivateKey unexportable : new PrivateKey[] {fakePrivateKey(null), fakePrivateKey(new byte[0])}) {
+            assertThatThrownBy(() -> Ed25519Jws.encodePrivateKey(unexportable))
+                    .isInstanceOfSatisfying(AttestationException.class,
+                            failure -> assertThat(failure.reason()).isEqualTo(AttestationException.Reason.KEY_INVALID));
+        }
+    }
+
+    private static EdECPublicKey fakeEdKey(NamedParameterSpec params, byte[] encoded, EdECPoint point) {
+        return new EdECPublicKey() {
+            @Override
+            public NamedParameterSpec getParams() {
+                return params;
+            }
+
+            @Override
+            public EdECPoint getPoint() {
+                return point;
+            }
+
+            @Override
+            public String getAlgorithm() {
+                return "EdDSA";
+            }
+
+            @Override
+            public String getFormat() {
+                return "X.509";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return encoded == null ? null : encoded.clone();
+            }
+        };
+    }
+
+    private static PrivateKey fakePrivateKey(byte[] encoded) {
+        return new PrivateKey() {
+            @Override
+            public String getAlgorithm() {
+                return "EdDSA";
+            }
+
+            @Override
+            public String getFormat() {
+                return "PKCS#8";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return encoded == null ? null : encoded.clone();
+            }
+        };
     }
 
     @Test

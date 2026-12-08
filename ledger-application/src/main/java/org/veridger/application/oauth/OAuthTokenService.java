@@ -29,6 +29,7 @@ import org.veridger.domain.model.OAuthAuthCode;
 import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
@@ -132,13 +133,14 @@ public class OAuthTokenService {
         }
         ClientRow client = ((Authenticated) auth).client();
 
-        if ("authorization_code".equals(request.grantType())) {
-            return exchangeAuthorizationCode(client, request);
+        Optional<OAuthGrantType> grantType = OAuthGrantType.fromWireValue(request.grantType());
+        if (grantType.isEmpty()) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.UNSUPPORTED_GRANT_TYPE);
         }
-        if ("refresh_token".equals(request.grantType())) {
-            return exchangeRefreshToken(client, request);
-        }
-        return new TokenOutcome.Rejected(OAuthProtocolError.UNSUPPORTED_GRANT_TYPE);
+        return switch (grantType.orElseThrow()) {
+            case AUTHORIZATION_CODE -> exchangeAuthorizationCode(client, request);
+            case REFRESH_TOKEN -> exchangeRefreshToken(client, request);
+        };
     }
 
     /** Handles RFC 7009 token revocation ({@code POST /oauth/revoke}). */
@@ -393,14 +395,15 @@ public class OAuthTokenService {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE);
         }
 
+        if (!tokens.lockLiveFamily(family.familyId(), now)) {
+            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
+        }
         if (!tokens.markRefreshTokenRotated(oldRefreshHash, now)) {
             tokens.revokeFamily(family.familyId(), now, "oauth:reuse-guard", OAuthRevocationReason.REUSE_DETECTED);
             OAuthOperationsLog.refreshTokenReused(client.clientId(), family.familyId());
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
         }
-        if (!tokens.touchRefreshedFamily(family.familyId(), now)) {
-            return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
-        }
+        tokens.touchRefreshedFamily(family.familyId(), now);
 
         String nextRawRefresh = issueRefreshToken(family.familyId(), effectiveScopes.orElseThrow(), now);
 

@@ -22,33 +22,36 @@ public final class AclAccess {
     private AclAccess() {
     }
 
-    /** Replaces the whole ACL of {@code path} with {@code acl}. */
+    /** Replaces the whole ACL of {@code path} with {@code acl}, refusing symbolic links and reparse points. */
     public static void set(Path path, List<AclEntry> acl) throws IOException {
-        view(path).setAcl(acl);
+        PathGuards.requireNotLink(path);
+        requireView(path).setAcl(acl);
     }
 
     /**
      * The ACL of {@code path} (reading needs only the right to read the ACL).
      *
-     * @throws IOException when the file system of {@code path} has no ACL view, or the ACL cannot be read
+     * @throws IOException when {@code path} is a link/reparse point, the file system has no ACL view, or reading fails
      */
     public static List<AclEntry> read(Path path) throws IOException {
-        AclFileAttributeView view = view(path);
-        if (view == null) {
-            throw new IOException("the ACL of the path cannot be read: the file system has no ACLs");
-        }
-        return view.getAcl();
+        PathGuards.requireNotLink(path);
+        return requireView(path).getAcl();
     }
 
     /** Puts the ACL of {@code path} back as {@link #read} found it; a path whose ACL is as it was is not touched. */
     public static void restore(Path path, List<AclEntry> saved) throws IOException {
-        AclFileAttributeView view = view(path);
+        PathGuards.requireNotLink(path);
+        AclFileAttributeView view = requireView(path);
         if (!Objects.equals(saved, view.getAcl())) {
             view.setAcl(saved);
         }
     }
 
-    private static AclFileAttributeView view(Path path) {
-        return Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    private static AclFileAttributeView requireView(Path path) throws IOException {
+        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (view == null) {
+            throw new IOException("the ACL of the path cannot be accessed: the file system has no ACLs");
+        }
+        return view;
     }
 }

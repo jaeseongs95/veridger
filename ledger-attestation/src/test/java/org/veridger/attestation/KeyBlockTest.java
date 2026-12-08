@@ -15,7 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** ATT-040 and ATT-041 (audit2 S1): the block that the hook command host-key prints. */
+/** Parsing and validation of the host-key block printed by the hook command. */
 class KeyBlockTest {
 
     private static final KeyPair PAIR = pair();

@@ -80,6 +80,7 @@ public final class FileModes {
         if (FileKind.of(fileSystem) == FileKind.POSIX) {
             setPermissions(file, PosixFilePermissions.fromString(mode));
         } else if (FileKind.hasDosView(fileSystem)) {
+            PathGuards.requireNotLink(file);
             DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
             if (dos != null) {
                 dos.setReadOnly(readOnly);
@@ -93,8 +94,9 @@ public final class FileModes {
         // instead of flags, so open(2) still follows symbolic links before fchmod(2).
         PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         if (posix != null) {
-            if (posix.readAttributes().isSymbolicLink()) {
-                throw new FileSystemException(file.toString(), null, "symbolic link");
+            var attributes = posix.readAttributes();
+            if (attributes.isSymbolicLink() || attributes.isOther()) {
+                throw new FileSystemException(file.toString(), null, "symbolic link or reparse point");
             }
             posix.setPermissions(permissions);
         }

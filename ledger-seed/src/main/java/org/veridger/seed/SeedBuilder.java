@@ -44,7 +44,7 @@ public final class SeedBuilder {
         try {
             Files.createDirectories(output);
             Files.deleteIfExists(file);
-            try (Connection connection = SeedDatabase.open(file, "")) {
+            try (Connection connection = SeedDatabase.open(file, Map.of())) {
                 create(connection);
                 insert(connection, codes, defaults);
             }

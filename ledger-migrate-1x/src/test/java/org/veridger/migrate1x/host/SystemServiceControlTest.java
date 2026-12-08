@@ -5,10 +5,16 @@ package org.veridger.migrate1x.host;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +33,19 @@ class SystemServiceControlTest {
     public static final class BriefHold {
         public static void main(String[] args) {
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(500));
+        }
+    }
+
+    /** Emits more than 128 KiB across stdout and stderr to exceed OS pipe buffer sizes. */
+    public static final class LargeOutputEmitter {
+        public static void main(String[] args) {
+            String line = "x".repeat(1024);
+            for (int i = 0; i < 80; i++) {
+                System.out.println(line);
+                System.err.println(line);
+            }
+            System.out.flush();
+            System.err.flush();
         }
     }
 
@@ -81,6 +100,179 @@ class SystemServiceControlTest {
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
             Thread.interrupted();
+        }
+    }
+
+    @Test
+    @DisplayName("drains large combined stdout and stderr concurrently without pipe deadlock and caps retained output")
+    void drainsLargeOutputConcurrentlyWithoutDeadlock() {
+        SystemServiceControl control = new SystemServiceControl();
+        String javaExe = currentJavaExecutable();
+        String classpath = System.getProperty("java.class.path");
+
+        Result result = control.run(List.of(javaExe, "-cp", classpath, LargeOutputEmitter.class.getName()));
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.output().getBytes(StandardCharsets.UTF_8).length)
+                .isEqualTo(SystemServiceControl.MAX_OUTPUT);
+    }
+
+    @Test
+    @DisplayName("forcibly terminates timed-out processes and reports timeout, preserving interrupt flag if drainer join is interrupted")
+    void reportsTimeoutAndHandlesInterruptedDrainerJoin() {
+        SystemServiceControl control = new SystemServiceControl();
+
+        // 1. Clean timeout: waitFor returns false -> destroyForcibly called and timeout FailureException thrown
+        AtomicBoolean destroyed = new AtomicBoolean();
+        Process timedOut = new StubProcess(new ByteArrayInputStream("partial".getBytes(StandardCharsets.UTF_8)),
+                false, false, destroyed);
+        assertThatThrownBy(() -> control.execute(() -> timedOut, "systemctl stop veridger"))
+                .isInstanceOfSatisfying(FailureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(MigrationError.SERVICE_COMMAND_FAILED);
+                    assertThat(e.arguments()).containsExactly("systemctl stop veridger", "timeout");
+                });
+        assertThat(destroyed).isTrue();
+
+        // 2. Timeout where caller thread is interrupted before joinQuietly -> restores interrupt flag and reports timeout
+        CountDownLatch releaseDrainer = new CountDownLatch(1);
+        AtomicBoolean destroyedInterrupted = new AtomicBoolean();
+        Process blockingTimedOut = new StubProcess(blockingStream(releaseDrainer), false, true, destroyedInterrupted);
+        try {
+            assertThatThrownBy(() -> control.execute(() -> blockingTimedOut, "systemctl stop veridger"))
+                    .isInstanceOfSatisfying(FailureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(MigrationError.SERVICE_COMMAND_FAILED);
+                        assertThat(e.arguments()).containsExactly("systemctl stop veridger", "timeout");
+                    });
+            assertThat(destroyedInterrupted).isTrue();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+            releaseDrainer.countDown();
+        }
+    }
+
+    @Test
+    @DisplayName("propagates output stream IOException and handles interrupt while joining output drainer after process exit")
+    void propagatesDrainIoExceptionAndHandlesPostExitDrainerInterrupt() {
+        SystemServiceControl control = new SystemServiceControl();
+
+        // 1. Failing InputStream during drain -> recorded in readFailure -> wrapped in SERVICE_COMMAND_FAILED
+        InputStream failingStream = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("simulated pipe read failure");
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                throw new IOException("simulated pipe read failure");
+            }
+        };
+        Process failingReadProcess = new StubProcess(failingStream, true, false, new AtomicBoolean());
+        assertThatThrownBy(() -> control.execute(() -> failingReadProcess, "systemctl status veridger"))
+                .isInstanceOfSatisfying(FailureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(MigrationError.SERVICE_COMMAND_FAILED);
+                    assertThat(e.getCause()).isInstanceOf(IOException.class);
+                    assertThat(e.arguments()).containsExactly("systemctl status veridger", "IOException");
+                });
+
+        // 2. Process finishes, then thread is interrupted during drainer.join -> restores interrupt flag and reports interrupted
+        CountDownLatch releaseDrainer = new CountDownLatch(1);
+        Process interruptedAfterExit = new StubProcess(blockingStream(releaseDrainer), true, true, new AtomicBoolean());
+        try {
+            assertThatThrownBy(() -> control.execute(() -> interruptedAfterExit, "systemctl status veridger"))
+                    .isInstanceOfSatisfying(FailureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(MigrationError.SERVICE_COMMAND_FAILED);
+                        assertThat(e.getCause()).isInstanceOf(InterruptedException.class);
+                        assertThat(e.arguments()).containsExactly("systemctl status veridger", "interrupted");
+                    });
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+            releaseDrainer.countDown();
+        }
+    }
+
+    private static InputStream blockingStream(CountDownLatch release) {
+        return new InputStream() {
+            @Override
+            public int read() {
+                awaitRelease();
+                return -1;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) {
+                awaitRelease();
+                return -1;
+            }
+
+            private void awaitRelease() {
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+    }
+
+    private static final class StubProcess extends Process {
+
+        private final InputStream input;
+        private final boolean finished;
+        private final boolean interruptDuringWait;
+        private final AtomicBoolean destroyed;
+
+        StubProcess(InputStream input, boolean finished, boolean interruptDuringWait, AtomicBoolean destroyed) {
+            this.input = input;
+            this.finished = finished;
+            this.interruptDuringWait = interruptDuringWait;
+            this.destroyed = destroyed;
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return OutputStream.nullOutputStream();
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return input;
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public int waitFor() {
+            return 0;
+        }
+
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) {
+            if (interruptDuringWait) {
+                Thread.currentThread().interrupt();
+            }
+            return finished;
+        }
+
+        @Override
+        public int exitValue() {
+            return 0;
+        }
+
+        @Override
+        public void destroy() {
+            destroyed.set(true);
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            destroyed.set(true);
+            return this;
         }
     }
 }

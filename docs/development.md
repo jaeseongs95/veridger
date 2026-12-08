@@ -15,7 +15,7 @@ The build compiles with warnings as errors, runs every module test against the P
 migration tool or Lombok is on a runtime classpath. The documentation tests of
 `ledger-cli` check the READMEs, guides and release notes against the code.
 
-The system test of `ledger-system-test` (SYS-001 to SYS-012) needs that same local PostgreSQL and the built jars: it runs the install
+The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the install
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
 makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:test` runs it alone.
 
@@ -60,7 +60,7 @@ number, or is smaller than 1, fails the build at configuration time.
 `gradle.properties` switches on the Gradle configuration cache, the build cache and parallel execution (`org.gradle.configuration-cache`,
 `org.gradle.caching`, `org.gradle.parallel`); the Gradle daemon and file watching keep their defaults. A second `./gradlew build` with
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
-database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli` and `ledger-system-test`) are the
+database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x` and `ledger-system-test`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
 cache or stored in it. They also run one after the other, even with parallel execution: the test database role has a connection
 limit that several test JVMs at once would exceed. The tests of the other modules can be taken from the cache. The limits of a machine (the number of workers, the
@@ -99,7 +99,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-client-hook`, `ledger-migrate-1x`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
@@ -147,7 +147,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
 
 1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
-   release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
+   release, and add `docs/release-notes/<version>.md`. The release verification test fails when the scripts and the build disagree.
    Have the release note independently verified for public security hygiene and factual accuracy before tagging or publishing.
    The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
    SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).

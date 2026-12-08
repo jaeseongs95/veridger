@@ -116,8 +116,12 @@
                                    th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
             <td class="cell-criterion"><th:block th:replace="~{fragments :: textPreview(${c.criterionText()}, 80)}"></th:block></td>
             <td class="cell-nowrap"><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
-            <td><a th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}">
-              <th:block th:replace="~{fragments :: textPreview(${c.milestone()}, 48)}"></th:block></a></td>
+            <td>
+              <span th:if="${#strings.isEmpty(c.milestone())}" class="muted" th:text="#{common.noneValue}">—</span>
+              <a th:unless="${#strings.isEmpty(c.milestone())}" class="criterion-milestone-link"
+                 th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
+                 th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
+            </td>
             <td><th:block th:replace="~{fragments :: textPreview(${c.goalLabel()}, 48)}"></th:block></td>
             <td>
               <span th:if="${lc.total() > 0}" class="link-counts">

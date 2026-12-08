@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.Connection;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.driver.RegisteredDriver;
@@ -301,8 +302,13 @@ public class SqlBuilder {
         };
     }
 
+    private static final Pattern ORDER_BY_CLAUSE = Pattern.compile("(?is)\\bORDER\\s+BY\\b");
+
     /** Appends the dialect's row limit to an otherwise complete query (it must end with an ORDER BY). */
     public String applyLimit(String statement, String parameter) {
+        if (statement == null || !ORDER_BY_CLAUSE.matcher(statement).find()) {
+            throw new IllegalArgumentException("applyLimit requires an ORDER BY clause for multi-DBMS compatibility");
+        }
         return statement + " " + generateLimit(parameter);
     }
 

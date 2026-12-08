@@ -28,6 +28,7 @@ import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.AdminSessionFilter;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
@@ -84,7 +85,7 @@ class ClientFingerprintTest {
     @DisplayName("RestoredOwnerAuthentication preserves immutable authorities, sign-in method, and owner identity")
     void restoredOwnerAuthenticationPreservesIdentityAndImmutability() {
         RestoredOwnerAuthentication oidc = new RestoredOwnerAuthentication(
-                OwnerIdentity.of("oidc:https://idp.example#sub-1"), "  ", "oidc");
+                OwnerIdentity.of("oidc:https://idp.example#sub-1"), "  ", AdminSignInMethod.OIDC);
         assertThat(oidc.ownerIdentity()).isEqualTo(OwnerIdentity.of("oidc:https://idp.example#sub-1"));
         assertThat(oidc.signIn()).isEqualTo(ApiController.SignIn.OIDC);
         assertThat(oidc.getName()).isEqualTo("owner");
@@ -96,9 +97,14 @@ class ClientFingerprintTest {
         assertThatThrownBy(() -> oidc.setAuthenticated(true)).isInstanceOf(IllegalArgumentException.class);
 
         RestoredOwnerAuthentication token = new RestoredOwnerAuthentication(
-                OwnerIdentity.of("token:owner"), "alice", "TOKEN");
+                OwnerIdentity.of("token:owner"), "alice", AdminSignInMethod.TOKEN);
         assertThat(token.signIn()).isEqualTo(ApiController.SignIn.TOKEN);
         assertThat(token.getName()).isEqualTo("alice");
+
+        RestoredOwnerAuthentication passkey = new RestoredOwnerAuthentication(
+                OwnerIdentity.of("passkey:owner"), "bob", AdminSignInMethod.PASSKEY);
+        assertThat(passkey.signIn()).isEqualTo(ApiController.SignIn.PASSKEY);
+        assertThat(passkey.getName()).isEqualTo("bob");
 
         RestoredOwnerAuthentication fallback = new RestoredOwnerAuthentication(
                 OwnerIdentity.of("passkey:owner"), null, null);

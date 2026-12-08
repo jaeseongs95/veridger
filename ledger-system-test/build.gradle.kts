@@ -1,18 +1,18 @@
-// The system test of the packaged product (docs/testing/TEST_CASES.md section 21, SYS-001 .. SYS-012): test code only, no main
+// The system test of the packaged product: test code only, no main
 // code, and no module depends on this one. The tests start the built jars of ledger-cli and ledger-mcp-server and the hook jar
-// as separate Java processes and reach the server with the MCP Java SDK client, against the PostgreSQL of the test PC.
+// as separate Java processes and reach the server with the MCP Java SDK client, against the local PostgreSQL instance.
 
 // the bootJar tasks of the two applications are looked up here, so the projects are configured first
 evaluationDependsOn(":ledger-cli")
 evaluationDependsOn(":ledger-mcp-server")
-// the admin web is not started here; its built jar is looked into for a JDBC driver (DRV-013, SET-041)
+// the admin web is not started here; its built jar is inspected to verify no JDBC driver is bundled
 evaluationDependsOn(":ledger-admin-web")
 
 // The built client hook (the light client ledger-client-hook.jar with the resident program next to it); the same arrangement as
 // in ledger-mcp-server (the stageHookRuntime task of the hook module).
 evaluationDependsOn(":ledger-client-hook")
 
-// The built migration tool jar (ledger-migrate-1x.jar, M1X-002, M1X-041): started as a process and looked into; the one place a
+// The built migration tool jar (ledger-migrate-1x.jar): started as a process and inspected; the one place a
 // build script names the tool, as the system test starts the jars of all programs.
 evaluationDependsOn(":ledger-migrate-1x")
 
@@ -42,10 +42,10 @@ tasks.test {
     systemProperty("ledger.admin.jar", adminJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
     systemProperty("ledger.migrate.jar", migrateJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
-    // the version of the build: the served descriptions of the tools and the instructions carry it (S-0010, S0009-01)
+    // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
-    // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to see that the
-    // checks of S-0009 fail for a text that a change of behavior left behind (S0009-04). It is given on the command line:
+    // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify
+    // that description-drift checks fail when a behavior change leaves stale text behind. It is given on the command line:
     // -Pledger.system.tool-descriptions=<file>. Nothing is injected into the server.
     providers.gradleProperty("ledger.system.tool-descriptions").orNull?.let {
         systemProperty("ledger.system.tool-descriptions", it)

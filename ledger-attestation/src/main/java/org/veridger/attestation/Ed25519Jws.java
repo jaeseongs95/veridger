@@ -12,6 +12,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.SignatureException;
+import java.security.interfaces.EdECPublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
@@ -32,7 +33,10 @@ public final class Ed25519Jws {
 
     private static final String ALGORITHM = "Ed25519";
     private static final int SIGNATURE_BYTES = 64;
-    private static final int X509_RAW_PUBLIC_KEY_PREFIX_BYTES = 12;
+    /** RFC 8410 X.509 SubjectPublicKeyInfo DER header for Ed25519 (OID 1.3.101.112). */
+    private static final byte[] X509_ED25519_PREFIX = {
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
+    };
     private static final int RAW_PUBLIC_KEY_BYTES = 32;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
@@ -163,12 +167,13 @@ public final class Ed25519Jws {
     public static String encodePrivateKey(PrivateKey key) {
         Objects.requireNonNull(key, "key");
         byte[] encoded = key.getEncoded();
+        if (encoded == null || encoded.length == 0) {
+            throw new AttestationException(AttestationException.Reason.KEY_INVALID);
+        }
         try {
             return Base64.getEncoder().encodeToString(encoded);
         } finally {
-            if (encoded != null) {
-                Arrays.fill(encoded, (byte) 0);
-            }
+            Arrays.fill(encoded, (byte) 0);
         }
     }
 
@@ -209,11 +214,19 @@ public final class Ed25519Jws {
      */
     public static String jwkThumbprintX(PublicKey key) {
         Objects.requireNonNull(key, "key");
-        byte[] spki = key.getEncoded();
-        if (spki == null || spki.length != X509_RAW_PUBLIC_KEY_PREFIX_BYTES + RAW_PUBLIC_KEY_BYTES) {
+        if (!(key instanceof EdECPublicKey edKey)
+                || edKey.getParams() == null
+                || !ALGORITHM.equalsIgnoreCase(edKey.getParams().getName())) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
-        byte[] raw = Arrays.copyOfRange(spki, X509_RAW_PUBLIC_KEY_PREFIX_BYTES, spki.length);
+        byte[] spki = key.getEncoded();
+        if (spki == null
+                || spki.length != X509_ED25519_PREFIX.length + RAW_PUBLIC_KEY_BYTES
+                || !Arrays.equals(spki, 0, X509_ED25519_PREFIX.length,
+                        X509_ED25519_PREFIX, 0, X509_ED25519_PREFIX.length)) {
+            throw new AttestationException(AttestationException.Reason.KEY_INVALID);
+        }
+        byte[] raw = Arrays.copyOfRange(spki, X509_ED25519_PREFIX.length, spki.length);
         return URL_ENCODER.encodeToString(raw);
     }
 

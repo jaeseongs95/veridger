@@ -28,7 +28,7 @@ public enum Scope implements Token {
     MILESTONE_UPDATE("milestone_update", ISSUE),
     ADR_CREATE("adr_create", SPEC),
     ADR_UPDATE("adr_update", SPEC),
-    /** Recording a verification (S-0023); the stored name fits the 16 characters of {@code session_grant.grant_scope}. */
+    /** Recording a verification; the stored name fits the 16 characters of {@code session_grant.grant_scope}. */
     VERIFICATION_REC("verification_record", DELIVERABLE),
     VERIFY("verify");
 

@@ -7,10 +7,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
+import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
+import jakarta.servlet.ServletException;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -19,6 +22,8 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -287,7 +292,28 @@ class BoundedTransportUnitTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
         transport = new BoundedStreamableServerTransportProvider(
                 mapper, "/mcp", false, null, Duration.ofMinutes(30), 3L, mutableClock(now));
-        McpSyncServer server = McpServer.sync(transport).serverInfo("veridger-unit-test", "1.0.0").build();
+        CountDownLatch inFlightStarted = new CountDownLatch(1);
+        CountDownLatch releaseInFlight = new CountDownLatch(1);
+        McpSchema.Tool holdTool = McpSchema.Tool.builder("hold",
+                Map.of("type", "object", "properties", Map.of())).build();
+        McpSyncServer server = McpServer.sync(transport)
+                .serverInfo("veridger-unit-test", "1.0.0")
+                .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
+                .tools(SyncToolSpecification.builder()
+                        .tool(holdTool)
+                        .callHandler((exchange, request) -> {
+                            inFlightStarted.countDown();
+                            try {
+                                releaseInFlight.await(5, TimeUnit.SECONDS);
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return McpSchema.CallToolResult.builder().addTextContent("ok").build();
+                        })
+                        .build())
+                .build();
+        AtomicReference<Throwable> workerFailure = new AtomicReference<>();
+        Thread worker = null;
         try {
             String busy = dispatch(transport, initRequest(1)).headers().getFirst(HttpHeaders.MCP_SESSION_ID);
             String listening = dispatch(transport, initRequest(2)).headers().getFirst(HttpHeaders.MCP_SESSION_ID);
@@ -295,9 +321,22 @@ class BoundedTransportUnitTest {
             assertThat(List.of(busy, listening, idle)).doesNotHaveDuplicates();
 
             ServerResponse.Context context = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
-            MockHttpServletRequest ping = postRequest("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}", busy);
-            ping.setAsyncSupported(true);
-            ServerResponse accepted = dispatch(transport, ping);
+            MockHttpServletRequest call = postRequest(
+                    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hold\",\"arguments\":{}}}",
+                    busy);
+            call.setAsyncSupported(true);
+            ServerResponse accepted = dispatch(transport, call);
+            MockHttpServletResponse callResponse = new MockHttpServletResponse();
+            worker = new Thread(() -> {
+                try {
+                    accepted.writeTo(call, callResponse, context);
+                } catch (ServletException | IOException failure) {
+                    workerFailure.set(failure);
+                }
+            });
+            worker.start();
+            assertThat(inFlightStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
             MockHttpServletRequest listen = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
             listen.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
             listen.addHeader(HttpHeaders.MCP_SESSION_ID, listening);
@@ -313,11 +352,16 @@ class BoundedTransportUnitTest {
             assertThat(dispatch(transport, postRequest(notification, listening)).statusCode())
                     .isEqualTo(HttpStatus.ACCEPTED);
 
-            MockHttpServletResponse pingResponse = new MockHttpServletResponse();
-            accepted.writeTo(ping, pingResponse, context);
-            assertThat(pingResponse.getContentAsString()).contains("\"id\":4", "\"result\"");
+            releaseInFlight.countDown();
+            worker.join(5000);
+            assertThat(workerFailure.get()).isNull();
+            assertThat(callResponse.getContentAsString()).contains("\"id\":4", "\"result\"");
             assertThat(dispatch(transport, initRequest(7)).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         } finally {
+            releaseInFlight.countDown();
+            if (worker != null) {
+                worker.join(5000);
+            }
             server.closeGracefully();
         }
     }

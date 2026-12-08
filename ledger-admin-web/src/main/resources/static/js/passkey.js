@@ -36,7 +36,9 @@
     if (!status) { return; }
     status.textContent = resolved;
     status.hidden = false;
-    status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const reducedMotion = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    status.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "nearest" });
     status.focus();
   }
 

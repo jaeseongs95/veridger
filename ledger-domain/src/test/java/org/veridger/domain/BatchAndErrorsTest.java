@@ -45,7 +45,7 @@ class BatchAndErrorsTest {
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
                 "record_case", "link", "correct", "milestone", "record_verification");
-        // S-0023: the verification record of a batch takes the arguments of ledger_record_verification, and both completion
+        // The verification record op of a batch takes the arguments of ledger_record_verification, and both completion
         // operations take the waiver reason of a completion without a passing record
         assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",
                 "method_summary", "items", "result", "reason");
@@ -140,9 +140,9 @@ class BatchAndErrorsTest {
         // runner (the database waits, RUN-012), and the three codes of the unit verifyrules (VERIFIED_DEFECT, ID_NUMBER_AHEAD, ID_COUNTER_CHANGED)
         // PCS-041: ATTESTATION_VERSION_UNSUPPORTED is gone (no release had the version 1 token), so 87
         // PCS-014: MANAGEMENT_PORT_SEPARATE (the start is refused with a port of the actuator of its own) is one more: 88
-        // R6-F2: CONCURRENT_MODIFICATION (concurrent entity move/pin contention) is one more: 89
-        // S-0006: PASSKEY_ALREADY_REGISTERED (one live passkey at most) is one more: 90
-        // I-0134: ARTIFACT_MCP_CHUNK_DISABLED (artifact_chunk is off unless the owner allows it) is one more: 91
+        // CONCURRENT_MODIFICATION (concurrent entity move/pin contention): 89
+        // PASSKEY_ALREADY_REGISTERED (one live passkey at most): 90
+        // ARTIFACT_MCP_CHUNK_DISABLED (artifact_chunk is off unless the owner allows it): 91
         // 13.0.0: MILESTONE_NOT_ACTIVE (closed/archived milestone rejects new/linked items) is one more: 92
         // 13.1.0: MILESTONE_NOT_READY (unforced close/archive of empty or blocked milestones) is one more: 93
         // SCHEMA_DATA_CONFLICT (a schema file whose data checks find rows it would drop or orphan is not applied) is one more: 94
@@ -150,7 +150,7 @@ class BatchAndErrorsTest {
         // the start check names a table that an upgrade made again and the account cannot read (SCHEMA_TABLE_NOT_GRANTED): 98
         // 15.0.0: ADR_DECIDED (the text of a decided decision record never changes) and ADR_NOT_ACCEPTED (only an accepted
         // record supersedes or is superseded) are two more: 100
-        // S-0023: VERIFICATION_REQUIRED (a completion without a passing verification record) is one more: 101
+        // VERIFICATION_REQUIRED (a completion without a passing verification record): 101
         // 15.0.0: SCHEMA_NOT_USABLE (the start check finds the configured schema refused to the account) is one more: 102
         // 15.0.0: CLIENT_VERSION_UNSUPPORTED (a client hook of another major version than the server) is one more: 103
         // 15.0.0: SCHEMA_UPGRADE_PATH (migrate refuses a database below the last release of the previous major) is one more: 104

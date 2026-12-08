@@ -89,6 +89,71 @@ class HostKeyFileTest {
     }
 
     @Test
+    @DisplayName("encode zeroes the intermediate PKCS#8 private-key DER buffer on both normal return and failure")
+    void encodeZeroesPrivateKeyDerBuffer() {
+        KeyPair pair = FILE.newKeyPair();
+        byte[] trackedDer = pair.getPrivate().getEncoded();
+        assertThat(trackedDer).isNotEmpty().containsAnyOf((byte) 0x30);
+        java.security.PrivateKey trackingPrivate = new java.security.PrivateKey() {
+            @Override
+            public String getAlgorithm() {
+                return pair.getPrivate().getAlgorithm();
+            }
+
+            @Override
+            public String getFormat() {
+                return pair.getPrivate().getFormat();
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return trackedDer;
+            }
+        };
+
+        byte[] encoded = FILE.encode(new KeyPair(pair.getPublic(), trackingPrivate));
+        assertThat(encoded).isNotEmpty();
+        assertThat(trackedDer).containsOnly((byte) 0);
+
+        byte[] failureDer = pair.getPrivate().getEncoded();
+        java.security.PrivateKey failingPrivate = new java.security.PrivateKey() {
+            @Override
+            public String getAlgorithm() {
+                return pair.getPrivate().getAlgorithm();
+            }
+
+            @Override
+            public String getFormat() {
+                return pair.getPrivate().getFormat();
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return failureDer;
+            }
+        };
+        java.security.PublicKey throwingPublic = new java.security.PublicKey() {
+            @Override
+            public String getAlgorithm() {
+                return "Ed25519";
+            }
+
+            @Override
+            public String getFormat() {
+                return "X.509";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                throw new IllegalStateException("public key encoding failed");
+            }
+        };
+        assertThatThrownBy(() -> FILE.encode(new KeyPair(throwingPublic, failingPrivate)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(failureDer).containsOnly((byte) 0);
+    }
+
+    @Test
     @DisplayName("HK-044 encode then parse gives the same key: same public key and server, the same fingerprint as the key id of its tokens")
     void roundTrip() {
         KeyPair pair = FILE.newKeyPair();

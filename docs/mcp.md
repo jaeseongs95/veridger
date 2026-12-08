@@ -15,9 +15,9 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | Tool | Channel | What |
 |---|---|---|
 | `ledger_whoami` | author | verify caller identity and list live project-grouped `grants` (`project`, `scopes`, optional `expiring`; read only) |
-| `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` on create, `id`, `expected_version`, `reason`) |
-| `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`) |
-| `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
+| `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
+| `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
+| `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
 | `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone` (name) or `milestone_id` must name an existing `ACTIVE` milestone, and when both are given they must name the same one |
 | `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable |
@@ -90,7 +90,7 @@ its new name) or by its current `name`. The id stays the same when another agent
 when you have it. Each direction accepts at most 200 record IDs
 from the same project. Linking requires `issue_update`, `spec_update`, or `task_update` for the respective record type and
 an `ACTIVE` milestone (`CLOSED` or `ARCHIVED` milestones return `MILESTONE_NOT_ACTIVE`). Supply `reason` on the operation
-or `default_reason` on the batch. To create a record and attach it to an `ACTIVE` milestone at once, pass `milestone` on
+or `default_reason` on the batch. To create a record and attach it to an `ACTIVE` milestone at once, pass `milestone` or `milestone_id` (both given must match) on
 `ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`. Every release criterion belongs
 to one milestone set via `milestone` or `milestone_id` on `ledger_criterion_save` (when both are given they must name the same
 milestone, else `VALIDATION_FAILED` on `milestone_id` with the current name).

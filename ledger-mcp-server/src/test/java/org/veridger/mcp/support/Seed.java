@@ -8,12 +8,12 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /**
  * Seeded baseline entities for parameterized read and write contract tests: an OPEN issue, a PLANNED spec, a PLANNED
- * task, an UNKNOWN criterion, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), and a
- * PROPOSED architecture decision record.
+ * task, an UNKNOWN criterion, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
+ * PROPOSED architecture decision record, and a PASS verification record on the seeded spec.
  */
 public record Seed(String project, String issue, long issueHistoryId, String spec, String task, String criterion,
         String resolved, String verified, long verificationRow, String authorAttachment, String reviewerAttachment,
-        String adr) {
+        String adr, String verification) {
 
     public static final String DELIVERABLE_REF = "rev-seed-0001";
 
@@ -43,8 +43,12 @@ public record Seed(String project, String issue, long issueHistoryId, String spe
                 WriteOutputs.Transitioned.class);
         AdrOutputs.AdrSaved adr = session.ok("ledger_adr_save", Calls.AdrSave.create(project, "seed decision",
                 Scenario.AUTHOR), AdrOutputs.AdrSaved.class);
+        WriteOutputs.VerificationRecorded recordedVerification = session.ok("ledger_record_verification",
+                Calls.RecordVerification.of(project, "spec", spec.id(), Scenario.AUTHOR),
+                WriteOutputs.VerificationRecorded.class);
         return new Seed(project, issue.id(), issue.historyId(), spec.id(), task.id(), criterion.id(), resolved,
-                verified, verification.historyId(), authorAttachment, reviewerAttachment, adr.id());
+                verified, verification.historyId(), authorAttachment, reviewerAttachment, adr.id(),
+                recordedVerification.id());
     }
 
     private static String resolvedIssue(McpSession session, String project, String title, String deliverableRef,

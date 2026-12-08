@@ -34,7 +34,7 @@ import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchema;
 
 /**
- * TDB-001 .. TDB-005 (TEST_CASES.md 1.4a): the tests really run on the PostgreSQL of the test PC, the schema of a test
+ * Verifies that tests run against the local PostgreSQL instance, the schema of a test
  * exists while it runs and is gone after, the credentials come from a file by its path, and the application account is
  * never replaced by the owner account.
  */

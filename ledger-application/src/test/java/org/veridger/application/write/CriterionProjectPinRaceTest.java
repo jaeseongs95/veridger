@@ -23,6 +23,7 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -66,9 +67,10 @@ class CriterionProjectPinRaceTest {
         TransitionOperation op = new TransitionOperation(
                 mock(WriteGate.class), mock(ReceiptService.class), rows,
                 mock(DeliverableRepository.class), mock(IssueCaseRepository.class), mock(MergeChainRepository.class),
-                mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryWriter.class),
-                mock(LedgerJson.class), mock(AttachmentLinks.class), mock(ReviewReversals.class),
-                mock(VerificationGate.class), Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
+                mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryQueryRepository.class),
+                mock(HistoryWriter.class), mock(LedgerJson.class), mock(AttachmentLinks.class),
+                mock(ReviewReversals.class), mock(VerificationGate.class),
+                Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var prepared = op.prepare(new TransitionCommand(
                 CTX.operationKey().value(), "criterion", CRITERION_ID.value(), 1L, "ACTIVE",

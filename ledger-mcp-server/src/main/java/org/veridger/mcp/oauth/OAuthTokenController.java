@@ -4,6 +4,7 @@ package org.veridger.mcp.oauth;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -11,8 +12,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.ClientCredentials;
@@ -48,8 +49,14 @@ public class OAuthTokenController {
     @PostMapping(path = "/oauth/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<TokenResponseBody> token(
-            @RequestParam MultiValueMap<String, String> form,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
+            @RequestBody(required = false) MultiValueMap<String, String> form,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
+            HttpServletRequest request) {
+        rejectQueryString(request);
+        return token(form, authorizationHeader);
+    }
+
+    ResponseEntity<TokenResponseBody> token(MultiValueMap<String, String> form, String authorizationHeader) {
         rejectDuplicateParameters(form);
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
                 form.getFirst("client_secret"));
@@ -84,8 +91,14 @@ public class OAuthTokenController {
     @PostMapping(path = "/oauth/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> revoke(
-            @RequestParam MultiValueMap<String, String> form,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
+            @RequestBody(required = false) MultiValueMap<String, String> form,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
+            HttpServletRequest request) {
+        rejectQueryString(request);
+        return revoke(form, authorizationHeader);
+    }
+
+    ResponseEntity<Void> revoke(MultiValueMap<String, String> form, String authorizationHeader) {
         rejectDuplicateParameters(form);
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
                 form.getFirst("client_secret"));
@@ -105,6 +118,12 @@ public class OAuthTokenController {
                     .header(HttpHeaders.PRAGMA, "no-cache")
                     .build();
         };
+    }
+
+    private static void rejectQueryString(HttpServletRequest request) {
+        if (request != null && request.getQueryString() != null) {
+            throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
+        }
     }
 
     private static void rejectDuplicateParameters(MultiValueMap<String, String> form) {

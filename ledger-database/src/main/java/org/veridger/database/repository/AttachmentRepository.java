@@ -53,7 +53,9 @@ public class AttachmentRepository {
 
     public List<String> unreferencedIds() {
         return jdbc.sql("SELECT a.id FROM attachment a WHERE NOT EXISTS ("
-                + "SELECT 1 FROM history h WHERE h.attachment_id = a.id) ORDER BY a.created_at, a.id")
+                + "SELECT 1 FROM history h WHERE h.attachment_id = a.id) "
+                + "AND NOT EXISTS (SELECT 1 FROM verification_evidence ve WHERE ve.attachment_id = a.id) "
+                + "ORDER BY a.created_at, a.id")
                 .query(String.class).list();
     }
 }

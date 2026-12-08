@@ -203,10 +203,7 @@ class ModuleRowsTest {
                     if (code.contains("languageVersion") || code.contains("JavaLanguageVersion")) {
                         problems.add(module.getFileName() + ": " + code);
                     }
-                    // the one place: the AOT classes that Spring Boot generates for the hook are not code of the module
-                    boolean generatedSources = "ledger-client-hook".equals(module.getFileName().toString())
-                            && "options.compilerArgs.remove(\"-Werror\")".equals(code);
-                    if (code.contains("-Werror") && !generatedSources) {
+                    if (code.contains("-Werror")) {
                         problems.add(module.getFileName() + ": " + code);
                     }
                 }

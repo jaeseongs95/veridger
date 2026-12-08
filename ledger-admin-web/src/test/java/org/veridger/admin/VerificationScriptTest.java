@@ -206,10 +206,57 @@ class VerificationScriptTest {
                 .contains("reason=Recorded against the wrong task by mistake.");
     }
 
+    @Test
+    @DisplayName("Retraction 4xx failure automatically reopens the retraction dialog with error alert and preserved reason; retracted timestamp is localized")
+    void retractFailureReopensModalAndLocalizesRetractedTimestamp() throws Exception {
+        Seeds.Seeded project = project();
+        String task = seeds.task(project, "Task for retract recovery");
+        String id = record(project, task, "PASS");
+        String uri = "/verifications/" + id;
+        Browser owner = Browser.signedIn(mvc);
+
+        String failedHtml = owner.perform(owner.form(uri + "/retract", Form.of("reason", "short"), owner.csrfOf(uri)))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        JsonNode recovery = runHtml(failedHtml, """
+                const awm = window.awm;
+                const dialog = awm.q("#modal-verification-retract");
+                const alert = dialog ? dialog.querySelector("[role='alert']") : null;
+                const reason = awm.q("#retract-reason");
+                awm.done({
+                  open: Boolean(dialog && dialog.open),
+                  hasAlert: Boolean(alert && alert.textContent.trim().length > 0),
+                  reasonValue: reason ? reason.value : null
+                });
+                """);
+        assertThat(recovery.get("open").asBoolean()).isTrue();
+        assertThat(recovery.get("hasAlert").asBoolean()).isTrue();
+        assertThat(recovery.get("reasonValue").asString()).isEqualTo("short");
+
+        owner.perform(owner.form(uri + "/retract",
+                Form.of("reason", "Recorded against the wrong task by mistake.", "operationKey", UUID.randomUUID().toString()),
+                owner.csrfOf(uri))).andExpect(status().is3xxRedirection());
+        JsonNode retracted = run(uri, """
+                const time = document.querySelector("#verification-retracted time[datetime]");
+                window.awm.done({
+                  hasTime: Boolean(time),
+                  datetime: time ? time.getAttribute("datetime") : "",
+                  title: time ? time.title : "",
+                  text: time ? time.textContent.trim() : ""
+                });
+                """);
+        assertThat(retracted.get("hasTime").asBoolean()).isTrue();
+        assertThat(retracted.get("title").asString()).isEqualTo(retracted.get("datetime").asString());
+        assertThat(retracted.get("text").asString()).isNotEmpty().isNotEqualTo(retracted.get("datetime").asString());
+    }
+
     private JsonNode run(String uri, String scenario) throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get(uri)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+        return runHtml(html, scenario);
+    }
+
+    private JsonNode runHtml(String html, String scenario) throws Exception {
         // every page of a test gets its own directory: a second page must not meet the files of the first
         Path dir = Files.createTempDirectory(work, "page");
         Files.createDirectories(dir.resolve("js"));

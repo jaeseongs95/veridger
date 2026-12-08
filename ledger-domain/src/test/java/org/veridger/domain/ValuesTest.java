@@ -4,7 +4,10 @@ package org.veridger.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.TrustCode;
@@ -253,12 +256,40 @@ class ValuesTest {
     void dom032_maxRows() {
         assertThat(MaxRows.of(1).value()).isEqualTo(1);
         assertThat(MaxRows.of(1000).value()).isEqualTo(1000);
+        assertThat(MaxRows.of((byte) 5).value()).isEqualTo(5);
+        assertThat(MaxRows.of((short) 10).value()).isEqualTo(10);
+        assertThat(MaxRows.of(25L).value()).isEqualTo(25);
+        assertThat(MaxRows.of(BigInteger.valueOf(50)).value()).isEqualTo(50);
+        assertThat(MaxRows.of(new BigDecimal("50.00")).value()).isEqualTo(50);
+        assertThat(MaxRows.of(50.0).value()).isEqualTo(50);
+        assertThat(MaxRows.of(50.0f).value()).isEqualTo(50);
         assertThat(MaxRows.of(null)).isEqualTo(MaxRows.DEFAULT);
         assertThat(MaxRows.DEFAULT.value()).isEqualTo(50);
-        for (Number bad : new Number[] {0, -1, 1001, 50.5}) {
-            Expect.invalid(() -> MaxRows.of(bad));
+        for (Number outOfRange : new Number[] {
+            0, -1, 1001, 0L, 1001L, 0.0, 1001.0, -5.0f, 1e20,
+            BigInteger.ZERO, BigInteger.valueOf(1001),
+            new BigInteger("18446744073709551666"),
+            new BigInteger("-18446744073709551566"),
+            BigDecimal.ZERO, new BigDecimal("1001"), new BigDecimal("1e100000")
+        }) {
+            ValidationIssue issue = onlyIssue(Expect.invalid(() -> MaxRows.of(outOfRange)));
+            assertThat(issue.path()).isEqualTo("max_rows");
+            assertThat(issue.reason()).as("out of range: %s", outOfRange).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }
-        assertThat(MaxRows.of(50.0).value()).isEqualTo(50);
+        Expect.invalid(() -> new MaxRows(0));
+        Expect.invalid(() -> new MaxRows(1001));
+        for (Number nonIntegral : new Number[] {
+            50.5, 50.25f, Double.NaN, Float.NaN,
+            Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+            Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+            new BigDecimal("50.000000000000000001"),
+            new BigDecimal("1e-100000"),
+            new AtomicInteger(50)
+        }) {
+            ValidationIssue issue = onlyIssue(Expect.invalid(() -> MaxRows.of(nonIntegral)));
+            assertThat(issue.path()).isEqualTo("max_rows");
+            assertThat(issue.reason()).as("non-integral: %s", nonIntegral).isEqualTo(ValidationReason.NOT_AN_INTEGER);
+        }
     }
 
     @DisplayName("DOM-033: text normalisation")
@@ -272,6 +303,18 @@ class ValuesTest {
         assertThat(TextRule.EVIDENCE.optional(" x ")).isEqualTo("x");
         assertThat(Evidence.of("  ", null).provided()).isFalse();
         assertThat(Evidence.of("", null)).isEqualTo(Evidence.NONE);
+        for (String blank : new String[] {"", "   ", "\t\n", "\u3000"}) {
+            Evidence emptyAttachment = Evidence.of(null, null, blank);
+            assertThat(emptyAttachment.provided()).as("blank attachmentId '%s'", blank).isFalse();
+            assertThat(emptyAttachment.attachmentId()).isNull();
+            assertThat(emptyAttachment).isEqualTo(Evidence.NONE);
+            assertThat(new Evidence(null, null, blank)).isEqualTo(Evidence.NONE);
+        }
+        Evidence withAttachment = Evidence.of(null, null, "  att-42  ");
+        assertThat(withAttachment.provided()).isTrue();
+        assertThat(withAttachment.attachmentId()).isEqualTo("att-42");
+        assertThat(Evidence.of("https://x", "   ").sha256()).isNull();
+        assertThat(Evidence.of("https://x", "a".repeat(64)).sha256()).isEqualTo(Sha256.of("a".repeat(64)));
         CommonCode code = new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("DESIGN"), "설계", null, "설명", " ",
                 25, CodeState.ACTIVE, null, AuthorId.OWNER);
         assertThat(code.direction()).as("no direction is the canonical order").isEqualTo(CodeDirection.CANONICAL);

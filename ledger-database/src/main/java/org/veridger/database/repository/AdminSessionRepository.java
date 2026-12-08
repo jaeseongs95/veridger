@@ -5,13 +5,18 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 
 /**
  * Plain ANSI SQL persistence for admin-web persistent session policy, active/revoked session families, and single-use
@@ -27,15 +32,22 @@ public class AdminSessionRepository {
      * One session family. {@code credentialBinding} is the one-way digest of the credential the family signed in with
      * (none for a passkey family and for the families written before the column existed).
      */
-    public record FamilyRow(String familyId, String ownerIdentity, String principalName, String signInMethod,
-            String credentialBinding, String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt,
-            Instant expiresAt, Instant revokedAt, String revokedBy, String revocationReason) {
+    public record FamilyRow(String familyId, String ownerIdentity, String principalName,
+            AdminSignInMethod signInMethod, String credentialBinding, String clientFamily, String clientHash,
+            Instant createdAt, Instant lastSeenAt, Instant expiresAt, Instant revokedAt, String revokedBy,
+            AdminSessionRevocationReason revocationReason) {
     }
 
     public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
     }
 
     public record PruneResult(int deletedFamilies, int deletedTokens) {
+    }
+
+    /** Canonical ascending order used by multi-family mutations when locking {@code admin_session_family} rows. */
+    public static final Comparator<String> FAMILY_LOCK_ORDER = Comparator.naturalOrder();
+
+    private record UnrotatedToken(String familyId, String tokenHash) {
     }
 
     private static final String FAMILY_COLUMNS = "family_id, owner_identity, principal_name, sign_in_method, "
@@ -103,14 +115,14 @@ public class AdminSessionRepository {
                 + ":principalName, :signInMethod, :credentialBinding, :clientFamily, :clientHash, :createdAt, "
                 + ":lastSeenAt, :expiresAt, :revokedAt, :revokedBy, :reason)")
                 .param("familyId", family.familyId()).param("ownerIdentity", family.ownerIdentity())
-                .param("principalName", family.principalName()).param("signInMethod", family.signInMethod())
+                .param("principalName", family.principalName()).param("signInMethod", family.signInMethod().name())
                 .param("credentialBinding", family.credentialBinding())
                 .param("clientFamily", family.clientFamily()).param("clientHash", family.clientHash())
                 .param("createdAt", UtcTime.toDb(family.createdAt()))
                 .param("lastSeenAt", UtcTime.toDb(family.lastSeenAt()))
                 .param("expiresAt", UtcTime.toDb(family.expiresAt()))
                 .param("revokedAt", UtcTime.toDb(family.revokedAt())).param("revokedBy", family.revokedBy())
-                .param("reason", family.revocationReason()).update();
+                .param("reason", family.revocationReason() == null ? null : family.revocationReason().name()).update();
     }
 
     public void insertToken(TokenRow token) {
@@ -162,30 +174,53 @@ public class AdminSessionRepository {
                 .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update() == 1;
     }
 
-    public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, String reason) {
+    public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy,
+            AdminSessionRevocationReason reason) {
+        Objects.requireNonNull(reason, "reason");
         return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
-                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason)
+                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason.name())
                 .param("id", familyId).update() == 1;
     }
 
-    public int revokeAllLive(Instant revokedAt, String revokedBy, String reason) {
-        return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
-                + "revocation_reason = :reason WHERE revoked_at IS NULL AND expires_at > :at")
-                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason).update();
+    public int revokeAllLive(Instant revokedAt, String revokedBy, AdminSessionRevocationReason reason) {
+        Objects.requireNonNull(reason, "reason");
+        List<String> familyIds = jdbc.sql("SELECT family_id FROM admin_session_family "
+                + "WHERE revoked_at IS NULL AND expires_at > :at")
+                .param("at", UtcTime.toDb(revokedAt))
+                .query(String.class)
+                .list();
+        int revoked = 0;
+        for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
+            if (revokeFamily(familyId, revokedAt, revokedBy, reason)) {
+                revoked++;
+            }
+        }
+        return revoked;
     }
 
-    public int revokeLiveByMethod(String signInMethod, Instant revokedAt, String revokedBy, String reason) {
-        return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
-                + "revocation_reason = :reason WHERE sign_in_method = :method AND revoked_at IS NULL "
-                + "AND expires_at > :at")
-                .param("method", signInMethod).param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy)
-                .param("reason", reason).update();
+    public int revokeLiveByMethod(AdminSignInMethod signInMethod, Instant revokedAt, String revokedBy,
+            AdminSessionRevocationReason reason) {
+        Objects.requireNonNull(signInMethod, "signInMethod");
+        Objects.requireNonNull(reason, "reason");
+        List<String> familyIds = jdbc.sql("SELECT family_id FROM admin_session_family "
+                + "WHERE sign_in_method = :method AND revoked_at IS NULL AND expires_at > :at")
+                .param("method", signInMethod.name())
+                .param("at", UtcTime.toDb(revokedAt))
+                .query(String.class)
+                .list();
+        int revoked = 0;
+        for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
+            if (revokeFamily(familyId, revokedAt, revokedBy, reason)) {
+                revoked++;
+            }
+        }
+        return revoked;
     }
 
     public List<FamilyRow> findLiveFamilies(Instant now) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family "
-                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY last_seen_at DESC, family_id DESC")
+                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY last_seen_at DESC, family_id ASC")
                 .param("now", UtcTime.toDb(now)).query((rs, n) -> readFamily(rs)).list();
     }
 
@@ -209,12 +244,33 @@ public class AdminSessionRepository {
         if (familyIds.isEmpty()) {
             return new PruneResult(0, 0);
         }
+        List<String> orderedFamilyIds = familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList();
+        Set<String> skipFamilies = new HashSet<>();
+        Set<String> lockedTokens = new HashSet<>();
+        List<UnrotatedToken> unrotated = findUnrotatedTokens(orderedFamilyIds);
+        unrotated.sort(Comparator.comparing(UnrotatedToken::tokenHash));
+        for (UnrotatedToken token : unrotated) {
+            if (lockUnrotatedToken(token.tokenHash())) {
+                lockedTokens.add(token.tokenHash());
+            } else {
+                skipFamilies.add(token.familyId());
+            }
+        }
+        List<String> remainingFamilyIds = orderedFamilyIds.stream()
+                .filter(id -> !skipFamilies.contains(id))
+                .toList();
+        for (UnrotatedToken token : findUnrotatedTokens(remainingFamilyIds)) {
+            if (!lockedTokens.contains(token.tokenHash())) {
+                skipFamilies.add(token.familyId());
+            }
+        }
         int deletedTokens = 0;
         int deletedFamilies = 0;
         Object cutoffParam = UtcTime.toDb(cutoff);
-        for (String familyId : familyIds.stream().sorted(Comparator.naturalOrder()).toList()) {
-            // Lock and re-verify the parent family row in deterministic id order before touching child tokens:
-            // if a concurrent revocation moved the family into its retention window, neither tokens nor family are deleted.
+        for (String familyId : orderedFamilyIds) {
+            if (skipFamilies.contains(familyId)) {
+                continue;
+            }
             int locked = jdbc.sql("UPDATE admin_session_family SET expires_at = expires_at "
                     + "WHERE family_id = :id "
                     + "AND ((revoked_at IS NOT NULL AND revoked_at < :cutoff) "
@@ -235,13 +291,27 @@ public class AdminSessionRepository {
         return new PruneResult(deletedFamilies, deletedTokens);
     }
 
+    private List<UnrotatedToken> findUnrotatedTokens(List<String> familyIds) {
+        List<UnrotatedToken> out = new ArrayList<>();
+        for (List<String> chunk : InLists.chunks(familyIds)) {
+            out.addAll(jdbc.sql("SELECT family_id, token_hash FROM admin_session_token "
+                    + "WHERE family_id IN (:ids) AND rotated_at IS NULL")
+                    .param("ids", chunk)
+                    .query((rs, n) -> new UnrotatedToken(rs.getString("family_id"), rs.getString("token_hash")))
+                    .list());
+        }
+        return out;
+    }
+
     private static FamilyRow readFamily(ResultSet rs) throws SQLException {
+        String reason = rs.getString("revocation_reason");
         return new FamilyRow(rs.getString("family_id"), rs.getString("owner_identity"),
-                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("credential_binding"),
+                rs.getString("principal_name"), AdminSignInMethod.valueOf(rs.getString("sign_in_method")),
+                rs.getString("credential_binding"),
                 rs.getString("client_family"), rs.getString("client_hash"), UtcTime.read(rs, "created_at"),
                 UtcTime.read(rs, "last_seen_at"),
                 UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
-                rs.getString("revocation_reason"));
+                reason == null ? null : AdminSessionRevocationReason.valueOf(reason));
     }
 
     private static TokenRow readToken(ResultSet rs) throws SQLException {

@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -61,7 +62,7 @@ public class AdrsController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        screens.changeStatus(owner, new StatusForm("adr", id, version, to, reason, operationKey),
+        screens.changeStatus(owner, new StatusForm(HistoryEntity.ADR, id, version, to, reason, operationKey),
                 pages.failure(request, "adr"));
         flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);

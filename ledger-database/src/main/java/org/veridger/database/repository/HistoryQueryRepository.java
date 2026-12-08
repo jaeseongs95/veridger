@@ -265,14 +265,29 @@ public class HistoryQueryRepository {
             ORDER BY h.id
             """.formatted(beforeFirstSeparator("h.entity_id"));
 
-    /** Checks project access for attachments linked through non-deliverable history. */
+    private static final String VERIFICATION_EVIDENCE_IN_PROJECTS = """
+            SELECT 1 FROM verification_evidence ve
+            JOIN verification v ON v.id = ve.verification_id
+            WHERE ve.attachment_id = :attachmentId
+              AND v.project_id IN (:projects)
+            ORDER BY ve.verification_id
+            """;
+
+    /** Checks project access for attachments linked through non-deliverable history or verification evidence. */
     public boolean attachmentInProjects(String attachmentId, List<String> projectIds) {
         if (projectIds == null || projectIds.isEmpty()) {
             return false;
         }
-        String limited = sqlBuilder.applyLimit(ATTACHMENT_IN_PROJECTS, "1");
+        String limitedHistory = sqlBuilder.applyLimit(ATTACHMENT_IN_PROJECTS, "1");
+        for (List<String> chunk : InLists.chunks(projectIds, 2)) {
+            if (!jdbc.sql(limitedHistory).param("attachmentId", attachmentId).param("projects", chunk)
+                    .query(Integer.class).list().isEmpty()) {
+                return true;
+            }
+        }
+        String limitedEvidence = sqlBuilder.applyLimit(VERIFICATION_EVIDENCE_IN_PROJECTS, "1");
         for (List<String> chunk : InLists.chunks(projectIds)) {
-            if (!jdbc.sql(limited).param("attachmentId", attachmentId).param("projects", chunk)
+            if (!jdbc.sql(limitedEvidence).param("attachmentId", attachmentId).param("projects", chunk)
                     .query(Integer.class).list().isEmpty()) {
                 return true;
             }
@@ -296,12 +311,20 @@ public class HistoryQueryRepository {
     }
 
     public boolean deliverableTargetInProjects(DeliverableTarget target, String id, List<String> projectIds) {
-        JdbcClient.StatementSpec statement = switch (target) {
-            case ISSUE -> jdbc.sql("SELECT COUNT(*) FROM issue WHERE id = :id AND project_id IN (:projects)");
-            case SPEC -> jdbc.sql("SELECT COUNT(*) FROM spec WHERE id = :id AND project_id IN (:projects)");
-            case TASK -> jdbc.sql("SELECT COUNT(*) FROM task WHERE id = :id AND project_id IN (:projects)");
+        if (projectIds == null || projectIds.isEmpty()) {
+            return false;
+        }
+        String query = switch (target) {
+            case ISSUE -> "SELECT COUNT(*) FROM issue WHERE id = :id AND project_id IN (:projects)";
+            case SPEC -> "SELECT COUNT(*) FROM spec WHERE id = :id AND project_id IN (:projects)";
+            case TASK -> "SELECT COUNT(*) FROM task WHERE id = :id AND project_id IN (:projects)";
         };
-        return statement.param("id", id).param("projects", projectIds).query(Long.class).single() > 0;
+        for (List<String> chunk : InLists.chunks(projectIds)) {
+            if (jdbc.sql(query).param("id", id).param("projects", chunk).query(Long.class).single() > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Map<String, String> caseAttachments(List<String> caseKeys) {
@@ -538,7 +561,7 @@ public class HistoryQueryRepository {
         public static final PageMeta EMPTY = new PageMeta(Map.of(), Map.of());
     }
 
-    private record HistoryMetaRow(long id, HistoryEntity entity, String entityId, String ownerKey) {}
+    private record HistoryMetaRow(long id, HistoryEntity entity, String entityId, String ownerKey, String projectId) {}
 
     private record OwnerTarget(HistoryEntity kind, String itemId) {}
 
@@ -615,11 +638,20 @@ public class HistoryQueryRepository {
         Map<HistoryEntity, Set<String>> idsByKind = new EnumMap<>(HistoryEntity.class);
         List<Long> unkeyedIds = new ArrayList<>();
         Map<Long, String> milestoneRows = new HashMap<>();
+        Map<Long, String> verificationRows = new HashMap<>();
+        Map<Long, String> projects = new HashMap<>();
+        Map<Long, List<String>> milestones = new HashMap<>();
         for (HistoryMetaRow row : rows) {
             OwnerTarget target = resolveOwnerTarget(row);
             if (target == null) {
                 if (row.entity() == HistoryEntity.MILESTONE) {
                     milestoneRows.put(row.id(), row.entityId());
+                } else if (row.entity() == HistoryEntity.VERIFICATION) {
+                    if (row.projectId() != null) {
+                        projects.put(row.id(), row.projectId());
+                    } else {
+                        verificationRows.put(row.id(), row.entityId());
+                    }
                 } else if (needsUnkeyedOwnerFallback(row)) {
                     unkeyedIds.add(row.id());
                 }
@@ -628,13 +660,33 @@ public class HistoryQueryRepository {
                 idsByKind.computeIfAbsent(target.kind(), ignored -> new LinkedHashSet<>()).add(target.itemId());
             }
         }
-        Map<Long, String> projects = new HashMap<>();
-        Map<Long, List<String>> milestones = new HashMap<>();
         resolveDirectMeta(directTargets, idsByKind, projects, milestones);
         resolveUnkeyedMeta(unkeyedIds, projects, milestones);
         resolveMilestoneMeta(milestoneRows, projects, milestones);
+        resolveVerificationMeta(verificationRows, projects);
         return new PageMeta(Map.copyOf(projects), milestones.entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue()))));
+    }
+
+    /** Resolves owning projects for verification history rows whose {@code project_id} was not stored on the row. */
+    private void resolveVerificationMeta(Map<Long, String> verificationRows, Map<Long, String> projects) {
+        if (verificationRows.isEmpty()) {
+            return;
+        }
+        Map<String, String> found = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(new LinkedHashSet<>(verificationRows.values()))) {
+            jdbc.sql("SELECT id, project_id FROM verification WHERE id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, n) -> Map.entry(rs.getString(1), rs.getString(2)))
+                    .list()
+                    .forEach(entry -> found.put(entry.getKey(), entry.getValue()));
+        }
+        verificationRows.forEach((historyId, verificationId) -> {
+            String projectId = found.get(verificationId);
+            if (projectId != null) {
+                projects.put(historyId, projectId);
+            }
+        });
     }
 
     /** The project and the current name of the milestone of each history row of a milestone (the row is the milestone's). */
@@ -662,10 +714,10 @@ public class HistoryQueryRepository {
     private List<HistoryMetaRow> loadMetaRows(List<Long> historyIds) {
         List<HistoryMetaRow> out = new ArrayList<>();
         for (List<Long> chunk : InLists.chunks(historyIds)) {
-            out.addAll(jdbc.sql("SELECT id, entity, entity_id, owner_key FROM history WHERE id IN (:ids)")
+            out.addAll(jdbc.sql("SELECT id, entity, entity_id, owner_key, project_id FROM history WHERE id IN (:ids)")
                     .param("ids", chunk)
                     .query((rs, n) -> new HistoryMetaRow(rs.getLong(1), HistoryEntity.valueOf(rs.getString(2)),
-                            rs.getString(3), rs.getString(4)))
+                            rs.getString(3), rs.getString(4), rs.getString(5)))
                     .list());
         }
         return out;
@@ -961,7 +1013,7 @@ public class HistoryQueryRepository {
 
     /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */
     public boolean hasUnkeyedProjectRows() {
-        return !jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM history WHERE project_id IS NULL", "1"))
+        return !jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM history WHERE project_id IS NULL ORDER BY id", "1"))
                 .query(Integer.class).list().isEmpty();
     }
 
@@ -1167,12 +1219,29 @@ public class HistoryQueryRepository {
         return hasNonReviewerChangeAfter(entity, entityId, afterId, Channel.REVIEWER.login());
     }
 
+    /** Batch-reads distinct author IDs across all history rows of {@code entity} matching {@code entityIds}. */
+    public List<ActorId> authorsOfEntities(HistoryEntity entity, Collection<String> entityIds) {
+        if (entityIds == null || entityIds.isEmpty()) {
+            return List.of();
+        }
+        List<ActorId> authors = new ArrayList<>();
+        for (List<String> chunk : InLists.chunks(entityIds)) {
+            jdbc.sql("SELECT DISTINCT author_id FROM history WHERE entity = :entity AND entity_id IN (:entityIds)")
+                    .param("entity", entity.name())
+                    .param("entityIds", chunk)
+                    .query((rs, n) -> ActorId.ofStored(rs.getString("author_id")))
+                    .list()
+                    .forEach(authors::add);
+        }
+        return List.copyOf(authors);
+    }
+
     /** Whether any history row for {@code (entity, entityId)} after {@code afterId} has a login other than {@code reviewerLogin}. */
     public boolean hasNonReviewerChangeAfter(HistoryEntity entity, String entityId, long afterId,
             String reviewerLogin) {
         return !jdbc.sql(sqlBuilder.applyLimit(
                 "SELECT 1 FROM history WHERE entity = :entity AND entity_id = :entityId AND id > :afterId "
-                        + "AND (login IS NULL OR login <> :reviewerLogin)",
+                        + "AND (login IS NULL OR login <> :reviewerLogin) ORDER BY id",
                 "1"))
                 .param("entity", entity.name())
                 .param("entityId", entityId)
@@ -1189,7 +1258,7 @@ public class HistoryQueryRepository {
             Collection<String> entityIds, long afterId, String reviewerLogin) {
         if (!jdbc.sql(sqlBuilder.applyLimit(
                 "SELECT 1 FROM history WHERE entity = :entity AND owner_key = :ownerKey AND id > :afterId "
-                        + "AND (login IS NULL OR login <> :reviewerLogin)",
+                        + "AND (login IS NULL OR login <> :reviewerLogin) ORDER BY id",
                 "1"))
                 .param("entity", childEntity.name())
                 .param("ownerKey", ownerKey)
@@ -1203,7 +1272,7 @@ public class HistoryQueryRepository {
         }
         String unkeyedSql = sqlBuilder.applyLimit(
                 "SELECT 1 FROM history WHERE entity = :entity AND owner_key IS NULL AND entity_id IN (:ids) "
-                        + "AND id > :afterId AND (login IS NULL OR login <> :reviewerLogin)",
+                        + "AND id > :afterId AND (login IS NULL OR login <> :reviewerLogin) ORDER BY id",
                 "1");
         for (List<String> chunk : InLists.chunks(entityIds)) {
             if (!jdbc.sql(unkeyedSql)

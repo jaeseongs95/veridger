@@ -265,4 +265,48 @@ class OAuthConcurrencyTest {
         secondGrant.release();
         assertThat(outcome(approving).issuedGrants()).isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("refresh token exchange acquires the parent token family lock before rotating the child refresh token so concurrent pruning and refresh never invert locks or deadlock")
+    void refreshAndPruneShareFamilyBeforeTokenLockOrder(Scenario s, @TempDir Path keys) throws Exception {
+        OAuthFlows.installKey(s, keys);
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
+                OAuthFlows.VERIFIER, null);
+        String familyId = liveFamiliesOf(s, clientId).getFirst().familyId();
+        String tokenHash = Sha256.ofText(issued.refreshToken()).hex();
+        OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
+        Instant futureCutoff = s.bean(TestClock.class).instant().plus(Duration.ofDays(60));
+
+        // Hold the family row while a refresh starts; refresh must wait on the family without holding the refresh token.
+        HeldTransaction<OAuthTokenRepository.PruneResult> pruning = HeldTransaction.start(s.ctx(), () -> {
+            s.ctx().jdbc().sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
+                    .param("id", familyId).query(String.class).list();
+            return null;
+        });
+        int holder = pruning.awaitHeld();
+        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, issued.refreshToken(), null));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+
+        boolean tokenUnlockedWhileRefreshWaitsOnFamily = s.ctx().tx(() -> !s.ctx().jdbc()
+                .sql("SELECT token_hash FROM oauth_refresh_token WHERE token_hash = :hash FOR UPDATE SKIP LOCKED")
+                .param("hash", tokenHash).query(String.class).list().isEmpty());
+        assertThat(tokenUnlockedWhileRefreshWaitsOnFamily)
+                .as("refresh must not hold oauth_refresh_token while waiting for oauth_token_family")
+                .isTrue();
+
+        // Now run real pruneExpiredAndRevoked behind the same family lock: both refresh and prune wait on family_id
+        // in the same parent-before-child order, so releasing the holder completes both with zero deadlock.
+        Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                families.pruneExpiredAndRevoked(futureCutoff, 200)));
+        awaitDoneOrWaitingFor(s, prune, holder);
+        pruning.release();
+
+        TokenOutcome refreshOutcome = outcome(refresh);
+        OAuthTokenRepository.PruneResult pruneOutcome = outcome(prune);
+        assertThat(refreshOutcome).isInstanceOfAny(TokenOutcome.Issued.class, TokenOutcome.Rejected.class);
+        assertThat(pruneOutcome.deletedFamilies()).isGreaterThanOrEqualTo(1);
+        assertThat(families.findFamily(familyId)).isEmpty();
+    }
 }

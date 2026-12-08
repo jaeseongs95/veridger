@@ -461,14 +461,16 @@ class ConsoleScreensTest {
         screens.changeTaskMilestone(task.id(), "3.0.0", false, linked);
         assertThat(screens.task(task.id()).attributes().get("linkedMilestones").toString()).contains("3.0.0");
         ItemStatusService.Choices choices = s.bean(ItemStatusService.class).choices("task", task.id());
-        StatusForm stale = new StatusForm("task", task.id(), choices.version() + 100, choices.targets().getFirst(),
+        StatusForm stale = new StatusForm(HistoryEntity.TASK, task.id(), choices.version() + 100,
+                choices.targets().getFirst(),
                 Scenario.REASON, "operation-key-1");
         assertThatThrownBy(() -> screens.changeTaskStatus(TestOwners.OWNER, stale, refused))
                 .isInstanceOf(LedgerException.class);
         assertThat(refused.read().attributes()).containsEntry("statusForm", stale).containsEntry("statusFormFailed", true)
                 .containsEntry("statusOperationKey", "operation-key-1");
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.state());
-        StatusForm fresh = new StatusForm("task", task.id(), choices.version(), choices.targets().getFirst(),
+        StatusForm fresh = new StatusForm(HistoryEntity.TASK, task.id(), choices.version(),
+                choices.targets().getFirst(),
                 Scenario.REASON, null);
         screens.changeTaskStatus(TestOwners.OWNER, fresh, moved);
         assertThat(moved.shown()).isEqualTo(1);

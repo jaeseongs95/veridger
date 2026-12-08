@@ -12,7 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * ATA-047 (docs/testing/TEST_CASES.md) for the texts of the attachment tools after the HTTP ticket transfer: a local file travels with the CLI,
+ * Attachment tool descriptions after HTTP ticket transfer: a local file travels with the CLI,
  * and artifact_chunk and artifact_download_chunk are only for clients that have no HTTP path to the server. The test reads
  * the message bundles directly, so it needs no database.
  */

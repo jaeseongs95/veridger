@@ -13,7 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * SET-060, RET-017 and ATA-024 (docs/testing/TEST_CASES.md): the parts of the guides and of the 2.0.0 note that tell the first
+ * Parts of the guides and of the 2.0.0 note that describe the first
  * setup, the retirement of 1.x and the attachments. The facts (commands, settings, tools) are code and are required in both
  * languages; the sentences are read in the language of the document. The rows name the READMEs; the READMEs are short now and
  * the text lives in the guides of {@code docs/} ({@link Language#guide()}).

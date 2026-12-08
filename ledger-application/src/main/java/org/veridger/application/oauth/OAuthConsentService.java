@@ -48,6 +48,7 @@ import org.veridger.domain.model.OAuthAuthCode;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.LockOrder;
+import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -74,7 +75,7 @@ public class OAuthConsentService {
      */
     public static final Duration AUTH_CODE_TTL = Duration.ofSeconds(120);
 
-    private static final int MAX_STATE_LENGTH = 1000;
+    public static final int MAX_STATE_LENGTH = 4096;
     private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43,128}");
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
@@ -281,9 +282,10 @@ public class OAuthConsentService {
             throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
         }
         OAuthClient client = requireLiveRegisteredClient(query.clientId(), query.redirectUri());
-        if (!"code".equals(query.responseType())) {
-            throw ValidationException.invalid("response_type", ValidationReason.UNKNOWN_VALUE, List.of("code"),
-                    String.valueOf(query.responseType()));
+        if (OAuthResponseType.fromWireValue(query.responseType())
+                .filter(type -> type == OAuthResponseType.CODE).isEmpty()) {
+            throw ValidationException.invalid("response_type", ValidationReason.UNKNOWN_VALUE,
+                    OAuthResponseType.wireValues(), String.valueOf(query.responseType()));
         }
         if (!"S256".equals(query.codeChallengeMethod())) {
             throw ValidationException.invalid("code_challenge_method", ValidationReason.UNKNOWN_VALUE, List.of("S256"),

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.domain.rule.ToolContract;
 
 /**
- * DOM-051 (docs/testing/TEST_CASES.md): the error texts that reach an agent say what the code does. PROJECT_MOVE_FORBIDDEN is
+ * Error texts that reach an agent match the behavior of the code. PROJECT_MOVE_FORBIDDEN is
  * thrown for an issue that names a project on edit, for a specification with a server-issued id or with child specifications, and for
  * a task with a server-issued id; VERIFY_NEEDS_REVIEWER_LOGIN is thrown for a verification, a withdrawal or a correction of one through
  * the author tools, and the tools that the agent has to use are named.

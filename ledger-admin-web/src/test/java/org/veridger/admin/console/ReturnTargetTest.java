@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 
@@ -44,7 +45,10 @@ class ReturnTargetTest {
         assertThat(GrantsFilter.returnedTo("/grants?&&q=a&&status")).as("empty pairs are skipped, a name alone is blank")
                 .isEqualTo(new GrantsFilter("a", null, null, null, null, null, null, null, null, null));
         assertThat(GrantsFilter.NONE.href()).isEqualTo("/grants?limit=50");
-        assertThat(GrantsFilter.NONE.allWithStatus("none").href()).isEqualTo("/grants?status=none&limit=50");
+        assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.NONE).href())
+                .isEqualTo("/grants?status=none&limit=50");
+        assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.ANY).href()).isEqualTo("/grants?limit=50");
+        assertThat(GrantsFilter.NONE.allWithStatus(null).href()).isEqualTo("/grants?limit=50");
     }
 
     @ParameterizedTest

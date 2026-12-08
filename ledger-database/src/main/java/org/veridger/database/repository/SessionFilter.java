@@ -39,6 +39,16 @@ public record SessionFilter(String search, String host, List<String> projects, L
         return new SessionFilter(search, host, projects, grantScopes, status, exact);
     }
 
+    /** The same narrowing restricted to a bounded chunk of {@code projects}. */
+    SessionFilter withProjects(List<String> projectChunk) {
+        return new SessionFilter(search, host, projectChunk, grantScopes, status, author);
+    }
+
+    /** The same narrowing restricted to a bounded chunk of {@code grantScopes}. */
+    SessionFilter withGrantScopes(List<String> scopeChunk) {
+        return new SessionFilter(search, host, projects, scopeChunk, status, author);
+    }
+
     boolean matchesNothing() {
         return (projects != null && projects.isEmpty()) || (grantScopes != null && grantScopes.isEmpty());
     }

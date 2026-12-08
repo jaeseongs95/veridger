@@ -13,7 +13,7 @@ import org.veridger.domain.value.TextRule;
 class TextRuleNormalizedTest {
 
     @Test
-    @DisplayName("I0183-02: normalized strips Unicode white space of a trimmed field as optional does, keeps an untrimmed field and checks no length")
+    @DisplayName("normalized strips Unicode white space of a trimmed field as optional does, keeps an untrimmed field and checks no length")
     void normalizedIsTheNormalizationOfOptional() {
         String padded = "　  v1.0\t　";
         assertThat(TextRule.MILESTONE_NAME.normalized(padded)).isEqualTo("v1.0")

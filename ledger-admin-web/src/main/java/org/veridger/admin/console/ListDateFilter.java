@@ -7,9 +7,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DateRange.Column;
@@ -32,41 +31,51 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
         if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
             throw ValidationException.invalid("dateTo", ValidationReason.OUT_OF_RANGE, dateFrom.toString(), "9999-12-31");
         }
-        Column rangeField = hasRange() ? dateColumn(dateField == null ? "created" : dateField, history, "dateField")
+        Column rangeField = hasRange()
+                ? dateColumn(dateField == null ? ListDateColumn.CREATED.wireValue() : dateField, history, "dateField")
                 : null;
         Column sortField = sort == null ? null : dateColumn(sort, history, "sort");
-        if (direction != null && !List.of("asc", "desc").contains(direction)) {
-            throw ValidationException.invalid("direction", ValidationReason.UNKNOWN_VALUE, List.of("asc", "desc"), direction);
-        }
+        SortDirection parsedDirection = direction == null ? null
+                : SortDirection.fromWireValue(direction).orElseThrow(() -> ValidationException.invalid("direction",
+                        ValidationReason.UNKNOWN_VALUE, SortDirection.wireValues(), direction));
         ZoneId zone = hasRange() ? zone() : ZoneOffset.UTC;
         return new DateRange(rangeField, dateFrom == null ? null : dateFrom.atStartOfDay(zone).toInstant(),
                 dateTo == null ? null : dateTo.plusDays(1).atStartOfDay(zone).toInstant(),
-                sortField, sortField != null && "asc".equals(direction));
+                sortField, sortField != null && parsedDirection == SortDirection.ASC);
     }
 
-    void populate(Map<String, Object> model, String path, Map<String, String> filters, Integer limit, String defaultSort) {
+    void populate(Map<String, Object> model, String path, Map<String, String> filters, Integer limit,
+            ListDateColumn defaultSort) {
         filters.put("dateField", dateField);
         filters.put("dateFrom", dateFrom == null ? null : dateFrom.toString());
         filters.put("dateTo", dateTo == null ? null : dateTo.toString());
         filters.put("dateZone", dateZone);
         filters.put("sort", sort);
         filters.put("direction", direction);
-        String active = sort == null ? defaultSort : sort;
-        model.put("createdSort", sortLink(path, filters, limit, "created", active));
+        ListDateColumn active = defaultSort;
+        if (sort != null) {
+            Optional<ListDateColumn> parsed = ListDateColumn.fromWireValue(sort);
+            active = parsed.isPresent() ? parsed.orElseThrow() : null;
+        }
+        model.put("createdSort", sortLink(path, filters, limit, ListDateColumn.CREATED, active));
         if (!"/history".equals(path)) {
-            model.put("updatedSort", sortLink(path, filters, limit, "updated", active));
+            model.put("updatedSort", sortLink(path, filters, limit, ListDateColumn.UPDATED, active));
         }
     }
 
-    private SortLink sortLink(String path, Map<String, String> filters, Integer limit, String column, String active) {
-        boolean sorted = Objects.equals(column, active);
-        boolean ascending = sorted && sort != null && "asc".equals(direction);
+    private SortLink sortLink(String path, Map<String, String> filters, Integer limit, ListDateColumn column,
+            ListDateColumn active) {
+        boolean sorted = column == active;
+        boolean ascending = sorted && sort != null
+                && SortDirection.fromWireValue(direction).filter(d -> d == SortDirection.ASC).isPresent();
+        SortDirection currentDirection = ascending ? SortDirection.ASC : SortDirection.DESC;
+        SortDirection nextDirection = sorted && !ascending ? SortDirection.ASC : SortDirection.DESC;
         Map<String, String> link = new LinkedHashMap<>(filters);
-        link.put("sort", column);
-        link.put("direction", sorted && !ascending ? "asc" : "desc");
+        link.put("sort", column.wireValue());
+        link.put("direction", nextDirection.wireValue());
         return new SortLink(Paging.firstHref(path, link, limit),
-                sorted ? (ascending ? "ascending" : "descending") : null,
-                sorted ? (ascending ? "↑" : "↓") : "↕");
+                sorted ? currentDirection.ariaSort() : null,
+                sorted ? currentDirection.arrow() : "↕");
     }
 
     private ZoneId zone() {
@@ -78,13 +87,9 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
     }
 
     private static Column dateColumn(String field, boolean history, String parameter) {
-        if ("created".equals(field)) {
-            return history ? Column.OCCURRED : Column.CREATED;
-        }
-        if (!history && "updated".equals(field)) {
-            return Column.UPDATED;
-        }
-        throw ValidationException.invalid(parameter, ValidationReason.UNKNOWN_VALUE,
-                history ? List.of("created") : List.of("created", "updated"), field);
+        return ListDateColumn.fromWireValue(field)
+                .flatMap(column -> column.toDateRangeColumn(history))
+                .orElseThrow(() -> ValidationException.invalid(parameter, ValidationReason.UNKNOWN_VALUE,
+                        ListDateColumn.allowedWireValues(history), field));
     }
 }

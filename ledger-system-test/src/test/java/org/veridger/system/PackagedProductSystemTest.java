@@ -71,7 +71,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * SYS-001 .. SYS-012 (docs/testing/TEST_CASES.md section 21): the packaged product against the real DBMS along the install
+ * End-to-end system tests of the packaged product against the real DBMS along the install
  * path. Every product jar runs as a separate Java process (see {@link JavaProcess} for why); the steps depend on each other
  * and run in the order of their ids, the way an installation does, and one temporary instance home holds what the product
  * writes. The platform of the host chooses the layout of {@code render-deploy} ({@link InstalledInstance}): on Windows it

@@ -1,15 +1,15 @@
-// The light client of the client hook (D-0096): the program a host starts for every tool call, `java -jar ledger-client-hook.jar
+// The light client of the client hook: the program a host starts for every tool call, `java -jar ledger-client-hook.jar
 // <claude|codex|antigravity>` (and `host-key <server>`, `stop`). It carries the call to the resident hook program
 // (module ledger-client-hook, a Spring Boot application) over the loopback and prints what that answers. It starts the resident
-// program when there is none. Nothing but java.base and the owner-only file protection of ledger-files (pure JDK) is loaded:
-// no Spring, no Jackson, no logging library (R9-D0096-D). The shared wire format, the state folder and the address file live in
+// program when there is none. Only java.base, ledger-files, and JNA (for Windows process/SID boundaries) are loaded:
+// no Spring, no Jackson, no logging library. The shared wire format, the state folder and the address file live in
 // this module because both programs read and write them; the resident program depends on this module.
 plugins {
     id("java-library")
 }
 
 dependencies {
-    // Owner-only POSIX/ACL protection of the state folder and its files (pure JDK), shared with the server, the CLI and the key store.
+    // Owner-only POSIX/ACL protection of the state folder and its files, shared with the server, the CLI and the key store.
     implementation(project(":ledger-files"))
     implementation(libs.jna)
 
@@ -36,7 +36,7 @@ val clientJar = tasks.register<Jar>("clientJar") {
     manifest {
         attributes(
             "Main-Class" to "org.veridger.hookclient.Main",
-            // Allows java.lang.foreign (WindowsIsolatedProcess on ACL hosts) without JVM stderr warnings (JEP 472).
+            // Allows JNA native library loading (WindowsIsolatedProcess / WindowsAccountNames) without JVM stderr warnings (JEP 472).
             "Enable-Native-Access" to "ALL-UNNAMED",
         )
     }
