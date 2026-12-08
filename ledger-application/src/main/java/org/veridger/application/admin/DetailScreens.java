@@ -18,6 +18,8 @@ import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,18 +33,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class DetailScreens {
 
-    /** The kind of record of a detail page, as the panel and the service of the states name it. */
-    private static final String ISSUE = "issue";
-    private static final String SPEC = "spec";
-    private static final String TASK = "task";
-    private static final String CRITERION = "criterion";
-    private static final String PASSED = "PASSED";
-
     /** What the owner sent to change a state; kept so that a refusal shows the page again with the choice and the reason. */
-    public record StatusForm(String entity, String id, Long version, String to, String reason, String operationKey,
-            String verificationWaivedReason) {
+    public record StatusForm(HistoryEntity entity, String id, Long version, String to, String reason,
+            String operationKey, String verificationWaivedReason) {
 
-        public StatusForm(String entity, String id, Long version, String to, String reason, String operationKey) {
+        public StatusForm(HistoryEntity entity, String id, Long version, String to, String reason,
+                String operationKey) {
             this(entity, id, version, to, reason, operationKey, null);
         }
     }
@@ -69,39 +65,39 @@ public class DetailScreens {
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {
-        return withStatusPanel(issueModel(id), ISSUE, id, null);
+        return withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null);
     }
 
     @Transactional(readOnly = true)
     public PageModel spec(String id) {
-        return withStatusPanel(specModel(id), SPEC, id, null);
+        return withStatusPanel(specModel(id), HistoryEntity.SPEC, id, null);
     }
 
     @Transactional(readOnly = true)
     public PageModel task(String id) {
-        return withStatusPanel(taskModel(id), TASK, id, null);
+        return withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null);
     }
 
     @Transactional(readOnly = true)
     public PageModel criterion(String id) {
-        return withStatusPanel(criterionModel(id), CRITERION, id, null);
+        return withStatusPanel(criterionModel(id), HistoryEntity.CRITERION, id, null);
     }
 
     /** Attaches the issue to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */
     public void changeIssueMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(issueModel(id), ISSUE, id, null));
+        failure.show(() -> withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null));
         milestones.changeItemMilestone(HistoryEntity.ISSUE, id, name, !remove);
     }
 
     /** Attaches the spec to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the spec page. */
     public void changeSpecMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(specModel(id), SPEC, id, null));
+        failure.show(() -> withStatusPanel(specModel(id), HistoryEntity.SPEC, id, null));
         milestones.changeItemMilestone(HistoryEntity.SPEC, id, name, !remove);
     }
 
     /** Attaches the task to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the task page. */
     public void changeTaskMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(taskModel(id), TASK, id, null));
+        failure.show(() -> withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null));
         milestones.changeItemMilestone(HistoryEntity.TASK, id, name, !remove);
     }
 
@@ -129,7 +125,7 @@ public class DetailScreens {
             Function<String, PageModel> page) {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
         String key = form.operationKey() == null ? UUID.randomUUID().toString() : form.operationKey();
-        transitions.change(owner, key, form.entity(), form.id(), form.version(), form.to(), form.reason(),
+        transitions.change(owner, key, form.entity().token(), form.id(), form.version(), form.to(), form.reason(),
                 form.verificationWaivedReason());
     }
 
@@ -137,12 +133,15 @@ public class DetailScreens {
      * The page with the panel that changes the state of the record: its choices, a fresh operation key for the form, and (after a
      * refusal) the form as it was sent.
      */
-    private PageModel withStatusPanel(PageModel page, String entity, String id, StatusForm refused) {
+    private PageModel withStatusPanel(PageModel page, HistoryEntity entity, String id, StatusForm refused) {
         Map<String, Object> model = new LinkedHashMap<>(page.attributes());
         ItemStatusService.Choices choices = statusChoices(page, entity, id);
         if (page.attributes().get("verification") instanceof VerificationReadService.ForTarget state) {
-            boolean blocks = state.enforced() && state.required() && !PASSED.equals(state.status());
-            choices = choices.withVerification(ISSUE.equals(entity) ? "RESOLVED" : "COMPLETED", blocks ? state.status() : null);
+            boolean blocks = state.enforced() && state.required() && !state.isPassed();
+            String completion = entity == HistoryEntity.ISSUE
+                    ? IssueStatus.RESOLVED.name()
+                    : TaskState.COMPLETED.name();
+            choices = choices.withVerification(completion, blocks ? state.status() : null);
         }
         model.put("statusChoices", choices);
         model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
@@ -154,15 +153,18 @@ public class DetailScreens {
         return new PageModel(model, page.sessions());
     }
 
-    private ItemStatusService.Choices statusChoices(PageModel page, String entity, String id) {
-        Object attr = page.attributes().get(entity);
+    private ItemStatusService.Choices statusChoices(PageModel page, HistoryEntity entity, String id) {
+        Object attr = page.attributes().get(entity.token());
         return switch (attr) {
-            case DetailService.IssueDetail d -> transitions.choices(ISSUE, d.id(), d.status(), d.version(),
-                    !d.deliverables().isEmpty());
-            case DetailService.SpecDetail d -> transitions.choices(SPEC, d.id(), d.status(), d.version(), false);
-            case DetailService.TaskDetail d -> transitions.choices(TASK, d.id(), d.state(), d.version(), false);
-            case DetailService.CriterionDetail d -> transitions.choices(CRITERION, d.id(), d.state(), d.version(), false);
-            case null, default -> transitions.choices(entity, id);
+            case DetailService.IssueDetail d -> transitions.choices(HistoryEntity.ISSUE.token(), d.id(), d.status(),
+                    d.version(), !d.deliverables().isEmpty());
+            case DetailService.SpecDetail d -> transitions.choices(HistoryEntity.SPEC.token(), d.id(), d.status(),
+                    d.version(), false);
+            case DetailService.TaskDetail d -> transitions.choices(HistoryEntity.TASK.token(), d.id(), d.state(),
+                    d.version(), false);
+            case DetailService.CriterionDetail d -> transitions.choices(HistoryEntity.CRITERION.token(), d.id(),
+                    d.state(), d.version(), false);
+            case null, default -> transitions.choices(entity.token(), id);
         };
     }
 

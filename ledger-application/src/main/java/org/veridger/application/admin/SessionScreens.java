@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.AdminSessionService.SessionsOverview;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.AdminSessionTtlUnit;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -85,12 +86,7 @@ public class SessionScreens {
     }
 
     private static PolicyForm defaultForm(int ttlMinutes) {
-        if (ttlMinutes % 1440 == 0) {
-            return new PolicyForm(String.valueOf(ttlMinutes / 1440), "days");
-        }
-        if (ttlMinutes % 60 == 0) {
-            return new PolicyForm(String.valueOf(ttlMinutes / 60), "hours");
-        }
-        return new PolicyForm(String.valueOf(ttlMinutes), "minutes");
+        AdminSessionTtlUnit unit = AdminSessionTtlUnit.displayUnitFor(ttlMinutes);
+        return new PolicyForm(String.valueOf(ttlMinutes / unit.minutes()), unit.wireValue());
     }
 }

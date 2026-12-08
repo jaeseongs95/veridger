@@ -199,10 +199,10 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void addVerificationTargets(HistoryEntry origin, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
         // a record is written with at least one target in the transaction of its CREATE row
         for (VerificationRepository.Target target : verifications.targets(origin.entityId())) {
-            switch (HistoryEntity.valueOf(target.entity())) {
+            switch (target.entity()) {
                 case ISSUE -> addIssue(target.id(), scope, endpoints, parts);
                 case SPEC -> addSpec(target.id(), scope, endpoints, parts);
-                default -> addTask(target.id(), scope, endpoints, parts);
+                case TASK -> addTask(target.id(), scope, endpoints, parts);
             }
         }
     }

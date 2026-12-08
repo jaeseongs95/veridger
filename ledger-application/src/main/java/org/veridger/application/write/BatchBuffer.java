@@ -27,6 +27,8 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.AuthorId;
@@ -67,7 +69,7 @@ final class BatchBuffer {
     private record PendingReceipt(boolean replayed, OperationKey operationKey, AuthorId author, WriteResult result) {
     }
 
-    private record RecordedVerification(String id, String verdict, long verNo,
+    private record RecordedVerification(String id, VerificationVerdict verdict, long verNo,
             List<VerificationRepository.Target> targets) {
     }
 
@@ -194,19 +196,20 @@ final class BatchBuffer {
     }
 
     /** Records a verification created inside this batch in operation order so later gate checks honor its exact sequence. */
-    void recordVerification(String id, String verdict, long verNo, List<VerificationRepository.Target> targets) {
+    void recordVerification(String id, VerificationVerdict verdict, long verNo,
+            List<VerificationRepository.Target> targets) {
         recordedVerifications.add(new RecordedVerification(id, verdict, verNo, List.copyOf(targets)));
     }
 
     /** The latest non-retracted verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
-    Optional<VerificationRepository.Latest> latestRecordedVerification(String entity, String targetId) {
+    Optional<VerificationRepository.Latest> latestRecordedVerification(DeliverableTarget entity, String targetId) {
         for (int i = recordedVerifications.size() - 1; i >= 0; i--) {
             RecordedVerification rec = recordedVerifications.get(i);
             if (retractions.contains(rec.id())) {
                 continue;
             }
             for (VerificationRepository.Target target : rec.targets()) {
-                if (Objects.equals(target.entity(), entity) && Objects.equals(target.id(), targetId)) {
+                if (target.entity() == entity && Objects.equals(target.id(), targetId)) {
                     return Optional.of(new VerificationRepository.Latest(rec.id(), rec.verdict(), rec.verNo()));
                 }
             }

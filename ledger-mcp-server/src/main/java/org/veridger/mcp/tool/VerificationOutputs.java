@@ -122,7 +122,7 @@ public final class VerificationOutputs {
     }
 
     private static Row row(VerificationReadService.Row r) {
-        boolean waiver = "waiver".equals(r.kind());
+        boolean waiver = r.isWaiver();
         return new Row(r.kind(), r.at(), r.id(), r.historyId(), r.projectId(), r.result(), waiver ? null : r.retracted(),
                 r.actor(), waiver ? null : r.items(), waiver ? null : r.failed(), waiver ? null : r.evidence(),
                 r.targets().stream().map(VerificationOutputs::target).toList(), r.toState(), r.reason());

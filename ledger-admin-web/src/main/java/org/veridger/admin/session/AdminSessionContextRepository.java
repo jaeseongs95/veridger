@@ -17,6 +17,7 @@ import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.domain.rule.AdminSignInMethod;
 
 /**
  * Delegates {@link HttpSession} persistence while issuing a server-tracked persistent session family and single-use
@@ -72,13 +73,13 @@ public class AdminSessionContextRepository extends HttpSessionSecurityContextRep
                 .anyMatch(granted -> Objects.equals(AdminTokenProvider.OWNER_AUTHORITY, granted.getAuthority()));
     }
 
-    private static String signInMethod(Authentication authentication) {
+    private static AdminSignInMethod signInMethod(Authentication authentication) {
         if (authentication instanceof WebAuthnAuthentication) {
-            return "PASSKEY";
+            return AdminSignInMethod.PASSKEY;
         }
         if (authentication instanceof OAuth2AuthenticationToken) {
-            return "OIDC";
+            return AdminSignInMethod.OIDC;
         }
-        return "TOKEN";
+        return AdminSignInMethod.TOKEN;
     }
 }

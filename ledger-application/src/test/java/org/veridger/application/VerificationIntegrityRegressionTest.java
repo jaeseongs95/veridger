@@ -42,8 +42,11 @@ import org.veridger.database.repository.VerificationRepository.Stored;
 import org.veridger.database.repository.VerificationRepository.Target;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
@@ -182,10 +185,10 @@ class VerificationIntegrityRegressionTest {
                 String verId = s.code() + "-VER-" + verNo;
                 Instant at = base.plusSeconds(i);
                 verifications.insert(
-                        new Stored(verId, s.projectId(), verNo, "FAIL", "retracted run", "pg18", at, at,
-                                Scenario.AUTHOR),
-                        List.of(new Target("TASK", taskId)),
-                        List.of(new Item(1, "x", "run", "ok", "fail", "FAIL")),
+                        new Stored(verId, s.projectId(), verNo, VerificationVerdict.FAIL, "retracted run", "pg18",
+                                at, at, Scenario.AUTHOR),
+                        List.of(new Target(DeliverableTarget.TASK, taskId)),
+                        List.of(new Item(1, "x", "run", "ok", "fail", CheckOutcome.FAIL)),
                         List.of());
                 long createHid = ids.next(Counter.HISTORY);
                 history.insert(new HistoryEntry(createHid, at, AuthorId.of(Scenario.AUTHOR), "ledger_author",

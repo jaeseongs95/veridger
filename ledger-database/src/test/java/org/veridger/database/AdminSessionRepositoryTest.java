@@ -17,6 +17,8 @@ import org.veridger.database.repository.AdminSessionRepository.PruneResult;
 import org.veridger.database.repository.AdminSessionRepository.TokenRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 @DatabaseTest
@@ -61,7 +63,8 @@ class AdminSessionRepositoryTest {
     void capExpiryOnlyLowers() {
         String family = UUID.randomUUID().toString();
         ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                    "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
             return null;
         });
@@ -106,9 +109,10 @@ class AdminSessionRepositoryTest {
         String family = UUID.randomUUID().toString();
         String digest = "pbkdf2-sha256$600000$" + "aa".repeat(16) + "$" + "cd".repeat(32);
         ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(family, "token:owner", "owner", "TOKEN", digest, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(family, "token:owner", "owner", AdminSignInMethod.TOKEN, digest,
+                    "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), START, "self",
-                    "LOGOUT"));
+                    AdminSessionRevocationReason.LOGOUT));
             return null;
         });
         assertThat(repo.findFamily(family).orElseThrow().credentialBinding()).isEqualTo(digest);
@@ -124,10 +128,12 @@ class AdminSessionRepositoryTest {
         String tokHash2 = Sha256.ofText("raw-token-2-" + fam2).hex();
 
         ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                    "Chrome / Windows",
                     clientHash, START, START, START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(tokHash1, fam1, START, null));
-            repo.insertFamily(new FamilyRow(fam2, "oidc:https://idp#sub", "owner", "OIDC", "ab".repeat(32), "Firefox / Linux",
+            repo.insertFamily(new FamilyRow(fam2, "oidc:https://idp#sub", "owner", AdminSignInMethod.OIDC,
+                    "ab".repeat(32), "Firefox / Linux",
                     Sha256.ofText("Firefox / Linux").hex(), START, START.plusSeconds(10),
                     START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(tokHash2, fam2, START, null));
@@ -147,15 +153,16 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findLiveFamilies(START.plusSeconds(121))).extracting(FamilyRow::familyId)
                 .containsSubsequence(fam1, fam2);
 
-        assertThat(ctx.tx(() -> repo.revokeLiveByMethod("PASSKEY", START.plusSeconds(200), "passkey:owner",
-                "PASSKEY_CHANGED"))).isEqualTo(1);
+        assertThat(ctx.tx(() -> repo.revokeLiveByMethod(AdminSignInMethod.PASSKEY, START.plusSeconds(200),
+                "passkey:owner", AdminSessionRevocationReason.PASSKEY_CHANGED))).isEqualTo(1);
         assertThat(ctx.tx(() -> repo.touchFamily(fam1, START.plusSeconds(205)))).isFalse();
-        assertThat(repo.findFamily(fam1).orElseThrow().revocationReason()).isEqualTo("PASSKEY_CHANGED");
-        assertThat(ctx.tx(() -> repo.revokeFamily(fam1, START.plusSeconds(205), "passkey:owner", "REVOKED")))
-                .isFalse();
+        assertThat(repo.findFamily(fam1).orElseThrow().revocationReason())
+                .isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED);
+        assertThat(ctx.tx(() -> repo.revokeFamily(fam1, START.plusSeconds(205), "passkey:owner",
+                AdminSessionRevocationReason.REVOKED))).isFalse();
 
-        assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner", "REVOKED_ALL")))
-                .isEqualTo(1);
+        assertThat(ctx.tx(() -> repo.revokeAllLive(START.plusSeconds(210), "passkey:owner",
+                AdminSessionRevocationReason.REVOKED_ALL))).isEqualTo(1);
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
     }
 
@@ -165,7 +172,8 @@ class AdminSessionRepositoryTest {
         String family = UUID.randomUUID().toString();
         String token = Sha256.ofText("raw-token-lock-" + family).hex();
         ctx.tx(() -> {
-            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                    "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(token, family, START, null));
             return null;
@@ -192,7 +200,8 @@ class AdminSessionRepositoryTest {
 
         ctx.tx(() -> {
             // Eligible: expired 1 second before cutoff
-            repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                    "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff.minusSeconds(1), null,
                     null, null));
             repo.insertToken(new TokenRow(Sha256.ofText("t-exp-1-" + oldExpired).hex(), oldExpired, pruneStart,
@@ -201,26 +210,30 @@ class AdminSessionRepositoryTest {
                     pruneStart.plusSeconds(5), null));
 
             // Eligible: revoked 1 second before cutoff
-            repo.insertFamily(new FamilyRow(oldRevoked, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(oldRevoked, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                    "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff.plusSeconds(100),
-                    cutoff.minusSeconds(1), "passkey:owner", "REVOKED"));
+                    cutoff.minusSeconds(1), "passkey:owner", AdminSessionRevocationReason.REVOKED));
             repo.insertToken(
                     new TokenRow(Sha256.ofText("t-rev-" + oldRevoked).hex(), oldRevoked, pruneStart, null));
 
             // Preserved: expired before cutoff, but revoked within retention (keeps recent reuse-detection history)
-            repo.insertFamily(new FamilyRow(oldExpiredRecentRevoke, "passkey:owner", "owner", "PASSKEY", null,
+            repo.insertFamily(new FamilyRow(oldExpiredRecentRevoke, "passkey:owner", "owner",
+                    AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart,
-                    cutoff.minusSeconds(100), cutoff.plusSeconds(1), "passkey:owner", "REUSE_DETECTED"));
+                    cutoff.minusSeconds(100), cutoff.plusSeconds(1), "passkey:owner",
+                    AdminSessionRevocationReason.REUSE_DETECTED));
             repo.insertToken(new TokenRow(Sha256.ofText("t-rrev-" + oldExpiredRecentRevoke).hex(),
                     oldExpiredRecentRevoke, pruneStart, null));
 
             // Preserved: expiresAt equals cutoff exactly (requires strictly < cutoff)
-            repo.insertFamily(new FamilyRow(exactCutoff, "passkey:owner", "owner", "PASSKEY", null, "Chrome / Windows",
+            repo.insertFamily(new FamilyRow(exactCutoff, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
+                    "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), pruneStart, pruneStart, cutoff, null, null, null));
             repo.insertToken(new TokenRow(Sha256.ofText("t-cut-" + exactCutoff).hex(), exactCutoff, pruneStart, null));
 
             // Preserved: live family created early with an old rotated token
-            repo.insertFamily(new FamilyRow(liveWithOldToken, "passkey:owner", "owner", "PASSKEY", null,
+            repo.insertFamily(new FamilyRow(liveWithOldToken, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows", Sha256.ofText("Chrome / Windows").hex(), pruneStart.minusSeconds(1000), pruneStart,
                     cutoff.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(Sha256.ofText("t-live-old-" + liveWithOldToken).hex(), liveWithOldToken,

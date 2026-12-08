@@ -12,7 +12,6 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +25,9 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSessionTtlUnit;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
@@ -84,8 +86,6 @@ public class AdminSessionService {
     private static final String SIGN_IN_REVOKER = "system";
     /** The server itself as the actor of the audit row of such a revocation (the same name as the revoker of the family). */
     static final OwnerIdentity SERVER = OwnerIdentity.of(SIGN_IN_REVOKER);
-    /** The revocation reason of a family whose sign-in or credential is no longer the configured one. */
-    private static final String SIGN_IN_CHANGED = "SIGN_IN_CHANGED";
 
     public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
     }
@@ -100,14 +100,13 @@ public class AdminSessionService {
     }
 
     /**
-     * A sign-in and the credential it is bound to: the method ({@code PASSKEY}, {@code OIDC} or {@code TOKEN}) and the one-way
+     * A sign-in and the credential it is bound to: the method ({@link AdminSignInMethod#PASSKEY},
+     * {@link AdminSignInMethod#OIDC} or {@link AdminSignInMethod#TOKEN}) and the one-way
      * digest of the credential that the admin web checks for it (the admin token for a token sign-in, the issuer and the
      * owner's address for OpenID Connect), never the credential itself. A passkey sign-in has no digest: closing or resetting
      * a passkey revokes the passkey families instead.
      */
-    public record SignInBinding(String method, String credential) {
-
-        public static final String PASSKEY = "PASSKEY";
+    public record SignInBinding(AdminSignInMethod method, String credential) {
 
         public SignInBinding {
             Objects.requireNonNull(method, "method");
@@ -115,7 +114,7 @@ public class AdminSessionService {
 
         /** The binding of a passkey sign-in. */
         public static SignInBinding ofPasskey() {
-            return new SignInBinding(PASSKEY, null);
+            return new SignInBinding(AdminSignInMethod.PASSKEY, null);
         }
 
         /**
@@ -125,11 +124,11 @@ public class AdminSessionService {
          * family without a digest (written before digests were stored) is never admitted for a token or OpenID Connect
          * sign-in.
          */
-        boolean admits(String familyMethod, String familyCredential) {
-            if (!Objects.equals(method, familyMethod)) {
+        boolean admits(AdminSignInMethod familyMethod, String familyCredential) {
+            if (method != familyMethod) {
                 return false;
             }
-            if (PASSKEY.equals(method)) {
+            if (method == AdminSignInMethod.PASSKEY) {
                 return true;
             }
             return credential != null && familyCredential != null
@@ -141,8 +140,8 @@ public class AdminSessionService {
     public record IssuedSession(String familyId, String rawToken, Instant expiresAt, long maxAgeSeconds) {
     }
 
-    public record ActiveSessionView(String familyId, String shortId, String signInMethod, String clientFamily,
-            Instant createdAt, Instant lastSeenAt, Instant effectiveExpiresAt, boolean current) {
+    public record ActiveSessionView(String familyId, String shortId, AdminSignInMethod signInMethod,
+            String clientFamily, Instant createdAt, Instant lastSeenAt, Instant effectiveExpiresAt, boolean current) {
     }
 
     public record SessionsOverview(SessionPolicy policy, List<ActiveSessionView> activeSessions) {
@@ -165,7 +164,7 @@ public class AdminSessionService {
     }
 
     public record RestoreResult(RestoreStatus status, String familyId, OwnerIdentity ownerIdentity,
-            String principalName, String signInMethod, String newRawToken, long maxAgeSeconds) {
+            String principalName, AdminSignInMethod signInMethod, String newRawToken, long maxAgeSeconds) {
     }
 
     private final AdminSessionRepository repository;
@@ -259,7 +258,7 @@ public class AdminSessionService {
         String familyId = UUID.randomUUID().toString();
         String rawToken = newRawToken();
         String normalizedClient = normalizeClientFamily(clientFamily);
-        String credential = SignInBinding.PASSKEY.equals(signIn.method()) ? null : signIn.credential();
+        String credential = signIn.method() == AdminSignInMethod.PASSKEY ? null : signIn.credential();
         repository.insertFamily(new FamilyRow(familyId, owner.value(), principalName, signIn.method(), credential,
                 normalizedClient, hashText(normalizedClient), now, now, expiresAt, null, null, null));
         repository.insertToken(new TokenRow(hashText(rawToken), familyId, now, null));
@@ -298,7 +297,7 @@ public class AdminSessionService {
             return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, effectiveExpires);
         }
         if (!clientMatches(family, clientFamily)) {
-            revokeCompromised(family, "CLIENT_MISMATCH", now);
+            revokeCompromised(family, AdminSessionRevocationReason.CLIENT_MISMATCH, now);
             return new VerifyResult(VerifyStatus.COMPROMISED, effectiveExpires);
         }
         if (!now.isBefore(family.lastSeenAt().plus(LAST_SEEN_TOUCH_INTERVAL))
@@ -336,12 +335,13 @@ public class AdminSessionService {
         if (!configured.admits(family.signInMethod(), family.credentialBinding())) {
             // the audit number before the family row (the order of the locks above); a row only for a revocation
             audit.recordFirstIf(SERVER, OwnerAction.SIGN_IN_CHANGED, shortId(family.familyId()),
-                    () -> repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED),
+                    () -> repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER,
+                            AdminSessionRevocationReason.SIGN_IN_CHANGED),
                     "familyId=" + family.familyId());
             return rejected();
         }
         if (!clientMatches(family, clientFamily)) {
-            revokeCompromised(family, "CLIENT_MISMATCH", now);
+            revokeCompromised(family, AdminSessionRevocationReason.CLIENT_MISMATCH, now);
             return compromised();
         }
         if (token.rotatedAt() != null) {
@@ -373,14 +373,15 @@ public class AdminSessionService {
     public void revokeOnLogout(String familyId, String rawToken) {
         Instant now = clock.instant();
         if (familyId != null && !familyId.isBlank()) {
-            repository.revokeFamily(familyId, now, "self", "LOGOUT");
+            repository.revokeFamily(familyId, now, "self", AdminSessionRevocationReason.LOGOUT);
             return;
         }
         if (!isWellFormedToken(rawToken)) {
             return;
         }
         repository.findToken(hashText(rawToken))
-                .ifPresent(token -> repository.revokeFamily(token.familyId(), now, "self", "LOGOUT"));
+                .ifPresent(token -> repository.revokeFamily(token.familyId(), now, "self",
+                        AdminSessionRevocationReason.LOGOUT));
     }
 
     public void revokeFamily(String familyId, OwnerIdentity actor) {
@@ -394,7 +395,7 @@ public class AdminSessionService {
         // the first write: the audit counter, before the family row (the order of the locks above); a family that another
         // path revoked meanwhile refuses the change, which rolls the audit row back, so a row is left only for a revocation
         audit.record(actor, OwnerAction.SESSION_REVOKED, shortId(trimmed), "familyId=" + trimmed);
-        if (!repository.revokeFamily(trimmed, clock.instant(), actor.value(), "REVOKED")) {
+        if (!repository.revokeFamily(trimmed, clock.instant(), actor.value(), AdminSessionRevocationReason.REVOKED)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("admin-session-family", trimmed));
         }
     }
@@ -402,7 +403,9 @@ public class AdminSessionService {
     public int revokeAll(OwnerIdentity actor) {
         // the audit number is the first write (the order of the locks above); the row counts what was revoked
         return audit.recordFirst(actor, OwnerAction.SESSION_REVOKED_ALL, "all",
-                () -> repository.revokeAllLive(clock.instant(), actor.value(), "REVOKED_ALL"), count -> "revoked=" + count);
+                () -> repository.revokeAllLive(clock.instant(), actor.value(),
+                        AdminSessionRevocationReason.REVOKED_ALL),
+                count -> "revoked=" + count);
     }
 
     /**
@@ -428,7 +431,8 @@ public class AdminSessionService {
                     .sorted(Comparator.comparing(FamilyRow::familyId, AdminSessionRepository.FAMILY_LOCK_ORDER))
                     .toList();
             for (FamilyRow family : ordered) {
-                if (repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER, SIGN_IN_CHANGED)) {
+                if (repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER,
+                        AdminSessionRevocationReason.SIGN_IN_CHANGED)) {
                     revoked++;
                 }
             }
@@ -488,7 +492,7 @@ public class AdminSessionService {
                     OwnerIdentity.of(family.ownerIdentity()), family.principalName(), family.signInMethod(), null,
                     maxAgeSeconds);
         }
-        revokeCompromised(family, "REUSE_DETECTED", now);
+        revokeCompromised(family, AdminSessionRevocationReason.REUSE_DETECTED, now);
         return compromised();
     }
 
@@ -496,11 +500,11 @@ public class AdminSessionService {
      * Revokes a compromised family and records it ({@code SESSION_COMPROMISE}): the audit number is taken before the family row
      * (the order of the locks above), and the row is written only when this call revoked the family.
      */
-    private void revokeCompromised(FamilyRow family, String reason, Instant now) {
+    private void revokeCompromised(FamilyRow family, AdminSessionRevocationReason reason, Instant now) {
         audit.recordFirstIf(OwnerIdentity.of(family.ownerIdentity()), OwnerAction.SESSION_COMPROMISE,
                 shortId(family.familyId()),
                 () -> repository.revokeFamily(family.familyId(), now, family.ownerIdentity(), reason),
-                "reason=" + reason);
+                "reason=" + reason.name());
     }
 
     private static Instant effectiveExpiresAt(FamilyRow family, PolicyRow policy) {
@@ -524,18 +528,10 @@ public class AdminSessionService {
     }
 
     private static int unitMultiplier(String unit) {
-        String normalized = unit == null ? "" : unit.strip().toLowerCase(Locale.ROOT);
-        if ("minutes".equals(normalized)) {
-            return 1;
-        }
-        if ("hours".equals(normalized)) {
-            return 60;
-        }
-        if ("days".equals(normalized)) {
-            return 1440;
-        }
-        throw ValidationException.invalid("ttlUnit", ValidationReason.UNKNOWN_VALUE,
-                List.of("minutes", "hours", "days"), String.valueOf(unit));
+        return AdminSessionTtlUnit.fromWireValue(unit)
+                .orElseThrow(() -> ValidationException.invalid("ttlUnit", ValidationReason.UNKNOWN_VALUE,
+                        AdminSessionTtlUnit.wireValues(), String.valueOf(unit)))
+                .minutes();
     }
 
     private static ValidationException invalidRange(String path) {

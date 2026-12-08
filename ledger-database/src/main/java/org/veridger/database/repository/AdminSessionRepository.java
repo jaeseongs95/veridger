@@ -15,6 +15,8 @@ import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 
 /**
  * Plain ANSI SQL persistence for admin-web persistent session policy, active/revoked session families, and single-use
@@ -30,9 +32,10 @@ public class AdminSessionRepository {
      * One session family. {@code credentialBinding} is the one-way digest of the credential the family signed in with
      * (none for a passkey family and for the families written before the column existed).
      */
-    public record FamilyRow(String familyId, String ownerIdentity, String principalName, String signInMethod,
-            String credentialBinding, String clientFamily, String clientHash, Instant createdAt, Instant lastSeenAt,
-            Instant expiresAt, Instant revokedAt, String revokedBy, String revocationReason) {
+    public record FamilyRow(String familyId, String ownerIdentity, String principalName,
+            AdminSignInMethod signInMethod, String credentialBinding, String clientFamily, String clientHash,
+            Instant createdAt, Instant lastSeenAt, Instant expiresAt, Instant revokedAt, String revokedBy,
+            AdminSessionRevocationReason revocationReason) {
     }
 
     public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
@@ -112,14 +115,14 @@ public class AdminSessionRepository {
                 + ":principalName, :signInMethod, :credentialBinding, :clientFamily, :clientHash, :createdAt, "
                 + ":lastSeenAt, :expiresAt, :revokedAt, :revokedBy, :reason)")
                 .param("familyId", family.familyId()).param("ownerIdentity", family.ownerIdentity())
-                .param("principalName", family.principalName()).param("signInMethod", family.signInMethod())
+                .param("principalName", family.principalName()).param("signInMethod", family.signInMethod().name())
                 .param("credentialBinding", family.credentialBinding())
                 .param("clientFamily", family.clientFamily()).param("clientHash", family.clientHash())
                 .param("createdAt", UtcTime.toDb(family.createdAt()))
                 .param("lastSeenAt", UtcTime.toDb(family.lastSeenAt()))
                 .param("expiresAt", UtcTime.toDb(family.expiresAt()))
                 .param("revokedAt", UtcTime.toDb(family.revokedAt())).param("revokedBy", family.revokedBy())
-                .param("reason", family.revocationReason()).update();
+                .param("reason", family.revocationReason() == null ? null : family.revocationReason().name()).update();
     }
 
     public void insertToken(TokenRow token) {
@@ -171,14 +174,17 @@ public class AdminSessionRepository {
                 .param("at", UtcTime.toDb(lastSeenAt)).param("id", familyId).update() == 1;
     }
 
-    public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, String reason) {
+    public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy,
+            AdminSessionRevocationReason reason) {
+        Objects.requireNonNull(reason, "reason");
         return jdbc.sql("UPDATE admin_session_family SET revoked_at = :at, revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
-                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason)
+                .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason.name())
                 .param("id", familyId).update() == 1;
     }
 
-    public int revokeAllLive(Instant revokedAt, String revokedBy, String reason) {
+    public int revokeAllLive(Instant revokedAt, String revokedBy, AdminSessionRevocationReason reason) {
+        Objects.requireNonNull(reason, "reason");
         List<String> familyIds = jdbc.sql("SELECT family_id FROM admin_session_family "
                 + "WHERE revoked_at IS NULL AND expires_at > :at")
                 .param("at", UtcTime.toDb(revokedAt))
@@ -193,10 +199,13 @@ public class AdminSessionRepository {
         return revoked;
     }
 
-    public int revokeLiveByMethod(String signInMethod, Instant revokedAt, String revokedBy, String reason) {
+    public int revokeLiveByMethod(AdminSignInMethod signInMethod, Instant revokedAt, String revokedBy,
+            AdminSessionRevocationReason reason) {
+        Objects.requireNonNull(signInMethod, "signInMethod");
+        Objects.requireNonNull(reason, "reason");
         List<String> familyIds = jdbc.sql("SELECT family_id FROM admin_session_family "
                 + "WHERE sign_in_method = :method AND revoked_at IS NULL AND expires_at > :at")
-                .param("method", signInMethod)
+                .param("method", signInMethod.name())
                 .param("at", UtcTime.toDb(revokedAt))
                 .query(String.class)
                 .list();
@@ -295,12 +304,14 @@ public class AdminSessionRepository {
     }
 
     private static FamilyRow readFamily(ResultSet rs) throws SQLException {
+        String reason = rs.getString("revocation_reason");
         return new FamilyRow(rs.getString("family_id"), rs.getString("owner_identity"),
-                rs.getString("principal_name"), rs.getString("sign_in_method"), rs.getString("credential_binding"),
+                rs.getString("principal_name"), AdminSignInMethod.valueOf(rs.getString("sign_in_method")),
+                rs.getString("credential_binding"),
                 rs.getString("client_family"), rs.getString("client_hash"), UtcTime.read(rs, "created_at"),
                 UtcTime.read(rs, "last_seen_at"),
                 UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
-                rs.getString("revocation_reason"));
+                reason == null ? null : AdminSessionRevocationReason.valueOf(reason));
     }
 
     private static TokenRow readToken(ResultSet rs) throws SQLException {

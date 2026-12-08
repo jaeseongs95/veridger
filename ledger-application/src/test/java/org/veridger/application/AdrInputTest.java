@@ -33,6 +33,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
@@ -181,7 +182,8 @@ class AdrInputTest {
 
         AdrScreens screens = s.bean(AdrScreens.class);
         AtomicReference<Supplier<PageModel>> shown = new AtomicReference<>();
-        screens.changeStatus(OWNER, new StatusForm("adr", a.id(), 2L, "DEPRECATED", Scenario.REASON, null), shown::set);
+        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, a.id(), 2L, "DEPRECATED", Scenario.REASON, null),
+                shown::set);
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(a.id())).orElseThrow().status())
                 .isEqualTo(AdrStatus.DEPRECATED);
         PageModel refused = shown.get().get();
@@ -190,7 +192,8 @@ class AdrInputTest {
         // a key the page sent is kept, for the decision and for the page of its refusal
         AdrResult b = accepted(s, "B");
         String key = Scenario.uuid();
-        screens.changeStatus(OWNER, new StatusForm("adr", b.id(), 2L, "DEPRECATED", Scenario.REASON, key), shown::set);
+        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, b.id(), 2L, "DEPRECATED", Scenario.REASON, key),
+                shown::set);
         assertThat(shown.get().get().attributes()).containsEntry("statusOperationKey", key);
     }
 }

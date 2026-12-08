@@ -23,6 +23,7 @@ import org.veridger.admin.support.Browser.Form;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -180,7 +181,8 @@ class TokenSignInTest {
         OwnerIdentity tokenOwner = OwnerIdentity.of("token:owner");
         IssuedSession earlierToken = sessions.createSession(tokenOwner, "owner",
                 SessionSignIn.bindingOf(SignInMethod.TOKEN, "an-earlier-admin-token-0123456789", null, null, salt), client);
-        IssuedSession unbound = sessions.createSession(tokenOwner, "owner", new SignInBinding("TOKEN", null), client);
+        IssuedSession unbound = sessions.createSession(tokenOwner, "owner",
+                new SignInBinding(AdminSignInMethod.TOKEN, null), client);
         IssuedSession passkey = sessions.createSession(OwnerIdentity.of("passkey:owner"), "owner",
                 SignInBinding.ofPasskey(), client);
         IssuedSession oidc = sessions.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",

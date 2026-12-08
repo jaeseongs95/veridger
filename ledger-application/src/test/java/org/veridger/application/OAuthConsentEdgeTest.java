@@ -60,8 +60,8 @@ class OAuthConsentEdgeTest {
                 .isEqualTo(ValidationReason.UNKNOWN_VALUE);
         assertThat(reason(s, query(clientId, "code", null, null, null, null))).isEqualTo(ValidationReason.MUST_MATCH);
         assertThat(reason(s, query(clientId, "code", null, "short", null, null))).isEqualTo(ValidationReason.MUST_MATCH);
-        assertThat(reason(s, query(clientId, "code", "s".repeat(1001), challenge, null, null)))
-                .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(reason(s, query(clientId, "code", "s".repeat(OAuthConsentService.MAX_STATE_LENGTH + 1), challenge,
+                null, null))).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(reason(s, query(clientId, "code", null, challenge, "https://other.example.test/mcp", null)))
                 .isEqualTo(ValidationReason.UNKNOWN_VALUE);
         assertThat(reason(s, query(clientId, "code", null, challenge, "not a uri", null)))
@@ -141,5 +141,41 @@ class OAuthConsentEdgeTest {
             assertThat(Expect.firstIssue(Expect.failure(() -> consent.completeHandoff(blank, OAuthFlows.OWNER),
                     ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.OAUTH_HANDOFF_INVALID);
         }
+    }
+
+    @Test
+    @DisplayName("OAuth authorize state supports payloads over 1000 chars up to 4096 chars end-to-end and rejects 4097 chars")
+    void longStateRoundTripsUpTo4096CharsAndRejects4097(Scenario s, @TempDir Path keys) {
+        OAuthFlows.installKey(s, keys);
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+        String challenge = OAuthFlows.challenge(OAuthFlows.VERIFIER);
+
+        for (String state : List.of("a".repeat(1500), "b".repeat(OAuthConsentService.MAX_STATE_LENGTH))) {
+            AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
+            assertThat(consent.validateAuthorizeRequest(authorize).state()).isEqualTo(state);
+
+            ApprovalHandoff handoff = consent.approve(new ApproveCommand(authorize, null, List.of(), null),
+                    OAuthFlows.OWNER);
+            String redirect = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
+            assertThat(OAuthFlows.queryParams(redirect))
+                    .containsEntry("state", state)
+                    .containsKey("code");
+
+            String denied = consent.deny(authorize).locationUri();
+            assertThat(OAuthFlows.queryParams(denied))
+                    .containsEntry("error", "access_denied")
+                    .containsEntry("state", state);
+        }
+
+        String tooLong = "c".repeat(OAuthConsentService.MAX_STATE_LENGTH + 1);
+        AuthorizeQuery rejected = query(clientId, "code", tooLong, challenge, OAuthFlows.RESOURCE_URI, null);
+        assertThat(Expect.firstIssue(Expect.failure(() -> consent.validateAuthorizeRequest(rejected),
+                ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(Expect.firstIssue(Expect.failure(() -> consent.approve(new ApproveCommand(rejected, null, List.of(),
+                null), OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED)).reason())
+                .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(Expect.firstIssue(Expect.failure(() -> consent.deny(rejected),
+                ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
     }
 }

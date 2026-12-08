@@ -9,7 +9,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.VerificationShow;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,13 +32,13 @@ public class VerificationQueryRepository {
      * that are the latest standing record of one of their targets (the record a completion is decided on); it does not narrow
      * the waived completions.
      */
-    public record Filter(String project, String targetId, String targetKind, VerificationShow show, String actor, Instant from,
-            Instant until, boolean latestOnly) {
+    public record Filter(String project, String targetId, DeliverableTarget targetKind, VerificationShow show,
+            String actor, Instant from, Instant until, boolean latestOnly) {
 
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null);
 
-        public Filter(String project, String targetId, String targetKind, VerificationShow show, String actor, Instant from,
-                Instant until) {
+        public Filter(String project, String targetId, DeliverableTarget targetKind, VerificationShow show,
+                String actor, Instant from, Instant until) {
             this(project, targetId, targetKind, show, actor, from, until, false);
         }
     }
@@ -49,9 +51,10 @@ public class VerificationQueryRepository {
      * One row of the list: a record ({@code waiver} false: id, verdict, retracted, the counts of its items and evidence) or a
      * waived completion ({@code waiver} true: its history row, target, state and reason).
      */
-    public record Row(boolean waiver, Instant at, String id, long historyId, String projectId, String verdict, boolean retracted,
-            String actor, Instant performedAt, int items, int passed, int failed, int notApplicable, int evidence,
-            String targetEntity, String targetId, String toState, String reason) {
+    public record Row(boolean waiver, Instant at, String id, long historyId, String projectId,
+            VerificationVerdict verdict, boolean retracted, String actor, Instant performedAt, int items, int passed,
+            int failed, int notApplicable, int evidence, DeliverableTarget targetEntity, String targetId,
+            String toState, String reason) {
 
         public Cursor cursor() {
             return new Cursor(at, waiver, waiver ? Long.toString(historyId) : id);
@@ -120,9 +123,11 @@ public class VerificationQueryRepository {
             return "v.id IN (" + latestIdsForColumn(VerificationRepository.column(filter.targetKind()), singleTarget) + ")";
         }
         return "v.id IN ("
-                + latestIdsForColumn("issue_id", singleTarget) + " UNION ALL "
-                + latestIdsForColumn("spec_id", singleTarget) + " UNION ALL "
-                + latestIdsForColumn("task_id", singleTarget) + ")";
+                + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.ISSUE), singleTarget)
+                + " UNION ALL "
+                + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.SPEC), singleTarget)
+                + " UNION ALL "
+                + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.TASK), singleTarget) + ")";
     }
 
     private final JdbcClient jdbc;
@@ -295,7 +300,7 @@ public class VerificationQueryRepository {
 
     private static JdbcClient.StatementSpec bindWaivers(JdbcClient.StatementSpec spec, Filter filter) {
         JdbcClient.StatementSpec bound = bindCommon(spec, filter);
-        return filter.targetKind() == null ? bound : bound.param("kind", filter.targetKind());
+        return filter.targetKind() == null ? bound : bound.param("kind", filter.targetKind().name());
     }
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter) {
@@ -320,14 +325,15 @@ public class VerificationQueryRepository {
 
     private static Row record(ResultSet rs) throws SQLException {
         return new Row(false, UtcTime.read(rs, "recorded_at"), rs.getString("id"), 0, rs.getString("project_id"),
-                rs.getString("verdict"), rs.getLong("retracted") > 0, rs.getString("created_by"),
-                UtcTime.read(rs, "performed_at"), rs.getInt("items"), rs.getInt("passed"), rs.getInt("failed"),
-                rs.getInt("na"), rs.getInt("evidence"), null, null, null, null);
+                VerificationVerdict.valueOf(rs.getString("verdict")), rs.getLong("retracted") > 0,
+                rs.getString("created_by"), UtcTime.read(rs, "performed_at"), rs.getInt("items"), rs.getInt("passed"),
+                rs.getInt("failed"), rs.getInt("na"), rs.getInt("evidence"), null, null, null, null);
     }
 
     private static Row waiver(ResultSet rs) throws SQLException {
         return new Row(true, UtcTime.read(rs, "waived_at"), null, rs.getLong("history_id"), rs.getString("project_id"), null,
-                false, rs.getString("waived_by"), null, 0, 0, 0, 0, 0, rs.getString("target_entity"), rs.getString("target_id"),
+                false, rs.getString("waived_by"), null, 0, 0, 0, 0, 0,
+                DeliverableTarget.valueOf(rs.getString("target_entity")), rs.getString("target_id"),
                 rs.getString("to_state"), rs.getString("reason"));
     }
 }
