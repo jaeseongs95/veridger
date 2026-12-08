@@ -461,6 +461,169 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @Test
+    @DisplayName("provision refuses passwords with carriage returns and a regular file at schema-update, and load refuses unsafe markers, settings, and secrets")
+    void provisionAndLoadRefuseMalformedPasswordsRegularFilePrivateDirAndIncompleteArtifacts(CapturedOutput output)
+            throws IOException {
+        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+
+        // Embedded CR in stdin password is rejected before creating private directory
+        assertThat(provision(dump, OWNER, URL, APP, "part1\rpart2")).isOne();
+        assertThat(output.getErr()).contains("must not contain line breaks");
+        assertThat(privateDirectory).doesNotExist();
+
+        // Regular file occupying schema-update path is refused by protect()
+        Files.writeString(privateDirectory, "not a directory", UTF_8);
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+        assertThat(output.getErr()).contains("Refused a link at the private update directory");
+        Files.delete(privateDirectory);
+
+        // Provision valid baseline
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+
+        // Marker as directory link/junction is refused
+        Path marker = installed.resolve(MARKER);
+        Path decoyDir = Files.createDirectory(temp.resolve("marker-decoy"));
+        createDirectoryLink(marker, decoyDir);
+        try {
+            assertThat(run("backup", installed, temp.resolve("bk-marker-link"))).isOne();
+            assertThat(output.getErr()).contains("Refused a link at the schema migration marker");
+        } finally {
+            Files.deleteIfExists(marker);
+        }
+
+        // Marker as plain directory is treated as not configured
+        Files.createDirectory(marker);
+        assertThat(run("backup", installed, temp.resolve("bk-marker-dir"))).isOne();
+        assertThat(output.getErr()).contains("Automatic schema migration is not configured");
+        Files.delete(marker);
+
+        // Create valid marker file for subsequent load checks
+        Files.createFile(marker);
+
+        // settings.properties missing, directory, and oversized (> 1 MiB) are all refused
+        Path settingsFile = privateDirectory.resolve("settings.properties");
+        byte[] savedSettings = Files.readAllBytes(settingsFile);
+        Files.delete(settingsFile);
+        assertThat(run("backup", installed, temp.resolve("bk-settings-missing"))).isOne();
+        assertThat(output.getErr()).contains("unsafe host migration settings file");
+
+        Files.createDirectory(settingsFile);
+        assertThat(run("backup", installed, temp.resolve("bk-settings-dir"))).isOne();
+        assertThat(output.getErr()).contains("unsafe host migration settings file");
+        Files.delete(settingsFile);
+
+        Files.write(settingsFile, new byte[1024 * 1024 + 1]);
+        assertThat(run("backup", installed, temp.resolve("bk-settings-oversized"))).isOne();
+        assertThat(output.getErr()).contains("unsafe host migration settings file");
+        Files.write(settingsFile, savedSettings);
+
+        // owner-password missing and directory are both refused as incomplete credentials
+        Path secretFile = privateDirectory.resolve("owner-password");
+        byte[] savedSecret = Files.readAllBytes(secretFile);
+        Files.delete(secretFile);
+        assertThat(run("backup", installed, temp.resolve("bk-secret-missing"))).isOne();
+        assertThat(output.getErr()).contains("credentials are incomplete");
+
+        Files.createDirectory(secretFile);
+        assertThat(run("backup", installed, temp.resolve("bk-secret-dir"))).isOne();
+        assertThat(output.getErr()).contains("credentials are incomplete");
+        Files.delete(secretFile);
+        Files.write(secretFile, savedSecret);
+    }
+
+    @Test
+    @DisplayName("initAttachmentKey validates null account, partial attachment settings, blank active key, existing key targets, and local.yaml variants")
+    void initAttachmentKeyBoundaryCases() throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("att-boundary-data"));
+        Path keyDir = Files.createDirectory(temp.resolve("att-boundary-keys"));
+
+        // Null serviceAccount -> IllegalArgumentException
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, null, false, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Service account name is required");
+
+        // Only directory set without key-directory -> returns null
+        Path dirOnlyEtc = Files.createDirectory(temp.resolve("dir-only-etc"));
+        Files.writeString(dirOnlyEtc.resolve("application.yaml"),
+                "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n");
+        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, "veridger", false, null, null)).isNull();
+
+        // Directory set with blank key-directory -> returns null
+        Files.writeString(dirOnlyEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '   '
+                """.formatted(attDir.toString().replace('\\', '/')));
+        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, "veridger", false, null, null)).isNull();
+
+        // Blank directory with key-directory set -> returns null
+        Files.writeString(dirOnlyEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '   '
+                    key-directory: '%s'
+                """.formatted(keyDir.toString().replace('\\', '/')));
+        assertThat(HostDatabaseUpdate.initAttachmentKey(dirOnlyEtc, "veridger", false, null, null)).isNull();
+
+        // Existing target file or link at generated key id is refused before modifying local.yaml
+        Path collisionEtc = Files.createDirectory(temp.resolve("collision-etc"));
+        Files.writeString(collisionEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                    active-key-id: '   '
+                """.formatted(attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
+        Path existingKey = Files.writeString(keyDir.resolve("key-fixed0000000001"), "occupied", UTF_8);
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, "veridger", false, null, null,
+                () -> "key-fixed0000000001"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("already exists");
+        assertThat(collisionEtc.resolve("local.yaml")).doesNotExist();
+        Files.delete(existingKey);
+
+        Path linkedKeyTarget = keyDir.resolve("key-fixed0000000002");
+        Path outsideKey = Files.createDirectory(temp.resolve("outside-key-dir"));
+        createDirectoryLink(linkedKeyTarget, outsideKey);
+        try {
+            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(collisionEtc, "veridger", false, null, null,
+                    () -> "key-fixed0000000002"))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("already exists");
+            assertThat(collisionEtc.resolve("local.yaml")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedKeyTarget);
+        }
+
+        // Blank active-key-id with empty local.yaml creates key and writes without leading blank line
+        Files.writeString(collisionEtc.resolve("local.yaml"), "", UTF_8);
+        String createdEmpty = HostDatabaseUpdate.initAttachmentKey(collisionEtc, "veridger", false, null, null,
+                () -> "key-fixed0000000003");
+        assertThat(createdEmpty).isEqualTo("key-fixed0000000003");
+        assertThat(Files.readString(collisionEtc.resolve("local.yaml"), UTF_8))
+                .startsWith("# Added by setup:")
+                .contains("ledger.attachments.active-key-id: 'key-fixed0000000003'\n");
+
+        // Existing local.yaml without trailing newline gets a newline separator before appended key
+        Path noNewlineEtc = Files.createDirectory(temp.resolve("no-nl-etc"));
+        Files.writeString(noNewlineEtc.resolve("application.yaml"), """
+                ledger:
+                  attachments:
+                    directory: '%s'
+                    key-directory: '%s'
+                """.formatted(attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
+        Files.writeString(noNewlineEtc.resolve("local.yaml"), "ledger.admin.sign-in: token", UTF_8);
+        String createdNoNl = HostDatabaseUpdate.initAttachmentKey(noNewlineEtc, "veridger", false, null, null,
+                () -> "key-fixed0000000004");
+        assertThat(createdNoNl).isEqualTo("key-fixed0000000004");
+        assertThat(Files.readString(noNewlineEtc.resolve("local.yaml"), UTF_8))
+                .startsWith("ledger.admin.sign-in: token\n# Added by setup:")
+                .contains("ledger.attachments.active-key-id: 'key-fixed0000000004'\n");
+    }
+
     private static void createDirectoryLink(Path link, Path target) throws IOException {
         TestDirectoryLinks.create(link, target);
     }

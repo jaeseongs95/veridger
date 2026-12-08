@@ -4,6 +4,7 @@ package org.veridger.testing.files;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
@@ -39,6 +40,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -53,7 +55,7 @@ public final class FaultFileSystem extends FileSystem {
 
     /** The operations a fault can be put on. */
     public enum Operation {
-        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, ACCESS
+        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, ACCESS, READ_ATTRIBUTES
     }
 
     /** An account no installation has: the principal of the grant that {@link #exposed} paths show. */
@@ -66,6 +68,8 @@ public final class FaultFileSystem extends FileSystem {
     private Predicate<Path> links = path -> false;
     private Predicate<Path> exposed = path -> false;
     private Predicate<Path> others = path -> false;
+    private Predicate<Path> nonDirectories = path -> false;
+    private BiFunction<Path, LinkOption[], Path> realPathOverride;
     private Function<String, IOException> lookupFailure = name -> null;
     private final List<String> calls = new ArrayList<>();
 
@@ -105,6 +109,18 @@ public final class FaultFileSystem extends FileSystem {
     /** The paths the test accepts are reported as neither a regular file nor a directory nor a link. */
     public FaultFileSystem others(Predicate<Path> on) {
         this.others = on;
+        return this;
+    }
+
+    /** The paths the test accepts are reported as non-directories on basic attribute reads. */
+    public FaultFileSystem nonDirectories(Predicate<Path> on) {
+        this.nonDirectories = on;
+        return this;
+    }
+
+    /** Overrides {@link Path#toRealPath(LinkOption...)} when the function returns a non-null path. */
+    public FaultFileSystem realPaths(BiFunction<Path, LinkOption[], Path> override) {
+        this.realPathOverride = override;
         return this;
     }
 
@@ -249,6 +265,14 @@ public final class FaultFileSystem extends FileSystem {
         }
 
         @Override
+        public FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
+                throws IOException {
+            boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
+            check(writes ? Operation.WRITE : Operation.READ, path);
+            return real.newFileChannel(real(path), options, attrs);
+        }
+
+        @Override
         public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
                 throws IOException {
             check(Operation.LIST, dir);
@@ -332,6 +356,7 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
                 throws IOException {
+            check(Operation.READ_ATTRIBUTES, path);
             A attributes = real.readAttributes(real(path), type, options);
             if (attributes instanceof PosixFileAttributes posix && exposed.test(real(path))) {
                 return type.cast(new ExposedPosix(posix));
@@ -343,6 +368,9 @@ public final class FaultFileSystem extends FileSystem {
             if (links.test(real(path)) && type == BasicFileAttributes.class
                     && List.of(options).contains(LinkOption.NOFOLLOW_LINKS)) {
                 return type.cast(new LinkAttributes(attributes));
+            }
+            if (type == BasicFileAttributes.class && nonDirectories.test(real(path))) {
+                return type.cast(new NonDirectoryAttributes(attributes));
             }
             return attributes;
         }
@@ -556,6 +584,55 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
+    /** Basic attributes that report an existing path as neither a directory nor a link or reparse point. */
+    private record NonDirectoryAttributes(BasicFileAttributes real) implements BasicFileAttributes {
+
+        @Override
+        public FileTime lastModifiedTime() {
+            return real.lastModifiedTime();
+        }
+
+        @Override
+        public FileTime lastAccessTime() {
+            return real.lastAccessTime();
+        }
+
+        @Override
+        public FileTime creationTime() {
+            return real.creationTime();
+        }
+
+        @Override
+        public boolean isRegularFile() {
+            return true;
+        }
+
+        @Override
+        public boolean isDirectory() {
+            return false;
+        }
+
+        @Override
+        public boolean isSymbolicLink() {
+            return false;
+        }
+
+        @Override
+        public boolean isOther() {
+            return false;
+        }
+
+        @Override
+        public long size() {
+            return real.size();
+        }
+
+        @Override
+        public Object fileKey() {
+            return real.fileKey();
+        }
+    }
+
     private static final class FaultPath implements Path {
 
         private final FaultFileSystem fs;
@@ -648,6 +725,12 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public Path toRealPath(LinkOption... options) throws IOException {
+            if (fs.realPathOverride != null) {
+                Path overridden = fs.realPathOverride.apply(delegate, options);
+                if (overridden != null) {
+                    return fs.wrap(overridden);
+                }
+            }
             return fs.wrap(delegate.toRealPath(options));
         }
 

@@ -132,4 +132,110 @@ class InListsAndParamLimitTest {
                 .extracting(row -> row.session().author())
                 .contains(author);
     }
+
+    @Test
+    @DisplayName("listedPage and countListed guard empty filters and non-positive limits, deduplicate across chunks, and sort by ALIAS, RECENT, and EXPIRY")
+    void listedPageMultiChunkSortsDeduplicatesAndTruncates(LedgerTestContext ctx) {
+        Seed seed = new Seed(ctx);
+        Project p1 = seed.project();
+        Project p2 = seed.project();
+        Project p3 = seed.project();
+        LedgerSessionRepository sessions = ctx.bean(LedgerSessionRepository.class);
+        org.springframework.jdbc.core.simple.JdbcClient jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
+        IdAllocator ids = ctx.bean(IdAllocator.class);
+        Instant now = Instant.parse("2026-12-08T12:00:00Z");
+
+        // Empty filter lists and non-positive limits short-circuit immediately
+        assertThat(sessions.listedPage(new SessionFilter(null, null, List.of(), null), now, SessionSort.ALIAS, null, 10))
+                .isEmpty();
+        assertThat(sessions.listedPage(new SessionFilter(null, null, null, List.of()), now, SessionSort.ALIAS, null, 10))
+                .isEmpty();
+        assertThat(sessions.listedPage(SessionFilter.ALL, now, SessionSort.ALIAS, null, 0)).isEmpty();
+        assertThat(sessions.listedPage(SessionFilter.ALL, now, SessionSort.ALIAS, null, -5)).isEmpty();
+        assertThat(sessions.countListed(new SessionFilter(null, null, List.of(), null), now)).isZero();
+
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String sA = "claude:mc-a-" + suffix;
+        String sB = "claude:mc-b-" + suffix;
+        String sC = "claude:mc-c-" + suffix;
+        String sD = "claude:mc-d-" + suffix;
+
+        ctx.tx(() -> {
+            sessions.insert(AuthorId.of(sA), 1L, "Beta", true, now);
+            sessions.insert(AuthorId.of(sB), 1L, "Alpha", true, now);
+            sessions.insert(AuthorId.of(sC), 1L, "Alpha", true, now);
+            sessions.insert(AuthorId.of(sD), 1L, "Gamma", true, now);
+
+            // sA spans p1 (chunk 0) and p2 (chunk 2) so multi-chunk merge must deduplicate it
+            insertGrant(jdbc, ids, sA, p1.id().value(), "ISSUE", now, now.minusSeconds(60), now.plusSeconds(300));
+            insertGrant(jdbc, ids, sA, p2.id().value(), "ISSUE", now, null, now.plusSeconds(600));
+            // sB and sD tie on last_used_at and earliest expiry to verify author tie-breaking
+            insertGrant(jdbc, ids, sB, p2.id().value(), "ISSUE", now, now.minusSeconds(10), now.plusSeconds(100));
+            insertGrant(jdbc, ids, sD, p3.id().value(), "ISSUE", now, now.minusSeconds(10), now.plusSeconds(100));
+            // sC has null last_used_at and null expires_at (nulls-last ordering for both RECENT and EXPIRY)
+            insertGrant(jdbc, ids, sC, p1.id().value(), "ISSUE", now, null, null);
+            return null;
+        });
+
+        // Build 3 chunks: chunk 0 contains p1, chunk 1 matches nothing, chunk 2 contains p2 and p3
+        List<String> chunkedProjects = new ArrayList<>();
+        chunkedProjects.add(p1.id().value());
+        for (int i = 0; i < 1050; i++) {
+            chunkedProjects.add("empty-chunk-proj-" + i);
+        }
+        chunkedProjects.add(p2.id().value());
+        chunkedProjects.add(p3.id().value());
+
+        SessionFilter multiProjectFilter = new SessionFilter(null, null, chunkedProjects, null);
+        assertThat(sessions.countListed(multiProjectFilter, now)).isEqualTo(4);
+
+        // Full multi-chunk merge in all 3 sort orders (sorted.size() <= limit)
+        assertThat(sessions.listedPage(multiProjectFilter, now, SessionSort.ALIAS, null, 10))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sC, sA, sD);
+        assertThat(sessions.listedPage(multiProjectFilter, now, SessionSort.RECENT, null, 10))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sD, sA, sC);
+        assertThat(sessions.listedPage(multiProjectFilter, now, SessionSort.EXPIRY, null, 10))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sD, sA, sC);
+
+        // Truncation across chunks (sorted.size() > limit)
+        assertThat(sessions.listedPage(multiProjectFilter, now, SessionSort.ALIAS, null, 2))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sC);
+        assertThat(sessions.listedPage(multiProjectFilter, now, SessionSort.RECENT, null, 2))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sD);
+        assertThat(sessions.listedPage(multiProjectFilter, now, SessionSort.EXPIRY, null, 2))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sD);
+
+        // Multi-chunk grantScopes alone (empty projectChunks branch in filterChunks)
+        List<String> chunkedScopes = new ArrayList<>();
+        for (int i = 0; i < 550; i++) {
+            chunkedScopes.add("SCOPE_MISSING_" + i);
+        }
+        chunkedScopes.add("ISSUE");
+        SessionFilter scopeOnlyMultiChunk = new SessionFilter(suffix, null, null, chunkedScopes);
+        assertThat(sessions.listedPage(scopeOnlyMultiChunk, now, SessionSort.RECENT, null, 10))
+                .extracting(row -> row.session().author())
+                .containsExactly(sB, sD, sA, sC);
+    }
+
+    private static void insertGrant(org.springframework.jdbc.core.simple.JdbcClient jdbc, IdAllocator ids,
+            String author, String projectId, String scope, Instant grantedAt, Instant lastUsedAt, Instant expiresAt) {
+        jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, "
+                + "last_used_at, expires_at, active_key, session_no) VALUES (:id, :author, :project, :scope, "
+                + "'passkey:owner', :grantedAt, :lastUsedAt, :expiresAt, :activeKey, 1)")
+                .param("id", ids.next(Counter.SESSION_GRANT))
+                .param("author", author)
+                .param("project", projectId)
+                .param("scope", scope)
+                .param("grantedAt", org.veridger.database.time.UtcTime.toDb(grantedAt))
+                .param("lastUsedAt", lastUsedAt == null ? null : org.veridger.database.time.UtcTime.toDb(lastUsedAt))
+                .param("expiresAt", expiresAt == null ? null : org.veridger.database.time.UtcTime.toDb(expiresAt))
+                .param("activeKey", author + "|" + projectId + "|" + scope)
+                .update();
+    }
 }

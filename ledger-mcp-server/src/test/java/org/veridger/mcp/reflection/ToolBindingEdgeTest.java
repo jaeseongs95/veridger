@@ -59,12 +59,41 @@ class ToolBindingEdgeTest {
             @CommonCode(group = CodeGroup.ISSUE_SEVERITY, fixed = "NONE") String severity) {
     }
 
+    public record NestedListChoice(
+            @Choice(from = Color.class) List<String> tags,
+            @Choice(from = Color.class) String primary) {
+    }
+
+    public record FailingAccessorRecord(@Choice(from = Color.class) String color) {
+        @Override
+        public String color() {
+            throw new IllegalStateException("accessor exploded");
+        }
+    }
+
+    public static final class NonRecordVariant implements TaggedVariant {
+        public String note;
+    }
+
+    public static class ExtendedChoiceAdapter {
+
+        @McpTool(name = "extended_choices", description = "Exercises nested record, list, and polymorphic @Choice edges.")
+        public String call(
+                @McpToolParam(required = false) NestedListChoice nestedList,
+                @McpToolParam(required = false) List<TaggedVariant> variants,
+                @McpToolParam(required = false) TaggedVariant singleVariant,
+                @McpToolParam(required = false) FailingAccessorRecord failing) {
+            return "ok";
+        }
+    }
+
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "kind")
     @JsonSubTypes({
         @JsonSubTypes.Type(value = VariantA.class, name = "alpha"),
-        @JsonSubTypes.Type(value = VariantB.class, name = "beta")
+        @JsonSubTypes.Type(value = VariantB.class, name = "beta"),
+        @JsonSubTypes.Type(value = NonRecordVariant.class, name = "gamma_class")
     })
-    public sealed interface TaggedVariant permits VariantA, VariantB {
+    public sealed interface TaggedVariant permits VariantA, VariantB, NonRecordVariant {
     }
 
     public record VariantA(String name) implements TaggedVariant {
@@ -237,7 +266,7 @@ class ToolBindingEdgeTest {
                             assertThat(issue.path()).isEqualTo("variant.kind");
                             assertThat(issue.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
                             assertThat(issue.reasonArgs()).containsExactly("gamma");
-                            assertThat(issue.allowed()).containsExactly("alpha", "beta");
+                            assertThat(issue.allowed()).containsExactly("alpha", "beta", "gamma_class");
                         }));
 
         // Polymorphic @JsonTypeInfo WITHOUT @JsonSubTypes -> InvalidTypeIdException falls back to INVALID_JSON
@@ -336,5 +365,52 @@ class ToolBindingEdgeTest {
                 .hasMessageContaining("hidden_tool")
                 .hasMessageContaining("not callable")
                 .hasCauseInstanceOf(IllegalAccessException.class);
+    }
+
+    @Test
+    @DisplayName("choice validation handles nested @JsonProperty lists, null/empty collections, polymorphic subtypes without the slot, non-record variants, and failing accessors")
+    void choiceValidationHandlesNestedListsPolymorphicSubtypesAndAccessorFailures() {
+        ToolBinding extended = find(new ExtendedChoiceAdapter(), "extended_choices");
+
+        // Empty list, null nested element, VariantA (lacks accent), NonRecordVariant (not a record), and null accent
+        Map<String, Object> validMixed = new LinkedHashMap<>();
+        validMixed.put("nestedList", Map.of("tags", Arrays.asList(null, "RED")));
+        validMixed.put("variants", List.of(
+                Map.of("kind", "alpha", "name", "only-a"),
+                Map.of("kind", "gamma_class", "note", "plain-class"),
+                Map.of("kind", "beta", "size", 2)));
+        validMixed.put("singleVariant", Map.of("kind", "alpha", "name", "single-a"));
+        assertThat(extended.call(validMixed)).isEqualTo("ok");
+
+        // Empty nested list and empty variants list, plus non-record singleVariant
+        assertThat(extended.call(Map.of(
+                "nestedList", Map.of("tags", List.of(), "primary", "GREEN"),
+                "variants", List.of(),
+                "singleVariant", Map.of("kind", "gamma_class", "note", "non-record"))))
+                .isEqualTo("ok");
+
+        // Invalid nested list choice, invalid nested scalar choice, and mixed list with null + VariantA + invalid VariantB
+        Map<String, Object> invalidMixed = new LinkedHashMap<>();
+        invalidMixed.put("nestedList", Map.of("tags", List.of("RED", "VIOLET"), "primary", "TEAL"));
+        invalidMixed.put("variants", Arrays.asList(
+                null,
+                Map.of("kind", "alpha", "name", "skip-me"),
+                Map.of("kind", "beta", "size", 5, "accent", "MAGENTA")));
+        assertThatThrownBy(() -> extended.call(invalidMixed))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).containsExactly(
+                        new ValidationIssue("variants[0]", ValidationReason.REQUIRED, List.of(), List.of()),
+                        new ValidationIssue("nestedList.tags", ValidationReason.UNKNOWN_VALUE, List.of("VIOLET"),
+                                List.of("RED", "GREEN", "BLUE")),
+                        new ValidationIssue("nestedList.primary", ValidationReason.UNKNOWN_VALUE, List.of("TEAL"),
+                                List.of("RED", "GREEN", "BLUE")),
+                        new ValidationIssue("variants[2].accent", ValidationReason.UNKNOWN_VALUE, List.of("MAGENTA"),
+                                List.of("RED", "GREEN", "BLUE"))));
+
+        // Record accessor throwing during choice inspection wraps InvocationTargetException in IllegalStateException
+        assertThatThrownBy(() -> extended.call(Map.of("failing", Map.of("color", "RED"))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("extended_choices")
+                .hasMessageContaining("cannot read component color")
+                .hasCauseInstanceOf(java.lang.reflect.InvocationTargetException.class);
     }
 }
