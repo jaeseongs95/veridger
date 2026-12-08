@@ -553,7 +553,23 @@ function initializeAdminPage() {
       if (submit) { submit.textContent = target === "project" ? submit.dataset.labelProject : submit.dataset.labelSession; }
     }
 
-    // OAuth: confirm the revocation of a client (its name typed again) or of one connection
+    // OAuth: edit a manual client's name and redirect URIs, or confirm revocation of a client or connection
+    if (modalId === "modal-edit-client") {
+      const editClientId = trigger.dataset.editClientId || "";
+      setField("edit-client-id", editClientId);
+      setText("edit-client-id-label", editClientId);
+      const nameInput = document.getElementById("edit-client-name");
+      if (nameInput) {
+        nameInput.value = trigger.dataset.clientName || "";
+        nameInput.removeAttribute("aria-invalid");
+      }
+      const redirectsInput = document.getElementById("edit-redirect-uris");
+      if (redirectsInput) {
+        redirectsInput.value = trigger.dataset.redirectUris || "";
+        redirectsInput.removeAttribute("aria-invalid");
+      }
+    }
+
     if (modalId === "modal-revoke-client") {
       const name = trigger.dataset.clientName || "";
       setField("revoke-client-id", trigger.dataset.clientId || "");
