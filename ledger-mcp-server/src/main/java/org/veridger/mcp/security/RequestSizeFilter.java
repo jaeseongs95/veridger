@@ -13,11 +13,19 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.URLDecoder;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.beans.factory.ObjectProvider;
@@ -158,11 +166,22 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
 
         private final byte[] body;
         private final Charset charset;
+        private Map<String, String[]> cachedParameters;
 
         BufferedBodyRequest(HttpServletRequest request, byte[] body, Charset charset) {
             super(request);
             this.body = body;
             this.charset = charset;
+        }
+
+        @Override
+        public int getContentLength() {
+            return body.length;
+        }
+
+        @Override
+        public long getContentLengthLong() {
+            return body.length;
         }
 
         @Override
@@ -200,6 +219,64 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
         @Override
         public BufferedReader getReader() {
             return new BufferedReader(new InputStreamReader(getInputStream(), charset));
+        }
+
+        @Override
+        public Map<String, String[]> getParameterMap() {
+            if (!isFormUrlEncoded()) {
+                return super.getParameterMap();
+            }
+            if (cachedParameters == null) {
+                cachedParameters = mergeFormParameters();
+            }
+            return cachedParameters;
+        }
+
+        @Override
+        public String getParameter(String name) {
+            String[] values = getParameterValues(name);
+            return values != null && values.length > 0 ? values[0] : null;
+        }
+
+        @Override
+        public String[] getParameterValues(String name) {
+            String[] values = getParameterMap().get(name);
+            return values == null ? null : values.clone();
+        }
+
+        @Override
+        public Enumeration<String> getParameterNames() {
+            return Collections.enumeration(getParameterMap().keySet());
+        }
+
+        private boolean isFormUrlEncoded() {
+            String contentType = getContentType();
+            if (contentType == null || contentType.isBlank()) {
+                return false;
+            }
+            return MediaType.APPLICATION_FORM_URLENCODED.isCompatibleWith(MediaType.parseMediaType(contentType));
+        }
+
+        private Map<String, String[]> mergeFormParameters() {
+            Map<String, List<String>> merged = new LinkedHashMap<>();
+            super.getParameterMap().forEach((name, values) -> merged.put(name, new ArrayList<>(Arrays.asList(values))));
+            String raw = charset.decode(ByteBuffer.wrap(body)).toString();
+            if (!raw.isEmpty()) {
+                for (String pair : raw.split("&", -1)) {
+                    if (pair.isEmpty()) {
+                        continue;
+                    }
+                    int eq = pair.indexOf('=');
+                    String rawName = eq >= 0 ? pair.substring(0, eq) : pair;
+                    String rawValue = eq >= 0 ? pair.substring(eq + 1) : "";
+                    String name = URLDecoder.decode(rawName, charset);
+                    String value = URLDecoder.decode(rawValue, charset);
+                    merged.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+                }
+            }
+            Map<String, String[]> result = new LinkedHashMap<>(merged.size());
+            merged.forEach((name, values) -> result.put(name, values.toArray(String[]::new)));
+            return Collections.unmodifiableMap(result);
         }
     }
 }

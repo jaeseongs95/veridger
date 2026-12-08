@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,6 +26,7 @@ import org.veridger.domain.model.OAuthClient;
 /** RFC 7591 Dynamic Client Registration endpoint ({@code POST /oauth/register}). */
 @RestController
 @ConditionalOnOAuth
+@ConditionalOnProperty(prefix = "ledger.mcp.oauth", name = "dcr-enabled", havingValue = "true")
 public class OAuthRegistrationController {
 
     private static final List<String> SUPPORTED_GRANTS = List.of("authorization_code", "refresh_token");
