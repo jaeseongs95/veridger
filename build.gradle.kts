@@ -278,11 +278,24 @@ subprojects {
         // The Boot BOM pins every managed version; the Spring AI BOM is declared for the later MCP modules.
         "implementation"(platform(rootProject.libs.spring.boot.bom))
         "implementation"(platform(rootProject.libs.spring.ai.bom))
-        // Jackson 3.2.1, which the WebAuthn4J of Spring Security 7.1.2 needs, above the 3.1.7 of the Boot BOM (see libs.versions.toml).
+        // Jackson 3.2.4, above the Boot BOM baseline (see libs.versions.toml).
         "implementation"(platform(rootProject.libs.jackson.bom))
+        constraints {
+            "implementation"(rootProject.libs.tomcat.embed.core)
+            "implementation"(rootProject.libs.tomcat.embed.el)
+            "implementation"(rootProject.libs.tomcat.embed.websocket)
+            "testImplementation"(rootProject.libs.postgresql)
+        }
         "testImplementation"("org.junit.jupiter:junit-jupiter")
         "testImplementation"("org.assertj:assertj-core")
         "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+    }
+    pluginManager.withPlugin("java-test-fixtures") {
+        dependencies {
+            constraints {
+                "testFixturesImplementation"(rootProject.libs.postgresql)
+            }
+        }
     }
 
     // The PostgreSQL JDBC driver jar, for the tests that register a driver jar by its path (the test selects the one jar).
@@ -294,7 +307,7 @@ subprojects {
     if (usesDatabase) {
         dependencies {
             "postgresDriverJar"(platform(rootProject.libs.spring.boot.bom))
-            "postgresDriverJar"("org.postgresql:postgresql")
+            "postgresDriverJar"(rootProject.libs.postgresql)
         }
     }
 
