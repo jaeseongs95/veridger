@@ -76,26 +76,54 @@ public class VerificationQueryRepository {
 
     private static final String RETRACTED = "EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)";
 
-    private static final String CREATION_ID_V = "COALESCE((SELECT MIN(h1.id) FROM history h1 "
-            + "WHERE h1.entity = 'VERIFICATION' AND h1.entity_id = v.id AND h1.op = 'CREATE'), 9223372036854775807)";
-
-    private static final String CREATION_ID_V2 = "COALESCE((SELECT MIN(h2.id) FROM history h2 "
-            + "WHERE h2.entity = 'VERIFICATION' AND h2.entity_id = v2.id AND h2.op = 'CREATE'), 9223372036854775807)";
-
-    private static final String NEWER_RECORD = "(" + CREATION_ID_V2 + " > " + CREATION_ID_V
-            + " OR (" + CREATION_ID_V2 + " = " + CREATION_ID_V
-            + " AND (v2.recorded_at > v.recorded_at OR (v2.recorded_at = v.recorded_at AND v2.id > v.id))))";
+    /**
+     * Uncorrelated ANSI SQL subquery yielding the latest standing verification id per target for one target column
+     * ({@code issue_id}, {@code spec_id}, or {@code task_id}) in global recording order. Each target group computes
+     * {@code MAX(COALESCE(h.id, Long.MAX_VALUE))} once in O(N) instead of correlating per outer row, resolving the
+     * winning verification via {@code history}'s primary key; the second branch preserves identical tie-breaking for
+     * records without a creation history row.
+     */
+    private static String latestIdsForColumn(String targetCol, boolean singleTarget) {
+        String targetGuard = singleTarget ? "t2." + targetCol + " = :target" : "t2." + targetCol + " IS NOT NULL";
+        String fallbackGuard = singleTarget ? "t3." + targetCol + " = :target" : "t3." + targetCol + " IS NOT NULL";
+        String historyWinner = "SELECT h_win.entity_id FROM ("
+                + "SELECT t2." + targetCol + " AS tid, MAX(COALESCE(h2.id, 9223372036854775807)) AS max_hid "
+                + "FROM verification_target t2 "
+                + "LEFT JOIN verification_retraction r2 ON r2.verification_id = t2.verification_id "
+                + "LEFT JOIN history h2 ON h2.entity = 'VERIFICATION' AND h2.entity_id = t2.verification_id AND h2.op = 'CREATE' "
+                + "WHERE " + targetGuard + " AND r2.verification_id IS NULL "
+                + "GROUP BY t2." + targetCol + ") m "
+                + "JOIN history h_win ON h_win.id = m.max_hid";
+        String historylessFallback = "SELECT t3.verification_id FROM verification_target t3 "
+                + "JOIN verification v3 ON v3.id = t3.verification_id "
+                + "LEFT JOIN verification_retraction r3 ON r3.verification_id = t3.verification_id "
+                + "LEFT JOIN history h3 ON h3.entity = 'VERIFICATION' AND h3.entity_id = t3.verification_id AND h3.op = 'CREATE' "
+                + "WHERE " + fallbackGuard + " AND r3.verification_id IS NULL AND h3.id IS NULL "
+                + "AND NOT EXISTS ("
+                + "SELECT 1 FROM verification_target t4 "
+                + "JOIN verification v4 ON v4.id = t4.verification_id "
+                + "LEFT JOIN verification_retraction r4 ON r4.verification_id = t4.verification_id "
+                + "LEFT JOIN history h4 ON h4.entity = 'VERIFICATION' AND h4.entity_id = t4.verification_id AND h4.op = 'CREATE' "
+                + "WHERE t4." + targetCol + " = t3." + targetCol + " AND t4.verification_id <> t3.verification_id "
+                + "AND r4.verification_id IS NULL AND h4.id IS NULL "
+                + "AND (v4.recorded_at > v3.recorded_at OR (v4.recorded_at = v3.recorded_at AND v4.id > v3.id)))";
+        return historyWinner + " UNION ALL " + historylessFallback;
+    }
 
     /**
      * The record is the latest standing record of one of its targets (of those the filter names, when it names a target or a
-     * kind): no non-retracted record of the same target (in any project, in global recording order) was created later (a
-     * correlated subquery, no window function). The marker is replaced by the narrowing of the target, or by nothing.
+     * kind): no non-retracted record of the same target (in any project, in global recording order) was created later.
      */
-    private static final String LATEST_OF_A_TARGET = "EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id"
-            + "%s AND NOT EXISTS (SELECT 1 FROM verification_target t2 JOIN verification v2 ON v2.id = t2.verification_id "
-            + "WHERE " + NEWER_RECORD + " AND (t2.issue_id = t.issue_id "
-            + "OR t2.spec_id = t.spec_id OR t2.task_id = t.task_id) AND NOT EXISTS (SELECT 1 FROM verification_retraction r2 "
-            + "WHERE r2.verification_id = v2.id)))";
+    private static String latestOfTargetPredicate(Filter filter) {
+        boolean singleTarget = filter.targetId() != null;
+        if (filter.targetKind() != null) {
+            return "v.id IN (" + latestIdsForColumn(VerificationRepository.column(filter.targetKind()), singleTarget) + ")";
+        }
+        return "v.id IN ("
+                + latestIdsForColumn("issue_id", singleTarget) + " UNION ALL "
+                + latestIdsForColumn("spec_id", singleTarget) + " UNION ALL "
+                + latestIdsForColumn("task_id", singleTarget) + ")";
+    }
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -123,8 +151,16 @@ public class VerificationQueryRepository {
     public Counts counts(Filter filter) {
         Filter all = new Filter(filter.project(), filter.targetId(), filter.targetKind(), null, filter.actor(), filter.from(),
                 filter.until(), filter.latestOnly());
-        return new Counts(countRecords(all, VerificationShow.PASS), countRecords(all, VerificationShow.FAIL), countRecords(all, VerificationShow.RETRACTED),
-                countWaivers(all));
+        StringBuilder sql = new StringBuilder(
+                "SELECT COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'PASS' THEN 1 ELSE 0 END), 0) AS passed, "
+                        + "COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'FAIL' THEN 1 ELSE 0 END), 0) AS failed, "
+                        + "COALESCE(SUM(CASE WHEN vr.verification_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS retracted "
+                        + "FROM verification v LEFT JOIN verification_retraction vr ON vr.verification_id = v.id");
+        appendWhere(sql, recordConditions(all, null));
+        long[] recordCounts = bindRecords(jdbc.sql(sql.toString()), all, null)
+                .query((rs, n) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
+                .single();
+        return new Counts(recordCounts[0], recordCounts[1], recordCounts[2], countWaivers(all));
     }
 
     /** The counts of a list by kind. */
@@ -175,12 +211,6 @@ public class VerificationQueryRepository {
         return spec.query((rs, n) -> waiver(rs)).list();
     }
 
-    private long countRecords(Filter filter, VerificationShow show) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM verification v");
-        appendWhere(sql, recordConditions(filter, show));
-        return bindRecords(jdbc.sql(sql.toString()), filter, show).query(Long.class).single();
-    }
-
     private long countWaivers(Filter filter) {
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM verification_waiver w");
         appendWhere(sql, waiverConditions(filter));
@@ -193,10 +223,15 @@ public class VerificationQueryRepository {
             conditions.add("v.project_id = :project");
         }
         if (filter.targetId() != null) {
-            conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND (t.issue_id = :target "
-                    + "OR t.spec_id = :target OR t.task_id = :target))");
-        }
-        if (filter.targetKind() != null) {
+            if (filter.targetKind() != null) {
+                conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
+                        + VerificationRepository.column(filter.targetKind()) + " = :target)");
+            } else {
+                conditions.add("(EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target) "
+                        + "OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target) "
+                        + "OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))");
+            }
+        } else if (filter.targetKind() != null) {
             conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
                     + VerificationRepository.column(filter.targetKind()) + " IS NOT NULL)");
         }
@@ -216,15 +251,8 @@ public class VerificationQueryRepository {
             conditions.add(RETRACTED);
         }
         if (filter.latestOnly()) {
-            StringBuilder narrowing = new StringBuilder();
-            if (filter.targetId() != null) {
-                narrowing.append(" AND (t.issue_id = :target OR t.spec_id = :target OR t.task_id = :target)");
-            }
-            if (filter.targetKind() != null) {
-                narrowing.append(" AND t.").append(VerificationRepository.column(filter.targetKind())).append(" IS NOT NULL");
-            }
             conditions.add("NOT " + RETRACTED);
-            conditions.add(LATEST_OF_A_TARGET.formatted(narrowing));
+            conditions.add(latestOfTargetPredicate(filter));
         }
         return conditions;
     }

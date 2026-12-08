@@ -838,7 +838,13 @@ class VerificationRuleTest {
 
     static Stream<Arguments> damagedPositions() {
         return Stream.of(Arguments.of(null, "X-VER-0001"), Arguments.of("V", "X-VER-0001"), Arguments.of("12X", "X-VER-0001"),
-                Arguments.of("tenV", "X-VER-0001"), Arguments.of("12W", "not-a-number"));
+                Arguments.of("tenV", "X-VER-0001"), Arguments.of("12W", "not-a-number"),
+                Arguments.of("9999999999999999999V", "X-VER-0001"),
+                Arguments.of("-9999999999999999999V", "X-VER-0001"),
+                Arguments.of("-9223372036854775808V", "X-VER-0001"),
+                Arguments.of("9223372036854775807V", "X-VER-0001"),
+                Arguments.of("-62135596800000001V", "X-VER-0001"),
+                Arguments.of("253402300800000000V", "X-VER-0001"));
     }
 
     private static VerificationReadService.Query query(String project, String target, String kind, String show,

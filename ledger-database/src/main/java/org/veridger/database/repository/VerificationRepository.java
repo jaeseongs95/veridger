@@ -7,11 +7,14 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.value.MaxRows;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -63,13 +66,16 @@ public class VerificationRepository {
             boolean retracted, int items, int passed, int failed, int notApplicable) {
     }
 
-    private static final String SUMMARY_COLUMNS = "SELECT v.id, v.verdict, v.performed_at, v.recorded_at, v.created_by, v.ver_no, "
+    private static final String SUMMARY_SELECT = "SELECT v.id, v.verdict, v.performed_at, v.recorded_at, v.created_by, v.ver_no, "
             + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id) AS items, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'PASS') AS passed, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'FAIL') AS failed, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na "
-            + "FROM verification v JOIN verification_target t ON t.verification_id = v.id WHERE ";
+            + "FROM verification v";
+
+    private static final String SUMMARY_COLUMNS = SUMMARY_SELECT
+            + " JOIN verification_target t ON t.verification_id = v.id WHERE ";
 
     /**
      * Global recording order across projects: the creation history row id is monotonic across every project even when a
@@ -224,11 +230,67 @@ public class VerificationRepository {
         return spec.query((rs, n) -> new Latest(rs.getString("id"), rs.getString("verdict"), rs.getLong("ver_no"))).optional();
     }
 
+    /** Direct primary-key summary lookup of one record without scanning the target's history. */
+    public Optional<Summary> summaryById(String id) {
+        return jdbc.sql(SUMMARY_SELECT + " WHERE v.id = :id")
+                .param("id", id)
+                .query((rs, n) -> summary(rs))
+                .optional();
+    }
+
     /** The newest records of a target, retracted ones included, newest first in global recording order. */
     public List<Summary> recent(String entity, String targetId, MaxRows maxRows) {
         String sql = SUMMARY_COLUMNS + "t." + column(entity) + " = :target ORDER BY " + GLOBAL_ORDER;
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("target", targetId)
                 .param("row_count", maxRows.value()).query((rs, n) -> summary(rs)).list();
+    }
+
+    /**
+     * Newest records sharing at least one of {@code targets}, newest first by {@code recorded_at} then {@code id},
+     * using at most one chunked query per target kind instead of per-target loops.
+     */
+    public List<Summary> recentForTargets(Collection<Target> targets, MaxRows maxRows) {
+        if (targets == null || targets.isEmpty()) {
+            return List.of();
+        }
+        Set<String> issueIds = new LinkedHashSet<>();
+        Set<String> specIds = new LinkedHashSet<>();
+        Set<String> taskIds = new LinkedHashSet<>();
+        for (Target target : targets) {
+            if ("ISSUE".equals(target.entity())) {
+                issueIds.add(target.id());
+            } else if ("SPEC".equals(target.entity())) {
+                specIds.add(target.id());
+            } else {
+                taskIds.add(target.id());
+            }
+        }
+        Map<String, Summary> byId = new LinkedHashMap<>();
+        collectRecentByColumn("issue_id", issueIds, maxRows.value(), byId);
+        collectRecentByColumn("spec_id", specIds, maxRows.value(), byId);
+        collectRecentByColumn("task_id", taskIds, maxRows.value(), byId);
+        return byId.values().stream()
+                .sorted(Comparator.comparing(Summary::recordedAt, Comparator.reverseOrder())
+                        .thenComparing(Summary::id, Comparator.reverseOrder()))
+                .limit(maxRows.value())
+                .toList();
+    }
+
+    private void collectRecentByColumn(String columnName, Set<String> targetIds, int limit, Map<String, Summary> out) {
+        if (targetIds.isEmpty()) {
+            return;
+        }
+        String limited = sqlBuilder.applyLimit(SUMMARY_SELECT
+                + " WHERE EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
+                + columnName + " IN (:ids)) ORDER BY v.recorded_at DESC, v.id DESC", ":row_count");
+        for (List<String> chunk : InLists.chunks(targetIds)) {
+            jdbc.sql(limited)
+                    .param("ids", chunk)
+                    .param("row_count", limit)
+                    .query((rs, n) -> summary(rs))
+                    .list()
+                    .forEach(s -> out.putIfAbsent(s.id(), s));
+        }
     }
 
     /** How many records a target has, retracted ones included. */
