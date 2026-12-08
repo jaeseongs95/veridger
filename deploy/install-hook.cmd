@@ -179,6 +179,50 @@ foreach ($requested in ($hostsCsv.Split(',') | ForEach-Object { $_.Trim().ToLowe
 }
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tmp = $null
+$work = $null
+
+# Test-PlainItem <path>: the item and every folder above it up to the drive root are there and are no symbolic link or junction
+# (a reparse point), or the reason is thrown.
+function Test-PlainItem($path) {
+  $cur = [System.IO.Path]::GetFullPath($path)
+  while ($cur) {
+    $item = Get-Item -LiteralPath $cur -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw ($cur + ' is a link or junction: the release files are not taken from it') }
+    $cur = [System.IO.Path]::GetDirectoryName($cur)
+  }
+}
+
+# New-HookWorkFolder: creates an isolated work folder with an explicit, non-inherited ACL (SYSTEM and current user FullControl
+# only), never in shared %TEMP%. Elevated runs use %ProgramData%; standard-user runs use %LOCALAPPDATA%.
+function New-HookWorkFolder {
+  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
+  $isAdmin = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+  $parent = if ($isAdmin) { [Environment]::GetFolderPath('CommonApplicationData') } else { $env:LOCALAPPDATA }
+  if (-not $parent) { throw 'Cannot determine isolated work folder parent directory' }
+  if (-not (Test-Path -LiteralPath $parent -PathType Container)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+  Test-PlainItem $parent
+  $path = Join-Path $parent ('veridger-hook-work-' + [guid]::NewGuid().ToString('N'))
+  if (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue) { throw ($path + ' exists already: the hook work folder could not be made') }
+  $owner = $identity.User
+  $system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+  $security = New-Object System.Security.AccessControl.DirectorySecurity
+  $security.SetAccessRuleProtection($true, $false)
+  $security.SetOwner($owner)
+  foreach ($sid in @($system, $owner)) {
+    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+  }
+  $null = [System.IO.Directory]::CreateDirectory($path, $security)
+  Test-PlainItem $path
+  $acl = Get-Acl -LiteralPath $path
+  if (-not $acl.AreAccessRulesProtected) { throw ($path + ' inherits access entries: refusing work folder') }
+  if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw ($path + ' has another owner: refusing work folder') }
+  $allowedSids = @('S-1-5-18', $owner.Value)
+  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+    if ($allowedSids -notcontains $rule.IdentityReference.Value) { throw ($path + ' gives access to ' + $rule.IdentityReference.Value + ': refusing work folder') }
+  }
+  return $path
+}
 
 function Invoke-HttpsDownload($url, $dest) {
   $allowed = @('github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com')
@@ -228,7 +272,8 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
 # taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
 # environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
-# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline). The files ssh-keygen needs and writes live in $work,
+# an ACL-protected folder (never the shared %TEMP% folder).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
   $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
@@ -237,9 +282,10 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
   if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
     throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
   }
-  $allowed = [System.IO.Path]::GetTempFileName()
-  $stdout = [System.IO.Path]::GetTempFileName()
-  $stderr = [System.IO.Path]::GetTempFileName()
+  if (-not $work) { throw 'Verification work folder is missing' }
+  $allowed = Join-Path $work 'allowed-signers'
+  $stdout = Join-Path $work 'ssh-keygen.out'
+  $stderr = Join-Path $work 'ssh-keygen.err'
   try {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
@@ -305,10 +351,11 @@ function Test-LocalRelease($dir, $names) {
 }
 
 try {
+  $work = New-HookWorkFolder
   if (-not $jars) {
     if ($repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid --repo' }
     $base = if ($ver -eq 'latest') { 'https://github.com/' + $repo + '/releases/latest/download' } else { 'https://github.com/' + $repo + '/releases/download/' + $ver }
-    $tmp = Join-Path $env:TEMP ('veridger-hook-' + [guid]::NewGuid().ToString('N'))
+    $tmp = Join-Path $work 'download'
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
     Write-Host ('Downloading Veridger hook JARs from ' + $base + ' ...')
     foreach ($f in @('SHA256SUMS', 'SHA256SUMS.sig')) {
@@ -323,10 +370,22 @@ try {
     Test-Sha256Entries (Join-Path $tmp 'SHA256SUMS') $tmp @('ledger-client-hook.jar', 'ledger-hook-resident.jar', 'ledger-cli.jar')
     $jars = $tmp
   } else {
+    Test-PlainItem $jars
+    $stage = Join-Path $work 'local-stage'
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    foreach ($f in @('ledger-client-hook.jar', 'ledger-hook-resident.jar', 'ledger-cli.jar', 'SHA256SUMS', 'SHA256SUMS.sig')) {
+      $src = Join-Path $jars $f
+      $entry = Get-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
+      if (-not $entry) { continue }
+      Test-PlainItem $src
+      if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { throw ($src + ' is not a file') }
+      Copy-Item -LiteralPath $src -Destination (Join-Path $stage $f)
+    }
     # the jar of the ledger-cli command is checked too when the directory has it (the directory of a release always has)
     $verified = @('ledger-client-hook.jar', 'ledger-hook-resident.jar')
-    if (Test-Path -LiteralPath (Join-Path $jars 'ledger-cli.jar') -PathType Leaf) { $verified += 'ledger-cli.jar' }
-    Test-LocalRelease $jars $verified
+    if (Test-Path -LiteralPath (Join-Path $stage 'ledger-cli.jar') -PathType Leaf) { $verified += 'ledger-cli.jar' }
+    Test-LocalRelease $stage $verified
+    $jars = $stage
   }
   # jars of your own (--jars) without a --version of a release are installed as 'local', not as the version of this script
   $tag = if ($tmp) { if ($ver -eq 'latest') { 'latest' } else { $ver.TrimStart('v') } } elseif ($ver -eq 'latest' -or -not $env:VH_VER_GIVEN) { 'local' } else { $ver.TrimStart('v') }
@@ -526,7 +585,7 @@ try {
       '  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Hidden>true</Hidden><Enabled>true</Enabled></Settings>' + [Environment]::NewLine +
       '  <Actions Context="Author"><Exec><Command>' + [System.Security.SecurityElement]::Escape($launcher) + '</Command><Arguments>' + [System.Security.SecurityElement]::Escape($arguments) + '</Arguments></Exec></Actions>' + [Environment]::NewLine +
       '</Task>' + [Environment]::NewLine
-    $taskFile = [System.IO.Path]::GetTempFileName()
+    $taskFile = Join-Path $work 'scheduled-task.xml'
     try {
       [System.IO.File]::WriteAllText($taskFile, $task, [System.Text.Encoding]::Unicode)
       $result = Invoke-Schtasks @('/Create', '/TN', $taskName, '/XML', $taskFile, '/F')
@@ -616,9 +675,9 @@ try {
     throw ('The configuration of ' + $client + ' (' + $file + ') holds no command of the Veridger hook after the installation.')
   }
   function Invoke-HookInShell($shell, $command, $eventJson) {
-    $stdin = [System.IO.Path]::GetTempFileName()
-    $stdout = [System.IO.Path]::GetTempFileName()
-    $stderr = [System.IO.Path]::GetTempFileName()
+    $stdin = Join-Path $work 'smoke-stdin.json'
+    $stdout = Join-Path $work 'smoke-stdout.txt'
+    $stderr = Join-Path $work 'smoke-stderr.txt'
     try {
       [System.IO.File]::WriteAllText($stdin, $eventJson, $utf8NoBom)
       if ($shell.Kind -eq 'cmd') {
@@ -673,5 +732,5 @@ try {
   Write-Host ('  who registers it with host-key-register: "' + $java + '" -jar "' + $jarPath + '" host-key <server>')
   Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
 } finally {
-  if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -Recurse -Force -LiteralPath $tmp }
+  if ($work -and (Test-Path -LiteralPath $work)) { Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue }
 }
