@@ -192,19 +192,11 @@ function Test-PlainItem($path) {
   }
 }
 
-# New-HookWorkFolder: creates an isolated work folder with an explicit, non-inherited ACL (SYSTEM and current user FullControl
-# only), never in shared %TEMP%. Elevated runs use %ProgramData%; standard-user runs use %LOCALAPPDATA%.
-function New-HookWorkFolder {
-  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-  $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
-  $isAdmin = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
-  $parent = if ($isAdmin) { [Environment]::GetFolderPath('CommonApplicationData') } else { $env:LOCALAPPDATA }
-  if (-not $parent) { throw 'Cannot determine isolated work folder parent directory' }
-  if (-not (Test-Path -LiteralPath $parent -PathType Container)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-  Test-PlainItem $parent
-  $path = Join-Path $parent ('veridger-hook-work-' + [guid]::NewGuid().ToString('N'))
-  if (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue) { throw ($path + ' exists already: the hook work folder could not be made') }
-  $owner = $identity.User
+# New-WorkFolderSecurity <isAdmin> <userSid>: builds a protected DirectorySecurity granting FullControl to SYSTEM and
+# BUILTIN\Administrators (S-1-5-32-544) only when elevated (excluding the personal user SID so standard-privilege processes
+# under a split token cannot tamper with it), or SYSTEM and the invoking user SID when standard-user.
+function New-WorkFolderSecurity([bool]$isAdmin, [System.Security.Principal.SecurityIdentifier]$userSid) {
+  $owner = if ($isAdmin) { New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544') } else { $userSid }
   $system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
   $security = New-Object System.Security.AccessControl.DirectorySecurity
   $security.SetAccessRuleProtection($true, $false)
@@ -212,14 +204,57 @@ function New-HookWorkFolder {
   foreach ($sid in @($system, $owner)) {
     $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
   }
-  $null = [System.IO.Directory]::CreateDirectory($path, $security)
-  Test-PlainItem $path
-  $acl = Get-Acl -LiteralPath $path
-  if (-not $acl.AreAccessRulesProtected) { throw ($path + ' inherits access entries: refusing work folder') }
-  if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw ($path + ' has another owner: refusing work folder') }
-  $allowedSids = @('S-1-5-18', $owner.Value)
-  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
-    if ($allowedSids -notcontains $rule.IdentityReference.Value) { throw ($path + ' gives access to ' + $rule.IdentityReference.Value + ': refusing work folder') }
+  return [pscustomobject]@{ Owner = $owner; Security = $security }
+}
+
+# New-HookWorkFolder: creates an isolated work folder with an explicit, non-inherited ACL (SYSTEM and Administrators when
+# elevated, SYSTEM and current user when standard-user), never in shared %TEMP%. Elevated runs use %ProgramData%;
+# standard-user runs use %LOCALAPPDATA%.
+function New-HookWorkFolder {
+  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
+  $isAdmin = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+  $parent = if ($isAdmin) { [Environment]::GetFolderPath('CommonApplicationData') } else { $env:LOCALAPPDATA }
+  if (-not $parent) { throw 'Cannot determine isolated work folder parent directory' }
+  $parentEntry = Get-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue
+  if ($parentEntry) {
+    Test-PlainItem $parent
+    if (-not $parentEntry.PSIsContainer) { throw ($parent + ' is not a directory: refusing work folder') }
+  } else {
+    $anc = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($parent))
+    while ($anc -and -not (Get-Item -LiteralPath $anc -Force -ErrorAction SilentlyContinue)) {
+      $anc = [System.IO.Path]::GetDirectoryName($anc)
+    }
+    if ($anc) { Test-PlainItem $anc }
+    New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    Test-PlainItem $parent
+  }
+  $path = Join-Path $parent ('veridger-hook-work-' + [guid]::NewGuid().ToString('N'))
+  if (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue) { throw ($path + ' exists already: the hook work folder could not be made') }
+  $spec = New-WorkFolderSecurity $isAdmin $identity.User
+  $null = [System.IO.Directory]::CreateDirectory($path, $spec.Security)
+  try {
+    Test-PlainItem $path
+    $acl = Get-Acl -LiteralPath $path
+    if (-not $acl.AreAccessRulesProtected) { throw ($path + ' inherits access entries: refusing work folder') }
+    if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $spec.Owner.Value) { throw ($path + ' has another owner: refusing work folder') }
+    $expectedSids = @('S-1-5-18', $spec.Owner.Value)
+    $seenSids = @()
+    foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+      if ($rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or $expectedSids -notcontains $rule.IdentityReference.Value) {
+        throw ($path + ' gives access to ' + $rule.IdentityReference.Value + ': refusing work folder')
+      }
+      $seenSids += $rule.IdentityReference.Value
+    }
+    foreach ($sidVal in $expectedSids) {
+      if ($seenSids -notcontains $sidVal) { throw ($path + ' is missing access entry ' + $sidVal + ': refusing work folder') }
+    }
+  } catch {
+    $created = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($created -and -not ($created.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+      Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    throw
   }
   return $path
 }
@@ -731,6 +766,9 @@ try {
   Write-Host 'install-hook.cmd: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,'
   Write-Host ('  who registers it with host-key-register: "' + $java + '" -jar "' + $jarPath + '" host-key <server>')
   Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
 } finally {
-  if ($work -and (Test-Path -LiteralPath $work)) { Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue }
+  if ($work -and (Get-Item -LiteralPath $work -Force -ErrorAction SilentlyContinue)) { Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue }
 }
