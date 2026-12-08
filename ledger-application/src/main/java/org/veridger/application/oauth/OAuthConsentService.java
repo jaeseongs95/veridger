@@ -181,17 +181,19 @@ public class OAuthConsentService {
         LedgerSession latest = sessions.lockLatest(author);
         long sessionNo = ensureActiveSession(author, latest, now);
 
-        // 3. Close any existing live grants in LockOrder.SCOPE and issue new grants (Counter.SESSION_GRANT)
+        // 3. Close all existing live grants in canonical (LockOrder.PROJECT, LockOrder.SCOPE) order first, then
+        // allocate Counter.SESSION_GRANT and insert new grants so id_counter is never held while acquiring session_grant locks.
         String note = command.grantNote() == null || command.grantNote().isBlank()
                 ? "OAuth 2.1 consent (" + checked.client().clientName() + ")"
                 : command.grantNote().strip();
-        List<Long> issuedIds = new ArrayList<>();
         for (ProjectId project : orderedProjects) {
-            List<Scope> scopes = plannedGrants.get(project);
-            for (Scope scope : scopes.stream().sorted(LockOrder.SCOPE).toList()) {
+            for (Scope scope : plannedGrants.get(project).stream().sorted(LockOrder.SCOPE).toList()) {
                 closeLiveGrant(author, project, scope, now);
             }
-            for (Scope scope : scopes) {
+        }
+        List<Long> issuedIds = new ArrayList<>();
+        for (ProjectId project : orderedProjects) {
+            for (Scope scope : plannedGrants.get(project).stream().sorted(LockOrder.SCOPE).toList()) {
                 issuedIds.add(insertGrant(author, project, scope, now, note, sessionNo));
             }
         }

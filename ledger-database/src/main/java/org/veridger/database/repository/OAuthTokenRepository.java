@@ -280,15 +280,25 @@ public class OAuthTokenRepository {
         }
         int deletedTokens = 0;
         int deletedFamilies = 0;
+        Object cutoffParam = UtcTime.toDb(cutoff);
         for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
-            deletedTokens += jdbc.sql("DELETE FROM oauth_refresh_token WHERE family_id = :id")
-                    .param("id", familyId)
-                    .update();
-            deletedFamilies += jdbc.sql("DELETE FROM oauth_token_family WHERE family_id = :id "
+            // Lock and re-verify the parent family row in canonical FAMILY_LOCK_ORDER before touching child tokens:
+            // if a concurrent revocation moved the family into its retention window, neither tokens nor family are deleted.
+            int locked = jdbc.sql("UPDATE oauth_token_family SET expires_at = expires_at "
+                    + "WHERE family_id = :id "
                     + "AND ((revoked_at IS NOT NULL AND revoked_at < :cutoff) "
                     + "OR (revoked_at IS NULL AND expires_at < :cutoff))")
                     .param("id", familyId)
-                    .param("cutoff", UtcTime.toDb(cutoff))
+                    .param("cutoff", cutoffParam)
+                    .update();
+            if (locked == 0) {
+                continue;
+            }
+            deletedTokens += jdbc.sql("DELETE FROM oauth_refresh_token WHERE family_id = :id")
+                    .param("id", familyId)
+                    .update();
+            deletedFamilies += jdbc.sql("DELETE FROM oauth_token_family WHERE family_id = :id")
+                    .param("id", familyId)
                     .update();
         }
         return new PruneResult(deletedFamilies, deletedTokens);

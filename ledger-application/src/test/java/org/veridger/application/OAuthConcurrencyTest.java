@@ -17,6 +17,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthConsentService;
+import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
+import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
@@ -26,7 +29,9 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
@@ -180,5 +185,75 @@ class OAuthConcurrencyTest {
         assertThat(families.findFamily(low)).isEmpty();
         assertThat(families.findFamily(middle)).isEmpty();
         assertThat(families.findFamily(high)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("OAP-18: pruning locks and re-verifies each oauth_token_family row before deleting child refresh tokens so a concurrent revocation entering the retention window preserves both family and refresh tokens")
+    void pruneConcurrentWithRevocationPreservesFamilyAndRefreshTokens(Scenario s) throws Exception {
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
+        String familyId = "r" + UUID.randomUUID().toString().substring(1);
+        Instant longAgo = Instant.parse("2000-06-01T00:00:00Z");
+        Instant cutoff = longAgo.plus(Duration.ofDays(10));
+        String tokenHash = Sha256.ofText("refresh-retention-" + familyId).hex();
+        s.ctx().tx(() -> {
+            families.insertFamily(expiredFamily(familyId, clientId, longAgo));
+            families.insertRefreshToken(new OAuthRefreshToken(tokenHash, familyId, longAgo.minus(Duration.ofDays(1)), null));
+            return null;
+        });
+
+        HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> families.revokeFamily(
+                familyId, cutoff.plusSeconds(60), OAuthFlows.OWNER.value(), OAuthRevocationReason.OWNER_REVOKED));
+        int holder = revoking.awaitHeld();
+        Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                families.pruneExpiredAndRevoked(cutoff, 200)));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        revoking.release();
+
+        OAuthTokenRepository.PruneResult result = outcome(prune);
+        assertThat(result.deletedFamilies()).isZero();
+        assertThat(result.deletedTokens()).isZero();
+        assertThat(families.findFamily(familyId)).isPresent().get()
+                .extracting(OAuthTokenFamily::revokedAt).isEqualTo(cutoff.plusSeconds(60));
+        assertThat(families.findRefreshToken(tokenHash)).as("child refresh token must be preserved during retention")
+                .isPresent();
+    }
+
+    @Test
+    @DisplayName("OAP-19: multi-project OAuth consent closes every existing live session_grant across all projects before acquiring Counter.SESSION_GRANT so id_counter is never held while waiting for a later project's grant row")
+    void consentApproveAcquiresAllSessionGrantLocksBeforeCounter(Scenario s, @TempDir Path keys) throws Exception {
+        OAuthFlows.installKey(s, keys);
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+        String projectA = s.projectId();
+        String projectB = s.otherProject();
+        String firstProject = projectA.compareTo(projectB) <= 0 ? projectA : projectB;
+        String secondProject = projectA.compareTo(projectB) <= 0 ? projectB : projectA;
+        String author = "oauth:lockorder-" + UUID.randomUUID().toString().substring(0, 8);
+        s.grant(author, firstProject, "issue");
+        s.grant(author, secondProject, "issue");
+
+        HeldTransaction<Integer> secondGrant = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT id FROM session_grant WHERE author_id = :author AND project_id = :project "
+                        + "AND grant_scope = 'ISSUE' AND revoked_at IS NULL FOR UPDATE")
+                .param("author", author).param("project", secondProject).query(Long.class).list().size());
+        int holder = secondGrant.awaitHeld();
+        assertThat(holder).isPositive();
+
+        Future<OAuthConsentService.ApprovalHandoff> approving = Parallel.start(() -> consent.approve(
+                new ApproveCommand(OAuthFlows.query(clientId, REDIRECT, null), author, List.of(
+                        new ProjectGrantSelection(secondProject, List.of("issue")),
+                        new ProjectGrantSelection(firstProject, List.of("issue"))), "lock-order consent"),
+                OAuthFlows.OWNER));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+
+        // While approve waits on secondProject's session_grant (after closing firstProject's), SESSION_GRANT counter must be free
+        String counterName = s.ctx().tx(() -> s.ctx().jdbc()
+                .sql("SELECT name FROM id_counter WHERE name = 'SESSION_GRANT' FOR UPDATE NOWAIT")
+                .query(String.class).single());
+        assertThat(counterName).isEqualTo("SESSION_GRANT");
+
+        secondGrant.release();
+        assertThat(outcome(approving).issuedGrants()).isEqualTo(2);
     }
 }

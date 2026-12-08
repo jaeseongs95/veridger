@@ -292,4 +292,38 @@ class AdminSessionLockOrderTest {
         assertThat(sessions.currentPolicy().ttlMinutes()).isEqualTo(60);
         assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows);
     }
+
+    @Test
+    @DisplayName("ASB-LOCK-05: pruning locks and re-verifies each admin_session_family row before deleting child tokens so a concurrent revocation entering the retention window preserves both family and tokens")
+    void pruneConcurrentWithRevocationPreservesFamilyAndTokens(Scenario s) throws Exception {
+        AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
+        String familyId = "a" + UUID.randomUUID().toString().substring(1);
+        Instant longAgo = Instant.parse("1999-06-01T00:00:00Z");
+        Instant cutoff = longAgo.plus(Duration.ofDays(10));
+        String tokenHash = org.veridger.domain.value.Sha256.ofText("admin-retention-" + familyId).hex();
+        s.ctx().tx(() -> {
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(familyId, OWNER.value(), "owner", "PASSKEY",
+                    null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
+                    longAgo.minus(Duration.ofDays(1)), longAgo.minus(Duration.ofDays(1)), longAgo, null, null, null));
+            repository.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId,
+                    longAgo.minus(Duration.ofDays(1)), null));
+            return null;
+        });
+
+        HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> repository.revokeFamily(
+                familyId, cutoff.plusSeconds(60), OWNER.value(), "REUSE_DETECTED"));
+        int holder = revoking.awaitHeld();
+        Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                repository.pruneExpiredAndRevoked(cutoff, 200)));
+        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+        revoking.release();
+
+        AdminSessionRepository.PruneResult result = prune.get(60, TimeUnit.SECONDS);
+        assertThat(result.deletedFamilies()).isZero();
+        assertThat(result.deletedTokens()).isZero();
+        assertThat(repository.findFamily(familyId)).isPresent().get()
+                .extracting(AdminSessionRepository.FamilyRow::revocationReason).isEqualTo("REUSE_DETECTED");
+        assertThat(repository.findToken(tokenHash)).as("child admin session token must be preserved during retention")
+                .isPresent();
+    }
 }
