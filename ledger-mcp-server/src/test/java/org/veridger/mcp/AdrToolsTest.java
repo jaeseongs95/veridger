@@ -172,5 +172,21 @@ class AdrToolsTest {
         JsonNode history = session.ok("ledger_history", Map.of("project", scenario.projectId(), "entity", "adr"),
                 JsonNode.class);
         assertThat(history.at("/items/0/entity_id").asString()).isEqualTo(adr.id());
+
+        // ADR-50 / ADR-51 over MCP: link and unlink by milestone_id after rename, with positive history_id on link-only calls
+        String milestoneId = issueMilestone.path("milestone_id").asString();
+        scenario.bean(MilestoneService.class).update(scenario.projectId(), milestoneId, "M-ADR-RENAMED", null);
+        AdrOutputs.AdrSaved unlinked = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "id", adr.id(),
+                "expected_version", 1, "links", List.of(Map.of("kind", "milestone", "id", milestoneId, "remove", true))),
+                AdrOutputs.AdrSaved.class);
+        assertThat(unlinked.historyId()).isPositive();
+        assertThat(session.ok("ledger_adr", Map.of("id", adr.id()), JsonNode.class).at("/milestones")).isEmpty();
+
+        AdrOutputs.AdrSaved relinked = session.ok("ledger_adr_save", call(Scenario.AUTHOR, "id", adr.id(),
+                "expected_version", 1, "links", List.of(Map.of("kind", "milestone", "id", milestoneId))),
+                AdrOutputs.AdrSaved.class);
+        assertThat(relinked.historyId()).isPositive();
+        assertThat(session.ok("ledger_adr", Map.of("id", adr.id()), JsonNode.class).at("/milestones/0/name").asString())
+                .isEqualTo("M-ADR-RENAMED");
     }
 }
