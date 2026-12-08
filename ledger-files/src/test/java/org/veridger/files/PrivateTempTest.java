@@ -35,20 +35,19 @@ class PrivateTempTest {
 
     private static final FileSystem HOST = FileSystems.getDefault();
 
-    /** The protection that a private folder of the host has: no exposure to another account is found on what is made in it. */
-    private static FileProtection protection(Path folder) throws IOException {
+    /** The protection that a private temp path of this process has: no exposure to another account is found on it. */
+    private static FileProtection protection() throws IOException {
         if (FileKind.of(HOST) == FileKind.POSIX) {
             return new FileProtection.Posix();
         }
-        UserPrincipal owner = Files.getOwner(folder);
-        return new FileProtection.Acl(owner);
+        return new FileProtection.Acl(ProcessAccount.principal(HOST));
     }
 
     @Test
     @DisplayName("A private temporary file is a new empty regular file, rw------- where there are POSIX permissions and open to no other account where there are ACLs")
     void aTemporaryFileIsPrivate(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
-        FileProtection protection = protection(temp);
+        FileProtection protection = protection();
         Path folder = Files.createDirectory(temp.resolve("private"), protection.directoryAttributes());
 
         Path file = PrivateTemp.file(folder, "private-", ".tmp");
@@ -76,7 +75,7 @@ class PrivateTempTest {
     @DisplayName("A private temporary folder is a new empty folder in the parent, rwx------ where there are POSIX permissions and open to no other account where there are ACLs")
     void aTemporaryFolderIsPrivate(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
-        FileProtection protection = protection(temp);
+        FileProtection protection = protection();
         Path parent = Files.createDirectory(temp.resolve("private"), protection.directoryAttributes());
 
         Path folder = PrivateTemp.directory(parent, "ledger-seed");
@@ -97,7 +96,7 @@ class PrivateTempTest {
         try {
             assertThat(folder).isEmptyDirectory();
             assertThat(folder.getFileName().toString()).startsWith("ledger-test-private");
-            assertThat(protection(folder).openExposure(folder)).isEmpty();
+            assertThat(protection().openExposure(folder)).isEmpty();
             if (FileKind.of(HOST) == FileKind.POSIX) {
                 assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder)))
                         .isEqualTo(FileModes.PRIVATE_DIRECTORY);
@@ -126,7 +125,7 @@ class PrivateTempTest {
 
         Path file = PrivateTemp.file(openParent, "temp-", ".tmp");
         Path dir = PrivateTemp.directory(openParent, "temp-dir");
-        FileProtection protection = protection(openParent);
+        FileProtection protection = protection();
         assertThat(protection.openExposure(file)).isEmpty();
         assertThat(protection.openExposure(dir)).isEmpty();
 
