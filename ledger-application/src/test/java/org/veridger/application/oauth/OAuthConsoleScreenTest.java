@@ -25,7 +25,9 @@ import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
+import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
+import org.veridger.application.oauth.OAuthScreens.EditManualClientInput;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
 import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.OAuthClientRepository;
@@ -156,8 +158,60 @@ class OAuthConsoleScreenTest {
 
         when(admin.registerManualClient(any(), any())).thenReturn(new RegisteredClient(client("oc_new", null), "ocs_x"));
         assertThat(screens.createManualClient(new ManualClientInput("Desk", "https://ok.example/cb\n"
+                + "https://oauth-redirect.googleusercontent.com/r/*\n"
                 + "http://127.0.0.1:9/cb", " client_secret_post "), RESOURCE, ConsoleQuery.NONE, OWNER, new Registered())
                 .clientSecret()).isEqualTo("ocs_x");
+    }
+
+    @Test
+    @DisplayName("editing a manual client validates clientId, clientName, and redirectUrisText lines (allowing bounded path wildcards) before delegating to adminService")
+    void editManualClientScreenValidationAndDelegation() {
+        stubEmptyPage();
+        Registered failure = new Registered();
+
+        assertThatThrownBy(() -> screens.updateManualClient(null, RESOURCE, ConsoleQuery.NONE, OWNER, failure))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("clientId");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+        assertThat(failure.read().attributes()).containsKey("clients");
+
+        assertThatThrownBy(() -> screens.updateManualClient(
+                new EditManualClientInput("oc_1", " ", "https://ok.example/cb"),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("clientName");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+
+        assertThatThrownBy(() -> screens.updateManualClient(
+                new EditManualClientInput("oc_1", "Gemini", "  "),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("redirectUrisText");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+
+        assertThatThrownBy(() -> screens.updateManualClient(
+                new EditManualClientInput("oc_1", "Gemini",
+                        "https://oauth-redirect.googleusercontent.com/r/*\nhttps://example.com/*"),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("redirectUrisText");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
+                    assertThat(invalid.issues().getFirst().reasonArgs()).containsExactly("2");
+                });
+        verify(admin, never()).updateManualClient(any(), any());
+
+        OAuthClient edited = client("oc_1", null);
+        UpdateManualClientCommand expected = new UpdateManualClientCommand("oc_1", "Gemini",
+                List.of("https://oauth-redirect.googleusercontent.com/r/*", "https://ok.example/cb"));
+        when(admin.updateManualClient(expected, OWNER)).thenReturn(edited);
+        assertThat(screens.updateManualClient(
+                new EditManualClientInput("oc_1", "Gemini",
+                        "https://oauth-redirect.googleusercontent.com/r/*\nhttps://ok.example/cb"),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered())).isEqualTo(edited);
+        verify(admin).updateManualClient(expected, OWNER);
     }
 
     @Test

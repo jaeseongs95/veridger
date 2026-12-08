@@ -11,18 +11,30 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
+import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
+import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
+import org.veridger.application.oauth.OAuthProtocolError;
+import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.application.oauth.OAuthTokenService.ClientCredentials;
+import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.OAuthClient;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.value.Sha256;
 
 /**
  * OAP-17: the owner consent refuses each authorization request the server cannot honour before it writes anything:
@@ -77,6 +89,14 @@ class OAuthConsentEdgeTest {
                 OAuthFlows.RESOURCE_URI))).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
         assertThat(reason(s, new AuthorizeQuery(clientId, " ", "code", null, challenge, "S256", null, null,
                 OAuthFlows.RESOURCE_URI))).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
+        assertThat(reason(s, new AuthorizeQuery(clientId, "http://client.example.test/cb", "code", null, challenge,
+                "S256", null, null, OAuthFlows.RESOURCE_URI))).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
+        assertThat(reason(s, new AuthorizeQuery(clientId, "https://oauth-redirect.googleusercontent.com/r/*", "code",
+                null, challenge, "S256", null, null, OAuthFlows.RESOURCE_URI)))
+                .isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
+        assertThat(reason(s, new AuthorizeQuery(clientId, "https://other.example.test/cb", "code", null, challenge,
+                "S256", null, null, OAuthFlows.RESOURCE_URI)))
+                .isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED);
         assertThat(reason(s, new AuthorizeQuery(clientId, REDIRECT, "code", null, challenge, "S256", null, null,
                 "not a uri"))).isEqualTo(ValidationReason.REQUIRED);
 
@@ -177,5 +197,91 @@ class OAuthConsentEdgeTest {
                 .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(Expect.firstIssue(Expect.failure(() -> consent.deny(rejected),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+    }
+
+    @Test
+    @DisplayName("manual client with trailing path wildcard binds concrete callback URI on auth code, enforces exact URI on token exchange, and supports metadata edit while keeping secret and auditing OAUTH_CLIENT_EDITED")
+    void manualWildcardFlowAndClientEdit(Scenario s, @TempDir Path keys) {
+        OAuthFlows.installKey(s, keys);
+        OAuthAdminService admin = s.bean(OAuthAdminService.class);
+        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+        OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
+        OAuthAuthCodeRepository authCodes = s.bean(OAuthAuthCodeRepository.class);
+
+        String wildcardPattern = "https://oauth-redirect.googleusercontent.com/r/*";
+        String concreteCallback = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-123";
+        String otherConcrete = "https://oauth-redirect.googleusercontent.com/r/other-segment";
+
+        RegisteredClient registered = admin.registerManualClient(new ManualClientCommand(
+                "Gemini Connected App", List.of(wildcardPattern), OAuthClientAuthMethod.CLIENT_SECRET_POST),
+                OAuthFlows.OWNER);
+        String clientId = registered.client().clientId();
+        String secret = registered.clientSecret();
+        String originalSecretHash = registered.client().secretHash();
+
+        // Literal '*' in authorize request is invalid format; mismatched host/multi-segment is not registered
+        assertThat(reason(s, OAuthFlows.query(clientId, wildcardPattern, null)))
+                .isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
+        assertThat(reason(s, OAuthFlows.query(clientId,
+                "https://oauth-redirect.googleusercontent.com/r/a/b", null)))
+                .isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED);
+
+        // Concrete callback matching /r/* succeeds and stores concrete URI on OAuthAuthCode
+        AuthorizeQuery authorize = OAuthFlows.query(clientId, concreteCallback, null);
+        ApprovalHandoff handoff = consent.approve(new ApproveCommand(authorize, null, List.of(), null),
+                OAuthFlows.OWNER);
+        assertThat(authCodes.findByHandoffHash(Sha256.ofText(handoff.rawHandoff()).hex()).orElseThrow().redirectUri())
+                .isEqualTo(concreteCallback);
+
+        String completedUri = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
+        assertThat(completedUri).startsWith(concreteCallback + "?");
+        String code = OAuthFlows.queryParams(completedUri).get("code");
+
+        // Token exchange rejects wildcard pattern and different concrete URI, succeeds only with exact concrete URI
+        ClientCredentials creds = new ClientCredentials(null, clientId, secret);
+        assertThat(tokenService.exchange(new TokenRequest("authorization_code", code, wildcardPattern,
+                OAuthFlows.VERIFIER, null, null, null, creds, OAuthFlows.POLICY)))
+                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
+        assertThat(tokenService.exchange(new TokenRequest("authorization_code", code, otherConcrete,
+                OAuthFlows.VERIFIER, null, null, null, creds, OAuthFlows.POLICY)))
+                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
+        assertThat(tokenService.exchange(new TokenRequest("authorization_code", code, concreteCallback,
+                OAuthFlows.VERIFIER, null, null, null, creds, OAuthFlows.POLICY)))
+                .isInstanceOf(TokenOutcome.Issued.class);
+
+        // Edit live manual client: updates name and redirect URIs, preserves secretHash, audits OAUTH_CLIENT_EDITED
+        String updatedPattern = "https://oauth-redirect.googleusercontent.com/v2/*";
+        OAuthClient edited = admin.updateManualClient(new UpdateManualClientCommand(
+                clientId, "Gemini Updated", List.of(updatedPattern)), OAuthFlows.OWNER);
+        assertThat(edited.clientId()).isEqualTo(clientId);
+        assertThat(edited.clientName()).isEqualTo("Gemini Updated");
+        assertThat(edited.redirectUris()).containsExactly(updatedPattern);
+        assertThat(edited.secretHash()).isEqualTo(originalSecretHash);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED' "
+                + "AND subject = :cid").param("cid", clientId).query(Long.class).single()).isEqualTo(1L);
+
+        // Old callback URI is now NOT_REGISTERED; new callback works with existing secret
+        assertThat(reason(s, OAuthFlows.query(clientId, concreteCallback, null)))
+                .isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED);
+        String newConcrete = "https://oauth-redirect.googleusercontent.com/v2/session_42";
+        ApprovalHandoff handoff2 = consent.approve(new ApproveCommand(OAuthFlows.query(clientId, newConcrete, null),
+                null, List.of(), null), OAuthFlows.OWNER);
+        String code2 = OAuthFlows.queryParams(consent.completeHandoff(handoff2.rawHandoff(), OAuthFlows.OWNER)
+                .locationUri()).get("code");
+        assertThat(tokenService.exchange(new TokenRequest("authorization_code", code2, newConcrete,
+                OAuthFlows.VERIFIER, null, null, null, creds, OAuthFlows.POLICY)))
+                .isInstanceOf(TokenOutcome.Issued.class);
+
+        // DCR client cannot be edited, and revoked manual client cannot be edited
+        String dcrId = OAuthFlows.publicClient(s, REDIRECT);
+        assertThat(Expect.firstIssue(Expect.failure(() -> admin.updateManualClient(
+                new UpdateManualClientCommand(dcrId, "Renamed", List.of(REDIRECT)), OAuthFlows.OWNER),
+                ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
+        admin.revokeClient(clientId, OAuthFlows.OWNER);
+        Expect.failure(() -> admin.updateManualClient(
+                new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), OAuthFlows.OWNER),
+                LookupCode.NOT_FOUND);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED'")
+                .query(Long.class).single()).isEqualTo(1L);
     }
 }

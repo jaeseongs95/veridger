@@ -330,8 +330,11 @@ public class OAuthConsentService {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", client.clientId()));
         }
         if (redirectUri == null || redirectUri.isBlank()
-                || client.redirectUris().stream().noneMatch(u -> OAuthUriPolicy.redirectUriMatches(u, redirectUri))) {
+                || OAuthUriPolicy.validateRedirectUri(redirectUri).isEmpty()) {
             throw ValidationException.invalid("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_INVALID);
+        }
+        if (client.redirectUris().stream().noneMatch(u -> OAuthUriPolicy.redirectUriMatches(u, redirectUri))) {
+            throw ValidationException.invalid("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED);
         }
         return client;
     }

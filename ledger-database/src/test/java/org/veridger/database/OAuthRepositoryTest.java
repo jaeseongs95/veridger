@@ -312,6 +312,56 @@ class OAuthRepositoryTest {
         })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
+    @Test
+    @DisplayName("updateMetadata updates name and redirect URIs only for a live MANUAL client, leaving credentials intact and refusing revoked, DCR, or missing clients")
+    void updateMetadataOnlyUpdatesLiveManualClient() {
+        String manualId = "cid-manual-" + UUID.randomUUID();
+        String secretHash = Sha256.ofText("secret-" + UUID.randomUUID()).hex();
+        String dcrId = "cid-dcr-" + UUID.randomUUID();
+        String revokedManualId = "cid-revoked-" + UUID.randomUUID();
+
+        ClientRow manual = new ClientRow(manualId, secretHash, "Original Manual",
+                JsonDocument.of("[\"https://app.example.test/cb\"]"),
+                OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.CLIENT_SECRET_POST, START, "passkey:owner", null, null);
+        ClientRow dcr = new ClientRow(dcrId, null, "Dynamic App",
+                JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null);
+        ClientRow revokedManual = new ClientRow(revokedManualId, null, "Revoked Manual",
+                JsonDocument.of("[\"https://revoked.example.test/cb\"]"),
+                OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.NONE, START, "passkey:owner",
+                START.plusSeconds(30), "passkey:owner");
+
+        ctx.tx(() -> {
+            clients.insert(manual);
+            clients.insert(dcr);
+            clients.insert(revokedManual);
+            return null;
+        });
+
+        JsonDocument updatedRedirects = JsonDocument.of("[\"https://oauth-redirect.googleusercontent.com/r/*\"]");
+        assertThat(ctx.tx(() -> clients.updateMetadata(manualId, "Gemini Connected App", updatedRedirects))).isTrue();
+        ClientRow reloadedManual = clients.findByClientId(manualId).orElseThrow();
+        assertThat(reloadedManual.clientName()).isEqualTo("Gemini Connected App");
+        assertThat(reloadedManual.redirectUrisJson()).isEqualTo(updatedRedirects);
+        assertThat(reloadedManual.secretHash()).isEqualTo(secretHash);
+        assertThat(reloadedManual.authMethod()).isEqualTo(OAuthClientAuthMethod.CLIENT_SECRET_POST);
+        assertThat(reloadedManual.createdAt()).isEqualTo(START);
+        assertThat(reloadedManual.createdBy()).isEqualTo("passkey:owner");
+        assertThat(reloadedManual.revokedAt()).isNull();
+
+        // DCR client refused and unchanged
+        assertThat(ctx.tx(() -> clients.updateMetadata(dcrId, "Changed", updatedRedirects))).isFalse();
+        assertThat(clients.findByClientId(dcrId)).contains(dcr);
+
+        // Revoked MANUAL client refused and unchanged
+        assertThat(ctx.tx(() -> clients.updateMetadata(revokedManualId, "Changed", updatedRedirects))).isFalse();
+        assertThat(clients.findByClientId(revokedManualId)).contains(revokedManual);
+
+        // Missing client refused
+        assertThat(ctx.tx(() -> clients.updateMetadata("cid-missing-" + UUID.randomUUID(), "Changed", updatedRedirects)))
+                .isFalse();
+    }
+
     private static OAuthTokenFamily family(String familyId, String clientId, AuthorId author, Instant expiresAt,
             Instant revokedAt) {
         return new OAuthTokenFamily(familyId, clientId, author, "https://mcp.example.test/mcp",
