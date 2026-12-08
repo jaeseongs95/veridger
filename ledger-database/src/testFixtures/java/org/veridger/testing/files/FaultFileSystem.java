@@ -365,8 +365,8 @@ public final class FaultFileSystem extends FileSystem {
                 return type.cast(new OtherAttributes(attributes));
             }
             // a link is seen as one only when it is not followed: followed, it is the file it points at
-            if (links.test(real(path)) && type == BasicFileAttributes.class
-                    && List.of(options).contains(LinkOption.NOFOLLOW_LINKS)) {
+            if (type == BasicFileAttributes.class && List.of(options).contains(LinkOption.NOFOLLOW_LINKS)
+                    && links.test(real(path))) {
                 return type.cast(new LinkAttributes(attributes));
             }
             if (type == BasicFileAttributes.class && nonDirectories.test(real(path))) {
