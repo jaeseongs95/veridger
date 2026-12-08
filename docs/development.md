@@ -146,12 +146,13 @@ whose files it compared, with the GitHub Actions token of that job, the only job
 `develop` has moved in the meantime, the existing badges are kept. The badges therefore reach `main` with the next
 release, which is cut from `develop`; until then the README of `main` shows the analysis of the release before it.
 
-1. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
+1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. A test (`REL-01`) fails when the scripts and the build disagree.
+   Have the release note independently verified for public security hygiene and factual accuracy before tagging or publishing.
    The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
    SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).
-2. Merge the verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit. No commit is added to
+2. Merge the independently verified and CI-verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit only after both gates pass. No commit is added to
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
@@ -171,8 +172,8 @@ release, which is cut from `develop`; until then the README of `main` shows the 
 
    The command stops with an error when the title of the note has another date than the UTC date of `publishedAt`. Then
    correct the date of the note in the repository, run the command again, and replace the text of the release with
-   `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`. `gh release view vX.Y.Z --json body -q .body` shows the corrected
-   date.
+   `gh release edit vX.Y.Z --notes-file RELEASE_NOTES.md`. Read back the published body with
+   `gh release view vX.Y.Z --json body -q .body` to confirm the UTC date and verify there is no encoding or truncation damage.
 6. After publishing, update the description of the milestone of the release in the ledger of the project, so that it records
    what was published and no longer reads as planned: the time of publication, the tag and the commit it points to, the commit
    that brings `main` back into `develop`, the database schema of the release, the runs of the release candidate verification

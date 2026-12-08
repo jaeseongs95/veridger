@@ -45,7 +45,9 @@ class CommitHygieneTest(unittest.TestCase):
             ("static-analysis marker", "ci: drop " + "sonar." + "exclusions and " + "sonar.issue." + "ignore"),
             ("internal hostname", "ci: point at sonar.jaeseong.dev"),
             ("workstation path", r"docs: C:\Users\Someone\repo and D:\gemini\work"),
+            ("workstation path", r"docs: C:\home\alice\repo and D:\home\work"),
             ("workstation path", "docs: C:/Users/Alice/repo and D:/gemini/work"),
+            ("workstation path", "docs: C:/home/alice/repo and D:/home/work"),
             ("workstation path", "docs: /Users/alice/repo and /home/bob/work"),
         ]
         for expected_category, message in samples:
