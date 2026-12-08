@@ -198,10 +198,13 @@ final class BatchBuffer {
         recordedVerifications.add(new RecordedVerification(id, verdict, verNo, List.copyOf(targets)));
     }
 
-    /** The latest verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
+    /** The latest non-retracted verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
     Optional<VerificationRepository.Latest> latestRecordedVerification(String entity, String targetId) {
         for (int i = recordedVerifications.size() - 1; i >= 0; i--) {
             RecordedVerification rec = recordedVerifications.get(i);
+            if (retractions.contains(rec.id())) {
+                continue;
+            }
             for (VerificationRepository.Target target : rec.targets()) {
                 if (Objects.equals(target.entity(), entity) && Objects.equals(target.id(), targetId)) {
                     return Optional.of(new VerificationRepository.Latest(rec.id(), rec.verdict(), rec.verNo()));

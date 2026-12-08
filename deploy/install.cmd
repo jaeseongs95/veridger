@@ -488,8 +488,8 @@ if ($mode -eq 'stage') {
     $names = @($serverJars) + @('SHA256SUMS', 'SHA256SUMS.sig', 'veridger-updater.cmd')
     foreach ($f in $names) {
       $source = Join-Path $dir $f
-      if ($f -eq 'veridger-updater.cmd' -and -not (Test-Path -LiteralPath $source) -and $env:VI_UPDATER) { $source = $env:VI_UPDATER }
-      if (-not (Test-Path -LiteralPath $source)) {
+      if ($f -eq 'veridger-updater.cmd' -and -not (Get-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue) -and $env:VI_UPDATER) { $source = $env:VI_UPDATER }
+      if (-not (Get-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue)) {
         if ($serverJars -contains $f) { throw ($f + ' is missing in ' + $dir) }
         continue
       }
@@ -546,10 +546,12 @@ if ($mode -eq 'local') {
   Test-PlainItem $dir
   $sumsPath = Join-Path $dir 'SHA256SUMS'
   $sigPath = Join-Path $dir 'SHA256SUMS.sig'
-  if (-not (Test-Path -LiteralPath $sumsPath) -and -not (Test-Path -LiteralPath $sigPath)) { exit 0 }
+  $sumsEntry = Get-Item -LiteralPath $sumsPath -Force -ErrorAction SilentlyContinue
+  $sigEntry = Get-Item -LiteralPath $sigPath -Force -ErrorAction SilentlyContinue
+  if (-not $sumsEntry -and -not $sigEntry) { exit 0 }
+  if ($sumsEntry) { Test-PlainItem $sumsPath }
+  if ($sigEntry) { Test-PlainItem $sigPath }
   if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' holds SHA256SUMS.sig but no SHA256SUMS') }
-  Test-PlainItem $sumsPath
-  if (Test-Path -LiteralPath $sigPath) { Test-PlainItem $sigPath }
   $work = New-VerifyWorkFolder
   try {
     Test-ReleaseSignature $sumsPath $sigPath
