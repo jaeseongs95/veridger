@@ -998,9 +998,15 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("INS-056 install.cmd never calls GetTempFileName and verifies signatures inside the ACL-protected staging folder without touching TEMP/TMP")
+    @DisplayName("INS-056 install.cmd never uses TEMP/TMP or GetTempFileName across stage, local, and download modes, and restricts elevated work folders strictly to SYSTEM and Administrators")
     void ins056_installCmdStageVerifiesSignatureWithoutTouchingTemp(@TempDir Path tmp) throws Exception {
-        assertThat(Repository.read("deploy/install.cmd")).doesNotContain("GetTempFileName");
+        String source = Repository.read("deploy/install.cmd");
+        String nonCommentCode = source.lines()
+                .filter(line -> !line.isBlank()
+                        && !line.strip().toLowerCase(java.util.Locale.ROOT).startsWith("rem ")
+                        && !line.strip().startsWith("#"))
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(nonCommentCode).doesNotContain("GetTempFileName", "GetTempPath", "%TEMP%", "%TMP%", "$env:TEMP", "$env:TMP");
         Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
@@ -1015,7 +1021,7 @@ class ReleaseSignatureScriptsTest {
         prepare(tools, keys, release, Sig.GOOD, tag(), Updater.LISTED, "veridger-updater.cmd");
         Path folder = tmp.resolve("stage-notemp");
         Path tempAsFile = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.US_ASCII);
-        // Pointing TEMP and TMP to a regular file lets PowerShell start but makes [IO.Path]::GetTempFileName() fail immediately
+        // Pointing TEMP and TMP to a regular file lets PowerShell start but makes any %TEMP% or GetTempFileName usage fail immediately
         String out = installCmdStage(script, release, folder, null, Map.of(
                 "VI_WINSW", winsw.toString(),
                 "VI_DRIVER", driver.toString(),
@@ -1028,6 +1034,99 @@ class ReleaseSignatureScriptsTest {
         assertThat(folder.resolve("allowed-signers")).doesNotExist();
         assertThat(folder.resolve("ssh-keygen.out")).doesNotExist();
         assertThat(folder.resolve("ssh-keygen.err")).doesNotExist();
+
+        // Local verification mode also succeeds without touching TEMP/TMP
+        ProcessBuilder localBuilder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "$s = [System.IO.File]::ReadAllText($env:VI_SELF, [System.Text.Encoding]::UTF8); $m = '#' + '__VERIDGER_INSTALL_PS__'; "
+                        + "& ([scriptblock]::Create($s.Substring($s.IndexOf($m) + $m.Length)))").redirectErrorStream(true);
+        ChildEnvironment.put(localBuilder.environment(), "VI_SELF", script.toString());
+        ChildEnvironment.put(localBuilder.environment(), "VI_MODE", "local");
+        ChildEnvironment.put(localBuilder.environment(), "VI_DIR", release.toString());
+        ChildEnvironment.put(localBuilder.environment(), "TEMP", tempAsFile.toString());
+        ChildEnvironment.put(localBuilder.environment(), "TMP", tempAsFile.toString());
+        ChildEnvironment.remove(localBuilder.environment(), "PSModulePath");
+        Process localProc = localBuilder.start();
+        String localOut = localProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(localProc.waitFor(120, TimeUnit.SECONDS)).as(localOut).isTrue();
+        assertThat(localProc.exitValue()).as(localOut).isEqualTo(10);
+        assertThat(localOut).contains("Signature and SHA-256 verification passed.");
+        assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
+
+        // Download mode also creates its download directory under ProgramData and never touches TEMP/TMP
+        String override = "function Invoke-HttpsDownload($url, $dest) {\r\n"
+                + "  $name = $url.Substring($url.LastIndexOf('/') + 1)\r\n"
+                + "  $src = Join-Path $env:FAKE_RELEASE $name\r\n"
+                + "  if (-not (Test-Path -LiteralPath $src)) { throw ('HTTP 404 downloading ' + $name) }\r\n"
+                + "  Copy-Item -LiteralPath $src -Destination $dest -Force\r\n"
+                + "}\r\n";
+        Path dlScript = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install-dl.cmd"), keys.aPublic, override);
+        ProcessBuilder dlBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", dlScript.toString(), "--download").redirectErrorStream(true);
+        dlBuilder.redirectInput(ProcessBuilder.Redirect.from(Path.of("NUL").toFile()));
+        ChildEnvironment.put(dlBuilder.environment(), "FAKE_RELEASE", release.toString());
+        ChildEnvironment.put(dlBuilder.environment(), "TEMP", tempAsFile.toString());
+        ChildEnvironment.put(dlBuilder.environment(), "TMP", tempAsFile.toString());
+        ChildEnvironment.remove(dlBuilder.environment(), "PSModulePath");
+        InstallerSandbox.in(tmp.resolve("sandbox-dl")).apply(dlBuilder);
+        Process dlProc = dlBuilder.start();
+        String dlOut = dlProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(dlProc.waitFor(180, TimeUnit.SECONDS)).as(dlOut).isTrue();
+        assertThat(dlOut).contains("The signature is valid for release " + tag(), "Signature and SHA-256 verification passed.");
+        assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
+
+        // Verify New-WorkFolderSecurity exact SID sets for both elevated and standard-user branches, live New-VerifyWorkFolder ACL,
+        // and dangling junction refusal in New-IsolatedFolder
+        String helperBlock = extractFunction(source, "Test-PlainItem") + "\r\n"
+                + extractFunction(source, "New-WorkFolderSecurity") + "\r\n"
+                + extractFunction(source, "Test-IsolatedFolder") + "\r\n"
+                + extractFunction(source, "New-IsolatedFolder") + "\r\n"
+                + extractFunction(source, "New-VerifyWorkFolder") + "\r\n";
+        Path danglingTarget = tmp.resolve("missing-junction-target");
+        Path danglingLink = tmp.resolve("dangling-verify-link");
+        Process mkDangling = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", danglingLink.toString(), danglingTarget.toString())
+                .redirectErrorStream(true).start();
+        assertThat(mkDangling.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(mkDangling.exitValue()).isZero();
+        try {
+            Path probe = Files.writeString(tmp.resolve("install-acl-probe.ps1"),
+                    helperBlock
+                            + "$userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User\r\n"
+                            + "$elev = New-WorkFolderSecurity $true $userSid\r\n"
+                            + "$elevSids = @($elev.Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) -join ','\r\n"
+                            + "Write-Output ('ELEV_PROTECTED=' + $elev.Security.AreAccessRulesProtected + ';ELEV_OWNER=' + $elev.Owner.Value + ';ELEV_SIDS=' + $elevSids + ';USER_SID=' + $userSid.Value)\r\n"
+                            + "$std = New-WorkFolderSecurity $false $userSid\r\n"
+                            + "$stdSids = @($std.Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) -join ','\r\n"
+                            + "Write-Output ('STD_PROTECTED=' + $std.Security.AreAccessRulesProtected + ';STD_OWNER=' + $std.Owner.Value + ';STD_SIDS=' + $stdSids)\r\n"
+                            + "$isAdmin = (New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)\r\n"
+                            + "$w = New-VerifyWorkFolder\r\n"
+                            + "try {\r\n"
+                            + "  $acl = Get-Acl -LiteralPath $w\r\n"
+                            + "  $liveOwner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value\r\n"
+                            + "  $liveSids = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) -join ','\r\n"
+                            + "  Write-Output ('LIVE_ADMIN=' + $isAdmin + ';LIVE_PROTECTED=' + $acl.AreAccessRulesProtected + ';LIVE_OWNER=' + $liveOwner + ';LIVE_SIDS=' + $liveSids)\r\n"
+                            + "} finally { Remove-Item -Recurse -Force -LiteralPath $w -ErrorAction SilentlyContinue }\r\n"
+                            + "try {\r\n"
+                            + "  $null = New-IsolatedFolder '" + danglingLink.toString().replace("'", "''") + "'\r\n"
+                            + "  Write-Output 'DANGLING=UNEXPECTED_PASS'\r\n"
+                            + "} catch {\r\n"
+                            + "  Write-Output ('DANGLING_ERR=' + $_.Exception.Message)\r\n"
+                            + "}\r\n",
+                    StandardCharsets.UTF_8);
+            String probeOut = powershellRun(probe, "acl", "unused", "unused", null);
+            assertThat(probeOut).startsWith("0 ");
+            String userSid = extractToken(probeOut, "USER_SID=");
+            assertThat(probeOut).contains("ELEV_PROTECTED=True;ELEV_OWNER=S-1-5-32-544;ELEV_SIDS=S-1-5-18,S-1-5-32-544;");
+            assertThat(extractToken(probeOut, "ELEV_SIDS=")).doesNotContain(userSid);
+            String expectedStdSids = java.util.stream.Stream.of("S-1-5-18", userSid).sorted()
+                    .collect(java.util.stream.Collectors.joining(","));
+            assertThat(probeOut).contains("STD_PROTECTED=True;STD_OWNER=" + userSid + ";STD_SIDS=" + expectedStdSids);
+            boolean liveAdmin = Boolean.parseBoolean(extractToken(probeOut, "LIVE_ADMIN="));
+            String expectedLiveOwner = liveAdmin ? "S-1-5-32-544" : userSid;
+            String expectedLiveSids = liveAdmin ? "S-1-5-18,S-1-5-32-544" : expectedStdSids;
+            assertThat(probeOut).contains("LIVE_PROTECTED=True;LIVE_OWNER=" + expectedLiveOwner + ";LIVE_SIDS=" + expectedLiveSids);
+            assertThat(probeOut).contains("DANGLING_ERR=").contains("exists already").doesNotContain("DANGLING=UNEXPECTED_PASS");
+        } finally {
+            new ProcessBuilder("cmd.exe", "/d", "/c", "rmdir", danglingLink.toString()).start().waitFor(30, TimeUnit.SECONDS);
+        }
     }
 
     @Test
@@ -1043,7 +1142,8 @@ class ReleaseSignatureScriptsTest {
         String text = Files.readString(script);
         Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
 
-        Path release = tmp.resolve("signed-local");
+        // Use a long path exceeding standard Windows TEMP length so any 120-column PowerShell error line wrapping would split the message
+        Path release = tmp.resolve("standard-windows-temp-length-directory-segment-0123456789/appdata-local-temp/signed-local");
         prepare(tools, keys, release, Sig.GOOD, tag(), Updater.NONE, "veridger-updater.cmd");
 
         // Build a harness from the real install.cmd that runs :verify_local, simulates an attacker deleting SHA256SUMS +
@@ -1143,23 +1243,65 @@ class ReleaseSignatureScriptsTest {
                     .noneMatch(name -> name.startsWith("veridger-hook-work-"));
         }
 
-        // Verify New-HookWorkFolder creates a protected ACL restricted strictly to SYSTEM and current user
-        Matcher plainFn = Pattern.compile("(?ms)^function Test-PlainItem.*?^}").matcher(source);
-        Matcher workFn = Pattern.compile("(?ms)^function New-HookWorkFolder.*?^}").matcher(source);
-        assertThat(plainFn.find()).isTrue();
-        assertThat(workFn.find()).isTrue();
-        Path probe = Files.writeString(tmp.resolve("acl-probe.ps1"),
-                "$env:LOCALAPPDATA = '" + local.toString().replace("'", "''") + "'\r\n"
-                        + plainFn.group() + "\r\n" + workFn.group() + "\r\n"
-                        + "$w = New-HookWorkFolder\r\n"
-                        + "try {\r\n"
-                        + "  $acl = Get-Acl -LiteralPath $w\r\n"
-                        + "  $sids = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) -join ','\r\n"
-                        + "  Write-Output ('PROTECTED=' + $acl.AreAccessRulesProtected + ';SIDS=' + $sids + ';DIR=' + $w)\r\n"
-                        + "} finally { Remove-Item -Recurse -Force -LiteralPath $w -ErrorAction SilentlyContinue }\r\n",
-                StandardCharsets.UTF_8);
-        String probeOut = powershellRun(probe, "acl", "unused", "unused", null);
-        assertThat(probeOut).startsWith("0 PROTECTED=True;SIDS=").contains("S-1-5-18");
+        // Verify New-WorkFolderSecurity exact SID sets for elevated (SYSTEM + Administrators only, excluding personal SID) and
+        // standard-user branches, live New-HookWorkFolder ACL, and refusal of a dangling junction at LOCALAPPDATA
+        String hookHelpers = extractFunction(source, "Test-PlainItem") + "\r\n"
+                + extractFunction(source, "New-WorkFolderSecurity") + "\r\n"
+                + extractFunction(source, "New-HookWorkFolder") + "\r\n";
+        Path danglingParentTarget = tmp.resolve("missing-localappdata-target");
+        Path danglingParent = tmp.resolve("dangling-localappdata");
+        Process mkDanglingParent = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J",
+                danglingParent.toString(), danglingParentTarget.toString()).redirectErrorStream(true).start();
+        assertThat(mkDanglingParent.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(mkDanglingParent.exitValue()).isZero();
+        try {
+            Path probe = Files.writeString(tmp.resolve("acl-probe.ps1"),
+                    "$env:LOCALAPPDATA = '" + local.toString().replace("'", "''") + "'\r\n"
+                            + hookHelpers
+                            + "$userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User\r\n"
+                            + "$elev = New-WorkFolderSecurity $true $userSid\r\n"
+                            + "$elevSids = @($elev.Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) -join ','\r\n"
+                            + "Write-Output ('ELEV_PROTECTED=' + $elev.Security.AreAccessRulesProtected + ';ELEV_OWNER=' + $elev.Owner.Value + ';ELEV_SIDS=' + $elevSids + ';USER_SID=' + $userSid.Value)\r\n"
+                            + "$std = New-WorkFolderSecurity $false $userSid\r\n"
+                            + "$stdSids = @($std.Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) -join ','\r\n"
+                            + "Write-Output ('STD_PROTECTED=' + $std.Security.AreAccessRulesProtected + ';STD_OWNER=' + $std.Owner.Value + ';STD_SIDS=' + $stdSids)\r\n"
+                            + "$isAdmin = (New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)\r\n"
+                            + "$w = New-HookWorkFolder\r\n"
+                            + "try {\r\n"
+                            + "  $acl = Get-Acl -LiteralPath $w\r\n"
+                            + "  $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value\r\n"
+                            + "  $sids = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object) -join ','\r\n"
+                            + "  Write-Output ('LIVE_ADMIN=' + $isAdmin + ';PROTECTED=' + $acl.AreAccessRulesProtected + ';OWNER=' + $owner + ';SIDS=' + $sids + ';DIR=' + $w)\r\n"
+                            + "} finally { Remove-Item -Recurse -Force -LiteralPath $w -ErrorAction SilentlyContinue }\r\n"
+                            + "if (-not $isAdmin) {\r\n"
+                            + "  $env:LOCALAPPDATA = '" + danglingParent.toString().replace("'", "''") + "'\r\n"
+                            + "  try {\r\n"
+                            + "    $null = New-HookWorkFolder\r\n"
+                            + "    Write-Output 'DANGLING_PARENT=UNEXPECTED_PASS'\r\n"
+                            + "  } catch {\r\n"
+                            + "    Write-Output ('DANGLING_PARENT_ERR=' + $_.Exception.Message)\r\n"
+                            + "  }\r\n"
+                            + "}\r\n",
+                    StandardCharsets.UTF_8);
+            String probeOut = powershellRun(probe, "acl", "unused", "unused", null);
+            assertThat(probeOut).startsWith("0 ");
+            String userSid = extractToken(probeOut, "USER_SID=");
+            assertThat(probeOut).contains("ELEV_PROTECTED=True;ELEV_OWNER=S-1-5-32-544;ELEV_SIDS=S-1-5-18,S-1-5-32-544;");
+            assertThat(extractToken(probeOut, "ELEV_SIDS=")).doesNotContain(userSid);
+            String expectedStdSids = java.util.stream.Stream.of("S-1-5-18", userSid).sorted()
+                    .collect(java.util.stream.Collectors.joining(","));
+            assertThat(probeOut).contains("STD_PROTECTED=True;STD_OWNER=" + userSid + ";STD_SIDS=" + expectedStdSids);
+            boolean liveAdmin = Boolean.parseBoolean(extractToken(probeOut, "LIVE_ADMIN="));
+            String expectedLiveOwner = liveAdmin ? "S-1-5-32-544" : userSid;
+            String expectedLiveSids = liveAdmin ? "S-1-5-18,S-1-5-32-544" : expectedStdSids;
+            assertThat(probeOut).contains("PROTECTED=True;OWNER=" + expectedLiveOwner + ";SIDS=" + expectedLiveSids + ";DIR=");
+            if (!liveAdmin) {
+                assertThat(probeOut).contains("DANGLING_PARENT_ERR=").contains("is a link or junction")
+                        .doesNotContain("DANGLING_PARENT=UNEXPECTED_PASS");
+            }
+        } finally {
+            new ProcessBuilder("cmd.exe", "/d", "/c", "rmdir", danglingParent.toString()).start().waitFor(30, TimeUnit.SECONDS);
+        }
 
         // Verify a directory junction on --jars is rejected by Test-PlainItem
         Path targetDir = Files.createDirectories(tmp.resolve("junction-target"));
@@ -1182,6 +1324,26 @@ class ReleaseSignatureScriptsTest {
         assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
         assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
         assertThat(juncOut).contains("is a link or junction");
+    }
+
+    private static String extractFunction(String source, String functionName) {
+        Matcher matcher = Pattern.compile("(?ms)^function " + Pattern.quote(functionName) + "\\b.*?^}").matcher(source);
+        assertThat(matcher.find()).as("function %s", functionName).isTrue();
+        return matcher.group();
+    }
+
+    private static String extractToken(String text, String prefix) {
+        int start = text.indexOf(prefix);
+        assertThat(start).as("token %s in: %s", prefix, text).isNotNegative();
+        int valueStart = start + prefix.length();
+        int end = text.length();
+        for (char delimiter : new char[] { ';', '\r', '\n' }) {
+            int pos = text.indexOf(delimiter, valueStart);
+            if (pos >= 0 && pos < end) {
+                end = pos;
+            }
+        }
+        return text.substring(valueStart, end).strip();
     }
 
     /** The PowerShell part of a copy of install.cmd in its mode {@code stage}; the folder gets the account of the test as owner. */

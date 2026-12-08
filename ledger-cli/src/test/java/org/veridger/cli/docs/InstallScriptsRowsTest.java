@@ -414,6 +414,25 @@ class InstallScriptsRowsTest {
         }
     }
 
+    @Test
+    @DisplayName("install.cmd :ask fails cleanly without touching the drive root when VI_STAGE is unset or points to a missing folder")
+    void askStopsWhenStagingFolderIsMissingOrAbsent(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+
+        Run unset = runAskWithStage(tmp, "instance-name", "NAME", "abcdefghijklmnopqrstuvwxyz0123456789-", "veridger", 0, null);
+        assertThat(unset.exit()).as(unset.out()).isEqualTo(1);
+        assertThat(unset.out()).contains("install.cmd: staging folder is not set")
+                .doesNotContain("Access is denied")
+                .doesNotContain("NAME=");
+
+        Path missingStage = tmp.resolve("does-not-exist-stage");
+        Run missing = runAskWithStage(tmp, "instance-name", "NAME", "abcdefghijklmnopqrstuvwxyz0123456789-", "veridger", 0, missingStage);
+        assertThat(missing.exit()).as(missing.out()).isEqualTo(1);
+        assertThat(missing.out()).contains("install.cmd: staging folder does not exist")
+                .doesNotContain("Access is denied")
+                .doesNotContain("NAME=");
+    }
+
     private static void requireWindows(Path tmp) {
         var views = tmp.getFileSystem().supportedFileAttributeViews();
         Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
@@ -426,10 +445,16 @@ class InstallScriptsRowsTest {
      * <p>The routine starts Java with {@code "%JAVA%" ...} and no {@code call}: a batch file in the place of Java would take over
      * the batch of the routine ("cannot find the batch label specified - ask" when it ends), as a real {@code java.exe} never does.
      * So {@code JAVA} is {@code cmd.exe} and the options of the JVM are {@code /d /c call <fake>}: the real program runs, as a process,
-     * the batch file that plays Java and gives back its exit status. The answer of the routine goes to a file in {@code TEMP}
-     * (a folder of the test). The code page of the console is UTF-8 so that the output is read as it is written.
+     * the batch file that plays Java and gives back its exit status. The answer of the routine goes to a file in {@code VI_STAGE}
+     * (a staging folder of the test). The code page of the console is UTF-8 so that the output is read as it is written.
      */
     private static Run runAsk(Path tmp, String what, String variable, String allowed, String answer, int status) throws Exception {
+        Path stage = Files.createDirectories(tmp.resolve("stage"));
+        return runAskWithStage(tmp, what, variable, allowed, answer, status, stage);
+    }
+
+    private static Run runAskWithStage(Path tmp, String what, String variable, String allowed, String answer, int status, Path stage)
+            throws Exception {
         List<String> code = cmdCode();
         String call = code.stream().filter(line -> line.contains("call :ask " + what + " " + variable + " ")).findFirst()
                 .orElseThrow(() -> new AssertionError("install.cmd has no call of :ask for " + what));
@@ -447,9 +472,18 @@ class InstallScriptsRowsTest {
         Path file = tmp.resolve("ask-" + System.nanoTime() + ".cmd");
         Files.writeString(file, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", file.toString()).redirectErrorStream(true);
+        Path systemDriveRoot = Path.of("C:\\");
+        if (Files.isDirectory(systemDriveRoot)) {
+            builder.directory(systemDriveRoot.toFile());
+        }
         InstallerSandbox.in(tmp).apply(builder);
         ChildEnvironment.put(builder.environment(), "TEMP", tmp.toString());
         ChildEnvironment.put(builder.environment(), "TMP", tmp.toString());
+        if (stage != null) {
+            ChildEnvironment.put(builder.environment(), "VI_STAGE", stage.toString());
+        } else {
+            ChildEnvironment.remove(builder.environment(), "VI_STAGE");
+        }
         if (!answer.isEmpty()) {
             ChildEnvironment.put(builder.environment(), "FAKE_ANSWER", answer);
         } else {
