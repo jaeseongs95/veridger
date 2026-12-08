@@ -5,10 +5,12 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -121,13 +123,20 @@ public class OAuthClientRepository {
 
     /** The clients of the ids, in no particular order; an id that names none is left out. */
     public List<ClientRow> findByClientIds(List<String> clientIds) {
-        if (clientIds.isEmpty()) {
+        if (clientIds == null || clientIds.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id IN (:ids)")
-                .param("ids", clientIds)
-                .query((rs, n) -> readRow(rs))
-                .list().stream().filter(row -> clientIds.contains(row.clientId())).toList();
+        Set<String> allowed = Set.copyOf(clientIds);
+        List<ClientRow> out = new ArrayList<>();
+        for (List<String> chunk : InLists.chunks(allowed)) {
+            jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, n) -> readRow(rs))
+                    .list().stream()
+                    .filter(row -> allowed.contains(row.clientId()))
+                    .forEach(out::add);
+        }
+        return List.copyOf(out);
     }
 
     /** The number of dynamically registered clients that are not revoked. */

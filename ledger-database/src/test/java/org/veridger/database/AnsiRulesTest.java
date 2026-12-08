@@ -91,11 +91,11 @@ class AnsiRulesTest {
         return new SqlText(file.getFileName().toString(), read(file).replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, "TEXT"));
     }
 
-    /** All string literals of a Java source file, adjacent literals joined (the way the SQL text is built). */
+    /** All string literals of a Java source file, adjacent literals joined (separated by {@code ;} per literal). */
     private static SqlText javaLiterals(Path file) {
         String merged = ADJOINING_LITERALS.matcher(read(file)).replaceAll("");
         String all = SQL_LITERAL.matcher(merged).results().map(m -> m.group(1).replace("\\\\", "\\")
-                .replace("\\\"", "\"")).collect(java.util.stream.Collectors.joining("\n"));
+                .replace("\\\"", "\"")).collect(java.util.stream.Collectors.joining(";\n"));
         return new SqlText(file.getFileName().toString(), all);
     }
 
@@ -135,6 +135,29 @@ class AnsiRulesTest {
         Pattern rowLimit = Pattern.compile("\\b(LIMIT|FETCH|TOP|ROWNUM|OFFSET)\\b", Pattern.CASE_INSENSITIVE);
         assertThat(repositorySources().filter(s -> rowLimit.matcher(s.stripped()).find()).map(SqlText::name))
                 .containsExactly(SQL_BUILDER);
+    }
+
+    @Test
+    @DisplayName("every repository call to applyLimit supplies an ORDER BY clause and SqlBuilder rejects queries without one")
+    void applyLimitAlwaysCarriesOrderBy() {
+        Pattern inlineApplyLimit = Pattern.compile("applyLimit\\s*\\(\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*,");
+        Pattern orderBy = Pattern.compile("(?is)\\bORDER\\s+BY\\b");
+        for (Path file : files(REPOSITORY, ".*\\.java")) {
+            if (SQL_BUILDER.equals(file.getFileName().toString())) {
+                continue;
+            }
+            String merged = ADJOINING_LITERALS.matcher(read(file)).replaceAll("");
+            Matcher matcher = inlineApplyLimit.matcher(merged);
+            while (matcher.find()) {
+                assertThat(orderBy.matcher(matcher.group(1)).find())
+                        .as("inline SQL passed to applyLimit in %s must include ORDER BY: %s",
+                                file.getFileName(), matcher.group(1))
+                        .isTrue();
+            }
+        }
+        SqlBuilder builder = new SqlBuilder(null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> builder.applyLimit("SELECT 1 FROM history", "1"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @ParameterizedTest
@@ -328,6 +351,8 @@ class AnsiRulesTest {
                 new Corpus(Banned.NULLS_NOT_DISTINCT, "CREATE UNIQUE INDEX i ON t (a) NULLS NOT DISTINCT"),
                 new Corpus(Banned.ROW_VALUE_COMPARISON, "SELECT 1 FROM t WHERE (a, b) < (1, 2)"),
                 new Corpus(Banned.PARTIAL_INDEX, "CREATE INDEX i ON t (a) WHERE a > 1"),
+                new Corpus(Banned.TIMESTAMP_LITERAL, "SELECT TIMESTAMP '1970-01-01 00:00:00' FROM t"),
+                new Corpus(Banned.SELECT_WITHOUT_FROM, "INSERT INTO t (a) SELECT :a WHERE NOT EXISTS (SELECT 1 FROM t)"),
                 new Corpus(Banned.TRIGGER, "CREATE TRIGGER x BEFORE UPDATE ON t"),
                 new Corpus(Banned.PROCEDURE, "CREATE PROCEDURE p() BEGIN END"),
                 new Corpus(Banned.FUNCTION, "CREATE FUNCTION f() RETURNS int"),

@@ -4,9 +4,13 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.LedgerSession;
@@ -19,7 +23,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class LedgerSessionRepository {
 
-    private static final int IN_CHUNK_SIZE = 500;
     private static final String COLUMNS = "author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at";
     private static final RowMapper<LedgerSession> ROW = (rs, i) -> new LedgerSession(rs.getString("author_id"),
             rs.getLong("session_no"), rs.getString("alias"), LedgerSession.Flag.of("Y".equals(rs.getString("use_yn"))),
@@ -94,9 +97,26 @@ public class LedgerSessionRepository {
      */
     public List<ListedSession> listedPage(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,
             int limit) {
-        if (filter.matchesNothing()) {
+        if (filter.matchesNothing() || limit <= 0) {
             return List.of();
         }
+        List<SessionFilter> chunks = filterChunks(filter);
+        if (chunks.size() == 1) {
+            return listedPageSingle(chunks.getFirst(), now, sort, after, limit);
+        }
+        Map<String, ListedSession> merged = new LinkedHashMap<>();
+        for (SessionFilter chunk : chunks) {
+            for (ListedSession row : listedPageSingle(chunk, now, sort, after, limit)) {
+                merged.putIfAbsent(row.session().author(), row);
+            }
+        }
+        List<ListedSession> sorted = new ArrayList<>(merged.values());
+        sorted.sort(listedComparator(sort));
+        return sorted.size() > limit ? List.copyOf(sorted.subList(0, limit)) : List.copyOf(sorted);
+    }
+
+    private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,
+            int limit) {
         StringBuilder statement = new StringBuilder("SELECT ").append(prefixed())
                 .append(", u.last_used, e.earliest, ").append(ALIAS_KEY).append(" AS alias_key ").append(AGGREGATES);
         appendNarrowing(statement, filter);
@@ -116,6 +136,42 @@ public class LedgerSessionRepository {
         }
         return bindNarrowing(spec, filter, now, false).query((rs, i) -> new ListedSession(ROW.mapRow(rs, i),
                 UtcTime.read(rs, "last_used"), UtcTime.read(rs, "earliest"), rs.getString("alias_key"))).list();
+    }
+
+    private static Comparator<ListedSession> listedComparator(SessionSort sort) {
+        return switch (sort) {
+            case ALIAS -> Comparator.comparing(ListedSession::aliasKey)
+                    .thenComparing(row -> row.session().author());
+            case RECENT -> Comparator
+                    .comparing((ListedSession row) -> row.lastUsedAt() == null ? 1 : 0)
+                    .thenComparing(ListedSession::lastUsedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(row -> row.session().author());
+            case EXPIRY -> Comparator
+                    .comparing((ListedSession row) -> row.earliestExpiry() == null ? 1 : 0)
+                    .thenComparing(ListedSession::earliestExpiry, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(row -> row.session().author());
+        };
+    }
+
+    private static List<SessionFilter> filterChunks(SessionFilter filter) {
+        List<List<String>> projectChunks = filter.projects() == null ? List.of() : InLists.chunks(filter.projects());
+        List<List<String>> scopeChunks = filter.grantScopes() == null ? List.of() : InLists.chunks(filter.grantScopes());
+        if (projectChunks.isEmpty() && scopeChunks.isEmpty()) {
+            return List.of(filter);
+        }
+        if (scopeChunks.isEmpty()) {
+            return projectChunks.stream().map(filter::withProjects).toList();
+        }
+        if (projectChunks.isEmpty()) {
+            return scopeChunks.stream().map(filter::withGrantScopes).toList();
+        }
+        List<SessionFilter> combined = new ArrayList<>();
+        for (List<String> projectChunk : projectChunks) {
+            for (List<String> scopeChunk : scopeChunks) {
+                combined.add(filter.withProjects(projectChunk).withGrantScopes(scopeChunk));
+            }
+        }
+        return combined;
     }
 
     private static String prefixed() {
@@ -154,9 +210,21 @@ public class LedgerSessionRepository {
         if (filter.matchesNothing()) {
             return 0;
         }
-        StringBuilder statement = new StringBuilder("SELECT COUNT(*) ").append(LISTED);
-        appendNarrowing(statement, filter);
-        return bindNarrowing(jdbc.sql(statement.toString()), filter, now, true).query(Integer.class).single();
+        List<SessionFilter> chunks = filterChunks(filter);
+        if (chunks.size() == 1) {
+            StringBuilder statement = new StringBuilder("SELECT COUNT(*) ").append(LISTED);
+            appendNarrowing(statement, chunks.getFirst());
+            return bindNarrowing(jdbc.sql(statement.toString()), chunks.getFirst(), now, true).query(Integer.class)
+                    .single();
+        }
+        Set<String> matchedAuthors = new HashSet<>();
+        for (SessionFilter chunk : chunks) {
+            StringBuilder statement = new StringBuilder("SELECT s.author_id ").append(LISTED);
+            appendNarrowing(statement, chunk);
+            matchedAuthors.addAll(bindNarrowing(jdbc.sql(statement.toString()), chunk, now, true)
+                    .query(String.class).list());
+        }
+        return matchedAuthors.size();
     }
 
     /** The number of listed sessions of each host (the text before the colon of the author), by host name. */
@@ -238,8 +306,7 @@ public class LedgerSessionRepository {
 
     public List<LedgerSession> findByAuthors(List<String> authors) {
         List<LedgerSession> result = new ArrayList<>();
-        for (int start = 0; start < authors.size(); start += IN_CHUNK_SIZE) {
-            List<String> batch = authors.subList(start, Math.min(start + IN_CHUNK_SIZE, authors.size()));
+        for (List<String> batch : InLists.chunks(authors)) {
             result.addAll(jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session WHERE author_id IN (:authors) "
                     + "ORDER BY author_id, session_no").param("authors", batch).query(ROW).list());
         }
