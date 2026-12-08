@@ -78,4 +78,12 @@ public final class BadCode {
     void run() throws java.io.IOException {
         new ProcessBuilder("ls").start();
     }
+
+    void execTwoArg() throws java.io.IOException {
+        Runtime.getRuntime().exec(new String[] {"ls"}, new String[0]);
+    }
+
+    void execThreeArg() throws java.io.IOException {
+        Runtime.getRuntime().exec(new String[] {"ls"}, new String[0], null);
+    }
 }

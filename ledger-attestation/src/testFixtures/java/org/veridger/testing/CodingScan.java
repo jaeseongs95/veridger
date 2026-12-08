@@ -25,7 +25,8 @@ public final class CodingScan {
             "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|/\\*(?s:.*?)\\*/|//[^\\n]*");
     private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*)\\)\\s*\\{(\\s*\\})?");
     private static final Set<String> BROAD = Set.of("Exception", "Throwable", "RuntimeException", "Error");
-    private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile("[\\w)\\]]\\s*\\.\\s*equals(?:IgnoreCase)?\\s*\\(\\s*\"\"");
+    private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile(
+            "[\\w)\\]](?<!\\bObjects)\\s*\\.\\s*equals(?:IgnoreCase)?\\s*\\(\\s*\"\"");
     private static final Pattern STRING_IDENTITY = Pattern.compile("[=!]=\\s*\"\"|\"\"\\s*[=!]=");
     private static final Pattern NEW_STRING = Pattern.compile("new\\s+String\\s*\\(");
     private static final Pattern INTERN = Pattern.compile("\\.\\s*intern\\s*\\(\\s*\\)");

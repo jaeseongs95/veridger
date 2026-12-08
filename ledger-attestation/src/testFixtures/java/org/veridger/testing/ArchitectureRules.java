@@ -66,9 +66,12 @@ public final class ArchitectureRules {
 
     /** ARC-004. */
     public static ArchRule noProcessExecution() {
+        DescribedPredicate<JavaMethodCall> runtimeExec = DescribedPredicate.describe(
+                "calls any Runtime.exec(..) overload",
+                call -> call.getTargetOwner().isEquivalentTo(Runtime.class)
+                        && "exec".equals(call.getTarget().getName()));
         return noClasses().should().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
-                .orShould().callMethod(Runtime.class, "exec", String.class)
-                .orShould().callMethod(Runtime.class, "exec", String[].class);
+                .orShould().callMethodWhere(runtimeExec);
     }
 
     /** ARC-006. */
