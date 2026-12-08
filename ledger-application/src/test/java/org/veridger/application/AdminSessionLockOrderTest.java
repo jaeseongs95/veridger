@@ -310,20 +310,29 @@ class AdminSessionLockOrderTest {
             return null;
         });
 
-        HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> repository.revokeFamily(
-                familyId, cutoff.plusSeconds(60), OWNER.value(), "REUSE_DETECTED"));
-        int holder = revoking.awaitHeld();
-        Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
-                repository.pruneExpiredAndRevoked(cutoff, 200)));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        revoking.release();
+        try {
+            HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> repository.revokeFamily(
+                    familyId, cutoff.plusSeconds(60), OWNER.value(), "REUSE_DETECTED"));
+            int holder = revoking.awaitHeld();
+            Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                    repository.pruneExpiredAndRevoked(cutoff, 200)));
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+            revoking.release();
 
-        AdminSessionRepository.PruneResult result = prune.get(60, TimeUnit.SECONDS);
-        assertThat(result.deletedFamilies()).isZero();
-        assertThat(result.deletedTokens()).isZero();
-        assertThat(repository.findFamily(familyId)).isPresent().get()
-                .extracting(AdminSessionRepository.FamilyRow::revocationReason).isEqualTo("REUSE_DETECTED");
-        assertThat(repository.findToken(tokenHash)).as("child admin session token must be preserved during retention")
-                .isPresent();
+            AdminSessionRepository.PruneResult result = prune.get(60, TimeUnit.SECONDS);
+            assertThat(result.deletedFamilies()).isZero();
+            assertThat(result.deletedTokens()).isZero();
+            assertThat(repository.findFamily(familyId)).isPresent().get()
+                    .extracting(AdminSessionRepository.FamilyRow::revocationReason).isEqualTo("REUSE_DETECTED");
+            assertThat(repository.findToken(tokenHash)).as("child admin session token must be preserved during retention")
+                    .isPresent();
+        } finally {
+            // Remove the historical-timestamp test fixture so later tests in the shared schema see no pre-2000 rows.
+            s.ctx().tx(() -> {
+                s.ctx().jdbc().sql("DELETE FROM admin_session_token WHERE family_id = :id").param("id", familyId).update();
+                s.ctx().jdbc().sql("DELETE FROM admin_session_family WHERE family_id = :id").param("id", familyId).update();
+                return null;
+            });
+        }
     }
 }
