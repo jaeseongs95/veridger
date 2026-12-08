@@ -3,11 +3,16 @@
 package org.veridger.cli.setup;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.CliMessages;
@@ -16,6 +21,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.secret.SecretsProperties;
+import org.veridger.files.PrivateTemp;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +44,7 @@ public class AttachmentKeySetup {
 
     static final String LOCAL_FILE = "local.yaml";
     static final String SETTING = "ledger.attachments.active-key-id";
+    static final long MAX_SETTINGS_BYTES = 1024L * 1024L;
 
     private final ObjectProvider<AttachmentKeys> keys;
     private final ObjectProvider<AttachmentProperties> properties;
@@ -79,21 +86,85 @@ public class AttachmentKeySetup {
     }
 
     /**
-     * Adds the setting to {@code local.yaml}: the file is created when it is missing, and the line is appended (after a line end) to
-     * a file that exists, whose other settings are not touched. The key is written as one key with dots, which a YAML file may hold
-     * next to nested keys.
+     * Adds the setting to {@code local.yaml} atomically via a private temporary file and rename, after checking that
+     * the settings directory, its ancestors, and any existing target file are plain paths within {@link #MAX_SETTINGS_BYTES}.
      */
-    private static void write(Path file, String keyId) throws IOException {
+    static void write(Path file, String keyId) throws IOException {
+        Path normalized = file.toAbsolutePath().normalize();
+        Path parent = normalized.getParent();
+        if (parent == null) {
+            throw new IOException("Refused local settings path without parent directory");
+        }
+        requirePlainDirectoryWithAncestors(parent);
+
         String line = SETTING + ": '" + keyId + "'\n";
-        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            String current = Files.readString(file, StandardCharsets.UTF_8);
+        String content;
+        BasicFileAttributes existing = readAttributesIfPresent(normalized);
+        if (existing != null) {
+            if (existing.isSymbolicLink() || existing.isOther() || !existing.isRegularFile()) {
+                throw new IOException("Refused unsafe local settings file");
+            }
+            if (existing.size() > MAX_SETTINGS_BYTES) {
+                throw new IOException("Refused oversized local settings file");
+            }
+            String current = readBoundedUtf8(normalized);
             String separator = current.isEmpty() || current.endsWith("\n") ? "" : "\n";
-            Files.writeString(file, separator + "# Added by setup: the key new uploads of the attachments are written with.\n" + line,
-                    StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            content = current + separator
+                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
         } else {
-            Files.writeString(file, "# The settings of the owner: setup and the installer never replace this file.\n"
-                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE_NEW);
+            content = "# The settings of the owner: setup and the installer never replace this file.\n"
+                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
+        }
+
+        Path temporary = PrivateTemp.file(parent, ".local-yaml-", ".tmp");
+        try {
+            byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
+            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                ByteBuffer buffer = ByteBuffer.wrap(encoded);
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer);
+                }
+                channel.force(true);
+            }
+            Files.move(temporary, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static void requirePlainDirectoryWithAncestors(Path directory) throws IOException {
+        BasicFileAttributes attributes = readAttributesIfPresent(directory);
+        if (attributes == null || attributes.isSymbolicLink() || attributes.isOther() || !attributes.isDirectory()) {
+            throw new IOException("Refused missing or unsafe local settings directory");
+        }
+        for (Path cursor = directory.getParent(); cursor != null; cursor = cursor.getParent()) {
+            BasicFileAttributes ancestor = readAttributesIfPresent(cursor);
+            if (ancestor != null && (ancestor.isSymbolicLink() || ancestor.isOther())) {
+                throw new IOException("Refused symbolic link ancestor for local settings directory");
+            }
+        }
+    }
+
+    private static BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException missing) {
+            return null;
+        }
+    }
+
+    private static String readBoundedUtf8(Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            long size = channel.size();
+            if (size < 0 || size > MAX_SETTINGS_BYTES) {
+                throw new IOException("Refused oversized local settings file");
+            }
+            ByteBuffer buffer = ByteBuffer.allocate((int) size);
+            while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+                // Read until EOF or the validated size.
+            }
+            buffer.flip();
+            return StandardCharsets.UTF_8.decode(buffer).toString();
         }
     }
 }

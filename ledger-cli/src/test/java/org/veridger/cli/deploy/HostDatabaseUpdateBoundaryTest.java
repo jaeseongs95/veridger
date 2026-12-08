@@ -18,7 +18,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +28,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
+import org.veridger.cli.support.TestDirectoryLinks;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 
@@ -195,6 +195,162 @@ class HostDatabaseUpdateBoundaryTest {
         } finally {
             Files.deleteIfExists(installed);
         }
+
+        // Grandparent (2-level) link/junction above the private update directory is also refused
+        Path realGrandparent = Files.createDirectory(temp.resolve("real-grandparent"));
+        Files.createDirectory(realGrandparent.resolve("nested-lib"));
+        Path linkedGrandparent = temp.resolve("linked-grandparent");
+        createDirectoryLink(linkedGrandparent, realGrandparent);
+        try {
+            Path nestedLib = linkedGrandparent.resolve("nested-lib");
+            String[] args = arguments("provision", nestedLib, settings, PostgresDriverJar.path(), dump, OWNER, URL, APP,
+                    "--stdin");
+            assertThat(HostDatabaseUpdate.run(args,
+                    () -> new ByteArrayInputStream((UUID.randomUUID() + "\n").getBytes(UTF_8)))).isOne();
+            assertThat(output.getErr()).contains("Refused a link");
+            assertThat(realGrandparent.resolve("nested-lib")).isEmptyDirectory();
+        } finally {
+            Files.deleteIfExists(linkedGrandparent);
+        }
+    }
+
+    @Test
+    @DisplayName("load refuses symbolic links and directory junctions at lib ancestors, schema-update, settings, and credentials")
+    void loadRefusesLinksAtAncestorsPrivateDirSettingsAndSecret(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        Files.createFile(installed.resolve(MARKER));
+
+        // 1. Grandparent link above lib
+        Path realBase = Files.createDirectory(temp.resolve("load-real-base"));
+        Path realNestedLib = Files.createDirectory(realBase.resolve("nested-lib"));
+        Files.createFile(realNestedLib.resolve(MARKER));
+        Path linkedBase = temp.resolve("load-linked-base");
+        createDirectoryLink(linkedBase, realBase);
+        try {
+            assertThat(run("backup", linkedBase.resolve("nested-lib"), temp.resolve("bk-gp"))).isOne();
+            assertThat(output.getErr()).contains("symbolic link ancestor");
+        } finally {
+            Files.deleteIfExists(linkedBase);
+        }
+
+        // 2. Direct link at lib
+        Path linkedLib = temp.resolve("linked-lib");
+        createDirectoryLink(linkedLib, installed);
+        try {
+            assertThat(run("backup", linkedLib, temp.resolve("bk-lib"))).isOne();
+            assertThat(output.getErr()).contains("Refused a link");
+        } finally {
+            Files.deleteIfExists(linkedLib);
+        }
+
+        // 3. Link at schema-update (PRIVATE_DIR)
+        Path libWithLinkedPrivate = Files.createDirectory(temp.resolve("lib-linked-private"));
+        Files.createFile(libWithLinkedPrivate.resolve(MARKER));
+        Path linkedPrivate = libWithLinkedPrivate.resolve("schema-update");
+        createDirectoryLink(linkedPrivate, privateDirectory);
+        try {
+            assertThat(run("backup", libWithLinkedPrivate, temp.resolve("bk-priv"))).isOne();
+            assertThat(output.getErr()).contains("Refused missing or non-directory");
+        } finally {
+            Files.deleteIfExists(linkedPrivate);
+        }
+
+        // 4. Link at settings.properties
+        Path settingsFile = privateDirectory.resolve("settings.properties");
+        byte[] savedSettings = Files.readAllBytes(settingsFile);
+        Files.delete(settingsFile);
+        Path decoyDir = Files.createDirectory(temp.resolve("decoy-settings"));
+        createDirectoryLink(settingsFile, decoyDir);
+        try {
+            assertThat(run("backup", installed, temp.resolve("bk-settings-link"))).isOne();
+            assertThat(output.getErr()).contains("unsafe host migration settings file");
+        } finally {
+            Files.deleteIfExists(settingsFile);
+            Files.write(settingsFile, savedSettings);
+        }
+
+        // 5. Link at owner-password
+        Path secretFile = privateDirectory.resolve("owner-password");
+        byte[] savedSecret = Files.readAllBytes(secretFile);
+        Files.delete(secretFile);
+        Path decoySecret = Files.createDirectory(temp.resolve("decoy-secret"));
+        createDirectoryLink(secretFile, decoySecret);
+        try {
+            assertThat(run("backup", installed, temp.resolve("bk-secret-link"))).isOne();
+            assertThat(output.getErr()).contains("Refused a link");
+        } finally {
+            Files.deleteIfExists(secretFile);
+            Files.write(secretFile, savedSecret);
+        }
+    }
+
+    @Test
+    @DisplayName("backup handles trailing LF, CRLF, or missing newline safely and rejects empty or multiline passwords")
+    void backupHandlesNewlineVariantsAndRejectsMultilinePasswords(CapturedOutput output) throws IOException {
+        assertThat(HostDatabaseUpdate.stripSingleTrailingNewline("pw\n")).isEqualTo("pw");
+        assertThat(HostDatabaseUpdate.stripSingleTrailingNewline("pw\r\n")).isEqualTo("pw");
+        assertThat(HostDatabaseUpdate.stripSingleTrailingNewline("pw")).isEqualTo("pw");
+        assertThat(HostDatabaseUpdate.stripSingleTrailingNewline("pw\n\n")).isEqualTo("pw\n");
+        assertThat(HostDatabaseUpdate.stripSingleTrailingNewline("")).isEmpty();
+        assertThat(HostDatabaseUpdate.escapePgpass("a:b\\c")).isEqualTo("a\\:b\\\\c");
+        assertThatThrownBy(() -> HostDatabaseUpdate.escapePgpass("a\nb")).isInstanceOf(IOException.class)
+                .hasMessageContaining("line breaks");
+        assertThatThrownBy(() -> HostDatabaseUpdate.escapePgpass("a\rb")).isInstanceOf(IOException.class)
+                .hasMessageContaining("line breaks");
+
+        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        Path dump = dumpProgram("""
+                cat "$PGPASSFILE"
+                printf 'ok' > "${3#--file=}"
+                """, """
+                @type "%PGPASSFILE%"
+                @echo ok>"%~dp0bk-nl\\database.dump"
+                @exit /b 0
+                """);
+        assertThat(provision(dump, OWNER, URL, APP, "initial-secret")).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        Path secretFile = privateDirectory.resolve("owner-password");
+
+        // No trailing newline: must NOT truncate last character
+        Files.writeString(secretFile, "no-trailing-nl");
+        Path backupNoNl = temp.resolve("bk-nl");
+        assertThat(run("backup", installed, backupNoNl)).isZero();
+        assertThat(Files.readAllLines(backupNoNl.resolve("backup.log")))
+                .containsExactly("127.0.0.1:5432:ledger:" + OWNER + ":no-trailing-nl");
+
+        // CRLF trailing newline: stripped cleanly without leaving CR
+        Files.writeString(secretFile, "crlf-secret\r\n");
+        Path dumpCrlf = dumpProgram("""
+                cat "$PGPASSFILE"
+                printf 'ok' > "${3#--file=}"
+                """, """
+                @type "%PGPASSFILE%"
+                @echo ok>"%~dp0bk-crlf\\database.dump"
+                @exit /b 0
+                """);
+        assertThat(provision(dumpCrlf, OWNER, URL, APP, "tmp")).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        Files.writeString(secretFile, "crlf-secret\r\n");
+        Path backupCrlf = temp.resolve("bk-crlf");
+        assertThat(run("backup", installed, backupCrlf)).isZero();
+        assertThat(Files.readAllLines(backupCrlf.resolve("backup.log")))
+                .containsExactly("127.0.0.1:5432:ledger:" + OWNER + ":crlf-secret");
+
+        // Empty secret fails cleanly
+        Files.writeString(secretFile, "");
+        assertThat(run("backup", installed, temp.resolve("bk-empty"))).isOne();
+        assertThat(output.getErr()).contains("credentials are incomplete");
+
+        // Embedded LF / CR rejected
+        Files.writeString(secretFile, "line1\nline2\n");
+        assertThat(run("backup", installed, temp.resolve("bk-lf"))).isOne();
+        assertThat(output.getErr()).contains("line breaks");
+
+        Files.writeString(secretFile, "line1\rline2\n");
+        assertThat(run("backup", installed, temp.resolve("bk-cr"))).isOne();
+        assertThat(output.getErr()).contains("line breaks");
     }
 
     @Test
@@ -306,29 +462,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
-                throw unavailable;
-            }
-            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
-            try {
-                String output;
-                try (var reader = process.inputReader(UTF_8)) {
-                    output = reader.lines().collect(Collectors.joining("\n"));
-                }
-                int exit = process.waitFor();
-                if (exit != 0) {
-                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-                throw new IOException("Interrupted while creating directory junction", interrupted);
-            }
-        }
+        TestDirectoryLinks.create(link, target);
     }
 
     private Path dumpProgram(String shell, String batch) throws IOException {

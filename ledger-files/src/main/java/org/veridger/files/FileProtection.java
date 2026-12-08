@@ -4,14 +4,17 @@ package org.veridger.files;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileOwnerAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
@@ -130,7 +133,12 @@ public sealed interface FileProtection
 
         @Override
         public Optional<Exposure> openExposure(Path path) throws IOException {
-            Set<PosixFilePermission> mode = Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
+            PosixFileAttributes attributes = Files.readAttributes(path, PosixFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            if (attributes.isSymbolicLink() || attributes.isOther()) {
+                throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
+            }
+            Set<PosixFilePermission> mode = attributes.permissions();
             if (!Collections.disjoint(mode, GROUP_AND_OTHERS)) {
                 return Optional.of(new Exposure.PosixMode(PosixFilePermissions.toString(mode)));
             }
@@ -178,8 +186,12 @@ public sealed interface FileProtection
 
         @Override
         public Optional<Exposure> openExposure(Path path) throws IOException {
+            PathGuards.requireNotLink(path);
             AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class,
                     LinkOption.NOFOLLOW_LINKS);
+            if (view == null) {
+                throw new IOException("the ACL of the path cannot be read: the file system has no ACLs");
+            }
             List<AclEntry> acl = view.getAcl();
             if (acl.isEmpty()) {
                 return Optional.of(new Exposure.EmptyAcl());
@@ -199,15 +211,19 @@ public sealed interface FileProtection
 
         @Override
         public Optional<Exposure> settle(Path path, boolean takeOwnershipIfNeeded) throws IOException {
+            BasicFileAttributes attributes = PathGuards.requireNotLink(path);
             FileOwnerAttributeView ownerView = Files.getFileAttributeView(path, FileOwnerAttributeView.class,
                     LinkOption.NOFOLLOW_LINKS);
             if (takeOwnershipIfNeeded && ownerView != null && !Objects.equals(ownerView.getOwner(), owner)) {
                 ownerView.setOwner(owner);
             }
             if (openExposure(path).isPresent()) {
-                boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
-                Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-                        .setAcl(entries(directory));
+                AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class,
+                        LinkOption.NOFOLLOW_LINKS);
+                if (view == null) {
+                    throw new IOException("the ACL of the path cannot be changed: the file system has no ACLs");
+                }
+                view.setAcl(entries(attributes.isDirectory()));
             }
             return openExposure(path);
         }

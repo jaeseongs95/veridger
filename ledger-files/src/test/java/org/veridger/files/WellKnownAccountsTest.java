@@ -13,6 +13,7 @@ import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -109,6 +110,35 @@ class WellKnownAccountsTest {
         assertThat(ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, GERMAN)).isSameAs(service);
         assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE,
                 account -> "NT AUTHORITY\\LocalService")).isInstanceOf(UserPrincipalNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("cached well-known accounts resolve each account at most once and do not cache failures")
+    void cachedResolvesEachAccountOnceAndDoesNotCacheFailures() throws IOException {
+        Map<WellKnownAccount, AtomicInteger> calls = new EnumMap<>(WellKnownAccount.class);
+        for (WellKnownAccount account : WellKnownAccount.values()) {
+            calls.put(account, new AtomicInteger());
+        }
+        AtomicInteger failOnce = new AtomicInteger();
+        WellKnownAccounts cached = WellKnownAccounts.cached(account -> {
+            int attempt = calls.get(account).incrementAndGet();
+            if (account == WellKnownAccount.SYSTEM && failOnce.getAndIncrement() == 0) {
+                throw new IOException("transient lookup failure");
+            }
+            return account.name() + "-" + attempt;
+        });
+
+        assertThatThrownBy(() -> cached.nameOf(WellKnownAccount.SYSTEM)).isInstanceOf(IOException.class);
+        assertThat(cached.nameOf(WellKnownAccount.SYSTEM)).isEqualTo("SYSTEM-2");
+        assertThat(cached.nameOf(WellKnownAccount.SYSTEM)).isEqualTo("SYSTEM-2");
+        assertThat(cached.nameOf(WellKnownAccount.ADMINISTRATORS)).isEqualTo("ADMINISTRATORS-1");
+        assertThat(cached.nameOf(WellKnownAccount.ADMINISTRATORS)).isEqualTo("ADMINISTRATORS-1");
+        assertThat(cached.nameOf(WellKnownAccount.SERVICE)).isEqualTo("SERVICE-1");
+        assertThat(cached.nameOf(WellKnownAccount.SERVICE)).isEqualTo("SERVICE-1");
+
+        assertThat(calls.get(WellKnownAccount.SYSTEM).get()).isEqualTo(2);
+        assertThat(calls.get(WellKnownAccount.ADMINISTRATORS).get()).isEqualTo(1);
+        assertThat(calls.get(WellKnownAccount.SERVICE).get()).isEqualTo(1);
     }
 
     /** A principal that is only a name. */

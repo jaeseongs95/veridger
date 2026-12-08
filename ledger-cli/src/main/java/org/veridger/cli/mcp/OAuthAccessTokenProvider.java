@@ -69,6 +69,7 @@ public class OAuthAccessTokenProvider {
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration LOGIN_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration EXPIRY_SKEW = Duration.ofSeconds(30);
+    private static final byte[] IPV4_LOOPBACK = new byte[] {127, 0, 0, 1};
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     /** The most that is read of a metadata document or of the answer to a client registration; a longer body is refused. */
     static final int MAX_RESPONSE_BYTES = 256 * 1024;
@@ -279,7 +280,7 @@ public class OAuthAccessTokenProvider {
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
         HttpServer callback = null;
         try {
-            callback = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            callback = HttpServer.create(callbackBindAddress(), 0);
             String redirectUri = "http://127.0.0.1:" + callback.getAddress().getPort() + "/oauth/callback";
             Registration registration = register(authorization.registrationEndpoint(), redirectUri);
             String state = randomUrl(32);
@@ -657,6 +658,10 @@ public class OAuthAccessTokenProvider {
 
     private static boolean blank(String value) {
         return value == null || value.isBlank();
+    }
+
+    static InetSocketAddress callbackBindAddress() throws IOException {
+        return new InetSocketAddress(InetAddress.getByAddress(IPV4_LOOPBACK), 0);
     }
 
     private static FailureException failed() {

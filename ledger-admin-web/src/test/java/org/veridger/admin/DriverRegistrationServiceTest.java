@@ -27,9 +27,9 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.opentest4j.TestAbortedException;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.setup.DriverRegistrationService;
+import org.veridger.admin.support.TestDirectoryLinks;
 import org.veridger.admin.support.TestDriverJar;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -189,14 +189,6 @@ class DriverRegistrationServiceTest {
         });
     }
 
-    private static void linkOrSkip(Path link, Path target) {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (UnsupportedOperationException | IOException e) {
-            throw new TestAbortedException("this file system cannot make symbolic links here: " + e, e);
-        }
-    }
-
     @Test
     @DisplayName("DRV-005: a driver that does not accept the configured JDBC URL is DRIVER_INVALID with the unified text, "
             + "without the password, and nothing is stored")
@@ -322,19 +314,30 @@ class DriverRegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("ADM-060: a symbolic link in the allowed directory that points outside is refused (skipped where links "
-            + "cannot be made)")
+    @DisplayName("ADM-060: a symbolic link or directory junction in the allowed directory that points outside is refused")
     void adm060_aSymbolicLinkThatPointsOutsideIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path outside = driverJarIn(realDirectory(directory, "outside"), "postgresql.jar");
-        Path link = drivers.resolve("link.jar");
-        linkOrSkip(link, outside);
-
-        withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
-                catchThrowable(() -> register(service, link.toString(),
-                        TestDriverJar.DRIVER_CLASS)), outside));
-        assertThat(file).doesNotExist();
+        Path outsideDir = realDirectory(directory, "outside");
+        Path outside = driverJarIn(outsideDir, "postgresql.jar");
+        Path linkedSubdir = drivers.resolve("linked-outside");
+        TestDirectoryLinks.create(linkedSubdir, outsideDir);
+        try {
+            Path escapedThroughDirLink = linkedSubdir.resolve("postgresql.jar");
+            withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
+                    catchThrowable(() -> register(service, escapedThroughDirLink.toString(),
+                            TestDriverJar.DRIVER_CLASS)), outside));
+            assertThat(file).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedSubdir);
+        }
+        if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Path fileLink = Files.createSymbolicLink(drivers.resolve("link.jar"), outside);
+            withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
+                    catchThrowable(() -> register(service, fileLink.toString(),
+                            TestDriverJar.DRIVER_CLASS)), outside));
+            assertThat(file).doesNotExist();
+        }
     }
 
     @Test

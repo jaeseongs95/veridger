@@ -78,25 +78,39 @@ class FileModesTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-06 apply, makeReadOnly and makeWritable refuse a symbolic link (including a dangling one) and never change the file it points to")
+    @DisplayName("apply, makeReadOnly and makeWritable refuse symbolic links and directory junctions without modifying the target")
     void aLinkIsNeverFollowed(@TempDir Path temp) throws IOException {
-        Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.POSIX, "modes exist on a POSIX file system only");
-        Path target = Files.createFile(temp.resolve("target"), FileModes.creation(HOST, FileModes.WORLD_READABLE));
-        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString(FileModes.WORLD_READABLE));
-        Path link = Files.createSymbolicLink(temp.resolve("link"), target);
-        Path dangling = Files.createSymbolicLink(temp.resolve("dangling"), temp.resolve("missing"));
-        Set<PosixFilePermission> privateMode = PosixFilePermissions.fromString(FileModes.PRIVATE);
+        if (FileKind.of(HOST) == FileKind.POSIX) {
+            Path target = Files.createFile(temp.resolve("target"), FileModes.creation(HOST, FileModes.WORLD_READABLE));
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString(FileModes.WORLD_READABLE));
+            Path link = Files.createSymbolicLink(temp.resolve("link"), target);
+            Path dangling = Files.createSymbolicLink(temp.resolve("dangling"), temp.resolve("missing"));
+            Set<PosixFilePermission> privateMode = PosixFilePermissions.fromString(FileModes.PRIVATE);
 
-        for (Path candidate : new Path[] { link, dangling }) {
-            for (IoAction change : new IoAction[] {
-                    () -> FileModes.apply(candidate, FileModes.PRIVATE),
-                    () -> FileModes.apply(candidate, privateMode),
-                    () -> FileModes.makeReadOnly(candidate),
-                    () -> FileModes.makeWritable(candidate) }) {
-                assertThatThrownBy(change::run).isInstanceOf(FileSystemException.class);
-                assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS)))
-                        .isEqualTo(FileModes.WORLD_READABLE);
+            for (Path candidate : new Path[] { link, dangling }) {
+                for (IoAction change : new IoAction[] {
+                        () -> FileModes.apply(candidate, FileModes.PRIVATE),
+                        () -> FileModes.apply(candidate, privateMode),
+                        () -> FileModes.makeReadOnly(candidate),
+                        () -> FileModes.makeWritable(candidate) }) {
+                    assertThatThrownBy(change::run).isInstanceOf(FileSystemException.class);
+                    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS)))
+                            .isEqualTo(FileModes.WORLD_READABLE);
+                }
             }
+            return;
+        }
+        Assumptions.assumeTrue(FileKind.hasDosView(HOST), "requires POSIX or DOS attributes");
+        Path targetDir = Files.createDirectory(temp.resolve("target-dir"));
+        Path junction = temp.resolve("junction-dir");
+        DirectoryLinks.createDirectoryLink(junction, targetDir);
+        try {
+            assertThat(readOnly(targetDir)).isFalse();
+            assertThatThrownBy(() -> FileModes.makeReadOnly(junction)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> FileModes.makeWritable(junction)).isInstanceOf(FileSystemException.class);
+            assertThat(readOnly(targetDir)).isFalse();
+        } finally {
+            Files.deleteIfExists(junction);
         }
     }
 

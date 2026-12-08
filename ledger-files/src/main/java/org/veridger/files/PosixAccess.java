@@ -37,8 +37,9 @@ public final class PosixAccess {
      */
     public static void give(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
         PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (view.readAttributes().isSymbolicLink()) {
-            throw new FileSystemException(path.toString(), null, "symbolic link");
+        PosixFileAttributes attributes = view.readAttributes();
+        if (attributes.isSymbolicLink() || attributes.isOther()) {
+            throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
         }
         if (owner != null) {
             view.setOwner(owner);
@@ -63,8 +64,8 @@ public final class PosixAccess {
     public static void restore(Path path, State saved) throws IOException {
         PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         PosixFileAttributes now = view.readAttributes();
-        if (now.isSymbolicLink()) {
-            throw new FileSystemException(path.toString(), null, "symbolic link");
+        if (now.isSymbolicLink() || now.isOther()) {
+            throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
         }
         if (!Objects.equals(now.owner(), saved.owner())) {
             view.setOwner(saved.owner());

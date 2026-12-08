@@ -46,6 +46,7 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
+import org.veridger.files.PosixAccess;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.testing.BroadAccess;
 import org.veridger.testing.database.TestDatabase;
@@ -360,8 +361,9 @@ class HostDatabaseUpdateTest {
         Path attDir = Files.createDirectory(temp.resolve("attachments"));
         Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+        HostAccounts accounts = serviceAccountsMatching(settings, "veridger");
 
-        assertThat(run("init-attachment-key", settings, "veridger")).isZero();
+        assertThat(runWithAccounts(accounts, "init-attachment-key", settings, "veridger")).isZero();
         List<Path> createdKeys;
         try (var stream = Files.list(keyDir)) {
             createdKeys = stream.toList();
@@ -375,8 +377,14 @@ class HostDatabaseUpdateTest {
         assertThat(firstLocal).contains("ledger.attachments.active-key-id: '" + keyId + "'");
         var parsed = new YamlPropertySourceLoader().load("local", new FileSystemResource(settings.resolve(LOCAL)));
         assertThat(parsed.getFirst().getProperty("ledger.attachments.active-key-id")).isEqualTo(keyId);
+        if (FileKind.of(settings.getFileSystem()) == FileKind.POSIX) {
+            assertThat(PosixFilePermissions.toString(PosixAccess.read(createdKeys.getFirst()).mode()))
+                    .isEqualTo("rw-------");
+            assertThat(PosixFilePermissions.toString(PosixAccess.read(settings.resolve(LOCAL)).mode()))
+                    .isEqualTo("rw-r-----");
+        }
 
-        // Second run is idempotent: keeps the same key and local.yaml untouched
+        // Second run is idempotent: keeps the same key and local.yaml untouched (also via default CLI run)
         assertThat(run("init-attachment-key", settings, "veridger")).isZero();
         try (var stream = Files.list(keyDir)) {
             assertThat(stream.map(p -> p.getFileName().toString()).toList()).containsExactly(keyId);
@@ -390,7 +398,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(secondEtc.resolve(SETTINGS), attDir, secondKeyDir);
         String existingOwner = "ledger:\n  admin:\n    sign-in: token";
         Files.writeString(secondEtc.resolve(LOCAL), existingOwner);
-        assertThat(run("init-attachment-key", secondEtc, "veridger")).isZero();
+        assertThat(runWithAccounts(accounts, "init-attachment-key", secondEtc, "veridger")).isZero();
         String merged = Files.readString(secondEtc.resolve(LOCAL));
         assertThat(merged).startsWith(existingOwner + "\n");
         var mergedYaml = new YamlPropertySourceLoader().load("local", new FileSystemResource(secondEtc.resolve(LOCAL)));
@@ -403,14 +411,14 @@ class HostDatabaseUpdateTest {
         Path emptyLocalKeys = Files.createDirectory(emptyLocalEtc.resolve("attachment-keys"));
         writeAttachmentSettings(emptyLocalEtc.resolve(SETTINGS), attDir, emptyLocalKeys);
         Files.writeString(emptyLocalEtc.resolve(LOCAL), "");
-        assertThat(run("init-attachment-key", emptyLocalEtc, "veridger")).isZero();
+        assertThat(runWithAccounts(accounts, "init-attachment-key", emptyLocalEtc, "veridger")).isZero();
         assertThat(Files.readString(emptyLocalEtc.resolve(LOCAL))).startsWith("# Added by setup:");
 
         Path trailingNewlineEtc = Files.createDirectory(temp.resolve("settings-trailing-nl"));
         Path trailingNewlineKeys = Files.createDirectory(trailingNewlineEtc.resolve("attachment-keys"));
         writeAttachmentSettings(trailingNewlineEtc.resolve(SETTINGS), attDir, trailingNewlineKeys);
         Files.writeString(trailingNewlineEtc.resolve(LOCAL), "ledger.attachments.active-key-id: '   '\n");
-        assertThat(run("init-attachment-key", trailingNewlineEtc, "veridger")).isZero();
+        assertThat(runWithAccounts(accounts, "init-attachment-key", trailingNewlineEtc, "veridger")).isZero();
         assertThat(Files.readString(trailingNewlineEtc.resolve(LOCAL)))
                 .startsWith("ledger.attachments.active-key-id: '   '\n# Added by setup:");
 
@@ -449,6 +457,21 @@ class HostDatabaseUpdateTest {
                         + "ledger.attachments.key-directory: '   '\n");
         assertThat(run("init-attachment-key", blankKeyDirSettingEtc, "veridger")).isZero();
         assertThat(blankKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
+    }
+
+    @Test
+    @RequiresPosixPermissions
+    void initAttachmentKeyRefusesUnknownPosixServiceAccountViaDefaultHostLookup(CapturedOutput output) throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("unknown-svc-att"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+
+        assertThat(run("init-attachment-key", settings, "veridger-nonexistent-test-account")).isOne();
+        assertThat(output.getErr()).contains("host-update:");
+        try (var stream = Files.list(keyDir)) {
+            assertThat(stream.toList()).isEmpty();
+        }
+        assertThat(settings.resolve(LOCAL)).doesNotExist();
     }
 
     @Test
@@ -577,6 +600,41 @@ class HostDatabaseUpdateTest {
 
     private static int run(String operation, Object... args) {
         return HostDatabaseUpdate.run(arguments(operation, args));
+    }
+
+    private static int runWithAccounts(HostAccounts accounts, String operation, Object... args) {
+        return HostDatabaseUpdate.run(arguments(operation, args), InputStream::nullInputStream, accounts, PosixAccess::give);
+    }
+
+    private static HostAccounts serviceAccountsMatching(Path reference, String expectedName) throws IOException {
+        UserPrincipal owner;
+        GroupPrincipal group;
+        if (FileKind.of(reference.getFileSystem()) == FileKind.POSIX) {
+            PosixAccess.State state = PosixAccess.read(reference);
+            owner = state.owner();
+            group = state.group();
+        } else {
+            owner = () -> expectedName;
+            group = () -> expectedName;
+        }
+        return new HostAccounts() {
+            @Override
+            public UserPrincipal user(FileSystem fs, String name) {
+                assertThat(name).isEqualTo(expectedName);
+                return owner;
+            }
+
+            @Override
+            public UserPrincipal wellKnown(FileSystem fs, WellKnownAccount account) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public GroupPrincipal group(FileSystem fs, String name) {
+                assertThat(name).isEqualTo(expectedName);
+                return group;
+            }
+        };
     }
 
     private static String[] arguments(String operation, Object... args) {

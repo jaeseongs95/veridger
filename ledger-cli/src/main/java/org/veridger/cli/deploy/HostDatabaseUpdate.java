@@ -36,6 +36,7 @@ import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateFolder;
@@ -108,6 +109,10 @@ public final class HostDatabaseUpdate {
     }
 
     static int run(String[] args, Supplier<InputStream> standardInput) {
+        return run(args, standardInput, new SystemHostAccounts(), PosixAccess::give);
+    }
+
+    static int run(String[] args, Supplier<InputStream> standardInput, HostAccounts accounts, PosixModeApplier posix) {
         try {
             switch (Operation.read(args)) {
                 case PROVISION -> {
@@ -138,7 +143,8 @@ public final class HostDatabaseUpdate {
                 }
                 case INIT_ATTACHMENT_KEY -> {
                     requireLength(args, 4);
-                    initAttachmentKey(Path.of(args[2]), args[3]);
+                    Path etc = Path.of(args[2]);
+                    initAttachmentKey(etc, args[3], FileKind.of(etc.getFileSystem()) == FileKind.POSIX, accounts, posix);
                 }
             }
             return 0;
@@ -172,6 +178,11 @@ public final class HostDatabaseUpdate {
             throw new IllegalArgumentException("A PostgreSQL owner password is required");
         }
         try {
+            for (char ch : secret) {
+                if (ch == '\r' || ch == '\n') {
+                    throw new IllegalArgumentException("PostgreSQL owner password must not contain line breaks");
+                }
+            }
             Path directory = protect(lib.resolve(PRIVATE_DIR));
             Files.deleteIfExists(lib.resolve(MARKER));
             Path pinnedDriver = directory.resolve("postgresql.jar");
@@ -212,6 +223,17 @@ public final class HostDatabaseUpdate {
             try (var output = Files.newOutputStream(temporary)) {
                 content.write(output);
             }
+            if (FileKind.of(temporary.getFileSystem()) == FileKind.ACL) {
+                var accounts = new SystemHostAccounts();
+                var fileSystem = temporary.getFileSystem();
+                var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+                var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
+                var process = new SystemProcessUser().current(fileSystem);
+                AclAccess.set(temporary, List.of(
+                        WindowsAccess.allow(system, WindowsAccess.FULL, false),
+                        WindowsAccess.allow(admins, WindowsAccess.FULL, false),
+                        WindowsAccess.allow(process, WindowsAccess.FULL, false)));
+            }
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temporary);
@@ -219,12 +241,27 @@ public final class HostDatabaseUpdate {
     }
 
     private static Configuration load(Path lib) throws IOException {
-        if (!Files.isRegularFile(lib.resolve(MARKER), LinkOption.NOFOLLOW_LINKS)) {
+        Path normalizedLib = lib.toAbsolutePath().normalize();
+        requireNoLinkAncestors(normalizedLib, "installation");
+        if (isReparseOrLink(normalizedLib)) {
+            throw new IOException("Refused a link at the installation directory");
+        }
+        Path marker = normalizedLib.resolve(MARKER);
+        if (isReparseOrLink(marker)) {
+            throw new IOException("Refused a link at the schema migration marker");
+        }
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Automatic schema migration is not configured on the host");
         }
-        Path directory = lib.resolve(PRIVATE_DIR);
+        Path directory = normalizedLib.resolve(PRIVATE_DIR);
+        requirePlainDirectory(directory, "private update");
+        Path settingsFile = directory.resolve("settings.properties");
+        if (isReparseOrLink(settingsFile) || !Files.isRegularFile(settingsFile, LinkOption.NOFOLLOW_LINKS)
+                || Files.size(settingsFile) > MAX_SETTINGS_BYTES) {
+            throw new IOException("Refused unsafe host migration settings file");
+        }
         var properties = new Properties();
-        try (var file = Files.newInputStream(directory.resolve("settings.properties"))) {
+        try (var file = Files.newInputStream(settingsFile, LinkOption.NOFOLLOW_LINKS)) {
             properties.load(file);
         }
         Database database = new Database(properties.getProperty("url"), properties.getProperty("appAccount"),
@@ -232,8 +269,12 @@ public final class HostDatabaseUpdate {
         Path pgDump = Path.of(properties.getProperty("pgDump", ""));
         requirePgDump(pgDump);
         String owner = properties.getProperty("owner");
+        Path secretFile = directory.resolve(SECRET);
+        if (isReparseOrLink(secretFile)) {
+            throw new IOException("Refused a link at the host migration credentials");
+        }
         if (!GrantApplier.isAccountName(owner) || owner.equalsIgnoreCase(database.appAccount())
-                || !Files.isRegularFile(directory.resolve(SECRET), LinkOption.NOFOLLOW_LINKS)) {
+                || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Host schema migration credentials are incomplete");
         }
         return new Configuration(directory, database, pgDump, owner, properties.getProperty("driverHash"));
@@ -246,21 +287,26 @@ public final class HostDatabaseUpdate {
     }
 
     private static Path protect(Path directory) throws IOException {
-        if (isReparseOrLink(directory)) {
+        Path normalized = directory.toAbsolutePath().normalize();
+        if (isReparseOrLink(normalized)) {
             throw new IOException("Refused a link at the private update directory");
         }
-        Path parent = directory.getParent();
-        if (parent != null && isReparseOrLink(parent)) {
-            throw new IOException("Refused a link at the private update directory");
+        for (Path cursor = normalized.getParent(); cursor != null; cursor = cursor.getParent()) {
+            if (isReparseOrLink(cursor)) {
+                throw new IOException("Refused a link at the private update directory");
+            }
         }
-        if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
+        Path parent = normalized.getParent();
+        if (Files.exists(normalized, LinkOption.NOFOLLOW_LINKS)
                 && (parent == null
-                        || !Objects.equals(directory.toRealPath(), parent.toRealPath().resolve(directory.getFileName())))) {
+                        || !Files.isDirectory(normalized, LinkOption.NOFOLLOW_LINKS)
+                        || !Objects.equals(normalized.toRealPath(),
+                                parent.toRealPath().resolve(normalized.getFileName())))) {
             throw new IOException("Refused a link at the private update directory");
         }
         // POSIX: created rwx------ and refused when group or other reach it; ACLs: SYSTEM, the Administrators and this process
         // account alone (the accounts are looked up only on such a file system)
-        if (PrivateFolder.ensure(directory, fileSystem -> {
+        if (PrivateFolder.ensure(normalized, fileSystem -> {
             var accounts = new SystemHostAccounts();
             var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
             var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
@@ -269,7 +315,7 @@ public final class HostDatabaseUpdate {
         }).isPresent()) {
             throw new IOException("Private update directory must have mode 0700");
         }
-        return directory;
+        return normalized;
     }
 
     private static boolean isReparseOrLink(Path path) throws IOException {
@@ -279,11 +325,6 @@ public final class HostDatabaseUpdate {
         } catch (NoSuchFileException missing) {
             return false;
         }
-    }
-
-    private static void initAttachmentKey(Path etc, String serviceAccount) throws IOException {
-        initAttachmentKey(etc, serviceAccount, FileKind.of(etc.getFileSystem()) == FileKind.POSIX,
-                new SystemHostAccounts(), PosixAccess::give);
     }
 
     @FunctionalInterface
@@ -351,6 +392,10 @@ public final class HostDatabaseUpdate {
         if (isReparseOrLink(normalized) || !Files.isDirectory(normalized, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Refused missing or non-directory " + label + " path");
         }
+        requireNoLinkAncestors(normalized, label);
+    }
+
+    private static void requireNoLinkAncestors(Path normalized, String label) throws IOException {
         for (Path cursor = normalized.getParent(); cursor != null; cursor = cursor.getParent()) {
             if (isReparseOrLink(cursor)) {
                 throw new IOException("Refused symbolic link ancestor for " + label + " path");
@@ -491,9 +536,19 @@ public final class HostDatabaseUpdate {
         Path passFile = PrivateTemp.file(config.directory(), "private-", ".tmp");
         Path dump = backup.resolve("database.dump");
         try {
-            String secret = Files.readString(config.secret());
-            String line = List.of(host, port, name, config.owner(), secret.substring(0, secret.length() - 1))
-                    .stream().map(HostDatabaseUpdate::escapePgpass).collect(java.util.stream.Collectors.joining(":"));
+            Path secretFile = config.secret();
+            if (isReparseOrLink(secretFile) || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Refused unsafe host migration credentials");
+            }
+            String secret;
+            try (var in = Files.newInputStream(secretFile, LinkOption.NOFOLLOW_LINKS)) {
+                secret = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readAllBytes())).toString();
+            }
+            String password = stripSingleTrailingNewline(secret);
+            if (password.isEmpty()) {
+                throw new IOException("Host schema migration credentials are incomplete");
+            }
+            String line = formatPgpassLine(host, port, name, config.owner(), password);
             try (var writer = Files.newBufferedWriter(passFile)) {
                 writer.append(line).append('\n');
             }
@@ -514,7 +569,26 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static String escapePgpass(String text) {
+    static String stripSingleTrailingNewline(String raw) {
+        if (raw.endsWith("\r\n")) {
+            return raw.substring(0, raw.length() - 2);
+        }
+        if (raw.endsWith("\n")) {
+            return raw.substring(0, raw.length() - 1);
+        }
+        return raw;
+    }
+
+    static String formatPgpassLine(String host, String port, String database, String owner, String password)
+            throws IOException {
+        return escapePgpass(host) + ":" + escapePgpass(port) + ":" + escapePgpass(database)
+                + ":" + escapePgpass(owner) + ":" + escapePgpass(password);
+    }
+
+    static String escapePgpass(String text) throws IOException {
+        if (text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            throw new IOException("PGPASS field must not contain line breaks");
+        }
         return text.replace("\\", "\\\\").replace(":", "\\:");
     }
 
