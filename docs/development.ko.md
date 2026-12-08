@@ -12,7 +12,7 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 
 빌드는 경고를 오류로 보고 컴파일하며, 모든 모듈의 시험을 그 컴퓨터에 설치된 PostgreSQL에서 실행하고(아래 시험 데이터베이스 참조, 내장 데이터베이스는 없으며 빌드가 데이터베이스를
 띄우지도 않습니다), JDBC 드라이버, JPA, 마이그레이션 도구, Lombok이
-런타임 클래스패스에 없는지 확인합니다. `ledger-cli`의 문서 시험(DOC-001부터 DOC-029까지, [docs/testing/TEST_CASES.md](testing/TEST_CASES.md))은 이 README, 영문 README,
+런타임 클래스패스에 없는지 확인합니다. `ledger-cli`의 문서 시험은 영문·국문 README, 가이드,
 릴리스 노트를 코드와 대조합니다.
 
 `ledger-system-test`의 시스템 시험(SYS-001부터 SYS-012까지)에도 같은 로컬 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
@@ -91,7 +91,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
   `ledger-cli`, `ledger-client-hook`, `ledger-migrate-1x`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
-- `docs/`: 시험 사례 목록, 릴리스 노트 형식, 릴리스 노트.
+- `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
 - `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드.
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.

@@ -13,8 +13,7 @@ JDK 25 and the Gradle wrapper are all that is needed; the wrapper downloads Grad
 The build compiles with warnings as errors, runs every module test against the PostgreSQL that is installed on the machine
 (see the test database below; there is no embedded database and the build does not start one) and checks that no JDBC driver, JPA,
 migration tool or Lombok is on a runtime classpath. The documentation tests of
-`ledger-cli` (DOC-001 to DOC-029 in [docs/testing/TEST_CASES.md](testing/TEST_CASES.md)) check this README, the Korean one and the
-release notes against the code.
+`ledger-cli` check the READMEs, guides and release notes against the code.
 
 The system test of `ledger-system-test` (SYS-001 to SYS-012) needs that same local PostgreSQL and the built jars: it runs the install
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
@@ -103,7 +102,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
   `ledger-cli`, `ledger-client-hook`, `ledger-migrate-1x`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
-- `docs/`: the test case catalogue, the release note format and the release notes.
+- `docs/`: the guides, the release note format and the release notes.
 - `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build.
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
