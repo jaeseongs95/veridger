@@ -28,6 +28,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
+import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -85,6 +86,8 @@ class OAuthOperationsLogTest {
             RegisteredClient confidential = admin.registerManualClient(new ManualClientCommand("Log Studio",
                     List.of("https://studio.example.test/cb"), OAuthClientAuthMethod.CLIENT_SECRET_POST), OWNER);
             secrets.add(confidential.clientSecret());
+            admin.updateManualClient(new UpdateManualClientCommand(confidential.client().clientId(), "Renamed Studio",
+                    List.of("https://studio.example.test/r/*")), OWNER);
 
             // issue, refresh, reuse of the first refresh token
             String code = code(s, clientId, "oauth:log-a", secrets);
@@ -117,6 +120,8 @@ class OAuthOperationsLogTest {
                     "oauth client " + clientId + " registered (DCR, auth method none) by dcr:anonymous",
                     "oauth client " + confidential.client().clientId()
                             + " registered (MANUAL, auth method client_secret_post) by passkey:owner",
+                    "oauth client " + confidential.client().clientId()
+                            + " updated (redirects 1) by passkey:owner",
                     "oauth token family " + familyA + " issued to client " + clientId
                             + " for oauth:log-a (scopes mcp:tools offline_access)",
                     "oauth token family " + familyA + " refreshed by client " + clientId,
@@ -134,7 +139,8 @@ class OAuthOperationsLogTest {
                 for (String secret : secrets) {
                     assertThat(line).doesNotContain(secret);
                 }
-                assertThat(line).doesNotContain("Log Client").doesNotContain("Log Studio");
+                assertThat(line).doesNotContain("Log Client").doesNotContain("Log Studio")
+                        .doesNotContain("Renamed Studio");
             }
         } finally {
             logger.detachAppender(events);

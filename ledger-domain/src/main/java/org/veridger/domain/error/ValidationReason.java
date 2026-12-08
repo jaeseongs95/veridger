@@ -112,6 +112,8 @@ public enum ValidationReason {
     DUPLICATE_DELIVERABLE_KEY,
     /** An OAuth redirect URI must be an absolute https URI or a loopback http URI without a fragment. */
     OAUTH_REDIRECT_URI_INVALID,
+    /** The requested OAuth redirect URI is well-formed but does not match any URI registered for the client. */
+    OAUTH_REDIRECT_URI_NOT_REGISTERED,
     /** An OAuth authorization handoff is missing, expired, already used, or belongs to another owner. */
     OAUTH_HANDOFF_INVALID,
     /** The OAuth signing key is the active one, which signs the new access tokens; another key must take its place first. */

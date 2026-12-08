@@ -25,6 +25,7 @@ import org.veridger.application.admin.PageSessions;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
+import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
@@ -85,6 +86,10 @@ public class OAuthScreens {
 
     /** Form payload for manual client registration on {@code /oauth}. */
     public record ManualClientInput(String clientName, String redirectUrisText, String authMethod) {
+    }
+
+    /** Form payload for editing a live manual client on {@code /oauth}. */
+    public record EditManualClientInput(String clientId, String clientName, String redirectUrisText) {
     }
 
     /**
@@ -281,6 +286,26 @@ public class OAuthScreens {
                 created.client().authMethod().wireValue(), created.clientSecret());
     }
 
+    /** Updates a live manual OAuth client's display name and redirect URIs from the owner console. */
+    public OAuthClient updateManualClient(EditManualClientInput form, String mcpResourceUrl, ConsoleQuery query,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> consoleModel(mcpResourceUrl, query,
+                new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())));
+        if (form == null || form.clientId() == null || form.clientId().isBlank()) {
+            throw ValidationException.invalid("clientId", ValidationReason.REQUIRED);
+        }
+        if (form.clientName() == null || form.clientName().isBlank()) {
+            throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
+        }
+        List<String> uris = splitRedirectUris(form.redirectUrisText());
+        if (uris.isEmpty()) {
+            throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
+        }
+        requireValidLines(form.redirectUrisText());
+        return adminService.updateManualClient(
+                new UpdateManualClientCommand(form.clientId(), form.clientName(), uris), actor);
+    }
+
     /**
      * Revokes an OAuth client and cascades revocation to its active token families, once {@code confirmName} is the name of
      * the client; any other text refuses the revocation and changes nothing. A client that does not exist is left to the
@@ -430,7 +455,7 @@ public class OAuthScreens {
         for (int line = 0; line < lines.length; line++) {
             for (String part : lines[line].split(",")) {
                 String uri = part.strip();
-                if (!uri.isEmpty() && OAuthUriPolicy.validateRedirectUri(uri).isEmpty()) {
+                if (!uri.isEmpty() && OAuthUriPolicy.validateManualRedirectUri(uri).isEmpty()) {
                     wrong.add(Integer.toString(line + 1));
                     break;
                 }

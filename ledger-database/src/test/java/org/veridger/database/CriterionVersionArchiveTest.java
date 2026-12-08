@@ -127,7 +127,8 @@ class CriterionVersionArchiveTest {
             long id = 100;
             List<String> earlier = new ArrayList<>();
             for (OwnerAction action : OwnerAction.values()) {
-                if (action != OwnerAction.CRIT_LINK_RESTORED && action != OwnerAction.CRIT_LINK_DISCARDED) {
+                if (action != OwnerAction.CRIT_LINK_RESTORED && action != OwnerAction.CRIT_LINK_DISCARDED
+                        && action != OwnerAction.OAUTH_CLIENT_EDITED) {
                     earlier.add(action.name());
                     assertThat(insertAudit(jdbc, id++, action.name())).as(action.name()).isEqualTo(1);
                 }

@@ -29,6 +29,8 @@ public final class OAuthUriPolicy {
     private static final Pattern IPV4_OCTET = Pattern.compile("[0-9]{1,3}");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern DOT = Pattern.compile("\\.");
+    private static final Pattern WILDCARD_SEGMENT = Pattern.compile("[A-Za-z0-9._-]+");
+    private static final int MAX_WILDCARD_SEGMENT_LENGTH = 512;
 
     private OAuthUriPolicy() {
     }
@@ -91,11 +93,12 @@ public final class OAuthUriPolicy {
     }
 
     /**
-     * Validates an OAuth 2.1 redirect URI: must be an absolute {@code https} URI or a loopback {@code http} URI
-     * ({@code 127.0.0.1}, {@code [::1]}, {@code localhost}) without userinfo or {@code #fragment}.
+     * Validates a concrete OAuth 2.1 redirect URI: must be an absolute {@code https} URI or a loopback {@code http} URI
+     * ({@code 127.0.0.1}, {@code [::1]}, {@code localhost}) without userinfo, {@code #fragment}, or wildcard
+     * {@code '*'}.
      */
     public static Optional<String> validateRedirectUri(String raw) {
-        if (raw == null || raw.isBlank() || raw.length() > 2000) {
+        if (raw == null || raw.isBlank() || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
         String trimmed = raw.strip();
@@ -124,17 +127,58 @@ public final class OAuthUriPolicy {
     }
 
     /**
-     * Whether a redirect URI of an authorization request matches a registered one: the same string, or, for a loopback
-     * IP literal ({@code http://127.0.0.1} or {@code http://[::1]}), the same URI with any port (RFC 8252 section 7.3).
-     * The scheme, the host, the path and the query still match exactly; {@code localhost} is not an IP literal and
-     * matches exactly only.
+     * Validates a redirect URI for a manually registered OAuth client: accepts everything {@link #validateRedirectUri}
+     * accepts, plus a tightly bounded trailing single-segment path wildcard ({@code https://<host>/<prefix>/*}) with at
+     * least one fixed non-empty path segment and no userinfo, query, or fragment.
+     */
+    public static Optional<String> validateManualRedirectUri(String raw) {
+        if (raw == null || raw.isBlank() || raw.length() > 2000) {
+            return Optional.empty();
+        }
+        String trimmed = raw.strip();
+        if (!Objects.equals(raw, trimmed)) {
+            return Optional.empty();
+        }
+        int star = trimmed.indexOf('*');
+        if (star < 0) {
+            return validateRedirectUri(trimmed);
+        }
+        if (!trimmed.endsWith("/*") || star != trimmed.length() - 1) {
+            return Optional.empty();
+        }
+        String base = trimmed.substring(0, trimmed.length() - 1);
+        URI parsed;
+        try {
+            parsed = new URI(base);
+        } catch (URISyntaxException invalid) {
+            return Optional.empty();
+        }
+        if (parsed.getScheme() == null || !"https".equalsIgnoreCase(parsed.getScheme())
+                || parsed.getHost() == null || parsed.getRawUserInfo() != null
+                || parsed.getRawQuery() != null || parsed.getRawFragment() != null) {
+            return Optional.empty();
+        }
+        if (!isValidWildcardPrefixPath(parsed.getRawPath()) || !isValidWildcardPrefixPath(parsed.getPath())) {
+            return Optional.empty();
+        }
+        return Optional.of(trimmed);
+    }
+
+    /**
+     * Whether a redirect URI of an authorization request matches a registered one: the requested URI must be a valid
+     * concrete redirect URI, and must match either by exact string equality, by a manual trailing single-segment HTTPS
+     * path wildcard ({@code https://<host>/<prefix>/*}), or, for a loopback IP literal ({@code http://127.0.0.1} or
+     * {@code http://[::1]}), by any port (RFC 8252 section 7.3).
      */
     public static boolean redirectUriMatches(String registered, String requested) {
-        if (registered == null || requested == null) {
+        if (registered == null || requested == null || validateRedirectUri(requested).isEmpty()) {
             return false;
         }
         if (Objects.equals(registered, requested)) {
             return true;
+        }
+        if (isManualPathWildcard(registered)) {
+            return matchesManualPathWildcard(registered, requested);
         }
         Optional<URI> registeredLoopback = loopbackIpRedirect(registered);
         Optional<URI> requestedLoopback = loopbackIpRedirect(requested);
@@ -146,6 +190,53 @@ public final class OAuthUriPolicy {
         return left.getHost().equalsIgnoreCase(right.getHost())
                 && Objects.equals(left.getRawPath(), right.getRawPath())
                 && Objects.equals(left.getRawQuery(), right.getRawQuery());
+    }
+
+    private static boolean isManualPathWildcard(String registered) {
+        return registered.indexOf('*') >= 0 && validateManualRedirectUri(registered).isPresent();
+    }
+
+    private static boolean matchesManualPathWildcard(String registered, String requested) {
+        URI patternBase = URI.create(registered.substring(0, registered.length() - 1));
+        URI req = URI.create(requested);
+        if (!"https".equalsIgnoreCase(req.getScheme())
+                || !patternBase.getHost().equalsIgnoreCase(req.getHost())
+                || effectiveHttpsPort(patternBase) != effectiveHttpsPort(req)
+                || req.getRawUserInfo() != null
+                || req.getRawQuery() != null
+                || req.getRawFragment() != null) {
+            return false;
+        }
+        String prefix = patternBase.getRawPath();
+        String reqPath = req.getRawPath();
+        if (reqPath == null || !reqPath.startsWith(prefix)) {
+            return false;
+        }
+        String segment = reqPath.substring(prefix.length());
+        return !segment.isEmpty()
+                && segment.length() <= MAX_WILDCARD_SEGMENT_LENGTH
+                && !".".equals(segment)
+                && !"..".equals(segment)
+                && WILDCARD_SEGMENT.matcher(segment).matches();
+    }
+
+    private static int effectiveHttpsPort(URI uri) {
+        int port = uri.getPort();
+        return port < 0 ? 443 : port;
+    }
+
+    private static boolean isValidWildcardPrefixPath(String path) {
+        if (path == null || path.length() <= 1 || !path.startsWith("/") || !path.endsWith("/")
+                || path.contains("//")) {
+            return false;
+        }
+        String inner = path.substring(1, path.length() - 1);
+        for (String segment : inner.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Optional<URI> loopbackIpRedirect(String raw) {
@@ -160,7 +251,7 @@ public final class OAuthUriPolicy {
         return Optional.of(parsed);
     }
 
-    /** Validates and deduplicates a non-empty list of redirect URIs for owner/CLI administration. */
+    /** Validates and deduplicates a non-empty list of concrete redirect URIs. */
     public static List<String> requireValidRedirectUris(List<String> uris) {
         if (uris == null || uris.isEmpty() || uris.size() > 10) {
             throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
@@ -168,6 +259,24 @@ public final class OAuthUriPolicy {
         Set<String> distinct = new LinkedHashSet<>();
         for (String uri : uris) {
             String checked = validateRedirectUri(uri)
+                    .orElseThrow(() -> ValidationException.invalid("redirect_uris",
+                            ValidationReason.OAUTH_REDIRECT_URI_INVALID));
+            distinct.add(checked);
+        }
+        return List.copyOf(distinct);
+    }
+
+    /**
+     * Validates and deduplicates a non-empty list of redirect URIs for manually registered clients (accepting bounded
+     * trailing single-segment HTTPS path wildcards).
+     */
+    public static List<String> requireValidManualRedirectUris(List<String> uris) {
+        if (uris == null || uris.isEmpty() || uris.size() > 10) {
+            throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
+        }
+        Set<String> distinct = new LinkedHashSet<>();
+        for (String uri : uris) {
+            String checked = validateManualRedirectUri(uri)
                     .orElseThrow(() -> ValidationException.invalid("redirect_uris",
                             ValidationReason.OAUTH_REDIRECT_URI_INVALID));
             distinct.add(checked);

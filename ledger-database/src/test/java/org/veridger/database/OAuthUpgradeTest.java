@@ -34,6 +34,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
@@ -314,6 +315,42 @@ class OAuthUpgradeTest {
                             NULL, :later, NULL, NULL)
                     """).param("hh", "c".repeat(64)).param("state", "y".repeat(4097)).param("ts", ts)
                     .param("later", later).update()).isInstanceOf(DataIntegrityViolationException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("upgrading from V40 to V41 preserves owner_audit rows, accepts OAUTH_CLIENT_EDITED and all earlier actions, and still refuses unknown actions")
+    void v40ToV41UpgradeAllowsOAuthClientEditedAudit() throws IOException {
+        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+            DataSource owner = schema.dataSource();
+            JdbcClient jdbc = JdbcClient.create(owner);
+            assertThat(migrator(owner, shippedFilesUpTo(40)).migrate()).endsWith(40);
+
+            Timestamp ts = Timestamp.from(T0);
+            jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject, detail) "
+                    + "VALUES (1, :ts, 'passkey:owner', 'OAUTH_CLIENT_ADDED', 'Client', 'before V41')")
+                    .param("ts", ts).update();
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
+                    + "VALUES (2, :ts, 'passkey:owner', 'OAUTH_CLIENT_EDITED', 'oc_1')")
+                    .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
+
+            assertThat(migrator(owner, shippedFilesUpTo(41)).migrate()).containsExactly(41);
+
+            assertThat(jdbc.sql("SELECT operation FROM owner_audit WHERE id = 1").query(String.class).single())
+                    .isEqualTo("OAUTH_CLIENT_ADDED");
+
+            long id = 10;
+            for (OwnerAction action : OwnerAction.values()) {
+                assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
+                        + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V41')")
+                        .param("id", id++).param("ts", ts).param("op", action.name()).update())
+                        .as(action.name()).isEqualTo(1);
+            }
+            long unknownId = id;
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
+                    + "VALUES (:id, :ts, 'passkey:owner', 'OAUTH_CLIENT_RENAMED', 'after V41')")
+                    .param("id", unknownId).param("ts", ts).update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
         }
     }
 
