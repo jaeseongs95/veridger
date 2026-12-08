@@ -342,8 +342,51 @@ for jar in ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar; do
 done
 
 BACKUP="$LIB/backup-$(date -u +%Y%m%dT%H%M%SZ)"
-PLAN=$("$JAVA" -jar "$LIB/ledger-cli.jar" host-update plan "$LIB" "$WORK" "$ETC") \
-  || fail_and_cleanup "$TARGET_VER" "Schema preflight failed; see the host updater log"
+# --- begin schema preflight ---
+format_preflight_failure() {
+  err_file=$1
+  detail=
+  if [ -s "$err_file" ]; then
+    detail=$(LC_ALL=C tr '\000-\011\013-\037\177' ' ' < "$err_file" | awk '
+      {
+        gsub(/^[ \t]+|[ \t]+$/, "")
+        if ($0 == "" || $0 == "host-update:") next
+        if (first == "") first = $0
+        if (pref == "" && index($0, "host-update: ") == 1) {
+          cand = substr($0, 14)
+          gsub(/^[ \t]+|[ \t]+$/, "", cand)
+          if (cand != "") pref = cand
+        }
+      }
+      END {
+        out = (pref != "" ? pref : first)
+        if (length(out) > 200) out = substr(out, 1, 200)
+        printf "%s", out
+      }
+    ' 2>/dev/null || true)
+  fi
+  if [ -n "$detail" ]; then
+    printf 'Schema preflight failed: %s' "$detail"
+  else
+    printf '%s' "Schema preflight failed; see the host updater log"
+  fi
+}
+
+run_schema_preflight() {
+  plan_err="$WORK/plan.err"
+  : > "$plan_err"
+  if PLAN=$("$JAVA" -jar "$LIB/ledger-cli.jar" host-update plan "$LIB" "$WORK" "$ETC" 2>"$plan_err"); then
+    [ -s "$plan_err" ] && cat "$plan_err" >&2 || true
+    return 0
+  fi
+  [ -s "$plan_err" ] && cat "$plan_err" >&2 || true
+  PREFLIGHT_FAILURE=$(format_preflight_failure "$plan_err")
+  return 1
+}
+# --- end schema preflight ---
+PREFLIGHT_FAILURE=
+PLAN=
+run_schema_preflight || fail_and_cleanup "$TARGET_VER" "$PREFLIGHT_FAILURE"
 case "$PLAN" in
   MIGRATE|JARS_ONLY) ;;
   *) fail_and_cleanup "$TARGET_VER" "Invalid schema update plan" ;;

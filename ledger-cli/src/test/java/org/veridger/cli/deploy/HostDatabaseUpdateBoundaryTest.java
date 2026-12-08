@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -14,11 +15,16 @@ import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +35,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.TestDirectoryLinks;
+import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 
@@ -622,6 +629,110 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(Files.readString(noNewlineEtc.resolve("local.yaml"), UTF_8))
                 .startsWith("ledger.admin.sign-in: token\n# Added by setup:")
                 .contains("ledger.attachments.active-key-id: 'key-fixed0000000004'\n");
+    }
+
+    @Test
+    @DisplayName("plan accepts unconditional multi-document local.yaml and refuses conditional activation or duplicate target keys")
+    void planHandlesMultiDocumentYamlBoundaries(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        writeMigrationJar(installed.resolve(DeployLayout.CLI_JAR), "CREATE TABLE v1 (id BIGINT);");
+        Path candidate = Files.createDirectory(temp.resolve("candidate-multidoc"));
+        for (String jarName : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
+            writeMigrationJar(candidate.resolve(jarName), "CREATE TABLE v1 (id BIGINT);", "CREATE TABLE v2 (id BIGINT);");
+        }
+
+        // 1. Multi-document local.yaml with attachment key + OAuth config (no DB keys) -> plan succeeds with MIGRATE
+        Files.writeString(settings.resolve("local.yaml"), """
+                ledger.attachments.active-key-id: 'key-0123456789abcdef'
+                ---
+                ledger:
+                  mcp:
+                    oauth:
+                      enabled: true
+                  admin:
+                    oauth:
+                      enabled: true
+                """);
+        assertThat(run("plan", installed, candidate, settings)).isZero();
+        assertThat(output.getOut()).contains("MIGRATE");
+
+        // 2. Multi-document local.yaml with non-conflicting DB key in doc 2 -> plan reads it accurately
+        Files.writeString(settings.resolve("local.yaml"), """
+                ledger.attachments.active-key-id: 'key-0123456789abcdef'
+                ---
+                ledger.jdbc.username: ledger_app
+                """);
+        assertThat(run("plan", installed, candidate, settings)).isZero();
+
+        // 3. Duplicate target key across documents in local.yaml -> refused with file name and key
+        Files.writeString(settings.resolve("local.yaml"), """
+                ledger.jdbc.username: ledger_app
+                ---
+                ledger.jdbc.username: other_app
+                """);
+        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(output.getErr())
+                .contains("Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml")
+                .contains("one document per YAML settings file");
+
+        // 4. Duplicate target key where second document sets null -> still refused
+        Files.writeString(settings.resolve("local.yaml"), """
+                ledger.jdbc.username: ledger_app
+                ---
+                ledger.jdbc.username: null
+                """);
+        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(output.getErr())
+                .contains("Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml");
+
+        // 5. Conditional activation keys in multi-document YAML -> all refused
+        List<String> conditionalYamls = List.of(
+                "a: 1\n---\nspring.config.activate.on-profile: prod\nb: 2\n",
+                "a: 1\n---\nspring:\n  config:\n    activate:\n      on-cloud-platform: kubernetes\nb: 2\n",
+                "a: 1\n---\nspring.profiles: prod\nb: 2\n",
+                "a: 1\n---\nspring:\n  profiles:\n    - prod\nb: 2\n",
+                "a: 1\n---\nspring.profiles.active: prod\nb: 2\n");
+        for (String yaml : conditionalYamls) {
+            Files.writeString(settings.resolve("local.yaml"), yaml);
+            assertThat(run("plan", installed, candidate, settings)).as("yaml:\n%s", yaml).isOne();
+            assertThat(output.getErr())
+                    .contains("Refused multi-document YAML with conditional activation in local.yaml")
+                    .contains("one document per YAML settings file");
+        }
+
+        // 6. Single-document application.yaml with spring.profiles.active is unaffected (not multi-document)
+        Files.delete(settings.resolve("local.yaml"));
+        Files.writeString(settings.resolve("application.yaml"), """
+                spring.profiles.active: prod
+                ledger.jdbc.url: '%s'
+                ledger.jdbc.username: '%s'
+                ledger.schema.name: ''
+                """.formatted(URL, APP));
+        assertThat(run("plan", installed, candidate, settings)).isZero();
+    }
+
+    private static void writeMigrationJar(Path target, String... migrations) throws IOException {
+        Map<String, String> contents = new LinkedHashMap<>();
+        contents.put(GrantApplier.TEMPLATE, "GRANT SELECT ON v1 TO ${dml_account};");
+        for (int i = 0; i < migrations.length; i++) {
+            contents.put("db/V" + (i + 1) + "__example.sql", migrations[i]);
+        }
+        ByteArrayOutputStream library = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(library)) {
+            for (var entry : contents.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue().getBytes(UTF_8));
+                zip.closeEntry();
+            }
+        }
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(target))) {
+            zip.putNextEntry(new ZipEntry("BOOT-INF/lib/ledger-database-5.0.0.jar"));
+            zip.write(library.toByteArray());
+            zip.closeEntry();
+        }
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
