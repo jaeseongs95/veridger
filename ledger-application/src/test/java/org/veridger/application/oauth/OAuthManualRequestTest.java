@@ -86,7 +86,6 @@ class OAuthManualRequestTest {
 
     @Test
     @DisplayName("manual client edit validates input before lookup, refuses missing/revoked/DCR clients, and audits OAUTH_CLIENT_EDITED for a live MANUAL client")
-    @SuppressWarnings("unchecked")
     void manualUpdateChecks() {
         refusedUpdate(null, "client_id", ValidationReason.REQUIRED);
         refusedUpdate(new UpdateManualClientCommand(" ", "Desk", REDIRECTS), "client_id", ValidationReason.REQUIRED);
@@ -127,7 +126,7 @@ class OAuthManualRequestTest {
         when(clients.lockLive("oc_manual")).thenReturn(true);
         when(clients.updateMetadata("oc_manual", "Gemini", newJson)).thenReturn(true);
         when(audit.recordFirst(eq(OWNER), eq(OwnerAction.OAUTH_CLIENT_EDITED), eq("oc_manual"), any(), any()))
-                .thenAnswer(inv -> ((Supplier<OAuthClient>) inv.getArgument(3)).get());
+                .thenAnswer(inv -> inv.getArgument(3, Supplier.class).get());
 
         OAuthClient updated = service.updateManualClient(
                 new UpdateManualClientCommand(" oc_manual ", " Gemini ", WILDCARD_REDIRECTS), OWNER);
