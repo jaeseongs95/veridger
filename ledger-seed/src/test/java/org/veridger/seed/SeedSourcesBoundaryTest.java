@@ -67,7 +67,13 @@ class SeedSourcesBoundaryTest {
                 Arguments.of(HEADER + "\nAAA\t" + overName + "\tFirst\t설명\tDesc\n", "issue-categories.tsv:2", "longer than 200"),
                 Arguments.of(HEADER + "\nAAA\t" + maxName + "\t" + overName + "\t설명\tDesc\n", "issue-categories.tsv:2", "longer than 200"),
                 Arguments.of(HEADER + "\nAAA\t" + maxName + "\t" + maxName + "\t" + overDesc + "\tDesc\n", "issue-categories.tsv:2", "longer than 500"),
-                Arguments.of(HEADER + "\nAAA\t" + maxName + "\t" + maxName + "\t" + maxDesc + "\t" + overDesc + "\n", "issue-categories.tsv:2", "longer than 500"));
+                Arguments.of(HEADER + "\nAAA\t" + maxName + "\t" + maxName + "\t" + maxDesc + "\t" + overDesc + "\n", "issue-categories.tsv:2", "longer than 500"),
+                Arguments.of(HEADER + "\nAAA\tX\u001fY\tZ\t설명\tDesc\n", "issue-categories.tsv:2", "control character"),
+                Arguments.of(HEADER + "\nAAA\tX\tY\u001fZ\t설명\tDesc\n", "issue-categories.tsv:2", "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설\u001f명\tDesc\n", "issue-categories.tsv:2", "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설명\tDe\u001fsc\n", "issue-categories.tsv:2", "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u0007째\tFirst\t설명\tDesc\n", "issue-categories.tsv:2", "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u007f째\tFirst\t설명\tDesc\n", "issue-categories.tsv:2", "control character"));
     }
 
     @ParameterizedTest

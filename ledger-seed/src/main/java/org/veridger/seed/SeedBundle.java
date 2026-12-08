@@ -5,9 +5,10 @@ package org.veridger.seed;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,9 +18,10 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
-import org.veridger.files.FileKind;
-import org.veridger.files.PrivateTemp;
+import org.veridger.files.FileProtection;
+import org.veridger.files.ProcessAccount;
 
 /**
  * The seed bundle: the initial data of a new installation, the default common codes and the defaults of the installation, as
@@ -32,7 +34,93 @@ public final class SeedBundle {
     /** The name of the bundle file, and of the class path resource it is packed as. */
     public static final String RESOURCE = "ledger-seed.mv.db";
 
+    private static final Map<String, String> READ_ONLY_OPTIONS = Map.of(
+            "ACCESS_MODE_DATA", "r",
+            "IFEXISTS", "TRUE");
+
     private record Content(List<SeedCode> codes, Map<String, String> defaults) {
+    }
+
+    @FunctionalInterface
+    interface TempDirectoryOpener {
+
+        TempDirectory open() throws IOException;
+    }
+
+    @FunctionalInterface
+    interface DirectoryRemover {
+
+        void remove(Path directory) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface DirectoryVerifier {
+
+        void verify(Path directory) throws IOException;
+    }
+
+    /** AutoCloseable owner-private temporary directory so cleanup errors are attached via {@code addSuppressed}. */
+    static final class TempDirectory implements AutoCloseable {
+
+        private final Path path;
+        private final DirectoryRemover remover;
+
+        TempDirectory(Path path, DirectoryRemover remover) {
+            this.path = path;
+            this.remover = remover;
+        }
+
+        Path path() {
+            return path;
+        }
+
+        static TempDirectory create() throws IOException {
+            return create(parseTempParent(System.getProperty("java.io.tmpdir")));
+        }
+
+        static TempDirectory create(Path parent) throws IOException {
+            Path realParent = validateTempParent(parent);
+            FileProtection protection = FileProtection.select(
+                    realParent.getFileSystem(),
+                    fileSystem -> new FileProtection.Acl(ProcessAccount.principal(fileSystem)))
+                    .orElseThrow(() -> new IOException(
+                            "no user-private temporary directory available: file system supports neither POSIX nor ACL"));
+            return createProtected(realParent, protection,
+                    dir -> verifyProtection(dir, protection), SeedBundle::removeTree);
+        }
+
+        static TempDirectory createProtected(Path realParent, FileProtection protection,
+                DirectoryVerifier verifier, DirectoryRemover remover) throws IOException {
+            Path directory = Files.createTempDirectory(realParent, "ledger-seed", protection.directoryAttributes());
+            try {
+                verifier.verify(directory);
+                return new TempDirectory(directory, remover);
+            } catch (IOException failure) {
+                try {
+                    remover.remove(directory);
+                } catch (IOException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        }
+
+        static void verifyProtection(Path directory, FileProtection protection) throws IOException {
+            Optional<FileProtection.Exposure> exposure = protection.settle(directory, false);
+            if (exposure.isPresent()) {
+                throw new IOException("temporary seed directory is exposed: " + exposure.orElseThrow());
+            }
+            BasicFileAttributes created = Files.readAttributes(
+                    directory, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (isNotPlainDirectory(created)) {
+                throw new IOException("temporary seed directory is not a regular directory: " + directory);
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            remover.remove(path);
+        }
     }
 
     private final Supplier<Content> source;
@@ -48,7 +136,11 @@ public final class SeedBundle {
     }
 
     static SeedBundle packaged(ClassLoader loader) {
-        return new SeedBundle(() -> readPackaged(loader));
+        return packaged(loader, TempDirectory::create);
+    }
+
+    static SeedBundle packaged(ClassLoader loader, TempDirectoryOpener opener) {
+        return new SeedBundle(() -> readPackaged(loader, opener));
     }
 
     /** The bundle in a file of the file system (the build output, a test). */
@@ -92,40 +184,64 @@ public final class SeedBundle {
     }
 
     /** The resource is copied to a temporary directory (H2 opens a file, not a jar entry) that is removed again. */
-    private static Content readPackaged(ClassLoader loader) {
+    private static Content readPackaged(ClassLoader loader, TempDirectoryOpener opener) {
         try (InputStream stream = loader.getResourceAsStream(RESOURCE)) {
             if (stream == null) {
                 throw new SeedUnavailableException("the seed bundle " + RESOURCE + " is not on the class path of the program");
             }
-            Path directory = createPrivateTempDirectory();
-            try {
-                Path file = directory.resolve(RESOURCE);
+            try (TempDirectory temp = opener.open()) {
+                Path file = temp.path().resolve(RESOURCE);
                 Files.copy(stream, file);
                 return read(file);
-            } finally {
-                remove(directory);
             }
         } catch (IOException e) {
             throw new SeedUnavailableException("the seed bundle cannot be copied for reading: " + e.getMessage(), e);
         }
     }
 
-    private static Path createPrivateTempDirectory() throws IOException {
-        if (FileKind.of(FileSystems.getDefault()) == FileKind.POSIX) {
-            return PrivateTemp.directory("ledger-seed");
+    static Path parseTempParent(String configured) throws IOException {
+        if (configured == null || configured.isBlank()) {
+            throw new IOException("no user-private temporary directory available for reading the seed bundle");
         }
-        String localTemp = System.getenv("TEMP");
-        if (localTemp != null && !localTemp.isBlank()) {
-            Path parent = Path.of(localTemp);
-            if (Files.isDirectory(parent)) {
-                return PrivateTemp.directory(parent, "ledger-seed");
+        rejectUnsafePathText(configured);
+        return Path.of(configured);
+    }
+
+    static Path validateTempParent(Path parent) throws IOException {
+        if (parent == null) {
+            throw new IOException("temporary parent directory must not be null");
+        }
+        rejectUnsafePathText(parent.toString());
+        Path absolute = parent.toAbsolutePath().normalize();
+        rejectUnsafePathText(absolute.toString());
+        Path root = absolute.getRoot();
+        // Inspect every ancestor segment without following symlinks or NTFS junctions/reparse points.
+        Path current = root;
+        for (Path part : absolute) {
+            current = current.resolve(part);
+            BasicFileAttributes attrs = Files.readAttributes(
+                    current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (isNotPlainDirectory(attrs)) {
+                throw new IOException("temporary parent contains a symbolic link, junction, or non-directory: " + current);
             }
         }
-        throw new IOException("no user-private temporary directory available for reading the seed bundle");
+        Path real = absolute.toRealPath();
+        rejectUnsafePathText(real.toString());
+        return real;
+    }
+
+    private static void rejectUnsafePathText(String text) throws IOException {
+        if (SeedDatabase.isUncOrDevicePrefix(text) || SeedDatabase.hasDelimiterOrControl(text)) {
+            throw new IOException("temporary directory path is unsafe: " + text);
+        }
+    }
+
+    private static boolean isNotPlainDirectory(BasicFileAttributes attrs) {
+        return !attrs.isDirectory() || attrs.isSymbolicLink() || attrs.isOther();
     }
 
     private static Content read(Path file) {
-        try (Connection connection = SeedDatabase.open(file, "ACCESS_MODE_DATA=r;IFEXISTS=TRUE");
+        try (Connection connection = SeedDatabase.open(file, READ_ONLY_OPTIONS);
                 Statement statement = connection.createStatement()) {
             List<SeedCode> codes = new ArrayList<>();
             try (ResultSet rows = statement.executeQuery(SeedSchema.CODE_SELECT)) {
@@ -146,12 +262,19 @@ public final class SeedBundle {
         }
     }
 
-    private static void remove(Path directory) throws IOException {
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
-            for (Path file : files) {
-                Files.deleteIfExists(file);
+    /** Recursively deletes {@code target} without following symbolic links or reparse points. */
+    static void removeTree(Path target) throws IOException {
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        BasicFileAttributes attrs = Files.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!isNotPlainDirectory(attrs)) {
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(target)) {
+                for (Path entry : entries) {
+                    removeTree(entry);
+                }
             }
         }
-        Files.deleteIfExists(directory);
+        Files.deleteIfExists(target);
     }
 }
