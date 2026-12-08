@@ -109,7 +109,7 @@ public final class ArchitectureRules {
     }
 
     /**
-     * ARC-033 (file system capability part), R9-D0091, R9-D0092: which kind of file system the process works on (POSIX modes, ACLs,
+     * File system capability boundary: which kind of file system the process works on (POSIX modes, ACLs,
      * DOS attributes) and what makes a file or a folder private are decided in one place, the module {@code ledger-files}. No other
      * class asks {@code FileSystem.supportedFileAttributeViews()}, names a view or a set of attributes of a kind of file system
      * ({@code PosixFileAttributeView}, {@code PosixFileAttributes}, {@code AclFileAttributeView}, {@code DosFileAttributeView},
@@ -135,7 +135,7 @@ public final class ArchitectureRules {
     }
 
     /**
-     * R9-D0090: the entry point of a program that works with the database makes its JVM run in UTC before it does anything else
+     * UTC entry-point rule: the entry point of a program that works with the database makes its JVM run in UTC before it does anything else
      * ({@code JvmZone.pinUtc()}), so the host's time zone does not decide whether the program runs. Every class with a
      * {@code main} method calls it (the check that it is the first statement is the test of {@code JvmZone}: the zone is read
      * once, so a program whose zone was read earlier is still refused by the check of the database layer).

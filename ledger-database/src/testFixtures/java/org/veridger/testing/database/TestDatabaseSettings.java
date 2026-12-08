@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 /**
- * Where the tests find their database (TEST_CASES.md 1.4a, 1.4b): the PostgreSQL of the test PC. The settings are
+ * Where the tests find their database: the local PostgreSQL instance. The settings are
  * system properties of the test JVM that the root build passes in from Gradle properties; the two password file
  * properties carry the PATH of a one-line file, never a password. A password file is read here and nowhere else:
  * its content is only ever handed to a connection pool, and no message, log line or exception text holds it.

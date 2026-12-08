@@ -4,7 +4,7 @@ plugins {
 }
 
 // The built client hook (ledger-client-hook.jar, the light client, with the resident program ledger-hook-resident.jar next to it),
-// only for the tests: the round trip test (MCW-040) signs with the real hook, started as a process, and calls this server with
+// only for the tests: the round trip test signs with the real hook, started as a process, and calls this server with
 // what it printed. It is not part of the server. The stageHookRuntime task of the hook module puts the two jars into one
 // folder; its path is known without resolving a configuration (the hook module is configured first).
 evaluationDependsOn(":ledger-client-hook")
@@ -51,14 +51,14 @@ tasks.processResources {
 }
 
 tasks.test {
-    // The tests reach the Windows boundary (the names of the well-known accounts, R9-D0095-A) with the foreign function API, which
-    // Java 25 restricts; the executable jar allows it with its manifest, a test JVM is given the option.
+    // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is
+    // enabled; the executable jar allows it with its manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     dependsOn(hookRuntime)
     // the path of the hook jar is passed in, never guessed (it is the light client of the hook, the resident program is beside it)
     systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
     // The JDK HttpClient refuses to send a Host header unless the property allows it. The Host allow list test
-    // (MCC-016) must send a Host that differs from the address it connects to.
+    // must send a Host that differs from the address it connects to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
     systemProperty("ledger.test.project-version", veridgerVersion)
 }
@@ -81,13 +81,9 @@ tasks.register<JavaExec>("inspectToolDescription") {
 
 tasks.bootJar {
     archiveFileName = "ledger-mcp-server.jar"
-    // On Windows this program asks the operating system for the name of a well-known account (the service account, SYSTEM, the
-    // administrators) by its SID, with the foreign function API of the JDK (java.lang.foreign), in one class (WindowsAccountNames of
-    // ledger-files; R9-D0095-A). Java 25 restricts it and warns on the standard error of a program that has not allowed it, so the jar
-    // allows it itself with the main attribute of its manifest, which applies to the code of an executable jar started with
-    // `java -jar` (the installers, the services and the README all start it so): no command line option, no change of an output.
-    // Sources: JEP 454 (https://openjdk.org/jeps/454, "Restricted methods"), JEP 472 (https://openjdk.org/jeps/472, which names the
-    // manifest attribute) and the JAR File Specification of Java SE 25 ("Main Attributes").
+    // On Windows this program resolves well-known account SIDs via JNA in WindowsAccountNames (ledger-files). Java 25
+    // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
+    // to avoid stderr warnings when launched with `java -jar`.
     manifest {
         attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }

@@ -137,7 +137,7 @@ class PrincipleRulesTest {
     }
 
     @Test
-    @DisplayName("W7-EMB-01 the profile name embedded, as a profile of a configuration or a negated one, is found; the word in a comment is not")
+    @DisplayName("The profile name embedded, as a profile of a configuration or a negated one, is found; the word in a comment is not")
     void embeddedProfile() throws IOException {
         source("Planted.java", "@Profile(\"!embedded\") class Planted { }");
         source("PlantedMatch.java", "class PlantedMatch { boolean a(Environment e) { return e.matchesProfiles(\"embedded\"); } }");

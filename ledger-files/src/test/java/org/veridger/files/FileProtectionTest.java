@@ -25,11 +25,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** REM-007 (D-0045): shared POSIX/ACL file protection and settle behavior. */
+/** Shared POSIX/ACL file protection and settle behavior. */
 class FileProtectionTest {
 
     @Test
-    @DisplayName("REM-007 Unprotected leaves attributes empty and reports no exposure")
+    @DisplayName("Unprotected leaves attributes empty and reports no exposure")
     void unprotectedLeavesDefaults(@TempDir Path temp) throws IOException {
         FileProtection protection = new FileProtection.Unprotected();
         assertThat(protection.directoryAttributes()).isEmpty();
@@ -40,7 +40,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @DisplayName("REM-007 Acl settles permissive inherited entries down to owner(+reader) only")
+    @DisplayName("Acl settles permissive inherited entries down to owner(+reader) only")
     void aclSettlesOpenEntries(@TempDir Path temp) throws IOException {
         FileSystem fs = temp.getFileSystem();
         Assumptions.assumeTrue(fs.supportedFileAttributeViews().contains("acl")
@@ -67,7 +67,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @DisplayName("REM-007 Posix inspects group and other bits")
+    @DisplayName("Posix inspects group and other bits")
     void posixChecksModes(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(temp.getFileSystem().supportedFileAttributeViews().contains("posix"),
                 "POSIX file system test");

@@ -41,7 +41,7 @@ class ArchitectureTest {
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.application");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
 
-    /** ARC-PRN-01 .. 06 (TEST_CASES.md section 25): what this module allows of each rule (key to reason). */
+    /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
             PrincipleRules.OR_ELSE_NULL, Map.of());
 

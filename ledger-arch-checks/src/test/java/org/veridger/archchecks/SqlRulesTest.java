@@ -57,7 +57,7 @@ class SqlRulesTest {
     }
 
     @Test
-    @DisplayName("ARC-SQL-01 / REM-014: repository and migration code never issues UPDATE or DELETE on append-only tables")
+    @DisplayName("Repository and migration code never issues UPDATE or DELETE on append-only tables")
     void appendOnlyTablesHaveNoUpdateOrDeleteInMainJava() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         List<Path> databaseJava = filesUnder(root.resolve("ledger-database/src/main/java"), ".java");
@@ -77,7 +77,7 @@ class SqlRulesTest {
     }
 
     @Test
-    @DisplayName("ARC-SQL-02 / REM-014: schema migrations contain no multi-tenant or multi-user scoping columns")
+    @DisplayName("Schema migrations contain no multi-tenant or multi-user scoping columns")
     void schemasStaySingleOwnerWithoutMultiTenantColumns() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         List<Path> sqlFiles = filesUnder(root.resolve("ledger-database/src/main/resources/db"), ".sql");
@@ -95,7 +95,7 @@ class SqlRulesTest {
     }
 
     @Test
-    @DisplayName("ARC-SQL-03: production source across all modules passes shared CodingScan string and catch rules")
+    @DisplayName("Production source across all modules passes shared CodingScan string and catch rules")
     void productionSourcesPassCodingScan() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<Path> mainDirs = List.of(

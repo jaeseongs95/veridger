@@ -2,7 +2,7 @@ dependencies {
     api(project(":ledger-database"))
     // The signed author attestation (token format and Ed25519 primitives, JDK only), shared with the client hook.
     implementation(project(":ledger-attestation"))
-    // Shared owner-only POSIX/ACL file protection (JDK only).
+    // Shared owner-only POSIX/ACL file protection.
     implementation(project(":ledger-files"))
     // Jakarta Validation (Hibernate Validator, Boot BOM): the service input records carry the constraints; the
     // records are public API of this module, so the consumers need the annotations on their compile classpath.
@@ -38,8 +38,8 @@ val testSupport = configurations.create("testSupport") {
 }
 artifacts.add(testSupport.name, testSupportJar)
 
-// The tests reach the Windows boundary (the name of the service account, R9-D0095-A) with the foreign function API, which Java 25
-// restricts; the executable jars allow it with their manifest, a test JVM is given the option.
+// Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is enabled;
+// executable jars allow it via manifest attribute, while a test JVM receives the flag explicitly.
 tasks.test {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

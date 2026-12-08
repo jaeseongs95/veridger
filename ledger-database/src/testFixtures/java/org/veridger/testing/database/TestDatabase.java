@@ -29,7 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The PostgreSQL of the test PC as a database for the tests (TEST_CASES.md 1.4a). H2 is not a test database.
+ * Local PostgreSQL instance used as the database for tests. H2 is not a test database.
  *
  * <ul>
  * <li>One small pool of the owner account per test JVM ({@link #pool()}, at most {@value #SHARED_POOL_SIZE}

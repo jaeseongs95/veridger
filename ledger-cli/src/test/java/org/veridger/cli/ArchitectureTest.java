@@ -45,7 +45,7 @@ class ArchitectureTest {
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("org.veridger.cli");
 
-    /** ARC-PRN-01 .. 06 (TEST_CASES.md section 25): what this module allows of each rule (key to reason). */
+    /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
             PrincipleRules.BEAN_OF_OWN_TYPE, Map.of(
                     "CliDriverConfiguration.driverRegistrationFileLocation",

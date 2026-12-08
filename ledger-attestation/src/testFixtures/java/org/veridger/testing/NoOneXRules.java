@@ -73,7 +73,7 @@ public final class NoOneXRules {
     /**
      * OPK-017: no Java, SQL, properties (the message bundles), YAML or HTML file under the given roots uses a name of the
      * retired request key: {@code request_id} (also in {@code batch_request_id}), {@code RequestId} / {@code requestId} or
-     * {@code REQUEST_ID}. The key of a write is the {@code operationKey} (D14); the 1.x names live only in the migration
+     * {@code REQUEST_ID}. The key of a write is {@code operationKey}; the 1.x names live only in the migration
      * tool, which does not call this rule. The ordinary words "request id" (a space) are not matched, nor is the kept
      * error code {@code OPERATION_CONFLICT} or the table name {@code request_receipt}. A root that does not exist is a
      * problem too.

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * R9-D0091, R9-D0092: the kind of the file system is decided in one place, and the choice of the protection is made from it. A file
+ * The kind of the file system is decided in one place, and the choice of the protection is made from it. A file
  * system of each kind is made of the one the test runs on ({@link FileSystemWithViews}), so both kinds are tested on every host.
  */
 class FileKindTest {
@@ -22,7 +22,7 @@ class FileKindTest {
     private static final FileSystem HOST = FileSystems.getDefault();
 
     @Test
-    @DisplayName("R9-D0091 the kind is POSIX with the posix view (also when the file system has the dos view), ACL with the acl view and no posix view, otherwise OTHER")
+    @DisplayName("The kind is POSIX with the posix view (also when the file system has the dos view), ACL with the acl view and no posix view, otherwise OTHER")
     void theKindFollowsTheViews() {
         assertThat(FileKind.of(new FileSystemWithViews(HOST, FileSystemWithViews.LINUX))).isEqualTo(FileKind.POSIX);
         assertThat(FileKind.of(new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS))).isEqualTo(FileKind.ACL);
@@ -30,7 +30,7 @@ class FileKindTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 select gives Posix on a POSIX file system without asking for an account, the Acl that the caller makes on an ACL file system, and nothing on another")
+    @DisplayName("select gives Posix on a POSIX file system without asking for an account, the Acl that the caller makes on an ACL file system, and nothing on another")
     void selectChoosesByTheKind() throws IOException {
         AtomicInteger asked = new AtomicInteger();
         FileProtection.AclChoice acl = fileSystem -> {
@@ -51,7 +51,7 @@ class FileKindTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-C: the account of the process is the one the JDK names for the process, with the lookup of the file system turning it into a principal that equals the owner of a file")
+    @DisplayName("The account of the process is the one the JDK names for the process, with the lookup of the file system turning it into a principal that equals the owner of a file")
     void theAccountOfTheProcessIsTheOneOfProcessHandle() throws IOException {
         String name = ProcessAccount.name().orElseThrow();
         assertThat(name).isEqualTo(ProcessHandle.current().info().user().orElseThrow());

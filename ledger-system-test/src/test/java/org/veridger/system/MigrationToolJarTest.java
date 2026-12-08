@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * M1X-002 and M1X-041 (docs/testing/TEST_CASES.md section 43): the packaged migration tool {@code ledger-migrate-1x.jar} exists and
+ * Verifies that the packaged migration tool {@code ledger-migrate-1x.jar} exists and
  * starts as a separate Java process, and the jars of the 2.0 services hold nothing of it and nothing named after 1.x. The commands
  * that need a database are tested in process (CLI-044, RET-007 ..); here the commands that need none run on the jar itself.
  */

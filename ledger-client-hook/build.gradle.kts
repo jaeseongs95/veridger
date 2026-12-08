@@ -1,13 +1,10 @@
 import org.springframework.boot.gradle.tasks.aot.ProcessAot
 
-// The resident program of the client hook (D-0096, user decision 2026-11-22: 「jar는 상주 프로그램」): one executable Spring Boot
-// jar, ledger-hook-resident.jar, started by the light client (module ledger-hook-client, ledger-client-hook.jar) with
-// `java -jar ledger-hook-resident.jar start <state-folder> <build>`. It keeps running between the host calls and answers each call
-// with the beans that answered the one-shot hook before: the one place where Spring and Jackson are loaded, once instead of for
-// every call. The hosts never run this jar.
-// The hook is a Spring Boot application without a web server (user decision 2026-11-15: 「Spring으로 전환」): the Spring
-// Boot plugin builds the executable jar (bootJar), and Spring Boot AOT (processAot) pre-computes bean definitions at
-// build time (principle 5.3) so the one start of the program skips runtime ASM scanning and condition probing.
+// The resident program of the client hook: one executable Spring Boot jar, ledger-hook-resident.jar, started by the light
+// client (module ledger-hook-client, ledger-client-hook.jar) with `java -jar ledger-hook-resident.jar start <state-folder> <build>`.
+// It keeps running between host calls and answers each call with pre-initialized Spring/Jackson beans so startup cost is paid once.
+// The hook is a Spring Boot application without a web server: bootJar builds the executable jar, and Spring Boot AOT (processAot)
+// pre-computes bean definitions at build time to skip runtime ASM scanning and condition probing.
 plugins {
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); the version is the catalog Boot version.
     id("org.springframework.boot") version libs.versions.springBoot.get()
@@ -34,7 +31,7 @@ dependencies {
     implementation("org.springframework:spring-beans")
     implementation("org.springframework:spring-context")
     implementation("org.springframework.boot:spring-boot")
-    // Spring Boot core, logging (SLF4J + Logback) and the configuration properties binding; no web server, no JDBC, no data access (HK-018).
+    // Spring Boot core, logging (SLF4J + Logback) and configuration properties binding; no web server, no JDBC, no data access.
     implementation("org.springframework.boot:spring-boot-starter")
     // Jackson 3 (tools.jackson) with the JsonMapper that Boot configures (JacksonAutoConfiguration, the settings are
     // spring.jackson.* in application.properties); the versions come from the Boot BOM (the JDK has no JSON parser).
@@ -43,16 +40,16 @@ dependencies {
     // The attestation token and the Ed25519 key text forms (pure JDK): the hook signs with them, the server verifies
     // with the same classes. bootJar packs the project jar of this module into BOOT-INF/lib.
     implementation(project(":ledger-attestation"))
-    // Owner-only POSIX/ACL key-folder and key-file protection (pure JDK), shared with the server and the CLI.
+    // Owner-only POSIX/ACL key-folder and key-file protection, shared with the server and the CLI.
     implementation(project(":ledger-files"))
     // The wire format, the state folder and the address file that the light client and this program both use (java.base only).
     implementation(project(":ledger-hook-client"))
 
-    // ApplicationContextRunner and the other test support of Spring Boot (the slice tests of the beans, principle 7.2).
+    // ApplicationContextRunner and the other test support of Spring Boot (bean slice tests).
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the no-network/no-file rules of HK-018.
+    // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
     testImplementation(libs.archunit)
-    // The shared architecture and source rules (ARC-033: no operating system detection) and the contract vectors (author
+    // The shared architecture and source rules (no operating system detection) and the contract vectors (author
     // format, tool names) live in the attestation test fixtures; the server tests against the same vectors: the hook and
     // the server are two programs that each define those, so one set of files keeps them equal. Test classpath only.
     // The hook uses nothing of the domain module, not even in its tests (the hook jar is built from the runtime classpath).
@@ -166,11 +163,11 @@ tasks.assemble { dependsOn(stageClientPlugins) }
 // The tests that start the real jars as processes.
 tasks.test {
     dependsOn(tasks.bootJar, stageClientPlugins)
-    // The tests start real Java processes (REM-008 four at once): keep this module single-forked even when
+    // The tests start real Java processes (four at once): keep this module single-forked even when
     // -Pledger.test.forks>1 is passed, so that its test classes do not compete with each other for the processor.
     maxParallelForks = 1
     // What the tests read besides their class path, so that a change of it runs them again: the jar, the staged plugin
-    // directories, the manifests of the clients, and the JDK older than 25 of the machine (HK-021, optional).
+    // directories, the manifests of the clients, and an optional older JDK on the machine.
     inputs.files(tasks.bootJar).withPropertyName("residentJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(hookClientJar).withPropertyName("clientJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.dir(layout.buildDirectory.dir("client-plugins")).withPropertyName("stagedPlugins").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -187,10 +184,10 @@ tasks.test {
     systemProperty("ledger.hook.resident.jar", tasks.bootJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
     systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
-    // the installers of deploy/ run for real in a home folder of the test (INS-054)
+    // The installers of deploy/ run for real in a test home folder.
     systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
     systemProperty("ledger.test.project-version", project.version.toString())
-    // The wall time of the starts and calls (HK-017) is written here as a metric; no test passes or fails by it. The deadlines
+    // Wall time of starts and calls is written here as a metric; no test passes or fails by it. The deadlines
     // of a host call are tested on the clock of the test in the client module (HookCallTimingTest), and what a cold start
     // costs by the classes that it loads (ColdStartCostTest).
     outputs.dir(layout.buildDirectory.dir("hook-metrics")).withPropertyName("hookMetrics")

@@ -36,7 +36,7 @@ class ArchitectureTest {
     private static final JavaClasses hook = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages("org.veridger.hook");
 
-    /** ARC-PRN-01 .. 06 (TEST_CASES.md section 25): what this module allows of each rule (key to reason). The hook allows nothing. */
+    /** Principle rule allow list for this module (key to reason). The hook module allows nothing. */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();
 
     static Stream<PrincipleRules.Rule> principleRules() {

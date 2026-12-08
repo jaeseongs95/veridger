@@ -111,7 +111,7 @@ class EmptyTextTest {
     }
 
     @Test
-    @DisplayName("I0176-05: a stored milestone name holds the rule exactly when required() would store it unchanged")
+    @DisplayName("A stored milestone name holds the rule exactly when required() would store it unchanged")
     void aStoredNameHoldsTheRuleExactlyWhenRequiredKeepsIt() {
         for (String name : new String[] {"1.0", "v 1.0", "m".repeat(100), "\uD83D\uDE80".repeat(100)}) {
             assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(name).isTrue();
